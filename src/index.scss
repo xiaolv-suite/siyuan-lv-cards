@@ -49,6 +49,8 @@
     --lv-type-caption-line: 1.4;
     --lv-type-caption-weight: 400;
     --lv-type-meta-size: 11px;
+    --lv-type-small-size: 12px;
+    --lv-type-smaller-size: 11px;
     --lv-type-meta-line: 1.5;
     --lv-type-meta-weight: 400;
     --lv-type-control-size: 12px;
@@ -133,6 +135,9 @@
     --lv-dur-2: 160ms;
     --lv-dur-3: 200ms;
     --lv-dur-shimmer: 1200ms;
+    --lv-dur-fast: var(--lv-dur-1);
+    --lv-t-fast: var(--lv-dur-1);
+    --lv-shadow-dialog: var(--lv-shadow-3);
 
     // 形态语言：大圆角配胶囊控件，圆角随容器层级递减（R_inner = max(0, R_outer - Padding)）
     --lv-r-track: 2px;
@@ -2203,6 +2208,19 @@ pre,
     padding: calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline)) calc(var(--lv-space-unit) * 5);
     border-radius: var(--lv-r-pill);
     background: var(--lv-primary-soft);
+
+    .lv-choice-shuffled-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: calc(var(--lv-space-unit) * 1.5);
+        font-size: var(--lv-type-caption-size);
+        font-weight: var(--lv-fw-medium);
+        color: var(--lv-color-brand);
+        background: color-mix(in srgb, var(--lv-color-brand) 12%, transparent);
+        padding: var(--lv-space-hairline) calc(var(--lv-space-unit) * 3);
+        border-radius: var(--lv-r-pill);
+        margin-left: auto;
+    }
 }
 
 .lv-interactive-choice-grid {
@@ -2291,6 +2309,17 @@ pre,
         border-color: var(--lv-primary-border);
         color: var(--lv-color-brand);
         background: var(--lv-primary-soft);
+    }
+
+    .lv-choice-orig-badge {
+        font-size: var(--lv-type-caption-size);
+        font-family: var(--lv-font-mono, monospace);
+        padding: var(--lv-space-hairline) calc(var(--lv-space-unit) * 2);
+        border-radius: var(--lv-r-tag);
+        background: color-mix(in srgb, var(--lv-color-text) 6%, transparent);
+        border: 1px dashed var(--lv-border);
+        color: var(--lv-color-text-muted);
+        flex-shrink: 0;
     }
 
     .lv-choice-result-pill {
@@ -2583,6 +2612,18 @@ pre,
         font-size: var(--lv-type-body-size);
         font-weight: var(--lv-fw-bold);
         margin-bottom: calc(var(--lv-space-unit) * 3);
+
+        .lv-choice-mapping-pill {
+            display: inline-flex;
+            align-items: center;
+            font-size: var(--lv-type-caption-size);
+            font-weight: var(--lv-fw-medium);
+            color: var(--lv-color-warning);
+            background: color-mix(in srgb, var(--lv-color-warning) 12%, transparent);
+            padding: var(--lv-space-hairline) calc(var(--lv-space-unit) * 3);
+            border-radius: var(--lv-r-pill);
+            margin-left: auto;
+        }
     }
     .lv-analysis-text {
         margin: 0;
