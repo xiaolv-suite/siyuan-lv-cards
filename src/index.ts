@@ -1,4 +1,8 @@
 import "./index.scss";
+// DL2 阶段0：装饰动效门控（庆祝/光效偏好），叠加在 index.scss 之后生效
+import "./styles/motion-gates.css";
+// DL2 阶段0：生态外观偏好自举（data-lv-* 全局属性 + 偏好广播订阅）
+import "./libs/lv-ui-prefs";
 
 import { Plugin, getAllEditor, openTab, openMobileFileById, getAllTabs, type subMenu, type TProtyleAction } from "siyuan";
 import { showMessage, lvNotify, lvTicker, withDocLock, notifyDailyReviewReminder, notifyBatchCardCreation, lvBackup, lvLaunchpad, lvOmnisearch, lvAutomation, lvBlockAssistant, type LvSearchResultItem } from "./libs/notice";

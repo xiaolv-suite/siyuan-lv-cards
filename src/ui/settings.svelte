@@ -16,6 +16,8 @@
     import LvSwitch from "./kit/LvSwitch.svelte";
     import LvSelect from "./kit/LvSelect.svelte";
     import LvInput from "./kit/LvInput.svelte";
+    // DL2 阶段0：生态统一「外观与动效」偏好分组（庆祝/吉祥物/光效可关）
+    import { createLvUiPrefsSection } from "../libs/lv-ui-prefs";
     import LvIcon from "./kit/LvIcon.svelte";
     import { PROMPT_TEMPLATES } from "@/core/prompt-templates";
     // BU-18 模型能力注册表：快选列表 + 登记状态提示 + 端点预设
@@ -92,6 +94,12 @@
     }
 
     let { ctx, initialSection }: { ctx: SettingsCtx; initialSection?: "imports" } = $props();
+
+    /** DL2 阶段0：挂载生态外观偏好分组（svelte action） */
+    function mountLvUiPrefsSectionAction(node: HTMLElement) {
+        node.appendChild(createLvUiPrefsSection());
+        return {};
+    }
     const t = $derived(ctx.i18n);
     let searchInput: HTMLInputElement;
     let personaFile = $state<HTMLInputElement>();
@@ -1886,6 +1894,8 @@
                 </div>
             {/snippet}
         </LvRow>
+        <!-- DL2 阶段0：生态统一外观与动效偏好分组 -->
+        <div class="lv-settings-prefs-slot" use:mountLvUiPrefsSectionAction></div>
     </LvSection>
     {/if}
 
