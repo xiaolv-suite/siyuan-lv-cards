@@ -23,11 +23,14 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New
+## 🆕 What's New In v0.233.5 (Cumulative Updates)
 
-- **SiYuan 3.8.10+ Native Adaptations**: Review cards in Zen focus mode automatically fold/restore native docks; review toolbar and source breadcrumbs support native document tree context menus (`showDocTreeNativeMenu`).
-- **Mobile Review Scroll Lock Resolution**: Rebuilt touch swipe gesture rating: vertical swipes yield immediately to page scroll when card content overflows, eliminating stuck scroll on mobile devices while keeping horizontal rating swipes intact; compact session banners on narrow viewports; touchscreens hide keyboard hint pills.
-- **Input Method & Keyboard Defense**: All 8 card creation, deck rename, goals, relations, and fill/typing quiz inputs yield during IME composition to prevent premature submission or rating; settings sticky footer gains iOS safe area inset.
+- **Zero-Pollution Attribute Q&A System**: Enhanced block attribute (`custom-riff-title`) Q&A workflows across editor inline triggers, floating action capsules, and review workbenches without altering original note markdown;
+- **Obsidian SR Document Review & Outline Breadcrumbs**: Progressive document-level spaced reviews with hierarchical outline breadcrumbs and one-click section navigation;
+- **Card Sequence Flow Polish**: Restyled sequential block badges within note prose for clean visual hierarchy aligned with SiYuan themes;
+- **Native Settings Gear Navigation**: Implemented explicit `openSetting()` contract, allowing users to click the gear icon in SiYuan's native plugin manager to open settings reliably;
+- **Mobile Touch Resilience**: Fixed touch conflict where vertical scroll was blocked by swipe rating gesture; hardened memory lifecycles against mobile crashes;
+- **Daily Note Sync Hardening**: Review reports automatically reuse native today daily notes across notebooks with in-memory mutex and double conflict exclusions.
 - **Reliability & Motion**: Desktop hover affordances on chips, modes, and segment buttons; ecosystem-wide clipboard error-handling contracts enforced.
 
 <details>
