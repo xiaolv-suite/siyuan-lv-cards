@@ -58,6 +58,7 @@ describe("report-writer 考试复盘与周期报告生成引擎", () => {
     });
 
     describe("renderExamReportMarkdown 考试复盘正文渲染", () => {
+        const testFixedTime = new Date("2026-11-15T12:00:00").getTime();
         const basePlan: ExamPlan = {
             id: "plan-1",
             name: "软件设计师考前冲刺",
@@ -68,19 +69,20 @@ describe("report-writer 考试复盘与周期报告生成引擎", () => {
             cramDays: 14,
             enabled: true,
             archived: false,
-            createdAt: Date.now() - 3600000,
+            createdAt: testFixedTime - 3600000,
         };
 
         it("完整渲染计划元信息、范围、统计窗口与保持率", () => {
             const entries = [
-                { cardID: "c1", deckID: "deck-1", blockID: "b1", rating: 3, ts: Date.now() - 1000, source: "plugin" as const },
-                { cardID: "c2", deckID: "deck-1", blockID: "b2", rating: 1, ts: Date.now() - 500, source: "plugin" as const },
+                { cardID: "c1", deckID: "deck-1", blockID: "b1", rating: 3, ts: testFixedTime - 1000, source: "plugin" as const },
+                { cardID: "c2", deckID: "deck-1", blockID: "b2", rating: 1, ts: testFixedTime - 500, source: "plugin" as const },
             ];
 
             const md = renderExamReportMarkdown({
                 plan: basePlan,
                 entries,
                 inScopeFilter: e => e.deckID === "deck-1",
+                now: new Date(testFixedTime),
             });
 
             expect(md).toContain("# 考试复盘：软件设计师考前冲刺");

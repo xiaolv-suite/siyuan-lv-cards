@@ -367,4 +367,37 @@ describe("svelteDialog 延迟销毁与焦点归还", () => {
         const result = await promise;
         expect(result).toBe(false);
     });
+
+    it("simpleDialog 支持 DOM 挂载并具备开门期防穿透保护", async () => {
+        const { simpleDialog } = await import("../src/libs/dialog");
+        const ele = document.createElement("div");
+        ele.className = "test-inner-content";
+        ele.textContent = "内部表单";
+
+        const { dialog, close } = simpleDialog({
+            title: "免侵入问答设置",
+            ele,
+            width: "480px",
+        });
+
+        // 验证元素已被挂载
+        const instance = hostState.instances[hostState.instances.length - 1];
+        expect(instance).toBeTruthy();
+        expect(dialog.element.querySelector(".test-inner-content")).not.toBeNull();
+
+        // 模拟开门期 250ms 内发生的意外点击穿透：必须被拦截，不能被误关闭
+        const scrim = document.createElement("div");
+        scrim.className = "b3-dialog__scrim";
+        dialog.element.appendChild(scrim);
+
+        scrim.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        scrim.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(instance.destroyCalls).toBe(0);
+
+        // 超过开门期后，合法遮罩点击正常触发关闭
+        vi.advanceTimersByTime(300);
+        scrim.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        scrim.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(instance.destroyCalls).toBe(1);
+    });
 });

@@ -105,7 +105,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <div class="lv-deckpicker b3-typography">
     {#if loading}
@@ -145,9 +145,9 @@
         <div class="b3-dialog__action">
             <button
                 class="b3-button b3-button--cancel"
-                aria-label={window.siyuan.languages.cancel}
+                aria-label={window.siyuan?.languages?.cancel ?? "取消"}
                 aria-keyshortcuts="Escape"
-                title={`${window.siyuan.languages.cancel} (Esc)`}
+                title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                 disabled={busy}
                 onclick={onClose}
             >

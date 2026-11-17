@@ -136,8 +136,8 @@
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
-<div class="lv-head-row lv-head-tools">
-    <div class="lv-head-tools-scroll">
+<div class="lv-head-row lv-head-tools" data-prevent-swipe="true">
+    <div class="lv-head-tools-scroll" data-prevent-swipe="true">
     <!-- 左侧安静的范围/目的胶囊：点击直接展开统一的“本场偏好”切换范围或目的，避免顶栏常驻两个下拉框 -->
     <button
         type="button"

@@ -184,7 +184,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <div class="lv-chal b3-typography" role="region" aria-label={t.challenge.title}>
     {#if phase === "idle"}
@@ -226,10 +226,10 @@
                 <button
                     class="b3-button b3-button--cancel"
                     aria-keyshortcuts="Escape"
-                    title={`${window.siyuan.languages.cancel} (Esc)`}
+                    title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                     onclick={exit}
                 >
-                    {window.siyuan.languages.cancel}
+                    {window.siyuan?.languages?.cancel ?? "取消"}
                 </button>
             </div>
         </div>
@@ -240,10 +240,10 @@
             <button
                 class="b3-button b3-button--cancel"
                 aria-keyshortcuts="Escape"
-                title={`${window.siyuan.languages.cancel} (Esc)`}
+                title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                 onclick={exit}
             >
-                {window.siyuan.languages.cancel}
+                {window.siyuan?.languages?.cancel ?? "取消"}
             </button>
         </div>
     {:else if phase === "empty"}
@@ -255,10 +255,10 @@
                 <button
                     class="b3-button b3-button--cancel"
                     aria-keyshortcuts="Escape"
-                    title={`${window.siyuan.languages.cancel} (Esc)`}
+                    title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                     onclick={exit}
                 >
-                    {window.siyuan.languages.cancel}
+                    {window.siyuan?.languages?.cancel ?? "取消"}
                 </button>
             </div>
         </div>
@@ -272,10 +272,10 @@
                 <button
                     class="b3-button b3-button--cancel"
                     aria-keyshortcuts="Escape"
-                    title={`${window.siyuan.languages.cancel} (Esc)`}
+                    title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                     onclick={exit}
                 >
-                    {window.siyuan.languages.cancel}
+                    {window.siyuan?.languages?.cancel ?? "取消"}
                 </button>
             </div>
         </div>

@@ -105,8 +105,8 @@
                 aria-label={t.review.ko.reviseLabel}
             ></textarea>
             <div class="fn__flex" style="gap: var(--lv-sp-2); margin-top: var(--lv-sp-2)">
-                <button class="b3-button lv-btn-primary" onclick={saveRevise}>{t.review.ko.saveRevise}</button>
-                <button class="b3-button b3-button--text" onclick={() => (revising = false)}>{t.review.ko.cancelRevise}</button>
+                <button type="button" class="b3-button lv-btn-primary" onclick={saveRevise}>{t.review.ko.saveRevise}</button>
+                <button type="button" class="b3-button b3-button--text" onclick={() => (revising = false)}>{t.review.ko.cancelRevise}</button>
             </div>
         </div>
     {:else}
@@ -161,7 +161,7 @@
                     <option value={c.id}>{typeName(c.id)}</option>
                 {/each}
             </select>
-            <button class="b3-button lv-btn-primary lv-btn-tool" disabled={deriving} aria-busy={deriving} onclick={deriveSelected}>
+            <button type="button" class="b3-button lv-btn-primary lv-btn-tool" disabled={deriving} aria-busy={deriving} onclick={deriveSelected}>
                 {deriving ? t.review.ko.deriving : deriveError ? (t.review.ko.retryDerive ?? "重试派生") : t.review.ko.derive}
             </button>
         </div>
@@ -232,6 +232,17 @@
     .lv-ko-row-disabled { opacity: .5; }
     .lv-ko-id { font-family: var(--b3-font-family-code, monospace); font-size: 12px; word-break: break-all; overflow-wrap: anywhere; }
     .lv-ko-derive { display: flex; gap: var(--lv-sp-2); margin-top: var(--lv-sp-2); align-items: center; }
+    @media (max-width: 540px) {
+        .lv-ko-derive {
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .lv-ko-derive select,
+        .lv-ko-derive button {
+            min-height: 44px;
+            width: 100%;
+        }
+    }
     .lv-ko-derive-error {
         margin-top: var(--lv-sp-2);
         color: var(--lv-color-danger);

@@ -198,7 +198,10 @@ export const simpleDialog = (args: {
             args.callback?.();
         }
     });
-    const contentEl = dialog.element.querySelector(".lv-cards-dialog-content") || dialog.element.querySelector(".dialog-content");
+    const contentEl = dialog.element.querySelector(".lv-cards-dialog-content")
+        || dialog.element.querySelector(".dialog-content")
+        || dialog.element.querySelector(".b3-dialog__body")
+        || dialog.element.querySelector(".b3-dialog__content");
     if (contentEl) {
         contentEl.appendChild(args.ele);
     }
@@ -226,11 +229,23 @@ export const simpleDialog = (args: {
         headerEl.appendChild(closeBtn);
     }
 
-    // 点击遮罩背景快速关闭
+    // 点击遮罩背景快速关闭（带防穿透时间锁与 mousedown 守卫，杜绝前序点击事件穿透误关）
+    const openedTime = Date.now();
+    let scrimMouseDown = false;
+    dialog.element.addEventListener("mousedown", (e) => {
+        const isScrim = e.target === dialog.element || (e.target as HTMLElement).classList?.contains("b3-dialog__scrim");
+        scrimMouseDown = isScrim;
+    });
     dialog.element.addEventListener("click", (e) => {
-        if (e.target === dialog.element || (e.target as HTMLElement).classList?.contains("b3-dialog__scrim")) {
+        // 挂载 250ms 内忽略任何遮罩关闭事件
+        if (Date.now() - openedTime < 250) {
+            return;
+        }
+        const isScrim = e.target === dialog.element || (e.target as HTMLElement).classList?.contains("b3-dialog__scrim");
+        if (isScrim && scrimMouseDown) {
             dismissOnce();
         }
+        scrimMouseDown = false;
     });
     return {
         dialog,

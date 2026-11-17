@@ -10,6 +10,7 @@
         onToggleContext?: () => void;
         onToggleParentPath?: () => void;
         onOpenInEditor?: () => void;
+        onLocateHeading?: (headingId: string) => void;
         onContextMenu?: (e: MouseEvent) => void;
     }
 
@@ -21,6 +22,7 @@
         onToggleContext = () => {},
         onToggleParentPath = () => {},
         onOpenInEditor = () => {},
+        onLocateHeading,
         onContextMenu,
     }: Props = $props();
 
@@ -28,6 +30,16 @@
         e.stopPropagation();
         hideParentPath = !hideParentPath;
         onToggleParentPath();
+    }
+
+    function handleNodeClick(e: MouseEvent, targetId: string) {
+        if (!targetId) return;
+        e.stopPropagation();
+        if (onLocateHeading) {
+            onLocateHeading(targetId);
+        } else {
+            onOpenInEditor();
+        }
     }
 </script>
 
@@ -40,22 +52,27 @@
         onclick={onToggleContext}
         data-testid="review-breadcrumbs-btn"
     >
-        <button
-            type="button"
+        <div
             class="lv-breadcrumb-btn"
             title={(breadcrumbs.formattedText || hpath) + " · " + (t.review?.breadcrumbHint ?? "点击查阅来源文档上下文")}
-            aria-label={(breadcrumbs.formattedText || hpath) + "，" + (t.review?.breadcrumbHint ?? "点击查阅来源文档上下文")}
-            onclick={(e) => { e.stopPropagation(); onToggleContext(); }}
             data-testid="review-breadcrumb-locate-btn"
         >
-            <span class="lv-breadcrumb-icon"><LvIcon name="book" size={16} /></span>
+            <span class="lv-breadcrumb-icon"><LvIcon name="book" size={14} /></span>
             <span class="lv-breadcrumb-text">
                 {#each (hideParentPath && breadcrumbs.nodes.length > 1 ? [breadcrumbs.nodes[breadcrumbs.nodes.length - 1]] : breadcrumbs.nodes) as node, idx}
-                    {#if idx > 0}<span class="lv-breadcrumb-sep" aria-hidden="true">›</span>{/if}
-                    <span class="lv-breadcrumb-node" title={node.fullTitle}>{node.displayTitle}</span>
+                    {#if idx > 0}<span class="lv-breadcrumb-sep" aria-hidden="true">❯</span>{/if}
+                    {#if node.targetId}
+                        <span
+                            class="lv-breadcrumb-node is-clickable"
+                            title="{node.fullTitle} · {t.locateHeading ?? '定位到该大纲小节'}"
+                            onclick={(e) => handleNodeClick(e, node.targetId)}
+                        >{node.displayTitle}</span>
+                    {:else}
+                        <span class="lv-breadcrumb-node" title={node.fullTitle}>{node.displayTitle}</span>
+                    {/if}
                 {/each}
             </span>
-        </button>
+        </div>
         {#if breadcrumbs.nodes.length > 1}
             <button
                 type="button"
@@ -73,7 +90,7 @@
             title={(t.review?.locateInSiYuan ?? "在思源中定位原块") + "（右键呼出原生菜单）"}
             aria-label={t.review?.locateInSiYuan ?? "在思源中定位原块"}
             onclick={(e) => { e.stopPropagation(); onOpenInEditor(); }}
-            oncontextmenu={(e) => { e.stopPropagation(); onContextMenu?.(e); }}
+            oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu?.(e); }}
             data-testid="review-locate-source-btn"
         >
             <LvIcon name="edit" size={12} />
@@ -88,24 +105,21 @@
         onclick={onToggleContext}
         data-testid="review-breadcrumbs-btn"
     >
-        <button
-            type="button"
+        <div
             class="lv-breadcrumb-btn"
             title={t.review?.breadcrumbHint ?? "点击查阅来源文档上下文"}
-            aria-label={hpath + "，" + (t.review?.breadcrumbHint ?? "点击查阅来源文档上下文")}
-            onclick={(e) => { e.stopPropagation(); onToggleContext(); }}
             data-testid="review-breadcrumb-locate-btn"
         >
-            <span class="lv-breadcrumb-icon"><LvIcon name="book" size={16} /></span>
+            <span class="lv-breadcrumb-icon"><LvIcon name="book" size={14} /></span>
             <span class="lv-breadcrumb-text">{hpath}</span>
-        </button>
+        </div>
         <button
             type="button"
             class="lv-breadcrumb-locate-btn"
             title={(t.review?.locateInSiYuan ?? "在思源中定位原块") + "（右键呼出原生菜单）"}
             aria-label={t.review?.locateInSiYuan ?? "在思源中定位原块"}
             onclick={(e) => { e.stopPropagation(); onOpenInEditor(); }}
-            oncontextmenu={(e) => { e.stopPropagation(); onContextMenu?.(e); }}
+            oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu?.(e); }}
             data-testid="review-locate-source-btn"
         >
             <LvIcon name="edit" size={12} />
@@ -118,7 +132,7 @@
         display: inline-flex;
         align-items: center;
         gap: calc(var(--lv-space-unit) * 1);
-        max-width: min(calc(100% - var(--lv-sp-2)), 520px);
+        max-width: min(calc(100% - var(--lv-sp-2)), 560px);
         box-sizing: border-box;
         padding: calc(var(--lv-space-unit) * 1) calc(var(--lv-space-unit) * 3);
         border: 1px solid var(--lv-border);
@@ -137,6 +151,16 @@
 
         &:hover {
             border-color: var(--lv-primary-border);
+        }
+
+        @media (max-width: 680px) {
+            max-width: min(calc(100% - 8px), 340px);
+            margin-bottom: 6px;
+            padding: 2px 8px;
+            .lv-breadcrumb-node {
+                max-width: 85px;
+                font-size: 11px;
+            }
         }
 
         .lv-breadcrumb-btn {
@@ -189,9 +213,25 @@
             text-overflow: ellipsis;
             white-space: nowrap;
             max-width: 150px;
+            transition: color var(--lv-dur-1) var(--lv-ease);
+
+            &.is-clickable {
+                cursor: pointer;
+                border-radius: 4px;
+                padding: 1px 4px;
+                margin: -1px -4px;
+
+                &:hover {
+                    color: var(--lv-color-brand);
+                    background: color-mix(in srgb, var(--lv-color-brand) 12%, transparent);
+                    text-decoration: underline;
+                    text-underline-offset: 2px;
+                }
+            }
         }
         .lv-breadcrumb-sep {
-            opacity: 0.4;
+            opacity: 0.45;
+            font-size: 10px;
             font-weight: var(--lv-fw-regular, 400);
             padding: 0 var(--lv-space-hairline);
         }
@@ -262,13 +302,13 @@
     }
     @media (max-width: 680px), (pointer: coarse) {
         .lv-card-source-breadcrumb :is(.lv-breadcrumb-btn, .lv-breadcrumb-toggle, .lv-breadcrumb-locate-btn) {
-            min-width: 34px !important;
-            min-height: 34px !important;
+            min-width: 36px !important;
+            min-height: 36px !important;
         }
     }
     :global(.lv-mobile) .lv-card-source-breadcrumb :is(.lv-breadcrumb-toggle, .lv-breadcrumb-locate-btn),
     :global([data-mobile="true"]) .lv-card-source-breadcrumb :is(.lv-breadcrumb-toggle, .lv-breadcrumb-locate-btn) {
-        min-width: 34px !important;
-        min-height: 34px !important;
+        min-width: 36px !important;
+        min-height: 36px !important;
     }
 </style>

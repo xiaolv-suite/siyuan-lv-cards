@@ -8,6 +8,8 @@ import { requestKernelData } from "@/libs/kernel-request";
 import type { KernelRequestOptions } from "@/libs/kernel-request";
 import { withTimeout } from "@/libs/timeout";
 import { mapChunksOrdered } from "@/core/query-chunks";
+import { cleanTitleText } from "@/core/review-breadcrumbs";
+import { parseHeadingLevel, type HeadingNode } from "@/core/heading-hierarchy";
 
 /** 通用内核请求上限：避免文档/DOM/SQL 请求永久挂起。 */
 export const SIYUAN_API_TIMEOUT_MS = 15000;
@@ -352,3 +354,29 @@ export function openMobileFile(app: unknown, id: string): void {
         (fn as (a: unknown, docId: string) => void)(app, id);
     }
 }
+
+/**
+ * 直接调用思源内核原生 /api/block/getBlockBreadcrumb 获取块的大纲面包屑路径（0ms 极速且自带自顶向下树）
+ */
+export async function fetchKernelBlockBreadcrumbs(blockId: string): Promise<HeadingNode[]> {
+    if (!blockId) return [];
+    try {
+        const resp = await kernelRead<Array<{ id: string; name: string; type: string; subType: string }>>(
+            "/api/block/getBlockBreadcrumb",
+            { id: blockId }
+        );
+        if (!Array.isArray(resp)) return [];
+        return resp
+            .filter(node => node && (node.type === "h" || node.type === "d"))
+            .map(node => ({
+                id: node.id,
+                level: parseHeadingLevel(node.subType),
+                title: cleanTitleText(node.name),
+                sort: 0,
+            }));
+    } catch (e) {
+        console.warn("[siyuan-lv-cards] fetchKernelBlockBreadcrumbs 失败，退回兜底", e);
+        return [];
+    }
+}
+

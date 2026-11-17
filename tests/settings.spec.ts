@@ -158,6 +158,21 @@ describe("settings 运行时字段校验（AQ-22）", () => {
         });
     });
 
+    it("blockActionPreferences 偏好归一化与非空清洗", () => {
+        const s = normalizeSettings({
+            blockActionPreferences: {
+                disabledActionIds: ["make-occlusion", 123, null, "to-glean-library"],
+                pinnedActionIds: ["bind-checkin-item", "copy-block-ref"],
+            },
+        });
+        expect(s.blockActionPreferences?.disabledActionIds).toEqual(["make-occlusion", "to-glean-library"]);
+        expect(s.blockActionPreferences?.pinnedActionIds).toEqual(["bind-checkin-item", "copy-block-ref"]);
+
+        // 畸形数据优雅降级
+        const s2 = normalizeSettings({ blockActionPreferences: "corrupt" });
+        expect(s2.blockActionPreferences).toEqual({ disabledActionIds: [], pinnedActionIds: [] });
+    });
+
     it("损坏 JSON 语义（null/数组/字符串）整体落默认", () => {
         for (const raw of [null, [1, 2], "corrupt", 42]) {
             const s = normalizeSettings(raw);

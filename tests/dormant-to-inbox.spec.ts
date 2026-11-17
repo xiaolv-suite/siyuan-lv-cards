@@ -35,4 +35,16 @@ describe("沉睡知识一键批量收纳入箱与流转契约", () => {
         const secondRunCount = await enrollDormantBlocks(candidates.map(c => c.blockID));
         expect(secondRunCount).toBe(0);
     });
+
+    it("正确识别对象 ial 以及已设置属性问答的块，不将其误判为沉睡块", () => {
+        const blocks = [
+            { id: "b1", markdown: "普通高亮 ==知识点==", ial: { "custom-riff-decks": "deck-1" } },
+            { id: "b2", markdown: "带问答属性的高亮 ==知识点==", ial: { "custom-riff-title": "什么是知识点？" } },
+            { id: "b3", markdown: "未制卡高亮 ==知识点==", ial: { "custom-other": "value" } },
+            { id: "b4", markdown: "markdown 带有 custom-riff-title 的块 ==知识点==", ial: null },
+        ];
+
+        const candidates = findDormantKnowledgeBlocks(blocks as any);
+        expect(candidates.map(c => c.blockID)).toEqual(["b3"]);
+    });
 });

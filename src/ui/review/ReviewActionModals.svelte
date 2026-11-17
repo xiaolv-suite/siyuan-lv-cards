@@ -122,7 +122,7 @@
             <div class="lv-help-head">
                 <span style="font-weight: var(--lv-fw-semibold); font-size: var(--lv-type-title-size)">{t.review?.pauseTitle ?? "暂停这场复习"}</span>
                 <div class="fn__flex-1"></div>
-                <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" aria-label={cancelLabel} onclick={onClosePause}><LvIcon name="close" size={13} /></button>
+                <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" aria-label={cancelLabel} onclick={onClosePause}><LvIcon name="close" size={13} /></button>
             </div>
             <div style="padding: var(--lv-sp-3) 0">
                 <p class="ft__smaller ft__on-surface" style="line-height: var(--lv-lh-reading)">{t.review?.pauseDesc ?? "当前范围、进度与本场偏好已安全保留。"}</p>
@@ -131,8 +131,8 @@
                 </div>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: var(--lv-sp-2); margin-top: var(--lv-sp-3)">
-                <button class="b3-button b3-button--text" onclick={onClosePause}>{t.review?.pauseContinue ?? "继续本场"}</button>
-                <button class="b3-button lv-btn-primary" onclick={onConfirmPause}>{t.review?.pauseConfirm ?? "暂停并返回今日"}</button>
+                <button type="button" class="b3-button b3-button--text" onclick={onClosePause}>{t.review?.pauseContinue ?? "继续本场"}</button>
+                <button type="button" class="b3-button lv-btn-primary" onclick={onConfirmPause}>{t.review?.pauseConfirm ?? "暂停并返回今日"}</button>
             </div>
         </div>
     </div>
@@ -146,7 +146,7 @@
             <div class="lv-help-head">
                 <span style="font-weight: var(--lv-fw-semibold); font-size: var(--lv-type-title-size)">{t.review?.sessionOptionsTitle ?? "本场偏好与出题形态"}</span>
                 <div class="fn__flex-1"></div>
-                <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" aria-label={cancelLabel} onclick={onCloseSessionOptions}><LvIcon name="close" size={13} /></button>
+                <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" aria-label={cancelLabel} onclick={onCloseSessionOptions}><LvIcon name="close" size={13} /></button>
             </div>
             <div style="padding: var(--lv-sp-3) 0; display: flex; flex-direction: column; gap: var(--lv-sp-2)">
                 <p class="ft__smaller ft__on-surface">{t.review?.sessionOptionsHint ?? "仅当前复习面板生效，切页后还原全局设置。"}</p>
@@ -160,8 +160,8 @@
                 </label>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: var(--lv-sp-2); margin-top: var(--lv-sp-3)">
-                <button class="b3-button b3-button--text" onclick={onCloseSessionOptions}>取消</button>
-                <button class="b3-button lv-btn-primary" onclick={() => onApplySessionOptions(tempAnswerVariant)}>{t.review?.applySessionOptions ?? "应用到本场"}</button>
+                <button type="button" class="b3-button b3-button--text" onclick={onCloseSessionOptions}>取消</button>
+                <button type="button" class="b3-button lv-btn-primary" onclick={() => onApplySessionOptions(tempAnswerVariant)}>{t.review?.applySessionOptions ?? "应用到本场"}</button>
             </div>
         </div>
     </div>
@@ -175,7 +175,7 @@
             <div class="lv-help-head">
                 <span style="font-weight: var(--lv-fw-semibold); font-size: var(--lv-type-title-size)"><LvIcon name="lightbulb" size={17} /> {t.review?.memoModalTitle ?? "给未来的自己留助记线索"}</span>
                 <div class="fn__flex-1"></div>
-                <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={memoSaving} aria-label={cancelLabel} onclick={onCloseMemoEditor}><LvIcon name="close" size={13} /></button>
+                <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={memoSaving} aria-label={cancelLabel} onclick={onCloseMemoEditor}><LvIcon name="close" size={13} /></button>
             </div>
             <div style="padding: var(--lv-sp-3) 0">
                 <p class="ft__smaller ft__on-surface" style="line-height: var(--lv-lh-reading)">{t.review?.memoModalDesc ?? "写下一句巧记口诀、易错陷阱或关键关联。下次复习此卡时将直接呈现。"}</p>
@@ -190,8 +190,8 @@
                 ></textarea>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: var(--lv-sp-2); margin-top: var(--lv-sp-3)">
-                <button class="b3-button b3-button--text" disabled={memoSaving} onclick={onCloseMemoEditor}>取消</button>
-                <button class="b3-button lv-btn-primary" disabled={memoSaving} onclick={() => onSaveMemo(memoDraft)}>
+                <button type="button" class="b3-button b3-button--text" disabled={memoSaving} onclick={onCloseMemoEditor}>取消</button>
+                <button type="button" class="b3-button lv-btn-primary" disabled={memoSaving} onclick={() => onSaveMemo(memoDraft)}>
                     {memoSaving ? "保存中…" : (t.review?.memoSave ?? "保存便签")}
                 </button>
             </div>
@@ -207,7 +207,7 @@
             <div class="lv-help-head">
                 <span style="font-weight: var(--lv-fw-semibold); font-size: var(--lv-type-title-size)"><LvIcon name="ban" size={17} /> {t.review?.retireCardTitle ?? "将此卡移出复习"}</span>
                 <div class="fn__flex-1"></div>
-                <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={retireBusy || dismissBusy} aria-label={cancelLabel} onclick={onCloseRetireModal}><LvIcon name="close" size={13} /></button>
+                <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={retireBusy || dismissBusy} aria-label={cancelLabel} onclick={onCloseRetireModal}><LvIcon name="close" size={13} /></button>
             </div>
             <div style="padding: var(--lv-sp-3) 0; display: flex; flex-direction: column; gap: var(--lv-sp-2)">
                 {#if onSuspendToday}
@@ -250,7 +250,7 @@
                 </div>
             </div>
             <div style="display: flex; justify-content: flex-end; gap: var(--lv-sp-2); margin-top: var(--lv-sp-1)">
-                <button class="b3-button b3-button--text" disabled={retireBusy || dismissBusy} onclick={onCloseRetireModal}>取消（保留此卡）</button>
+                <button type="button" class="b3-button b3-button--text" disabled={retireBusy || dismissBusy} onclick={onCloseRetireModal}>取消（保留此卡）</button>
             </div>
         </div>
     </div>

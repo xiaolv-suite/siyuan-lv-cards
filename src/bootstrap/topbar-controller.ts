@@ -28,6 +28,7 @@ export interface TopbarHost {
     /** 官方 addTopBar contextMenu 通道：把顶栏右键菜单条目追加进思源原生 subMenu */
     showTopbarMenu: (menu: subMenu) => void;
     showMessage?: (msg: string, timeout?: number, type?: "info" | "error") => void;
+    onDueCountChanged?: (newDue: number) => void;
 }
 
 export class TopbarController {
@@ -88,8 +89,18 @@ export class TopbarController {
         if (!document.getElementById("iconLvCards")) {
             this.host.addIcons(this.iconSvg);
         }
+        // 优先复用当前持有的连通节点
         if (this.topBarElement && this.topBarElement.isConnected && document.contains(this.topBarElement)) {
             return this.topBarElement;
+        }
+        // 优先在 DOM 树中探测思源可能已挂载的既有元素（杜绝重复调用 addTopBar 产生双重节点与顶栏闪烁）
+        if (typeof document !== "undefined") {
+            const existing = document.getElementById("plugin_siyuan-lv-cards:topbar-lv-cards")
+                || document.getElementById("topbar-lv-cards");
+            if (existing && existing.isConnected && document.contains(existing)) {
+                this.topBarElement = existing;
+                return this.topBarElement;
+            }
         }
         try {
             if (this.topBarElement && this.topBarContextMenuHandler) {
@@ -123,11 +134,12 @@ export class TopbarController {
     }
 
     public refreshDueBadge(todayDateStr?: string) {
-        const topBar = this.ensureTopBarElement();
+        const topBar = this.topBarElement ?? this.ensureTopBarElement();
         if (!topBar) return;
         const seq = ++this.badgeSeq;
         cachedDueCount().then(count => {
             if (seq !== this.badgeSeq) return;
+            const prevDue = this.lastDue;
             this.lastDue = count;
             const activePlan = this.host.examPlans.plans.find(p => p.enabled && p.examDate);
             const today = todayDateStr ?? todayKey();
@@ -141,6 +153,9 @@ export class TopbarController {
                 i18n: this.host.i18n,
             });
             this.renderBadge(descriptor, activePlan, topBar);
+            if (count !== prevDue) {
+                this.host.onDueCountChanged?.(count);
+            }
         }).catch((e) => {
             lvLog("warn", "refreshDueBadge failed: " + (e instanceof Error ? e.message : String(e)));
         });
@@ -157,14 +172,16 @@ export class TopbarController {
             badge.remove();
         }
 
-        // 将到期卡数与状态优雅呈现在顶栏图标原生悬浮提示中
+        // 将到期卡数与状态优雅呈现在顶栏图标原生悬浮提示中（带严格属性变更防抖，避免无意义的 DOM mutation）
         const baseTitle = this.host.i18n.topbarTitle || "小驴闪卡";
-        if (desc.visible && desc.title) {
-            bar.setAttribute("title", `${baseTitle} (${desc.title})`);
-            bar.setAttribute("aria-label", `${baseTitle}，${desc.title}`);
-        } else {
-            bar.setAttribute("title", baseTitle);
-            bar.setAttribute("aria-label", baseTitle);
+        const targetTitle = (desc.visible && desc.title) ? `${baseTitle} (${desc.title})` : baseTitle;
+        const targetAria = (desc.visible && desc.title) ? `${baseTitle}，${desc.title}` : baseTitle;
+
+        if (bar.getAttribute("title") !== targetTitle) {
+            bar.setAttribute("title", targetTitle);
+        }
+        if (bar.getAttribute("aria-label") !== targetAria) {
+            bar.setAttribute("aria-label", targetAria);
         }
 
         // 里程碑提醒（30/7/1 天，每天每档一次，内存态）

@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import CardDetail from "../src/ui/card-detail.svelte";
 
-const { getBlockDOM } = vi.hoisted(() => ({ getBlockDOM: vi.fn() }));
-vi.mock("../src/api/siyuan", () => ({ getBlockDOM }));
+const { getBlockDOM, getBlockAttrs } = vi.hoisted(() => ({
+    getBlockDOM: vi.fn(),
+    getBlockAttrs: vi.fn().mockResolvedValue({}),
+}));
+vi.mock("../src/api/siyuan", () => ({ getBlockDOM, getBlockAttrs }));
 
 const deferred = <T,>() => {
     let resolve!: (value: T) => void;

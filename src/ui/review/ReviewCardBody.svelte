@@ -1,9 +1,11 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, renderSuperBlockAnswerFace, scopeCustomCardCss } from "@/core/card-face";
+    import { isSuperBlockHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, isAttrQaCard, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
+    import { isSequenceCard, parseSequenceCard, revealAllSequence, type SequenceCardModel } from "@/core/sequence-card";
     import ReviewInteractiveQuiz from "./ReviewInteractiveQuiz.svelte";
+    import ReviewSequenceCard from "./ReviewSequenceCard.svelte";
 
     interface Props {
         cardHtml?: string;
@@ -18,6 +20,9 @@
         cardFontScale?: number;
         customCardCss?: string;
         customRiffTitle?: string;
+        /** 免侵入问答卡自定义答案（custom-riff-answer）；为空表示回退笔记正文 */
+        customRiffAnswer?: string;
+        cardAttrs?: Record<string, string> | null;
         faceHints?: string[];
         faceHintText?: (key: string) => string;
         t: any;
@@ -29,6 +34,7 @@
         onJudgePick?: (choice: boolean) => void;
         onFillCheck?: () => void;
         onTypingInput?: (val: string) => void;
+        onSequenceFullyRevealed?: () => void;
     }
 
     let {
@@ -44,6 +50,8 @@
         cardFontScale = 1,
         customCardCss = "",
         customRiffTitle = "",
+        customRiffAnswer = "",
+        cardAttrs = null,
         faceHints = [],
         faceHintText = (k: string) => k,
         t,
@@ -55,6 +63,7 @@
         onJudgePick = () => {},
         onFillCheck = () => {},
         onTypingInput = () => {},
+        onSequenceFullyRevealed = () => {},
     }: Props = $props();
 
     /** 自定义卡面 CSS 限定在复习卡面内（docs/53 TODO-09）；在脚本里拼好整段样式标签再交给模板 */
@@ -63,15 +72,57 @@
         return scoped ? `<style>${scoped}</style>` : "";
     });
 
+    /** 判断当前卡片是否为 RemNote 风格列表阶梯展开卡 */
+    const isSeq = $derived(isSequenceCard(cardHtml, cardAttrs));
+    let seqModel = $state<SequenceCardModel | null>(null);
+
+    $effect(() => {
+        if (isSeq && cardHtml) {
+            seqModel = parseSequenceCard(cardHtml, customRiffTitle, currentCardID);
+        } else {
+            seqModel = null;
+        }
+    });
+
+    $effect(() => {
+        if (showAnswer && seqModel && !seqModel.isFullyRevealed) {
+            seqModel = revealAllSequence(seqModel);
+        }
+    });
+
+    /** 判断当前卡片是否为纯属性免侵入问答卡 */
+    const isPureAttrQa = $derived(isAttrQaCard(cardHtml, customRiffTitle));
+
+    /** 属性问答卡答案面：自定义答案（custom-riff-answer）优先作为主答案，笔记正文附后备查 */
+    const attrQaAnswerHtml = $derived.by(() => {
+        const customA = (customRiffAnswer ?? "").trim();
+        if (!customA) return renderAttrQaAnswerFace(cardHtml, customRiffTitle);
+        return renderAttrQaAnswerFace(
+            formatMarkdownToSafeHtml(customA),
+            customRiffTitle,
+            t?.reviewAttrAnswerCustom ?? "参考答案",
+            cardHtml,
+            t?.reviewAttrAnswerNote ?? "笔记原文"
+        );
+    });
+
     let displayHtml = $derived(
         interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2
             ? cleanChoiceHtml(
-                  showAnswer ? (isSuperBlockHtml(cardHtml) ? renderSuperBlockAnswerFace(cardHtml) : cardHtml) : maskedCardHtml,
+                  showAnswer
+                      ? isSuperBlockHtml(cardHtml)
+                          ? renderSuperBlockAnswerFace(cardHtml)
+                          : isPureAttrQa
+                          ? attrQaAnswerHtml
+                          : cardHtml
+                      : maskedCardHtml,
                   interactiveQuiz.options
               )
             : showAnswer
             ? isSuperBlockHtml(cardHtml)
                 ? renderSuperBlockAnswerFace(cardHtml)
+                : isPureAttrQa
+                ? attrQaAnswerHtml
                 : cardHtml
             : maskedCardHtml
     );
@@ -133,49 +184,59 @@
     </div>
 {:else}
     {#key currentCardID}
-        <!-- 闪卡工具箱自定义题面标题（custom-riff-title）兼容展示 -->
-        {#if customRiffTitle}
-            <div class="lv-riff-title-badge" title="闪卡工具箱自定义题面 (custom-riff-title)">
-                <LvIcon name="target" size={12} />
-                <span>{customRiffTitle}</span>
-            </div>
-        {/if}
-
-        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <!-- 灵动感（R53 纪律内）：切卡 140ms 单次淡入，只动 opacity；翻面淡入由 lv-anim-glow 承担 -->
-        <div
-            class="lv-card-content lv-unified-face"
-            bind:this={contentEl}
-            class:has-interactive-choice={interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2}
-            class:lv-masked={!showAnswer}
-            onclick={onCardContentClick}
-            ondblclick={onCardContentDblClick}
-            style={`font-size: ${cardFontScale || 1}em`}
-            data-testid="review-card-content"
-        >
-            {#if cardCssTag}
-                {@html cardCssTag}
+        {#if isSeq && seqModel}
+            <!-- RemNote 风格列表阶梯展开卡视图（Zero CLS + 状态机步进） -->
+            <ReviewSequenceCard
+                bind:model={seqModel}
+                {t}
+                isPeeking={showAnswer}
+                onFullyRevealed={onSequenceFullyRevealed}
+            />
+        {:else}
+            <!-- 闪卡自定义题面标题（custom-riff-title）：若为纯属性问答卡，已在卡面正文内作为主问答渲染；若为带挖空卡，展示顶部情境徽章 -->
+            {#if customRiffTitle && !isPureAttrQa}
+                <div class="lv-riff-title-badge" title="闪卡自定义题面 (custom-riff-title)">
+                    <LvIcon name="target" size={12} />
+                    <span>{customRiffTitle}</span>
+                </div>
             {/if}
-            {@html displayHtml}
-        </div>
 
-        <!-- 交互式题型作答组件（选择题/判断题/填空题） -->
-        <ReviewInteractiveQuiz
-            {interactiveQuiz}
-            {showAnswer}
-            {selectedChoiceKeys}
-            {userJudgeChoice}
-            {typingInput}
-            {onOptionPick}
-            {onSubmitChoice}
-            {onJudgePick}
-            {onFillCheck}
-            {onTypingInput}
-        />
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <!-- 灵动感（R53 纪律内）：切卡 140ms 单次淡入，只动 opacity；翻面淡入由 lv-anim-glow 承担 -->
+            <div
+                class="lv-card-content lv-unified-face"
+                bind:this={contentEl}
+                class:has-interactive-choice={interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2}
+                class:lv-masked={!showAnswer}
+                onclick={onCardContentClick}
+                ondblclick={onCardContentDblClick}
+                style={`font-size: ${cardFontScale || 1}em`}
+                data-testid="review-card-content"
+            >
+                {#if cardCssTag}
+                    {@html cardCssTag}
+                {/if}
+                {@html displayHtml}
+            </div>
+
+            <!-- 交互式题型作答组件（选择题/判断题/填空题） -->
+            <ReviewInteractiveQuiz
+                {interactiveQuiz}
+                {showAnswer}
+                {selectedChoiceKeys}
+                {userJudgeChoice}
+                {typingInput}
+                {onOptionPick}
+                {onSubmitChoice}
+                {onJudgePick}
+                {onFillCheck}
+                {onTypingInput}
+            />
+        {/if}
     {/key}
 {/if}
 
-{#if faceHints.length > 0 && !faceError}
+{#if faceHints.length > 0 && !faceError && !isSeq}
     <!-- AS-3：富内容提示行（特征告知 + 窄屏横滚提示；只读不遮挡） -->
     <div
         class="fn__flex fn__flex-wrap ft__smaller ft__on-surface lv-face-hints"
@@ -307,6 +368,97 @@
             max-width: 100% !important;
             height: auto !important;
             border-radius: var(--lv-r-m);
+        }
+
+        :global(.lv-qa-attr-stage) {
+            display: flex;
+            flex-direction: column;
+            gap: var(--lv-sp-3);
+            width: 100%;
+        }
+
+        :global(.lv-qa-attr-hero) {
+            display: flex;
+            align-items: flex-start;
+            gap: var(--lv-sp-3);
+            margin: var(--lv-sp-2) 0;
+        }
+
+        :global(.lv-qa-attr-badge) {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 26px;
+            height: 26px;
+            padding: 0 6px;
+            border-radius: var(--lv-r-s);
+            background: var(--lv-color-brand);
+            color: var(--lv-color-on-brand);
+            font-size: var(--lv-type-meta-size);
+            font-weight: var(--lv-fw-semibold);
+            flex-shrink: 0;
+            margin-top: 2px;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+        }
+
+        :global(.lv-qa-attr-title) {
+            font-size: var(--lv-type-heading-size);
+            line-height: var(--lv-type-heading-line);
+            font-weight: var(--lv-fw-semibold);
+            color: var(--lv-color-text);
+            flex: 1;
+            text-wrap: pretty;
+        }
+
+        :global(.lv-qa-answer-placeholder) {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: var(--lv-sp-5) var(--lv-sp-4);
+            border-radius: var(--lv-r-m);
+            background: color-mix(in srgb, var(--lv-color-brand) 4%, var(--lv-color-canvas));
+            border: 1px dashed color-mix(in srgb, var(--lv-color-brand) 25%, transparent);
+            color: var(--lv-color-text-muted);
+            font-size: var(--lv-type-body-size);
+            text-align: center;
+            margin: var(--lv-sp-3) 0;
+            cursor: pointer;
+            user-select: none;
+            transition: all var(--lv-dur-1) var(--lv-ease);
+
+            &:hover {
+                border-color: var(--lv-color-brand);
+                background: color-mix(in srgb, var(--lv-color-brand) 8%, var(--lv-color-canvas));
+                color: var(--lv-color-brand);
+            }
+        }
+
+        :global(.lv-qa-keyboard-hint) {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: var(--lv-sp-2);
+            font-size: var(--lv-type-meta-size);
+            color: var(--lv-color-text-muted);
+            margin-top: calc(var(--lv-space-unit) * 1);
+            user-select: none;
+            opacity: 0.85;
+
+            @media (max-width: 640px) {
+                display: none;
+            }
+        }
+
+        :global(.lv-qa-kbd) {
+            display: inline-block;
+            padding: 1px 5px;
+            font-size: 11px;
+            font-family: var(--lv-font-mono, monospace);
+            color: var(--lv-color-text);
+            background: color-mix(in srgb, var(--lv-color-text) 8%, var(--lv-color-surface));
+            border: 1px solid var(--lv-border);
+            border-radius: var(--lv-r-xs);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.1);
         }
     }
 

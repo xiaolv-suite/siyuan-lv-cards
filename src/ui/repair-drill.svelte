@@ -133,7 +133,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <div class="lv-aiwiz lv-drill b3-typography" role="region" aria-label={t.drillBadge ?? "修卡演练"}>
     <div class="lv-drill-head">

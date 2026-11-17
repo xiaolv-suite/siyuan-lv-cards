@@ -66,7 +66,7 @@
     let passWidth = $derived(`${(Math.max(0, reviewedCount - sessionForget) / Math.max(1, totalCount)) * 100}%`);
 </script>
 
-<div class="lv-head-row" data-testid="review-head-row">
+<div class="lv-head-row" data-testid="review-head-row" data-prevent-swipe="true">
     <div class="fn__flex" style="align-items: center; gap: var(--lv-sp-2)">
         <span class="lv-eyebrow">REVIEW / {headScopeLabel}</span>
         <button
@@ -295,15 +295,17 @@
             color: var(--lv-color-warning);
         }
     }
-    @media (max-width: 560px) {
+    @media (max-width: 680px) {
         .lv-head-row {
-            min-height: 30px;
+            min-height: 28px;
             gap: var(--lv-sp-1);
+            overflow-x: auto;
+            scrollbar-width: none;
+            &::-webkit-scrollbar { display: none; }
         }
         .lv-progress {
             flex-shrink: 0;
-            position: sticky;
-            right: 0;
+            position: static !important;
             padding: calc(var(--lv-space-unit) * 1) var(--lv-sp-2);
             font-size: var(--lv-type-meta-size);
         }
@@ -318,15 +320,17 @@
             margin: var(--lv-sp-1) 0 var(--lv-sp-2);
         }
     }
-    @container (max-width: 560px) {
+    @container (max-width: 680px) {
         .lv-head-row {
-            min-height: 30px;
+            min-height: 28px;
             gap: var(--lv-sp-1);
+            overflow-x: auto;
+            scrollbar-width: none;
+            &::-webkit-scrollbar { display: none; }
         }
         .lv-progress {
             flex-shrink: 0;
-            position: sticky;
-            right: 0;
+            position: static !important;
             padding: calc(var(--lv-space-unit) * 1) var(--lv-sp-2);
             font-size: var(--lv-type-meta-size);
         }

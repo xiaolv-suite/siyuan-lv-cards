@@ -92,7 +92,7 @@ export async function aiChat(cfg: AIConfig, system: string, user: string, opts: 
     if (opts.signal?.aborted) {
         throw new AICanceledError();
     }
-    const timeoutMs = Math.max(opts.timeoutMs ?? 0, 90000);
+    const timeoutMs = opts.timeoutMs !== undefined ? opts.timeoutMs : 90000;
     interface SiyuanAiResp {
         code?: number;
         msg?: string;
@@ -152,7 +152,7 @@ async function chatCompletions(cfg: AIConfig, system: string, user: string, opts
     if (opts.signal?.aborted) {
         throw new AICanceledError();
     }
-    const timeoutMs = Math.max(opts.timeoutMs ?? 0, 90000);
+    const timeoutMs = opts.timeoutMs !== undefined ? opts.timeoutMs : 90000;
     opts.onProvider?.("primary");
     try {
         // 全面接入统一 AI 网关 lvAi.chat（自动享受并发限流与 429 指数退避）

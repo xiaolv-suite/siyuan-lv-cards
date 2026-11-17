@@ -29,13 +29,22 @@ function cleanExcerpt(md: string): string {
 /**
  * 判定块是否已加入闪卡系统（已有任何 riff 或自定义闪卡属性）
  */
-export function isBlockEnrolledAsCard(ial?: string, markdown?: string): boolean {
-    const ialStr = String(ial ?? "");
+export function isBlockEnrolledAsCard(ial?: any, markdown?: string): boolean {
+    const ialStr = typeof ial === "string" ? ial : (ial ? JSON.stringify(ial) : "");
     const mdStr = String(markdown ?? "");
-    if (ialStr.includes("custom-riff-decks") || ialStr.includes("custom-flashcard")) {
+    if (
+        ialStr.includes("custom-riff-decks") ||
+        ialStr.includes("custom-flashcard") ||
+        ialStr.includes("custom-riff-title") ||
+        ialStr.includes("custom-lv-question")
+    ) {
         return true;
     }
-    if (mdStr.includes("custom-riff-decks")) {
+    if (
+        mdStr.includes("custom-riff-decks") ||
+        mdStr.includes("custom-riff-title") ||
+        mdStr.includes("custom-lv-question")
+    ) {
         return true;
     }
     return false;

@@ -92,9 +92,27 @@ describe("block-menu 块图标与选区制卡菜单", () => {
 
             const makeItem = items.find(i => i.id === "make-from-selection");
             expect(makeItem).toBeDefined();
-            expect(makeItem?.label).toBe("用选中文本制卡");
+            expect(makeItem?.label).toBe("小驴闪卡：用选中文本制卡");
             makeItem?.click();
             expect(makeFromSelection).toHaveBeenCalledWith("b-1", "这是选中的重要概念");
+        });
+
+        it("单块且提供 setCardQuestion 回调时：显示「设置闪卡问答 (问题·答案)」项", () => {
+            const setCardQuestion = vi.fn();
+            const config: BlockMenuConfig = {
+                ...createConfig(["b-1"]),
+                actions: {
+                    ...createConfig(["b-1"]).actions,
+                    setCardQuestion,
+                },
+            };
+            const items = computeBlockMenuItems(config);
+            const qItem = items.find(i => i.id === "set-card-question");
+            expect(qItem).toBeDefined();
+            expect(qItem?.label).toBe("小驴闪卡：设置闪卡问答 (问题·答案)");
+            expect(qItem?.icon).toBe("iconEdit");
+            qItem?.click();
+            expect(setCardQuestion).toHaveBeenCalledWith("b-1");
         });
 
         it("多块选中时（如 3 块）：显示数量后缀，并隐藏单块专用的挖空与图片遮挡", () => {

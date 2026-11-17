@@ -94,7 +94,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <LvPage eyebrow="WORKSPACE / RECOVERY" title={t.title} subtitle={t.subtitle}>
     {#snippet actions()}

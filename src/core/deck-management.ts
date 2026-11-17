@@ -143,11 +143,12 @@ export function discoverLegacyDecks(
                 if (isAlreadyActive(trimmedRef) || isAlreadyActive(deckName)) {
                     continue;
                 }
+                const ialStr = typeof b.ial === "string" ? b.ial : (b.ial ? JSON.stringify(b.ial) : "");
                 const source = isBuiltin
                     ? "思源默认内置卡包"
-                    : b.ial.includes("custom-flashcard-deck")
+                    : ialStr.includes("custom-flashcard-deck")
                     ? "SiYuanMemo / 第三方闪卡插件"
-                    : b.ial.includes("custom-riff-decks")
+                    : ialStr.includes("custom-riff-decks")
                     ? "思源原生历史卡包"
                     : "第三方插件卡包";
 
@@ -184,7 +185,7 @@ export function discoverLegacyDecks(
                     source: "标签卡包 (#deck/...)",
                 });
             }
-        } else if (b.markdown.includes("==") && !b.ial.includes("custom-riff-decks")) {
+        } else if (b.markdown.includes("==") && !(typeof b.ial === "string" ? b.ial : (b.ial ? JSON.stringify(b.ial) : "")).includes("custom-riff-decks")) {
             // 未归组的孤儿闪卡（正文带挖空但无任何卡包关联）
             orphanBlockIDs.push(b.id);
         }

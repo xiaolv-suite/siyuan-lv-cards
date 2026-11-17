@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v0.233.4** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v0.233.5** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v0.233.4-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v0.233.5-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -25,12 +25,13 @@
 
 ---
 
-## 🚀 本次更新要点（v0.233.4）
+## 🚀 本次更新要点（v0.233.5）
 
-- **文档内闪卡序号流排版美化**：优化块级闪卡在笔记中的序号徽标设计，层次结构清晰，与思源排版自然融为一体；
-- **移动端全场景稳定性提升**：排查并加固同步与内存生命周期，消除移动端闪退隐患，长列表流畅滑动；
-- **全生态罗盘顶栏常驻与防抖**：消除思源 3.8.x 内置重排对罗盘中枢的拉锯推挤，单插件亦可一键直达罗盘全功能；
-- **复习提醒长效免打扰与通知折叠**：每日复习提醒全面接入统一交互卡片，「未来3天/未来一周不提醒」跨重启严格固化，高频操作提示原位计数折叠（×N）。
+- **设置页官方入口修复**：显式实现 `openSetting()` 契约，支持在思源官方插件列表点击齿轮图标 100% 顺畅弹出小驴闪卡设置窗口；
+- **零正文污染属性问答增强**：强化块属性（`custom-riff-title`）问答模式在编辑器、悬浮胶囊与复习工作台的端到端联动，彻底杜绝篡改正文；
+- **文档温故与大纲语境穿透**：Obsidian SR 风格文档渐进温故支持层级面包屑溯源与大纲快速跳转；
+- **日记防冲突多级探测接入**：复习战报落盘无缝复用思源原生默认日记正身，严格排除 `hpath` 冲突副本；
+- **设置中心设计规范化升级**：对齐 `$ui-checker` 47 项规范，设置导航栏支持触控热区扩展与移动端软键盘避让守卫。
 
 <details>
 <summary>展开查看历史版本更新记录（v0.233.3 及更早版本 · 完整记录见 CHANGELOG.md）</summary>

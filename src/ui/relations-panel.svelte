@@ -143,7 +143,7 @@
                     <option value={type}>{typeName(type)}</option>
                 {/each}
             </select>
-            <button class="b3-button lv-btn-primary lv-btn-tool" disabled={busy} aria-busy={busy} onclick={submit}>
+            <button type="button" class="b3-button lv-btn-primary lv-btn-tool" disabled={busy} aria-busy={busy} onclick={submit}>
                 <LvIcon name="plus" size={12} />
                 <span>{busy ? (t.relations.saving ?? "保存中…") : t.relations.add}</span>
             </button>
@@ -236,4 +236,15 @@
         &:hover { opacity: 1; }
     }
     .lv-relations-add { margin-top: var(--lv-sp-3); }
+    @media (max-width: 540px) {
+        .lv-relations-add .fn__flex {
+            flex-direction: column;
+            gap: var(--lv-sp-2);
+        }
+        .lv-relations-add select,
+        .lv-relations-add button {
+            min-height: 44px;
+            width: 100%;
+        }
+    }
 </style>

@@ -17,8 +17,8 @@
 
 {#if open}
     <!-- BJ-4：遗忘卡错误原因标注（旁路增强；点选后自动隐藏） -->
-    <div class="lv-err-tags" role="region" aria-label={t.review?.errTagPrompt ?? "遗忘原因标注"}>
-        <span class="ft__smaller ft__on-surface">{t.review?.errTagPrompt ?? "标记遗忘原因（可选）："}</span>
+    <div class="lv-err-tags" role="region" aria-label={t.review?.errTagPrompt ?? "遗忘原因标注"} data-prevent-swipe="true">
+        <span class="ft__smaller ft__on-surface lv-err-prompt">{t.review?.errTagPrompt ?? "标记遗忘原因（可选）："}</span>
         {#each ERROR_REASON_IDS as rid (rid)}
             <button
                 type="button"
@@ -56,6 +56,35 @@
         border: 1px solid var(--lv-border);
         margin-bottom: var(--lv-sp-2);
         box-sizing: border-box;
+
+        @media (max-width: 680px) {
+            flex-wrap: nowrap !important;
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+            scrollbar-width: none !important;
+            padding: 4px 8px !important;
+            margin-bottom: 6px !important;
+            gap: 6px !important;
+
+            &::-webkit-scrollbar {
+                display: none !important;
+            }
+
+            .lv-err-prompt {
+                flex-shrink: 0;
+                font-size: 11px;
+                white-space: nowrap;
+            }
+
+            .lv-err-tag {
+                flex-shrink: 0;
+                min-height: 32px !important;
+                height: 32px !important;
+                padding: 0 8px !important;
+                font-size: 11.5px !important;
+                white-space: nowrap;
+            }
+        }
 
         .b3-button {
             touch-action: manipulation;

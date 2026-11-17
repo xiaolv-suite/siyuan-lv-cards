@@ -11,7 +11,7 @@ describe("闪卡管理器行语义", () => {
         expect(manager).toContain('type="button"');
         expect(manager).toContain('class="lv-row-main"');
         expect(manager).toContain('onclick={() => openDetail(b)}');
-        expect(manager).toContain('<button class="b3-button b3-button--small" onclick={(e: Event) => { e.stopPropagation(); openDoc(b); }}>');
+        expect(manager).toMatch(/<button class="b3-button b3-button--small[^"]*"\s+onclick=\{\(e: Event\) => \{ e\.stopPropagation\(\); openDoc\(b\); \}\}/);
     });
 
     it("每张卡的选择框有本地化的可访问名称", () => {

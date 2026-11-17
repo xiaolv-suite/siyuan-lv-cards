@@ -8,6 +8,8 @@
  * 4. 纯函数设计，格式化清理 Markdown/HTML 标记，数据不可变隔离。
  */
 
+import type { HeadingNode } from "./heading-hierarchy";
+
 export type BreadcrumbNodeType = "notebook" | "doc" | "heading" | "block";
 
 export interface BreadcrumbNode {
@@ -330,6 +332,43 @@ export function resolveCardBreadcrumbsFromRows(
     return {
         currentHPath: formatHPathDisplay(hpathStr),
         currentBreadcrumbs: parseHPathToBreadcrumbs(cardID, hpathStr, options),
+    };
+}
+
+/**
+ * 从内核原生大纲节点数组组装复习卡面的层级面包屑链条（纯函数，通道1）
+ */
+export function resolveBreadcrumbsFromHeadingNodes(
+    cardID: string,
+    nodes: readonly HeadingNode[],
+    options: { maxDisplayChars?: number; maxDepth?: number } = {}
+): CardPathResolution {
+    if (!Array.isArray(nodes) || nodes.length === 0) {
+        return { currentHPath: "", currentBreadcrumbs: null };
+    }
+    const docNode = nodes[0];
+    const docTitle = cleanTitleText(docNode.title);
+    const docId = docNode.id;
+    const ancestorHeadings = nodes.slice(1).map(n => ({
+        id: n.id,
+        title: cleanTitleText(n.title),
+    })).filter(n => Boolean(n.title));
+
+    const chain = resolveReviewBreadcrumbs({
+        cardId: cardID,
+        docTitle: docTitle || undefined,
+        docId: docId || undefined,
+        ancestorHeadings,
+        maxDisplayChars: options.maxDisplayChars ?? 14,
+        maxDepth: options.maxDepth ?? 3,
+    });
+
+    const pathSegments = [docTitle, ...ancestorHeadings.map(h => h.title)].filter(Boolean);
+    const currentHPath = pathSegments.join(" › ");
+
+    return {
+        currentHPath,
+        currentBreadcrumbs: chain,
     };
 }
 

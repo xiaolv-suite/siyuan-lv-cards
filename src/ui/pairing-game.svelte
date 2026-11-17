@@ -213,7 +213,7 @@
     }
 </script>
 
-<svelte:window on:keydown={(e) => { if (e.key === "Escape") { e.preventDefault(); exit(); } }} />
+<svelte:window onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); exit(); } }} />
 
 <div class="lv-pair b3-typography">
     {#if phase === "loading"}

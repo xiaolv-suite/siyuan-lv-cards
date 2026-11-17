@@ -16,6 +16,59 @@ export const ATTR_LV_SOURCE_DOC = "custom-lv-source-doc";
 export const ATTR_LV_SOURCE_BLOCK = "custom-lv-source-block";
 export const ATTR_LV_CARD_TYPE = "custom-lv-card-type";
 export const ATTR_LV_DISMISSED = "custom-lv-dismissed";
+export const ATTR_RIFF_TITLE = "custom-riff-title";
+export const ATTR_LV_QUESTION = "custom-lv-question";
+export const ATTR_CARD_TITLE = "custom-card-title";
+export const ATTR_RIFF_ANSWER = "custom-riff-answer";
+export const ATTR_LV_ANSWER = "custom-lv-answer";
+
+/**
+ * 从块属性集合中提取闪卡自定义问题/标题
+ * （优先 custom-riff-title 与闪卡工具箱 100% 互通，兼容 custom-lv-question 与 custom-card-title）
+ */
+export function extractCardQuestionAttr(attrs?: Record<string, string> | null): string {
+    if (!attrs) return "";
+    return String(attrs[ATTR_RIFF_TITLE] || attrs[ATTR_LV_QUESTION] || attrs[ATTR_CARD_TITLE] || "").trim();
+}
+
+/**
+ * 从块属性集合中提取闪卡自定义答案
+ * （custom-riff-answer 为空时，复习背面自动回退使用笔记正文作为答案）
+ */
+export function extractCardAnswerAttr(attrs?: Record<string, string> | null): string {
+    if (!attrs) return "";
+    return String(attrs[ATTR_RIFF_ANSWER] || attrs[ATTR_LV_ANSWER] || "").trim();
+}
+
+/**
+ * 构建免侵入问答闪卡的问题属性补丁（保存至 custom-riff-title，清空时设为空字符串）
+ */
+export function buildCardQuestionAttrs(question: string): Record<string, string> {
+    const q = (question ?? "").trim();
+    return {
+        [ATTR_RIFF_TITLE]: q,
+    };
+}
+
+/**
+ * 构建免侵入问答闪卡的自定义答案属性补丁（保存至 custom-riff-answer，空串表示回退正文）
+ */
+export function buildCardAnswerAttrs(answer: string): Record<string, string> {
+    const a = (answer ?? "").trim();
+    return {
+        [ATTR_RIFF_ANSWER]: a,
+    };
+}
+
+/**
+ * 一次性构建免侵入问答卡的「问题 + 答案」双属性补丁（单次 setBlockAttrs 原子写入）
+ */
+export function buildAttrQaAttrs(question: string, answer?: string): Record<string, string> {
+    return {
+        ...buildCardQuestionAttrs(question),
+        ...buildCardAnswerAttrs(answer ?? ""),
+    };
+}
 
 /**
  * 构建星标卡块属性补丁

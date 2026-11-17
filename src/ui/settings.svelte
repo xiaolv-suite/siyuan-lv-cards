@@ -2,6 +2,7 @@
     import { onDestroy, onMount } from "svelte";
     import { showMessage, lvEcosystem } from "@/libs/notice";
     import { MODULE_DEFS } from "@/core/modules";
+    import { BLOCK_ACTIONS, BLOCK_ACTION_GROUP_ORDER, BLOCK_ACTION_GROUP_LABELS, resetActionUsage } from "@/core/block-actions";
     import { scopeCustomCardCss } from "@/core/card-face";
     import { PERSONA_PRESETS, type PersonaPreset } from "@/core/personas";
     import { confirmDialog, confirmDialogBool } from "@/libs/dialog";
@@ -759,6 +760,64 @@
         draft.persona = "custom";
     }
 
+    function isActionDisabled(id: string): boolean {
+        return Boolean(draft.blockActionPreferences?.disabledActionIds?.includes(id));
+    }
+    function toggleActionDisabled(id: string, disabled: boolean): void {
+        const prefs = draft.blockActionPreferences || { disabledActionIds: [], pinnedActionIds: [] };
+        const current = new Set(prefs.disabledActionIds || []);
+        if (disabled) current.add(id);
+        else current.delete(id);
+        draft.blockActionPreferences = {
+            ...prefs,
+            disabledActionIds: Array.from(current),
+        };
+    }
+    function isActionPinned(id: string): boolean {
+        return Boolean(draft.blockActionPreferences?.pinnedActionIds?.includes(id));
+    }
+    function toggleActionPinned(id: string): void {
+        const prefs = draft.blockActionPreferences || { disabledActionIds: [], pinnedActionIds: [] };
+        const current = new Set(prefs.pinnedActionIds || []);
+        if (current.has(id)) current.delete(id);
+        else current.add(id);
+        draft.blockActionPreferences = {
+            ...prefs,
+            pinnedActionIds: Array.from(current),
+        };
+    }
+    function applyActionPreset(mode: "all" | "exam" | "writing" | "minimal"): void {
+        const allIds = BLOCK_ACTIONS.map(a => a.id);
+        let disabled: string[] = [];
+        let pinned: string[] = [];
+
+        if (mode === "exam") {
+            const keep = new Set(["edit-card-qa", "make-cloze", "make-occlusion", "add-to-deck", "remove-from-deck", "to-exam-question", "exam-ai-generate", "bind-checkin-item", "copy-block-ref"]);
+            disabled = allIds.filter(id => !keep.has(id));
+            pinned = ["edit-card-qa", "to-exam-question", "bind-checkin-item"];
+            showMessage("已应用「🎓 备考复习」块动作预设", 2000, "info");
+        } else if (mode === "writing") {
+            const keep = new Set(["focus-block", "copy-embed-ref", "toggle-fold-block", "morph-block-type", "copy-block-ref", "copy-plain-text", "capture-quote-common", "to-glean-library"]);
+            disabled = allIds.filter(id => !keep.has(id));
+            pinned = ["focus-block", "copy-embed-ref"];
+            showMessage("已应用「✍️ 写作专注」块动作预设", 2000, "info");
+        } else if (mode === "minimal") {
+            const keep = new Set(["edit-card-qa", "focus-block", "copy-block-ref", "copy-embed-ref"]);
+            disabled = allIds.filter(id => !keep.has(id));
+            pinned = ["edit-card-qa"];
+            showMessage("已应用「🎯 极简模式」块动作预设", 2000, "info");
+        } else {
+            disabled = [];
+            pinned = ["edit-card-qa"];
+            showMessage("已恢复「全部启用」块动作预设", 2000, "info");
+        }
+
+        draft.blockActionPreferences = {
+            disabledActionIds: disabled,
+            pinnedActionIds: pinned,
+        };
+    }
+
     /** 画像应用 diff 预览（61·P0）：确认框逐项列出将改动的模块开关与参数 */
     const PERSONA_PARAM_LABELS: Record<string, string> = {
         ratingStyle: "ratingStyle",
@@ -1016,7 +1075,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onWindowKeydown} />
+<svelte:window onkeydown={onWindowKeydown} />
 
 <div class="lv-settings b3-typography" use:trapFocus={{ onEscape: requestClose }}>
 
@@ -1117,7 +1176,7 @@
                 <LvIcon name="inbox" size={12} />
                 <span>{t.settings.personaImport}</span>
             </button>
-            <input bind:this={personaFile} type="file" accept="application/json,.json" hidden onchange={importPersona} />
+            <input bind:this={personaFile} type="file" accept="application/json,.json" aria-label={t.settings.personaImport} hidden onchange={importPersona} />
         </div>
     </LvSection>
     {/if}
@@ -1167,19 +1226,16 @@
             </button>
         {/snippet}
         <LvRow label={t.settings.dailyNewTarget} hint="推荐默认 10 张，设为 0 则不设每日目标">
-            <input class="b3-text-field fn__size-60" type="number" inputMode="numeric" min="0" bind:value={draft.dailyNewTarget} />
-            inputMode="numeric"
+            <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="0" aria-label={t.settings.dailyNewTarget} bind:value={draft.dailyNewTarget} />
         </LvRow>
         <LvRow label={t.settings.dailyReviewTarget} hint="推荐默认 20 张，设为 0 则不设每日目标">
-            <input class="b3-text-field fn__size-60" type="number" inputMode="numeric" min="0" bind:value={draft.dailyReviewTarget} />
-            inputMode="numeric"
+            <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="0" aria-label={t.settings.dailyReviewTarget} bind:value={draft.dailyReviewTarget} />
         </LvRow>
         <LvRow label={t.settings.topbarDirectReview}>
             <LvSwitch bind:checked={draft.topbarDirectReview} />
         </LvRow>
         <LvRow label={t.settings.batchLimit} hint={t.settings.batchLimitHint}>
-            <input class="b3-text-field fn__size-60" type="number" inputMode="numeric" min="0" bind:value={draft.batchLimit} />
-            inputMode="numeric"
+            <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="0" aria-label={t.settings.batchLimit} bind:value={draft.batchLimit} />
         </LvRow>
         <LvRow label={t.settings.randomOrder}>
             <LvSwitch bind:checked={draft.randomOrder} />
@@ -1216,8 +1272,7 @@
             <LvSwitch bind:checked={draft.dailyTipEnabled} />
         </LvRow>
         <LvRow label={t.settings.leechThreshold} hint="默认 8 次，达到该遗忘次数时标记为易混淆卡">
-            <input class="b3-text-field fn__size-60" type="number" inputMode="numeric" min="1" bind:value={draft.leechThreshold} />
-            inputMode="numeric"
+            <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="1" aria-label={t.settings.leechThreshold} bind:value={draft.leechThreshold} />
         </LvRow>
     </LvSection>
     {/if}
@@ -1320,8 +1375,7 @@
         </LvRow>
         {#if draft.ttsEnabled}
             <LvRow label={t.settings.ttsRate}>
-                <input class="b3-text-field fn__size-60" type="number" inputMode="numeric" min="0.5" max="2" step="0.1" bind:value={draft.ttsRate} />
-                inputMode="numeric"
+                <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="0.5" max="2" step="0.1" aria-label={t.settings.ttsRate} bind:value={draft.ttsRate} />
             </LvRow>
             <LvRow label={t.settings.ttsVoice} hint={t.settings.ttsVoiceHint}>
                 {#snippet children()}
@@ -1384,8 +1438,7 @@
                 <input class="b3-text-field fn__size-60" type="time" bind:value={draft.reminderTime} />
             </LvRow>
             <LvRow label={t.settings.backlogDays}>
-                <input class="b3-text-field fn__size-60" type="number" inputMode="numeric" min="1" bind:value={draft.backlogDays} />
-                inputMode="numeric"
+                <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="1" aria-label={t.settings.backlogDays} bind:value={draft.backlogDays} />
             </LvRow>
         {/if}
     </LvSection>
@@ -1581,8 +1634,7 @@
                         <div class="fn__flex" style="gap: calc(var(--lv-space-unit) * 4); align-items: center; flex-wrap: wrap">
                             <LvSwitch bind:checked={draft.aiCostBudgetEnabled} />
                             <span class="ft__smaller ft__on-surface">{t.settings.aiCostMonthlyCap}</span>
-                            <input class="b3-text-field fn__size-60" type="number" inputMode="numeric" min="0" bind:value={draft.aiCostMonthlyCap} />
-                            inputMode="numeric"
+                            <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="0" aria-label={t.settings.aiCostMonthlyCap} bind:value={draft.aiCostMonthlyCap} />
                             <span class="ft__smaller ft__on-surface">{t.settings.aiCostUsed.replace("${n}", String(ctx.costLedger.monthUsed()))}</span>
                         </div>
                     {/snippet}
@@ -1617,7 +1669,7 @@
                         <LvIcon name="book" size={13} />
                         <span>{t.settings.ankiImportPick}</span>
                     </button>
-                    <input bind:this={ankiFile} type="file" accept=".apkg,.colpkg" hidden disabled={ankiBusy} onchange={importAnki} />
+                    <input bind:this={ankiFile} type="file" accept=".apkg,.colpkg" aria-label={t.settings.ankiImportPick} hidden disabled={ankiBusy} onchange={importAnki} />
                 {:else}
                     <span class="lv-notice lv-notice--warn" role="status">
                         {(t.settings.ankiImportNoSqlite ?? "当前宿主不支持本地解析：${r}").replace("${r}", ankiHost.reason ?? "")}
@@ -1655,7 +1707,7 @@
                     <LvIcon name="cards" size={13} />
                     <span>{t.settings.lvcardsImportPick ?? "选择 .lvcards 文件"}</span>
                 </button>
-                <input bind:this={lvcardsFile} type="file" accept=".lvcards,.json,application/json" hidden disabled={lvcardsBusy} onchange={importLvCards} />
+                <input bind:this={lvcardsFile} type="file" accept=".lvcards,.json,application/json" aria-label={t.settings.lvcardsImportPick ?? "选择 .lvcards 文件"} hidden disabled={lvcardsBusy} onchange={importLvCards} />
             {/snippet}
         </LvRow>
         {#if lvcardsStatus}
@@ -1671,7 +1723,7 @@
                     <LvIcon name="edit" size={13} />
                     <span>{t.settings.obImportPick}</span>
                 </button>
-                <input bind:this={obFile} type="file" accept=".md,.markdown,text/markdown" hidden disabled={obBusy} onchange={importObsidian} />
+                <input bind:this={obFile} type="file" accept=".md,.markdown,text/markdown" aria-label={t.settings.obImportPick} hidden disabled={obBusy} onchange={importObsidian} />
             {/snippet}
         </LvRow>
         {#if obStatus}
@@ -1761,6 +1813,78 @@
         </LvRow>
         <LvRow label="文档闪卡序号角标" hint="在思源文档内的闪卡块左上角显示文档级连续序号（#1, #2...），轻量自愈不写脏数据">
             <LvSwitch bind:checked={draft.docCardBadgeEnabled} />
+        </LvRow>
+        <LvRow label="块操作中心动作管理" hint="自定义编辑器块胶囊展开菜单中显示的动作，支持场景预设、单项开关与星标置顶">
+            {#snippet children()}
+                <div class="lv-settings-action-panel" style="width: 100%; margin-top: 6px;">
+                    <!-- 场景预设一键切换栏 -->
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
+                        <span style="font-size: 11.5px; opacity: 0.75;">场景预设：</span>
+                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("all")}>
+                            全部启用
+                        </button>
+                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("exam")}>
+                            🎓 备考复习
+                        </button>
+                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("writing")}>
+                            ✍️ 写作专注
+                        </button>
+                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("minimal")}>
+                            🎯 极简模式
+                        </button>
+                        <span style="flex: 1 1 auto;"></span>
+                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px; opacity: 0.72;" title="清空本地使用频次学习，菜单排序恢复默认（高频动作不再前浮）" onclick={() => { resetActionUsage(); showMessage("已重置块助手使用频次学习，排序恢复默认", 2200, "info"); }}>
+                            ♻️ 重置频次学习
+                        </button>
+                    </div>
+
+                    <details class="lv-settings-action-details" style="width: 100%;">
+                        <summary style="cursor: pointer; font-size: 12.5px; opacity: 0.88; user-select: none; font-weight: 600;">
+                            <span>⚙️ 动作精细配置清单 (已启用 {BLOCK_ACTIONS.length - (draft.blockActionPreferences?.disabledActionIds?.length || 0)}/{BLOCK_ACTIONS.length}，⭐ 置顶 {draft.blockActionPreferences?.pinnedActionIds?.length || 0} 项)</span>
+                        </summary>
+
+                        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px;">
+                            {#each BLOCK_ACTION_GROUP_ORDER as group}
+                                {@const groupMeta = BLOCK_ACTION_GROUP_LABELS[group]}
+                                {@const groupActions = BLOCK_ACTIONS.filter(a => a.group === group)}
+                                {#if groupActions.length > 0}
+                                    <div style="padding: 8px 10px; background: var(--b3-theme-background); border-radius: 8px; border: 1px solid var(--b3-border-color);">
+                                        <div style="font-size: 11.5px; font-weight: 600; margin-bottom: 6px; opacity: 0.75; display: flex; align-items: center; gap: 4px;">
+                                            <span>{groupMeta?.glyph}</span>
+                                            <span>{groupMeta?.fallbackLabel}</span>
+                                        </div>
+                                        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px;">
+                                            {#each groupActions as action}
+                                                {@const disabled = isActionDisabled(action.id)}
+                                                {@const pinned = isActionPinned(action.id)}
+                                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; border-radius: 6px; background: color-mix(in srgb, var(--b3-theme-surface) 60%, transparent); font-size: 12px;">
+                                                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1; min-width: 0;">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={!disabled}
+                                                            onchange={(e) => toggleActionDisabled(action.id, !e.currentTarget.checked)}
+                                                        />
+                                                        <span>{action.glyph}</span>
+                                                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{t[action.labelKey] || action.fallbackLabel}</span>
+                                                    </label>
+                                                    <button
+                                                        type="button"
+                                                        style="border: none; background: transparent; cursor: pointer; font-size: 12px; opacity: {pinned ? '1' : '0.35'}; padding: 2px;"
+                                                        title={pinned ? "取消置顶" : "置顶到菜单最前端"}
+                                                        onclick={() => toggleActionPinned(action.id)}
+                                                    >
+                                                        {pinned ? "⭐" : "☆"}
+                                                    </button>
+                                                </div>
+                                            {/each}
+                                        </div>
+                                    </div>
+                                {/if}
+                            {/each}
+                        </div>
+                    </details>
+                </div>
+            {/snippet}
         </LvRow>
     </LvSection>
     {/if}
@@ -1917,18 +2041,18 @@
         <button
             class="b3-button b3-button--cancel"
             disabled={saveBusy}
-            title={`${window.siyuan.languages.cancel} (Esc)`}
+            title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
             aria-keyshortcuts="Escape"
             onclick={requestClose}
-        >{window.siyuan.languages.cancel}</button>
+        >{window.siyuan?.languages?.cancel ?? "取消"}</button>
         <div class="fn__space"></div>
         <button
             class="b3-button lv-btn-primary"
             disabled={saveBusy}
-            title={`${window.siyuan.languages.confirm} (Ctrl+Enter)`}
+            title={`${window.siyuan?.languages?.confirm ?? "确认"} (Ctrl+Enter)`}
             aria-keyshortcuts="Control+Enter Meta+Enter"
             onclick={save}
-        >{saveBusy ? "…" : window.siyuan.languages.confirm}</button>
+        >{saveBusy ? "…" : window.siyuan?.languages?.confirm ?? "确认"}</button>
     </div>
 </div>
 
@@ -1992,10 +2116,17 @@
             background: var(--lv-color-surface);
             display: flex;
             gap: var(--lv-sp-2);
-            flex-wrap: wrap;
+            /* 单行横向滚动：wrap 换行的 chips 会溢出 33px 高的 sticky 条、裸压在下方表格上（2026-11-17 走查） */
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: none;
             margin: calc(var(--lv-sp-4) * -1) calc(var(--lv-sp-4) * -1) var(--lv-sp-3);
             padding: var(--lv-sp-2) var(--lv-sp-4);
             border-bottom: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
+            &::-webkit-scrollbar {
+                display: none;
+            }
 
             @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
                 background: color-mix(in srgb, var(--lv-color-surface) 95%, transparent);
@@ -2008,6 +2139,8 @@
             align-items: center;
             gap: calc(var(--lv-space-unit) * 2);
             height: 28px;
+            flex: 0 0 auto;
+            white-space: nowrap;
             padding: 0 calc(var(--lv-space-unit) * 5);
             border-radius: var(--lv-r-pill);
             background: color-mix(in srgb, var(--lv-color-text) 5%, transparent);
@@ -2020,6 +2153,12 @@
             -webkit-user-select: none;
             touch-action: manipulation;
             transition: transform var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease), border-color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease), opacity var(--lv-dur-1) var(--lv-ease);
+
+            @media (pointer: coarse) {
+                height: 34px;
+                padding: 0 14px;
+                font-size: 13px;
+            }
 
             &:hover {
                 color: var(--lv-color-brand);

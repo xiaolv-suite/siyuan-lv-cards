@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { registerPluginCommands, REGISTERED_COMMAND_KEYS, type CommandHost } from "../src/bootstrap/commands";
 
 describe("registerPluginCommands 命令注册", () => {
-    it("正确注册全部 16 个命令且无遗漏（包含 openManager 与 openAIWizard 及 dynamicBoard）", () => {
+    it("正确注册全部 18 个命令且无遗漏（含块助手直达与动态看板）", () => {
         const registered: any[] = [];
         const mockHost: CommandHost = {
             addCommand: vi.fn(cmd => registered.push(cmd)),
@@ -23,6 +23,8 @@ describe("registerPluginCommands 命令注册", () => {
                 cmdOpenHelp: "帮助文档",
                 cmdSampleWorkspace: "生成示例工作区",
                 cmdDynamicBoard: "打开《闪卡动态看板与错题本》",
+                cmdSetCardQuestion: "设置闪卡问题 (免侵入属性问答)",
+                cmdBlockActionCenter: "打开块助手操作中心（当前块）",
             },
             openDashboard: vi.fn(),
             openReview: vi.fn(),
@@ -38,17 +40,30 @@ describe("registerPluginCommands 命令注册", () => {
             openHelpDoc: vi.fn(),
             createSampleWorkspace: vi.fn().mockResolvedValue(undefined),
             openDynamicBoard: vi.fn(),
+            openCurrentBlockQuestionDialog: vi.fn(),
+            openBlockActionCenter: vi.fn(),
         };
 
         registerPluginCommands(mockHost);
 
-        expect(mockHost.addCommand).toHaveBeenCalledTimes(16);
+        expect(mockHost.addCommand).toHaveBeenCalledTimes(18);
         const keys = registered.map(c => c.langKey);
         expect(keys).toEqual([...REGISTERED_COMMAND_KEYS]);
 
-        // 验证特定快捷键绑定（Alt+K）
+        // 验证特定快捷键绑定（Alt+K 与 Alt+Q）
         const paletteCmd = registered.find(c => c.langKey === "palette");
         expect(paletteCmd?.hotkey).toBe("Alt+K");
+
+        const setCardQuestionCmd = registered.find(c => c.langKey === "setCardQuestion");
+        expect(setCardQuestionCmd?.hotkey).toBe("⌥Q");
+        setCardQuestionCmd?.callback();
+        expect(mockHost.openCurrentBlockQuestionDialog).toHaveBeenCalledTimes(1);
+
+        // 块助手键盘直达（Alt+B）准确路由
+        const blockCenterCmd = registered.find(c => c.langKey === "blockActionCenter");
+        expect(blockCenterCmd?.hotkey).toBe("Alt+B");
+        blockCenterCmd?.callback();
+        expect(mockHost.openBlockActionCenter).toHaveBeenCalledTimes(1);
 
         // 验证新增命令的准确路由
         const openManagerCmd = registered.find(c => c.langKey === "openManager");

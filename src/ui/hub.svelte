@@ -483,7 +483,7 @@
             <div class="lv-r54-brand" title="小驴闪卡">
                 <LvIcon name="cards" size={22} />
             </div>
-            <button class="b3-button b3-button--outline lv-r54-new-card" disabled={!loadQuickCardView} aria-describedby={!loadQuickCardView ? "lv-r54-new-card-hint" : undefined} onclick={openStudioManual} title={i18n.hubStudioManualAction?.includes("手工") ? "新建闪卡" : (i18n.hubStudioManualAction ?? "新建闪卡")}>
+            <button class="b3-button b3-button--outline lv-r54-new-card" disabled={!loadQuickCardView} aria-label={i18n.hubStudioManualAction?.includes("手工") ? "新建闪卡" : (i18n.hubStudioManualAction ?? "新建闪卡")} aria-describedby={!loadQuickCardView ? "lv-r54-new-card-hint" : undefined} onclick={openStudioManual} title={i18n.hubStudioManualAction?.includes("手工") ? "新建闪卡" : (i18n.hubStudioManualAction ?? "新建闪卡")}>
                 <LvIcon name="plus" size={18} />
             </button>
             <LvTabs tabs={primaryTabs} active={primaryFor(active)} onchange={switchTab} panelId={active === "authoring" ? "lv-hub-studio-panel" : "lv-hub-panel"} orientation="vertical" />
@@ -840,16 +840,28 @@
         touch-action: manipulation;
         user-select: none;
         -webkit-user-select: none;
-        transition: border-color var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease);
+        transition: border-color var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease), transform var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease);
 
         &:hover {
             border-color: var(--lv-primary-border);
             background: var(--lv-primary-softer);
+            transform: translateY(-1px);
+            box-shadow: 0 2px 8px color-mix(in srgb, var(--lv-color-brand) 20%, transparent);
+        }
+
+        &:active {
+            transform: scale(0.95);
         }
 
         &:focus-visible {
             outline: none;
             box-shadow: var(--lv-focus-ring);
+        }
+
+        @media (max-width: 680px), (pointer: coarse) {
+            width: 44px;
+            height: 44px;
+            min-height: 44px;
         }
     }
 

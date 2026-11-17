@@ -470,7 +470,10 @@ export function buildHubMountProps(
                                 for (let i = 0; i < ids.length; i += 50) {
                                     const chunk = ids.slice(i, i + 50);
                                     const rows = await sqlQuery(`SELECT id, markdown, root_id, ial, memo FROM blocks WHERE id IN (${chunk.map(id => `'${id.replace(/'/g, "''")}'`).join(",")})`);
-                                    for (const r of rows) info.set(String(r.id), { md: String(r.markdown ?? ""), root: String(r.root_id ?? ""), ial: String(r.ial ?? ""), memo: String(r.memo ?? "") });
+                                    for (const r of rows) {
+                                        const rIal = typeof r.ial === "string" ? r.ial : (r.ial && typeof r.ial === "object" ? JSON.stringify(r.ial) : String(r.ial ?? ""));
+                                        info.set(String(r.id), { md: String(r.markdown ?? ""), root: String(r.root_id ?? ""), ial: rIal, memo: String(r.memo ?? "") });
+                                    }
                                 }
                                 const occlusionIds = new Set<string>();
                                 const occlusionCandidates = [...info.entries()].filter(([, meta]) => meta.ial.includes("lv-occlusion") && hasImageContent(meta.md));

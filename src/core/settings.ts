@@ -143,6 +143,11 @@ export interface LvCardsSettings {
     lastManagerView: string;
     /** Onboarding 已完成 */
     onboarded: boolean;
+    /** 块操作中心用户自定义偏好（禁用项与置顶项） */
+    blockActionPreferences?: {
+        disabledActionIds?: string[];
+        pinnedActionIds?: string[];
+    };
 }
 
 /** BI-17：管理器视图状态解析（宽容 JSON：非法/缺字段回 null，调用方走默认视图） */
@@ -262,6 +267,10 @@ export function defaultSettings(): LvCardsSettings {
         lastManagerView: "",
         onboarded: false,
         topbarDirectReview: false,
+        blockActionPreferences: {
+            disabledActionIds: [],
+            pinnedActionIds: [],
+        },
     };
 }
 
@@ -325,6 +334,14 @@ export function normalizeSettings(raw: unknown): LvCardsSettings {
         starredCards: Array.isArray(obj.starredCards) ? obj.starredCards.filter(id => typeof id === "string" && id.length < 64) : [],
         savedFilters: toFilters(obj.savedFilters),
         ankiClientUrl: toStr(obj.ankiClientUrl, def.ankiClientUrl),
+        blockActionPreferences: {
+            disabledActionIds: Array.isArray(obj.blockActionPreferences?.disabledActionIds)
+                ? obj.blockActionPreferences.disabledActionIds.filter((id): id is string => typeof id === "string" && id.length < 64)
+                : [],
+            pinnedActionIds: Array.isArray(obj.blockActionPreferences?.pinnedActionIds)
+                ? obj.blockActionPreferences.pinnedActionIds.filter((id): id is string => typeof id === "string" && id.length < 64)
+                : [],
+        },
     } as LvCardsSettings;
     for (const [key, d, min, max] of INT_FIELDS) {
         (merged as unknown as Record<string, unknown>)[key] = toInt(obj[key], d, min, max);

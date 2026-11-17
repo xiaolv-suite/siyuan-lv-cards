@@ -123,7 +123,7 @@ describe("ReviewInteractiveQuiz 交互式题型作答组件", () => {
             },
         });
 
-        const input = getByPlaceholderText(/在此输入你的填空答案/);
+        const input = getByPlaceholderText(/在此输入作答|在此输入你的填空答案/);
         await fireEvent.keyDown(input, { key: "Enter" });
         expect(onFillCheck).toHaveBeenCalled();
 

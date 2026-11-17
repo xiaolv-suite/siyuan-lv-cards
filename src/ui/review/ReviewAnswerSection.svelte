@@ -19,6 +19,7 @@
             suggested: Rating1to4 | number;
             isTypo?: boolean;
         } | null;
+        hasInteractiveQuiz?: boolean;
         ttsEnabled?: boolean;
         t: any;
         onSubmitTyping?: () => void;
@@ -42,6 +43,7 @@
         hintLevelLabel = "",
         faceReady = true,
         typingGrade = null,
+        hasInteractiveQuiz = false,
         ttsEnabled = false,
         t,
         onSubmitTyping = () => {},
@@ -66,7 +68,7 @@
 </script>
 
 {#if !showAnswer}
-    {#if answerVariant === "typing"}
+    {#if answerVariant === "typing" && !hasInteractiveQuiz}
         <div class="lv-typing" data-testid="review-typing-wrap">
             <input
                 class="b3-text-field fn__block"

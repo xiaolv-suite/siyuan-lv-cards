@@ -694,6 +694,7 @@
                                 class:lv-btn-pinned={pinnedDeckIds.includes(deck.id)}
                                 onclick={() => handleTogglePin(deck.id)}
                                 title={pinnedDeckIds.includes(deck.id) ? "取消置顶" : "置顶卡包"}
+                                aria-label={pinnedDeckIds.includes(deck.id) ? "取消置顶" : "置顶卡包"}
                             >
                                 <LvIcon name="star" size={13} />
                             </button>
@@ -702,6 +703,7 @@
                                 class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
                                 onclick={() => { editingDeckId = deck.id; editingDeckName = deck.name; }}
                                 title="重命名卡包"
+                                aria-label="重命名卡包"
                             >
                                 <LvIcon name="edit" size={13} />
                             </button>
@@ -710,6 +712,7 @@
                                 class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
                                 onclick={() => { mergingDeckId = deck.id; targetMergeDeckId = ""; }}
                                 title="合并卡片到其他卡包"
+                                aria-label="合并卡片到其他卡包"
                             >
                                 <LvIcon name="swap" size={13} />
                             </button>
@@ -718,6 +721,7 @@
                                 class="b3-button b3-button--small lv-btn-ghost lv-btn-tool lv-btn-danger"
                                 onclick={() => handleDeleteDeck(deck)}
                                 title="删除卡包（原卡片块完整保留在笔记正文中）"
+                                aria-label="删除卡包（原卡片块完整保留在笔记正文中）"
                             >
                                 <LvIcon name="trash" size={13} />
                             </button>

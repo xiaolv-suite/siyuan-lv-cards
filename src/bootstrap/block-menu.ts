@@ -22,7 +22,7 @@ export function extractBlockIDs(elements?: BlockElementLike[]): string[] {
 }
 
 export interface BlockMenuItemDescriptor {
-    id: "add-to-deck" | "add-to-inbox" | "make-cloze" | "make-occlusion" | "remove-from-deck" | "make-from-selection";
+    id: "add-to-deck" | "add-to-inbox" | "make-cloze" | "make-occlusion" | "remove-from-deck" | "make-from-selection" | "set-card-question" | "add-doc-review" | "remove-doc-review";
     icon: string;
     label: string;
     click: () => void | Promise<void>;
@@ -60,16 +60,26 @@ export interface BlockMenuConfig {
         removeFromDeck: (blockIDs: string[]) => void;
         /** R59 用编辑器选中文本打开快速制卡（题面预填），便于原位无缝制卡 */
         makeFromSelection?: (blockID: string, selectionText: string) => void;
+        /** 设置或编辑免侵入闪卡问题（属性问答卡，零侵入笔记正文） */
+        setCardQuestion?: (blockID: string) => void;
+        /** 加入整篇文档间隔温故排期（Obsidian SR 风格） */
+        addDocReview?: (docId: string) => void;
+        /** 移出整篇文档间隔温故排期 */
+        removeDocReview?: (docId: string) => void;
     };
     /** R59 编辑器当前选区文本（菜单弹出会抢焦点，须在构建期捕获） */
     selectionText?: string;
+    /** 当前目标是否已加入文档温故排期 */
+    isAlreadyDocReview?: boolean;
+    /** 当前块是否已入卡包或具有闪卡问答属性 */
+    isAlreadyCard?: boolean;
 }
 
 /**
  * 计算块图标菜单项列表（纯逻辑）
  */
 export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDescriptor[] {
-    const { blockIDs, modules, i18n, actions, selectionText } = config;
+    const { blockIDs, modules, i18n, actions, selectionText, isAlreadyDocReview, isAlreadyCard } = config;
     if (blockIDs.length === 0) {
         return [];
     }
@@ -80,16 +90,44 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
     items.push({
         id: "add-to-deck",
         icon: "iconLvCards",
-        label: (i18n.menuAddToDeck ?? "添加到卡组") + countSuffix,
+        label: (i18n.menuAddToDeck ?? "小驴闪卡：添加到卡组") + countSuffix,
         click: () => actions.addToDeck(blockIDs),
     });
+
+    if (blockIDs.length >= 1 && actions.setCardQuestion) {
+        items.push({
+            id: "set-card-question",
+            icon: "iconEdit",
+            label: isAlreadyCard ? (i18n.menuEditCardQuestion ?? "小驴闪卡：编辑闪卡问答 (问题·答案)") : (i18n.menuSetCardQuestion ?? "小驴闪卡：设置闪卡问答 (问题·答案)"),
+            click: () => actions.setCardQuestion?.(blockIDs[0]),
+        });
+    }
+
+    // 文档温故入口（单块且提供回调时）
+    if (blockIDs.length === 1) {
+        if (isAlreadyDocReview && actions.removeDocReview) {
+            items.push({
+                id: "remove-doc-review",
+                icon: "iconLvCards",
+                label: i18n.menuRemoveDocReview ?? "小驴闪卡：移出文档温故排期",
+                click: () => actions.removeDocReview?.(blockIDs[0]),
+            });
+        } else if (!isAlreadyDocReview && actions.addDocReview) {
+            items.push({
+                id: "add-doc-review",
+                icon: "iconLvCards",
+                label: i18n.menuAddDocReview ?? "小驴闪卡：加入文档温故排期",
+                click: () => actions.addDocReview?.(blockIDs[0]),
+            });
+        }
+    }
 
     // R59 选中文本一键带起草稿：选区非空且单块时，用选中文本预填快速制卡题面
     if (blockIDs.length === 1 && actions.makeFromSelection && selectionText && selectionText.length >= 2) {
         items.push({
             id: "make-from-selection",
             icon: "iconLvCards",
-            label: i18n.menuMakeFromSelection ?? "用选中文本制卡",
+            label: i18n.menuMakeFromSelection ?? "小驴闪卡：用选中文本制卡",
             click: () => actions.makeFromSelection?.(blockIDs[0], selectionText),
         });
     }
@@ -98,7 +136,7 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
         items.push({
             id: "add-to-inbox",
             icon: "iconLvCards",
-            label: (i18n.menuAddToInbox ?? "加入材料收件箱") + countSuffix,
+            label: (i18n.menuAddToInbox ?? "小驴闪卡：加入材料收件箱") + countSuffix,
             click: () => actions.addToInbox?.(blockIDs),
         });
     }
@@ -108,7 +146,7 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
             items.push({
                 id: "make-cloze",
                 icon: "iconLvCards",
-                label: i18n.menuMakeCloze ?? "挖空并制卡",
+                label: i18n.menuMakeCloze ?? "小驴闪卡：挖空并制卡",
                 click: () => actions.makeCloze?.(blockIDs[0]),
             });
         }
@@ -116,18 +154,20 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
             items.push({
                 id: "make-occlusion",
                 icon: "iconLvCards",
-                label: i18n.menuMakeOcclusion ?? "图片遮挡制卡",
+                label: i18n.menuMakeOcclusion ?? "小驴闪卡：制作遮挡卡",
                 click: () => actions.makeOcclusion?.(blockIDs[0]),
             });
         }
     }
 
-    items.push({
-        id: "remove-from-deck",
-        icon: "iconLvCards",
-        label: i18n.menuRemoveFromDeck ?? "从卡组移除",
-        click: () => actions.removeFromDeck(blockIDs),
-    });
+    if (isAlreadyCard !== false) {
+        items.push({
+            id: "remove-from-deck",
+            icon: "iconLvCards",
+            label: i18n.menuRemoveFromDeck ?? "小驴闪卡：从卡组移除",
+            click: () => actions.removeFromDeck(blockIDs),
+        });
+    }
 
     return items;
 }

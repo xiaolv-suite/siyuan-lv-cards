@@ -1,7 +1,7 @@
 import "./index.scss";
 
 import { Plugin, getAllEditor, openTab, openMobileFileById, getAllTabs, type subMenu, type TProtyleAction } from "siyuan";
-import { showMessage, lvNotify, lvTicker, withDocLock, notifyDailyReviewReminder, notifyBatchCardCreation, lvBackup, lvLaunchpad, lvOmnisearch, lvAutomation, type LvSearchResultItem } from "./libs/notice";
+import { showMessage, lvNotify, lvTicker, withDocLock, notifyDailyReviewReminder, notifyBatchCardCreation, lvBackup, lvLaunchpad, lvOmnisearch, lvAutomation, lvBlockAssistant, type LvSearchResultItem } from "./libs/notice";
 import * as siyuanNamespace from "siyuan";
 
 import { invalidateChunk, loadChunk, type ChunkMount } from "./libs/chunk-loader";
@@ -27,7 +27,7 @@ import {
     type RevlogData, type RevlogEntry,
 } from "./core/revlog";
 import { detectFlashcardV2, type MigrationStatus } from "./api/flashcardV2";
-import { getRiffCardsByBlockIDs } from "./api/riff";
+import { getRiffCardsByBlockIDs, getRiffDecks, createRiffDeck, type RiffDeck } from "./api/riff";
 // AT-4：addRiffCards 取经 due-shared 的包装版（建卡成功即失效共享 due 缓存），badge/提醒走共享缓存
 import { addRiffCards, cachedDueCount, dueCache, formatRiffCardEntryError, invalidateDueCache } from "./api/due-shared";
 import { withExternalIntakeLock } from "./libs/external-intake-lock";
@@ -45,7 +45,10 @@ import { emptyGoals, type LearningGoalsData, type LearningGoal } from "./core/le
 import { emptyEntryContexts, upsertContext, type EntryContextData, type EntryKind } from "./core/entry-context";
 import { ensureLifecycle, emptyLifecycles, transition, type ContentLifecyclesData, type ContentState } from "./core/content-lifecycle";
 import { appendBlock, createDocWithMd, getNotebooks, getBlockAttrs, exportMdContent, sqlQuery, kernelVersion, updateBlock, probeAssetRefs, setBlockAttrs, findDocIDByHPath } from "./api/siyuan";
-import { buildStarredAttrs, buildLeechAttrs, buildErrorReasonAttrs } from "./core/block-attributes";
+import { buildStarredAttrs, buildLeechAttrs, buildErrorReasonAttrs, extractCardQuestionAttr, extractCardAnswerAttr, buildAttrQaAttrs } from "./core/block-attributes";
+import { startEditorQaService, decorateEditorBlock, type EditorQaServiceInstance } from "./core/editor-qa-service";
+import { buildBlockSnapshot, executeBlockAction, probeEcosystemPresence } from "./core/block-action-executor";
+import { openBlockActionMenu, closeBlockActionMenu } from "./ui/block-action-menu";
 import { buildDynamicBoardMarkdown, DYNAMIC_BOARD_DOC_PATH } from "./core/dynamic-notebook";
 import { aiChat, estimateTokens, parseCards, isAICanceled } from "./api/ai";
 import { rollDateIfNeeded, type SuspendTodayData } from "./core/suspend-today";
@@ -89,7 +92,8 @@ import {
     decideExamMilestoneReminder,
     shouldTriggerDailyReminder,
 } from "./core/badge-reminder";
-import { addBlockMenuItems, computeBlockMenuItems, extractBlockIDs } from "./bootstrap/block-menu";
+import { addBlockMenuItems, computeBlockMenuItems, extractBlockIDs, BLOCK_MENU_ICON_CLASS } from "./bootstrap/block-menu";
+import { buildDocInitialAttrs, buildDocRemoveAttrs } from "./core/document-review";
 import { TopbarController } from "./bootstrap/topbar-controller";
 import {
     registerDashboardTab,
@@ -242,7 +246,14 @@ async function loadDialogsModule(): Promise<Record<string, any>> {
 function loadDialogsComp(compName: string): () => Promise<any> {
     return async () => {
         const m = await loadDialogsModule();
-        const Comp = m.components?.[compName];
+        let Comp = m.components?.[compName];
+        if (!Comp) {
+            // 模块存在但缺少组件：很可能是缓存了未包含该组件的旧 chunk，强制失效后重新拉取一次
+            invalidateChunk("dialogs");
+            dialogsChunkReady = null;
+            const reloaded = await loadDialogsModule();
+            Comp = reloaded.components?.[compName];
+        }
         if (!Comp) throw new Error(`lv dialogs chunk missing component: ${compName}`);
         return Comp;
     };
@@ -276,6 +287,7 @@ const loadSettingsPanel = process.env.DEV_MODE ? lazyComp(() => import("./ui/set
 const loadDeckPicker = process.env.DEV_MODE ? lazyComp(() => import("./ui/deck-picker.svelte")) : loadDialogsComp("DeckPicker");
 const loadQuickCard = process.env.DEV_MODE ? lazyComp(() => import("./ui/quick-card.svelte")) : loadDialogsComp("QuickCard");
 const loadRepairDrill = process.env.DEV_MODE ? lazyComp(() => import("./ui/repair-drill.svelte")) : loadDialogsComp("Drill"); // T10 修卡演练
+const loadQuestionAttrDialog = process.env.DEV_MODE ? lazyComp(() => import("./ui/question-attr-dialog.svelte")) : loadDialogsComp("QuestionAttrDialog");
 // Palette-only assembly stays in the lazy chunk, leaving room for shell lifecycle guards.
 const loadPaletteView: () => Promise<typeof import("./ui/palette-view").createPaletteView> = process.env.DEV_MODE
     ? () => import("./ui/palette-view").then(m => m.createPaletteView)
@@ -474,6 +486,9 @@ export default class LvCardsPlugin extends Plugin {
     private autoRuleCleaner?: () => void;
     private gleanRuleCleaner?: () => void;
     private incrementalExtractCleaner?: () => void;
+    /** 免侵入属性问答卡（custom-riff-title）编辑器装饰与监听服务 */
+    private editorQaService?: EditorQaServiceInstance;
+    private blockAssistantCleaner?: () => void;
     private aiBatches: AIBatchesData = { version: 1, batches: [] };
     private aiBatchesMutationVersion = 0;
     private costLedgerMutationVersion = 0;
@@ -1410,6 +1425,12 @@ export default class LvCardsPlugin extends Plugin {
             openTabOf: (tab) => this.openTabOf(tab),
             showTopbarMenu: (menu) => this.showTopbarMenu(menu),
             showMessage: (msg, timeout, type) => showMessage(msg, timeout, type),
+            onDueCountChanged: (newDue) => {
+                this.lastDue = newDue;
+                try {
+                    this.registerLaunchpadEntry();
+                } catch { /* 旁路 */ }
+            },
         }, ICON_LV_CARDS_SVG);
         this.addIcons(ICON_LV_CARDS_SVG);
 
@@ -1464,12 +1485,30 @@ export default class LvCardsPlugin extends Plugin {
                     }
                 },
             },
+            {
+                filter: ["qa", "q", "wd", "wenda", "question", "wentika", "属性问答", "问答卡", "设为问答卡", "免侵入制卡", "闪卡问题"],
+                html: `<div class="b3-list-item__first"><span class="b3-list-item__text">${this.i18n.slashSetCardQuestion ?? "小驴闪卡：设为免侵入属性问答卡"}</span><span class="b3-list-item__meta">Alt+Q / Q&amp;A</span></div>`,
+                id: "lv-cards-slash-attr-qa",
+                callback: (_protyle, nodeElement) => {
+                    const blockID = nodeElement?.getAttribute("data-node-id")
+                        || nodeElement?.closest?.("[data-node-id]")?.getAttribute("data-node-id");
+                    if (blockID) {
+                        void this.openCardQuestionDialog(blockID);
+                    } else {
+                        void this.openActiveBlockQuestionDialog();
+                    }
+                },
+            },
         ];
 
         // 原生复习界面的评分事件 → 本地 revlog（宽容解析，事件结构变化不致崩）
         this.eventBus.on("click-flashcard-action", this.onNativeCardAction);
         // 块图标菜单 → 制卡入口（M2·FR1）
         this.eventBus.on("click-blockicon", this.onBlockIcon);
+        // 编辑器内容选区右键菜单 → 插件子菜单入口
+        this.eventBus.on("open-menu-content", this.onMenuContent);
+        // 文档树右键菜单 → 文档温故入口（Obsidian SR 风格）
+        this.eventBus.on("open-menu-doctree", this.onDocTreeMenu);
         // 外部编辑器文档保存与事务广播 → 静默防抖刷新前台看板（TODO-L1）
         this.eventBus.on("ws-main", this.onWsMain);
 
@@ -1566,6 +1605,8 @@ export default class LvCardsPlugin extends Plugin {
             createSampleWorkspace: () => this.createSampleWorkspace(),
             openDynamicBoard: () => this.openOrCreateDynamicBoardDoc(),
             togglePresentationPrivacy: () => this.togglePresentationPrivacy(),
+            openCurrentBlockQuestionDialog: () => this.openActiveBlockQuestionDialog(),
+            openBlockActionCenter: () => this.openActiveBlockActionCenter(),
         });
 
         // 入口矩阵：左键点击顶栏图标，默认打开闪卡主页面（TAB_DASHBOARD）；若开启直接复习且有到期卡，才直接开复习
@@ -1663,12 +1704,107 @@ export default class LvCardsPlugin extends Plugin {
                 window.removeEventListener("lv-cards:incremental-extract", onIncrementalExtract);
             };
         }
+
+        // 启动免侵入属性问答卡编辑器监听与装饰服务（支持原生 SVG 快捷按钮与行内「问题」无感渲染）
+        this.initEditorQaService();
+    }
+
+    /** 启动或确保免侵入属性问答卡编辑器监听与装饰服务（双入口幂等保底） */
+    private initEditorQaService(): void {
+        if (this.editorQaService) return;
+        this.editorQaService = startEditorQaService({
+            onEditQuestion: (blockID: string) => {
+                setTimeout(() => {
+                    void this.openCardQuestionDialog(blockID);
+                }, 50);
+            },
+            onOpenBlockActions: (blockID: string, anchor: HTMLElement) => {
+                void this.openBlockActionCenter(blockID, anchor);
+            },
+            onPrefetch: () => {
+                // 智能预热：在主线程空闲时静默预加载问答组件分包，确保用户点击时 0 延迟秒开
+                void loadQuestionAttrDialog().catch(() => {});
+            },
+        });
+        // 参与全能块助手跨插件单例 Leader 竞选与仲裁
+        this.blockAssistantCleaner = lvBlockAssistant.ensureLeader("siyuan-lv-cards", (blockID: string, anchor: HTMLElement) => {
+            void this.openBlockActionCenter(blockID, anchor);
+        });
+    }
+
+    /**
+     * 打开块操作中心（胶囊点击触发）。
+     *
+     * 快照与生态探测都在打开时实时计算：块属性可能刚被同步改动，
+     * 插件也可能刚刚加载完成，缓存任何一项都会导致菜单内容过期。
+     */
+    private async openBlockActionCenter(blockID: string, anchor: HTMLElement): Promise<void> {
+        try {
+            const snapshot = await buildBlockSnapshot(blockID);
+            const presence = probeEcosystemPresence();
+            // 动态接入第三方社区插件扩展动作与开放总线动作
+            const communityActions = lvBlockAssistant.getActions()
+                .filter(a => a.group === "community")
+                .map(a => ({
+                    id: a.id,
+                    group: "community" as const,
+                    labelKey: a.id,
+                    fallbackLabel: a.label,
+                    subtitle: a.subtitle,
+                    glyph: a.glyph,
+                    supportsBatch: a.supportsBatch,
+                    singleOnly: a.singleOnly,
+                    sourcePlugin: a.sourcePlugin as any,
+                    handler: (id: string, s: any, b?: string[]) => a.execute(id, s, b),
+                }));
+
+            openBlockActionMenu({
+                snapshot,
+                presence,
+                preferences: this.settings.blockActionPreferences,
+                externalActions: communityActions,
+                i18n: this.i18n as unknown as Record<string, any>,
+                anchor,
+                onAction: (action) => this.runBlockAction(action, blockID, snapshot.batchBlockIDs),
+            });
+        } catch (err: any) {
+            lvLog("error", `[block-action] open center failed: ${err?.message || String(err)}`);
+            showMessage("打开块操作中心失败，请稍后重试", 2600, "info");
+        }
+    }
+
+    /** 执行块操作（宿主能力注入点：本仓动作走本地方法，跨插件走公开桥，支持多选批量） */
+    private async runBlockAction(
+        action: import("./core/block-actions").BlockActionDescriptor,
+        blockID: string,
+        batchBlockIDs?: string[],
+    ): Promise<void> {
+        await executeBlockAction(
+            action,
+            blockID,
+            {
+                i18n: this.i18n as unknown as Record<string, any>,
+                openCardQuestionDialog: (id) => void this.openCardQuestionDialog(id),
+                openDeckPicker: (ids, opts) => this.openDeckPicker(ids, opts),
+                makeClozeCard: (id) => this.makeClozeCard(id),
+                openOcclusionFlow: (id) => this.openDeckPicker([id], {
+                    skipAdd: true,
+                    onPicked: (deckID: string) => void this.openOcclusionEditor(id, deckID),
+                }),
+                addInboxItems: (ids) => this.addInboxItems(ids),
+                removeCardsFromDeck: (ids) => void this.removeCardsFromDeck(ids),
+                addDocToReview: (id) => void this.addDocToReview(id),
+                removeDocFromReview: (id) => void this.removeDocFromReview(id),
+            },
+            batchBlockIDs,
+        );
     }
 
     onLayoutReady() {
         this.ensureTopBarElement();
         this.refreshDueBadge();
         this.setupBadgeTimer();
+        this.initEditorQaService();
         // Onboarding 首启自动弹出（M12：!onboarded 时延迟 2s 弹出，避免与布局渲染竞争）
         if (!this.settings.onboarded) {
             this.onboardingTimer = setTimeout(() => {
@@ -1818,6 +1954,16 @@ export default class LvCardsPlugin extends Plugin {
             this.incrementalExtractCleaner();
             this.incrementalExtractCleaner = undefined;
         }
+        if (this.editorQaService) {
+            this.editorQaService.dispose();
+            this.editorQaService = undefined;
+        }
+        if (this.blockAssistantCleaner) {
+            this.blockAssistantCleaner();
+            this.blockAssistantCleaner = undefined;
+        }
+        // 关闭可能残留的块操作中心菜单，避免卸载后浮层悬挂在 body 上
+        closeBlockActionMenu();
         if (this.launchpadCleaner) {
             this.launchpadCleaner();
             this.launchpadCleaner = undefined;
@@ -1857,6 +2003,8 @@ export default class LvCardsPlugin extends Plugin {
         this.unbindExamPlansSync();
         this.eventBus.off("click-flashcard-action", this.onNativeCardAction);
         this.eventBus.off("click-blockicon", this.onBlockIcon);
+        this.eventBus.off("open-menu-content", this.onMenuContent);
+        this.eventBus.off("open-menu-doctree", this.onDocTreeMenu);
         this.eventBus.off("ws-main", this.onWsMain);
         if (this.docSyncTimer) {
             clearTimeout(this.docSyncTimer);
@@ -1912,15 +2060,62 @@ export default class LvCardsPlugin extends Plugin {
     private refreshDueBadge() {
         this.topbarController?.refreshDueBadge(todayDate());
         this.lastDue = this.topbarController?.getLastDue() ?? 0;
-        try {
-            this.registerLaunchpadEntry();
-        } catch { /* 旁路 */ }
     }
 
-    /** 块图标菜单：制卡入口（M2·FR1）。菜单构建必须同步，耗时操作放 click 回调 */
+    private async addDocToReview(docId: string) {
+        try {
+            await setBlockAttrs(docId, buildDocInitialAttrs());
+            showMessage(this.i18n.menuAddDocReviewSuccess ?? "✦ 已加入整篇文档温故排期", 2500, "info");
+        } catch (e) {
+            showMessage("加入文档温故排期失败：" + (e instanceof Error ? e.message : e), 3000, "error");
+        }
+    }
+
+    private async removeDocFromReview(docId: string) {
+        try {
+            await setBlockAttrs(docId, buildDocRemoveAttrs());
+            showMessage(this.i18n.menuRemoveDocReviewSuccess ?? "已移出文档温故排期", 2500, "info");
+        } catch (e) {
+            showMessage("移出文档温故排期失败：" + (e instanceof Error ? e.message : e), 3000, "error");
+        }
+    }
+
+    private onDocTreeMenu = async (event: CustomEvent<{ menu: any; docpath?: string; selectIds?: string[] }>) => {
+        try {
+            const docIDs = event.detail?.selectIds || [];
+            if (!event.detail?.menu || docIDs.length === 0) return;
+            const docId = docIDs[0];
+            const attrs = await getBlockAttrs(docId);
+            const isAlready = attrs?.["custom-lv-note-review"] === "true";
+            event.detail.menu.addItem({
+                icon: "iconLvCards",
+                label: isAlready ? (this.i18n.menuRemoveDocReview ?? "移出文档温故排期") : (this.i18n.menuAddDocReview ?? "✦ 加入文档温故排期"),
+                click: () => {
+                    if (isAlready) {
+                        void this.removeDocFromReview(docId);
+                    } else {
+                        void this.addDocToReview(docId);
+                    }
+                },
+            });
+        } catch {}
+    };
+
+    /** 块图标菜单：制卡入口（M2·FR1）。菜单构建必须严格同步，严禁 await 避免菜单脱节 */
     private onBlockIcon = ({ detail }: any) => {
         try {
-            const blockIDs = extractBlockIDs(detail?.blockElements);
+            let blockIDs = extractBlockIDs(detail?.blockElements);
+            if (blockIDs.length === 0 && detail?.element) {
+                blockIDs = extractBlockIDs([detail.element]);
+            }
+            if (blockIDs.length === 0 && detail?.target) {
+                const closest = detail.target.closest?.("[data-node-id]");
+                if (closest) blockIDs = extractBlockIDs([closest]);
+            }
+            if (blockIDs.length === 0) {
+                const selectEl = document.querySelector(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
+                if (selectEl) blockIDs = extractBlockIDs([selectEl]);
+            }
             if (blockIDs.length === 0 || !detail?.menu) {
                 return;
             }
@@ -1930,17 +2125,30 @@ export default class LvCardsPlugin extends Plugin {
                 : null;
             const clozeText = clozeRange?.toString().trim() ?? "";
 
+            // 同步检查当前块属性（从已挂载 DOM 取），严禁 await
+            const firstEl = (detail?.blockElements?.[0] || detail?.element || (blockIDs[0] ? document.querySelector(`[data-node-id="${blockIDs[0]}"]`) : undefined)) as HTMLElement | undefined;
+            const isAlreadyDocReview = Boolean(firstEl?.getAttribute("custom-lv-note-review") === "true");
+            const isAlreadyCard = Boolean(firstEl?.hasAttribute("custom-riff-decks") || firstEl?.hasAttribute("custom-riff-title") || firstEl?.hasAttribute("custom-lv-question"));
+
             const items = computeBlockMenuItems({
                 blockIDs,
                 modules: this.settings.modules,
                 i18n: this.i18n,
                 selectionText: clozeText,
+                isAlreadyDocReview,
+                isAlreadyCard,
                 actions: {
                     addToDeck: (ids) => this.openDeckPicker(ids),
                     makeFromSelection: (id, text) => {
-                        // R59 用选中文本打开快速制卡（题面预填），来源块自动关联
                         void this.openQuickCardFromSelection(id, text);
                     },
+                    setCardQuestion: (id) => {
+                        setTimeout(() => {
+                            void this.openCardQuestionDialog(id);
+                        }, 60);
+                    },
+                    addDocReview: (id) => void this.addDocToReview(id),
+                    removeDocReview: (id) => void this.removeDocFromReview(id),
                     addToInbox: (ids) => {
                         const added = this.addInboxItems(ids);
                         showMessage(added > 0 ? this.i18n.inboxAdded.replace("${n}", String(added)) : this.i18n.inboxAlready, 2000, "info");
@@ -1957,6 +2165,67 @@ export default class LvCardsPlugin extends Plugin {
             addBlockMenuItems(detail.menu, items);
         } catch {
             // 菜单旁路，绝不影响编辑器
+        }
+    };
+
+    /** 编辑器选区/正文右键菜单（open-menu-content）：确保选中块在【插件】子菜单中正常展现并响应 */
+    private onMenuContent = ({ detail }: any) => {
+        try {
+            if (!detail?.menu) return;
+
+            // 提取选中的块 ID
+            let blockIDs: string[] = [];
+            if (detail?.protyle?.wysiwyg?.element) {
+                const selectedElements = detail.protyle.wysiwyg.element.querySelectorAll(".protyle-wysiwyg--select");
+                blockIDs = extractBlockIDs(Array.from(selectedElements));
+            }
+            if (blockIDs.length === 0 && detail?.element) {
+                blockIDs = extractBlockIDs([detail.element]);
+            }
+            if (blockIDs.length === 0) {
+                const range = detail.range || (document.getSelection()?.rangeCount ? document.getSelection()!.getRangeAt(0) : null);
+                const node = range?.commonAncestorContainer;
+                const closestBlock = (node instanceof HTMLElement ? node : node?.parentElement)?.closest?.("[data-node-id]");
+                if (closestBlock) {
+                    const id = closestBlock.getAttribute("data-node-id");
+                    if (id) blockIDs = [id];
+                }
+            }
+            if (blockIDs.length === 0) return;
+
+            const selectedText = detail.range ? detail.range.toString().trim() : (document.getSelection()?.toString()?.trim() ?? "");
+
+            detail.menu.addItem({
+                icon: "iconEdit",
+                iconClass: BLOCK_MENU_ICON_CLASS,
+                label: this.i18n.menuSetCardQuestion ?? "小驴闪卡：设置闪卡问答 (问题·答案)",
+                accelerator: "⌥Q",
+                click: () => {
+                    setTimeout(() => {
+                        void this.openCardQuestionDialog(blockIDs[0]);
+                    }, 60);
+                },
+            });
+
+            if (selectedText && selectedText.length >= 2) {
+                detail.menu.addItem({
+                    icon: "iconLvCards",
+                    iconClass: BLOCK_MENU_ICON_CLASS,
+                    label: this.i18n.menuMakeFromSelection ?? "用选中文本制卡",
+                    click: () => {
+                        void this.openQuickCardFromSelection(blockIDs[0], selectedText);
+                    },
+                });
+            }
+
+            detail.menu.addItem({
+                icon: "iconLvCards",
+                iconClass: BLOCK_MENU_ICON_CLASS,
+                label: (this.i18n.menuAddToDeck ?? "添加到卡组") + (blockIDs.length > 1 ? ` ×${blockIDs.length}` : ""),
+                click: () => this.openDeckPicker(blockIDs),
+            });
+        } catch {
+            // 菜单旁路
         }
     };
 
@@ -1994,6 +2263,13 @@ export default class LvCardsPlugin extends Plugin {
                         if (!decision.ok) invalidIds.push(id);
                     }
                     if (invalidIds.length > 0) {
+                        if (blockIDs.length === 1) {
+                            showMessage("该块暂未挖空，正在为您打开免侵入属性问答（设题后自动加入卡包）", 3000, "info");
+                            setTimeout(() => {
+                                void this.openCardQuestionDialog(blockIDs[0]);
+                            }, 80);
+                            return true;
+                        }
                         showMessage(this.i18n.flashcardNeedsAnswer, 3000, "error");
                         return false;
                     }
@@ -2024,17 +2300,34 @@ export default class LvCardsPlugin extends Plugin {
     }
 
     /** 挖空并制卡（M2·FR5）：选中文本一键包 ==...== 后走常规入组流程 */
-    private makeClozeCard(blockID: string, range: Range | null, text: string) {
-        if (!range || !text) {
-            showMessage(this.i18n.clozeNeedSelection, 2500, "error");
+    private makeClozeCard(blockID: string, range?: Range | null, text?: string) {
+        // 块操作中心调用时不带选区参数：此处自取当前选区，保持与块菜单行为一致
+        let useRange = range ?? null;
+        let useText = (text ?? "").trim();
+        if (!useRange || !useText) {
+            const sel = document.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                const live = sel.getRangeAt(0);
+                const liveText = live.toString().trim();
+                if (liveText) {
+                    useRange = live.cloneRange();
+                    useText = liveText;
+                }
+            }
+        }
+        if (!useRange || !useText) {
+            showMessage("未划选挖空文本，正在为您打开免侵入属性问答制卡", 2500, "info");
+            setTimeout(() => {
+                void this.openCardQuestionDialog(blockID);
+            }, 80);
             return;
         }
         const sel = document.getSelection();
         sel?.removeAllRanges();
-        sel?.addRange(range);
+        sel?.addRange(useRange);
         let ok = false;
         try {
-            ok = document.execCommand("insertText", false, `==${text}==`);
+            ok = document.execCommand("insertText", false, `==${useText}==`);
         } catch {
             ok = false;
         }
@@ -2043,6 +2336,298 @@ export default class LvCardsPlugin extends Plugin {
             return;
         }
         this.openDeckPicker([blockID]);
+    }
+
+    /** 从当前光标所在块或选区一键打开免侵入属性问答设置弹窗（Alt+Q 极速直达） */
+    public openActiveBlockQuestionDialog(): void {
+        let blockID = "";
+
+        // 1. 尝试从当前光标位置或激活元素溯源块 ID
+        const activeEl = document.activeElement;
+        if (activeEl instanceof HTMLElement) {
+            const block = activeEl.closest("[data-node-id]");
+            if (block) {
+                blockID = block.getAttribute("data-node-id") || "";
+            }
+        }
+
+        // 2. 尝试从编辑器当前选区溯源块 ID
+        if (!blockID) {
+            const sel = document.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                const range = sel.getRangeAt(0);
+                const node = range.commonAncestorContainer;
+                const block = (node instanceof HTMLElement ? node : node?.parentElement)?.closest?.("[data-node-id]");
+                if (block) {
+                    blockID = block.getAttribute("data-node-id") || "";
+                }
+            }
+        }
+
+        // 3. 尝试从 wysiwyg 选中的块溯源
+        if (!blockID) {
+            const selectedBlock = document.querySelector(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
+            if (selectedBlock) {
+                blockID = selectedBlock.getAttribute("data-node-id") || "";
+            }
+        }
+
+        // 4. 尝试从活动 Protyle 编辑器当前聚焦或首块溯源
+        if (!blockID) {
+            const activeProtyle = document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
+            const focusBlock = activeProtyle?.querySelector(".protyle-wysiwyg [data-node-id]:focus-within")
+                || activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
+            if (focusBlock) {
+                blockID = focusBlock.getAttribute("data-node-id") || "";
+            }
+        }
+
+        if (blockID) {
+            setTimeout(() => {
+                void this.openCardQuestionDialog(blockID);
+            }, 60);
+        } else {
+            showMessage(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中，正在为您打开快速制卡", 2500, "info");
+            void this.openQuickCard();
+        }
+    }
+
+    /** 键盘直达（Alt+B / 命令面板）：定位当前活动块并展开块助手操作中心，无鼠标依赖 */
+    public openActiveBlockActionCenter(): void {
+        // 四级块溯源：焦点元素 → 选区 → wysiwyg 选中块 → 活动编辑器聚焦/首块
+        let blockID = "";
+        const activeEl = document.activeElement;
+        if (activeEl instanceof HTMLElement) {
+            blockID = activeEl.closest("[data-node-id]")?.getAttribute("data-node-id") || "";
+        }
+        if (!blockID) {
+            const sel = document.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                const node = sel.getRangeAt(0).commonAncestorContainer;
+                blockID = (node instanceof HTMLElement ? node : node?.parentElement)?.closest?.("[data-node-id]")?.getAttribute?.("data-node-id") || "";
+            }
+        }
+        if (!blockID) {
+            blockID = document.querySelector(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]")?.getAttribute("data-node-id") || "";
+        }
+        if (!blockID) {
+            const activeProtyle = document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
+            const focusBlock = activeProtyle?.querySelector(".protyle-wysiwyg [data-node-id]:focus-within")
+                || activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
+            blockID = focusBlock?.getAttribute("data-node-id") || "";
+        }
+        if (!blockID) {
+            showMessage(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要操作的笔记块中", 2500, "info");
+            return;
+        }
+
+        // 确保目标块的块助手胶囊已装饰（幂等），并优先以胶囊为定位锚
+        const blockEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`);
+        if (blockEl instanceof HTMLElement) {
+            const ok = decorateEditorBlock(
+                blockEl,
+                (id) => void this.openCardQuestionDialog(id),
+                (id, anchor) => void this.openBlockActionCenter(id, anchor),
+            );
+            if (ok) blockEl.setAttribute("data-lv-decorated", "true");
+        }
+        const anchor = (blockEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null)
+            || (blockEl as HTMLElement | null)
+            || document.body;
+        void this.openBlockActionCenter(blockID, anchor);
+    }
+
+    /** 设置或编辑免侵入闪卡问题（custom-riff-title 属性问答卡，零侵入正文 Markdown） */
+    async openCardQuestionDialog(blockID?: string): Promise<void> {
+        // 双击胶囊 / Alt+Q 直达问答工作台时先收起块操作中心下拉，避免菜单残留在弹窗背后
+        closeBlockActionMenu();
+        let targetId = (blockID ?? "").trim();
+        // 1. 防御性回溯目标块 ID（如果传入为空，尝试从当前活动焦点元素、选区或 DOM 恢复）
+        if (!targetId) {
+            targetId = (document.activeElement?.closest?.("[data-node-id]") as HTMLElement)?.getAttribute?.("data-node-id")
+                || document.querySelector(".protyle-wysiwyg--select[data-node-id]")?.getAttribute("data-node-id")
+                || "";
+        }
+        if (!targetId) {
+            showMessage(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中", 2500, "info");
+            return;
+        }
+
+        lvLog("info", `[attr-qa] opening question dialog for block: ${targetId}`);
+
+        try {
+            // 立即给出操作反馈，杜绝“无反应”体感
+            showMessage(this.i18n.cardQuestionOpening ?? "正在打开免侵入属性问答设置…", 800, "info");
+
+            // 2. 同步极速提取本地 DOM 摘要与属性（0ms 零延迟）
+            let previewText = "";
+            const domAttrs: Record<string, string> = {};
+            try {
+                const activeBlockEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${targetId}"]`)
+                    || document.querySelector(`[data-node-id="${targetId}"]`);
+                if (activeBlockEl) {
+                    const editable = activeBlockEl.querySelector('[contenteditable="true"]');
+                    previewText = (editable?.textContent ?? activeBlockEl.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+                    const attrs = activeBlockEl.attributes;
+                    if (attrs) {
+                        for (let i = 0; i < attrs.length; i++) {
+                            const a = attrs[i];
+                            if (a && a.name.startsWith("custom-")) {
+                                domAttrs[a.name] = a.value;
+                            }
+                        }
+                    }
+                }
+            } catch { /* 容错旁路 */ }
+
+            // 2.1 增强兜底：若 DOM 未就绪或处于虚拟滚动折叠态，极速从数据库查询保底（限时 250ms）
+            if (!previewText || previewText === "(空内容块)") {
+                try {
+                    const safeId = targetId.replace(/'/g, "''");
+                    const rows = await Promise.race([
+                        sqlQuery(`SELECT content, markdown FROM blocks WHERE id = '${safeId}' LIMIT 1`),
+                        new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 250)),
+                    ]);
+                    if (rows && rows[0]) {
+                        previewText = (rows[0].content || rows[0].markdown || "").replace(/\s+/g, " ").trim().slice(0, 300);
+                    }
+                } catch { /* 旁路 */ }
+            }
+
+            if (!previewText) {
+                previewText = "(空内容块)";
+            }
+
+            const currentQ = extractCardQuestionAttr(domAttrs);
+            const currentA = extractCardAnswerAttr(domAttrs);
+            const currentDecks = String(domAttrs["custom-riff-decks"] || "").trim();
+            const isAlreadyCard = Boolean(currentDecks);
+
+            // 3. 极速加载弹窗组件（带有安全兜底）
+            const QuestionAttrComp = await loadQuestionAttrDialog();
+            if (!QuestionAttrComp) {
+                throw new Error("加载问答弹窗组件失败");
+            }
+
+            // 4. 立即弹出对话框（0ms 交互响应，不等网络请求！）
+            // 卡包数据作为响应式状态在弹窗打开后并行就位
+            let initialDecks: RiffDeck[] = [];
+
+            let dialogHandle: { close: () => void } | null = null;
+            dialogHandle = svelteDialog({
+                title: this.i18n.cardQuestionTitle ?? "设置属性问答卡 (问题 · 自定义答案)",
+                component: QuestionAttrComp,
+                props: {
+                    blockID: targetId,
+                    initialQuestion: currentQ,
+                    initialAnswer: currentA,
+                    isAlreadyCard,
+                    previewText,
+                    decks: initialDecks,
+                    t: this.i18n,
+                    aiSettings: {
+                        aiMode: this.settings.aiMode,
+                        aiEndpoint: this.settings.aiEndpoint,
+                        aiKey: this.settings.aiKey,
+                        aiModel: this.settings.aiModel,
+                    },
+                    onSave: async (payload: { question: string; answer?: string; targetDeckID?: string }) => {
+                        const newQ = payload.question.trim();
+                        if (!newQ) {
+                            showMessage("提问内容不能为空", 2000, "info");
+                            return;
+                        }
+                        const newA = (payload.answer ?? "").trim();
+                        const patch = buildAttrQaAttrs(newQ, newA);
+
+                        // 1. 核心属性写入（问题+答案单次原子补丁，带一次快速重试防未刷盘瞬态冲突）
+                        try {
+                            await setBlockAttrs(targetId, patch);
+                        } catch {
+                            await new Promise(r => setTimeout(r, 80));
+                            await setBlockAttrs(targetId, patch).catch(() => {});
+                        }
+
+                        // 2. 原生卡包关联与切换（附加增强，绝不阻断免侵入属性设置）
+                        let targetDeckID = payload.targetDeckID || "";
+                        if (targetDeckID) {
+                            try {
+                                await addRiffCards(targetDeckID, [targetId]).catch(() => {});
+                            } catch (deckErr: any) {
+                                lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
+                            }
+                        } else if (!isAlreadyCard) {
+                            try {
+                                const allDecks = await getRiffDecks().then(d => Array.isArray(d) ? d : []).catch(() => []);
+                                const defaultDeck = allDecks.find(d => d.name === "小驴闪卡") || allDecks[0];
+                                if (defaultDeck) {
+                                    targetDeckID = defaultDeck.id;
+                                } else {
+                                    const newDeck = await createRiffDeck("小驴闪卡").catch(() => null);
+                                    if (newDeck) targetDeckID = newDeck.id;
+                                }
+                                if (targetDeckID) {
+                                    await addRiffCards(targetDeckID, [targetId]).catch(() => {});
+                                }
+                            } catch (deckErr: any) {
+                                lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
+                            }
+                        }
+
+                        const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${targetId}"], [data-node-id="${targetId}"]`);
+                        blockEls.forEach((blockEl) => {
+                            blockEl.setAttribute("custom-riff-title", newQ);
+                            if (newA) blockEl.setAttribute("custom-riff-answer", newA);
+                            else blockEl.removeAttribute("custom-riff-answer");
+                            decorateEditorBlock(blockEl as HTMLElement, (id) => void this.openCardQuestionDialog(id), (id, anchor) => void this.openBlockActionCenter(id, anchor));
+                        });
+                        try {
+                            document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA } }));
+                        } catch { /* ignore */ }
+                        showMessage(newA
+                            ? (this.i18n.cardQaSavedBoth ?? "闪卡问题与自定义答案已保存至块属性")
+                            : (this.i18n.cardQuestionSaved ?? "闪卡问题已保存至块属性"), 2000, "info");
+                    },
+                    onClear: async () => {
+                        await setBlockAttrs(targetId, buildAttrQaAttrs("", ""));
+                        try {
+                            await this.removeCardsFromDeck([targetId]);
+                        } catch { /* 旁路 */ }
+                        const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${targetId}"], [data-node-id="${targetId}"]`);
+                        blockEls.forEach((blockEl) => {
+                            blockEl.removeAttribute("custom-riff-title");
+                            blockEl.removeAttribute("custom-riff-answer");
+                            decorateEditorBlock(blockEl as HTMLElement, (id) => void this.openCardQuestionDialog(id), (id, anchor) => void this.openBlockActionCenter(id, anchor));
+                        });
+                        try {
+                            document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: "", answer: "" } }));
+                        } catch { /* ignore */ }
+                        showMessage(this.i18n.cardQuestionCleared ?? "已清空闪卡问题并移出卡包", 2000, "info");
+                    },
+                    onClose: () => dialogHandle?.close(),
+                },
+                width: "min(960px, 95vw)",
+            });
+
+            // 5. 后台异步补全卡包列表（完全不阻断弹窗秒开展示）
+            void (async () => {
+                try {
+                    const fetchedDecks = await Promise.race([
+                        getRiffDecks().then(d => Array.isArray(d) ? d : []).catch(() => []),
+                        new Promise<RiffDeck[]>((resolve) => setTimeout(() => resolve([]), 1500)),
+                    ]).catch(() => []);
+                    if (fetchedDecks && fetchedDecks.length > 0 && dialogHandle) {
+                        document.dispatchEvent(new CustomEvent("lv-cards:decks-updated", {
+                            detail: { blockID: targetId, decks: fetchedDecks }
+                        }));
+                    }
+                } catch { /* 旁路 */ }
+            })();
+
+        } catch (err: any) {
+            lvLog("error", `[attr-qa] openCardQuestionDialog failed: ${err?.message || String(err)}`);
+            showMessage(err?.message || "打开设置失败", 3000, "error");
+        }
     }
 
     /** 图片遮挡编辑器（M4·FR4 riff 先行）：保存块属性后入卡组 */
@@ -3297,11 +3882,54 @@ export default class LvCardsPlugin extends Plugin {
     /** 原生事件幂等去重（AQ-5）：eventId / cardID+1s 时间窗 */
     private nativeDeduper = new NativeEventDeduper();
 
+    /** 检查思源 WebSocket 事务是否确实与闪卡相关（避免用户在普通文档打字时频繁触发全库到期卡重扫） */
+    private isCardRelatedWsEvent(detail: any): boolean {
+        if (!detail) return false;
+        const cmd = detail.cmd;
+        if (cmd === "syncMergeResult") return true;
+        try {
+            if (typeof detail.data === "string") {
+                return /riff|custom-riff|custom-lv-question|flashcard/i.test(detail.data);
+            }
+            // 极速免序列化路径：思源 transactions 事务中遍历操作指令，避免大文档打字时每一按键调用 JSON.stringify
+            if (Array.isArray(detail.data)) {
+                for (let i = 0; i < detail.data.length; i++) {
+                    const tx = detail.data[i];
+                    if (!tx) continue;
+                    const ops = tx.doOperations;
+                    if (Array.isArray(ops)) {
+                        for (let j = 0; j < ops.length; j++) {
+                            const op = ops[j];
+                            if (!op) continue;
+                            const action = op.action;
+                            if (action === "setAttr" || action === "updateAttrView") {
+                                return true;
+                            }
+                            const opData = typeof op.data === "string" ? op.data : "";
+                            if (opData && (opData.includes("custom-riff") || opData.includes("custom-lv-question") || opData.includes("flashcard") || opData.includes("riff"))) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+            const raw = JSON.stringify(detail.data || "");
+            return /riff|custom-riff|custom-lv-question|flashcard/i.test(raw);
+        } catch {
+            return false;
+        }
+    }
+
     /** 思源文档编辑 WebSocket 事件防抖同步（TODO-L1）：在思源编辑器中修改文档或块时，防抖 1.5s 通知插件静默刷新 */
     private onWsMain = (event: CustomEvent<any>) => {
         try {
             const cmd = event?.detail?.cmd;
             if (cmd === "transactions" || cmd === "savedoc" || cmd === "syncMergeResult") {
+                // 性能护栏：如果事务不包含任何闪卡属性或标记，直接早退，绝不重置到期卡缓存
+                if (!this.isCardRelatedWsEvent(event.detail)) return;
+                if (typeof document !== "undefined" && document.hidden) return;
+
                 if (this.docSyncTimer) {
                     clearTimeout(this.docSyncTimer);
                 }
@@ -3694,6 +4322,7 @@ export default class LvCardsPlugin extends Plugin {
             const mnt = await loadHubMount();
             const container = document.createElement("div");
             container.className = "lv-hub-mobile-host";
+            container.setAttribute("data-prevent-swipe", "true");
             let unbindVv: (() => void) | null = null;
             const handle = mnt(container, buildHubMountProps(this as any, deps, data, {
                 onCloseMobile: () => {
@@ -3713,7 +4342,9 @@ export default class LvCardsPlugin extends Plugin {
                 },
             });
             dialog.element.classList.add("lv-hub-mobile-dialog");
+            dialog.element.setAttribute("data-prevent-swipe", "true");
             dialog.element.querySelector(".b3-dialog")?.classList.add("lv-hub-mobile-dialog");
+            dialog.element.querySelector(".b3-dialog")?.setAttribute("data-prevent-swipe", "true");
             unbindVv = bindMobileVisualViewport(dialog.element);
             this.mobileHubDialog = { close, element: dialog.element };
         } catch (e) {
@@ -3737,6 +4368,7 @@ export default class LvCardsPlugin extends Plugin {
             const mnt = await loadReviewMount();
             const container = document.createElement("div");
             container.className = "lv-hub-mobile-host lv-review-mobile-host";
+            container.setAttribute("data-prevent-swipe", "true");
             let unbindVv: (() => void) | null = null;
             const handle = mnt(container, buildReviewMountProps(this as any, data, {
                 onOpenDashboard: (tab?: string) => {
@@ -3762,7 +4394,9 @@ export default class LvCardsPlugin extends Plugin {
                 },
             });
             dialog.element.classList.add("lv-hub-mobile-dialog", "lv-review-mobile-dialog");
+            dialog.element.setAttribute("data-prevent-swipe", "true");
             dialog.element.querySelector(".b3-dialog")?.classList.add("lv-hub-mobile-dialog", "lv-review-mobile-dialog");
+            dialog.element.querySelector(".b3-dialog")?.setAttribute("data-prevent-swipe", "true");
             unbindVv = bindMobileVisualViewport(dialog.element);
             this.mobileReviewDialog = { close, element: dialog.element };
         } catch (e) {
@@ -3774,6 +4408,7 @@ export default class LvCardsPlugin extends Plugin {
     private openTabOf(type: string, data?: Record<string, unknown>) {
         const isDashboard = type === TAB_DASHBOARD || type === "dashboard";
         const isReview = type === TAB_REVIEW || type === "review";
+        const canonicalType = isDashboard ? TAB_DASHBOARD : (isReview ? TAB_REVIEW : type);
         // Mobile Spec v1/v2：手机端宿主无页签模型——闪卡中心与复习工作台统一改为全屏 Dialog 宿主（100vw/var(--lv-vv-h, 100dvh) + safe-area）
         if (this.isMobileHost()) {
             if (isDashboard) {
@@ -3788,7 +4423,7 @@ export default class LvCardsPlugin extends Plugin {
         // 真机验收修正（v0.110.2）：Plugin 实例在 3.8.6 上没有 openTab 方法（旧实例 API 已移除，
         // 仅剩模块级 openTab 函数）——此前经 anySelf 绕过类型检查，真机点击入口即抛
         // "this.openTab is not a function"。改用模块级 openTab + custom 页签契约。
-        // 注意 id 必须与 addTab 注册键一致：bundle 中 addTab 以 this.name + type「无分隔符」
+        // 注意 id 必须与 addTab 注册键一致：bundle 中 addTab 以 this.name + canonicalType「无分隔符」
         // 登记 models（source: common.js addTab 实现），带 "-" 会查不到模型导致页签空白。
         // T13 去重（docs/40 UX 待办收敛）：中心/复习为单实例工作面——已存在同型页签时激活复用，
         // 不再新开（连点顶栏/命令面板反复入不再堆重复页签）；带 data 的定点打开（scope/cram/子页）
@@ -3802,7 +4437,7 @@ export default class LvCardsPlugin extends Plugin {
             } catch { /* ignore */ }
             return [];
         };
-        const existing = safeGetAllTabs(`${this.name}${type}`)[0];
+        const existing = safeGetAllTabs(`${this.name}${canonicalType}`)[0];
         if (existing) {
             existing.headElement?.click?.();
             if (isDashboard) {
@@ -3820,9 +4455,9 @@ export default class LvCardsPlugin extends Plugin {
         openTab({
             app: this.app,
             custom: {
-                id: `${this.name}${type}`,
+                id: `${this.name}${canonicalType}`,
                 icon: "iconLvCards",
-                title: type === TAB_REVIEW ? this.i18n.menuReview : this.i18n.menuDashboard,
+                title: isReview ? this.i18n.menuReview : this.i18n.menuDashboard,
                 data,
             },
         });
@@ -3867,7 +4502,12 @@ export default class LvCardsPlugin extends Plugin {
         }
     }
 
-    private async openSettingsDialog(onSaved?: () => void, initialSection?: "imports") {
+    /** 覆盖 Plugin 基类 openSetting：让思源官方设置面板（齿轮按钮）直接打开闪卡设置弹窗 */
+    public openSetting(): void {
+        void this.openSettingsDialog();
+    }
+
+    public async openSettingsDialog(onSaved?: () => void, initialSection?: "imports") {
         try {
             const mobile = this.isMobileHost();
             const SettingsPanel = await loadSettingsPanel();
@@ -4004,8 +4644,14 @@ export default class LvCardsPlugin extends Plugin {
                         }
                     },
                     importSettings: async (fileText: string) => {
+                        let parsed: unknown;
+                        try {
+                            parsed = JSON.parse(fileText);
+                        } catch {
+                            throw new Error(this.i18n.settingsBadJson || "设置文件不是合法的 JSON 格式");
+                        }
                         const previous = this.settings;
-                        const next = normalizeSettings(JSON.parse(fileText));
+                        const next = normalizeSettings(parsed as any);
                         this.settings = next;
                         try {
                             await this.saveSettingsNow();

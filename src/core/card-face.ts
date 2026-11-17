@@ -107,11 +107,95 @@ export function extractMarkTexts(holder: HTMLElement): string[] {
 }
 
 /**
+ * 判断卡片是否为基于块属性（custom-riff-title / custom-lv-question）设定的免侵入问答卡
+ * （非超级块且正文未带挖空标记，属性作为题干，正文作为答案）
+ */
+export function isAttrQaCard(
+    html: string | undefined | null,
+    customQuestion?: string | null
+): boolean {
+    const q = String(customQuestion ?? "").trim();
+    if (!q) return false;
+    const raw = String(html ?? "");
+    if (isSuperBlockHtml(raw)) return false;
+    // 存在挖空标记（mark 或 span[data-type=mark] 或 ==）时为挖空卡
+    if (/(?:data-type=["']mark["']|<mark\b|(?<!=)==(?!=))/i.test(raw)) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * 渲染属性问答卡的问题态 HTML：
+ * 将属性中设定的问题作为高瞩目题面呈现，并严格遮蔽笔记正文（答案区），杜绝提前剧透。
+ */
+export function renderAttrQaQuestionFace(question: string): string {
+    const q = String(question ?? "").trim();
+    return [
+        `<div class="lv-qa-attr-stage lv-qa-attr-question-stage">`,
+        `  <div class="lv-qa-attr-hero">`,
+        `    <span class="lv-qa-attr-badge" aria-label="问">问</span>`,
+        `    <div class="lv-qa-attr-title">${formatMarkdownToSafeHtml(q)}</div>`,
+        `  </div>`,
+        `  <div class="lv-card-answer-divider"></div>`,
+        `  <div class="lv-qa-answer-placeholder" aria-hidden="true">`,
+        `    <span class="lv-mask-slot">［ 参考答案（正文已遮蔽）· 敲空格或点击卡面揭晓 ］</span>`,
+        `  </div>`,
+        `  <div class="lv-qa-keyboard-hint" aria-hidden="true">`,
+        `    <kbd class="lv-qa-kbd">Space</kbd> 揭晓答案 · <kbd class="lv-qa-kbd">1-4</kbd> 对应遗忘至熟练`,
+        `  </div>`,
+        `</div>`,
+    ].join("\n");
+}
+
+/**
+ * 渲染属性问答卡的答案态 HTML：
+ * 题面保持在顶端，并优雅呈现分界线与完整答案区，支持富文本/代码/公式等。
+ * 答案来源双轨：自定义答案（custom-riff-answer）优先作为主答案呈现；
+ * 笔记正文随后以弱化样式完整保留，笔记始终是可追溯的原文出处。
+ */
+export function renderAttrQaAnswerFace(
+    answerHtml: string,
+    question: string,
+    answerLabel = "参考答案 (正文)",
+    noteHtml = "",
+    noteLabel = "笔记原文"
+): string {
+    const q = String(question ?? "").trim();
+    const note = String(noteHtml ?? "").trim();
+    const noteSection = note
+        ? [
+              `  <div class="lv-card-answer-divider lv-card-answer-divider--slim"></div>`,
+              `  <div class="lv-card-a-section lv-card-a-section--note">`,
+              `    <div class="lv-eyebrow lv-card-a-label">${escapeHtml(noteLabel)}</div>`,
+              `    <div class="lv-card-a-body">${note}</div>`,
+              `  </div>`,
+          ].join("\n")
+        : "";
+    return [
+        `<div class="lv-qa-attr-stage lv-qa-attr-answer-stage">`,
+        `  <div class="lv-qa-attr-hero">`,
+        `    <span class="lv-qa-attr-badge" aria-label="问">问</span>`,
+        `    <div class="lv-qa-attr-title">${formatMarkdownToSafeHtml(q)}</div>`,
+        `  </div>`,
+        `  <div class="lv-card-answer-divider"></div>`,
+        `  <div class="lv-card-a-section">`,
+        `    <div class="lv-eyebrow lv-card-a-label">${escapeHtml(answerLabel)}</div>`,
+        `    <div class="lv-card-a-body">${answerHtml}</div>`,
+        `  </div>`,
+        noteSection,
+        `</div>`,
+    ].join("\n");
+}
+
+/**
  * Create a display-only question-side copy: marked answers remain the same
  * approximate width, while their text/media are absent from selection and the
  * accessibility tree. Keep the original HTML for answer reveal and scoring.
+ * 
+ * 扩展支持：若传入 customQuestion 且正文无挖空，则自动转为属性问答卡的问题态，遮蔽正文。
  */
-export function maskMarkedAnswersForQuestion(html: string): string {
+export function maskMarkedAnswersForQuestion(html: string, customQuestion?: string): string {
     if (typeof document === "undefined") return String(html ?? "");
 
     // 0. 优先检测是否为思源超级块闪卡（SuperBlock）：首子块为问题，后续所有子块为答案！
@@ -137,6 +221,12 @@ export function maskMarkedAnswersForQuestion(html: string): string {
             mark.setAttribute("title", marks.length > 1 ? `第 ${idx} 空（点击揭晓）` : "答案遮蔽（点击揭晓）");
         }
         return template.innerHTML;
+    }
+
+    // 0.5 若通过块属性（custom-riff-title / custom-lv-question）设定了题干问题，且无 == 挖空：
+    // 问题态必须严格遮蔽正文，将属性问题作为高亮题面呈现，彻底根治答案提前泄露的问题！
+    if (customQuestion && customQuestion.trim()) {
+        return renderAttrQaQuestionFace(customQuestion.trim());
     }
 
     // 存量闪卡无损遮罩自适应：若无 == 标记，检查是否存在 :: 概念分隔或 Q/A 问答
@@ -247,6 +337,10 @@ export function renderUnifiedCardFace(input: {
     question?: string;
     answer?: string;
     memo?: string;
+    customRiffTitle?: string;
+    customQuestion?: string;
+    /** 自定义答案（custom-riff-answer）：优先于正文作为复习背面主答案 */
+    customAnswer?: string;
     template?: "qa" | "cloze";
     /** 参考答案标题，用于国际化；缺省为 "参考答案" */
     answerLabel?: string;
@@ -257,6 +351,7 @@ export function renderUnifiedCardFace(input: {
     let q = (input.question ?? "").trim();
     let a = (input.answer ?? "").trim();
     let md = (input.markdown ?? "").trim();
+    const customQ = (input.customQuestion || input.customRiffTitle || "").trim();
 
     // 如果未传 markdown 但传了 q 和 a
     if (!md && (q || a)) {
@@ -316,6 +411,22 @@ export function renderUnifiedCardFace(input: {
             : formattedA
                 .replace(/@@REVEALED_START@@/g, `<mark class="lv-revealed" data-type="mark"><span class="lv-revealed-text">`)
                 .replace(/@@REVEALED_END@@/g, `</span></mark>`);
+    } else if (customQ && !a && !q && md) {
+        // 优先支持基于块属性（custom-riff-title）设定的免侵入问答卡：
+        // 题干来自属性，答案双轨——自定义答案（custom-riff-answer）优先，
+        // 笔记正文随后以「笔记原文」弱化区完整保留，严格遮蔽问题态
+        const displayQ = customQ;
+        const customA = (input.customAnswer ?? "").trim();
+        const label = customA ? (input.answerLabel ?? "参考答案") : (input.answerLabel ?? "参考答案 (正文)");
+        const displayA = customA || md;
+        if (displayA) extractedAnswers.push(displayA);
+        questionHtml = renderAttrQaQuestionFace(displayQ);
+        answerHtml = renderAttrQaAnswerFace(
+            formatMarkdownToSafeHtml(displayA),
+            displayQ,
+            label,
+            customA ? formatMarkdownToSafeHtml(md) : "",
+        );
     } else {
         // 普通问答模式（支持存量格式 :: 与 Q/A 前缀智能拆分、块备注答案与双向卡模式）
         let displayQ = q || md;
@@ -424,10 +535,13 @@ export interface CardAttrsMetadata<TOccl = any> {
     isCustomPluginAnswer: boolean;
     expectedText: string;
     customRiffTitle: string;
+    /** 免侵入问答卡自定义答案（custom-riff-answer）；为空表示回退笔记正文 */
+    customRiffAnswer: string;
 }
 
 /**
- * 从块属性中解析遮挡数据与助记/插件自定义答案（包含闪卡工具箱 custom-riff-title 自定义题面）
+ * 从块属性中解析遮挡数据与助记/插件自定义答案（包含闪卡工具箱 custom-riff-title 自定义题面
+ * 与 custom-riff-answer 自定义答案）
  */
 export function parseCardAttrsMetadata<TOccl = any>(
     attrs: Record<string, string>,
@@ -437,14 +551,23 @@ export function parseCardAttrsMetadata<TOccl = any>(
     parseOcclusionFn: (attrs: Record<string, string>) => TOccl | null
 ): CardAttrsMetadata<TOccl> {
     const occlusion = parseOcclusionFn(attrs);
-    const customAnswer = String(attrs["custom-card-answer"] || attrs["custom-flashcard-answer"] || attrs["custom-exam-answer"] || "").trim();
+    const customAnswer = String(
+        attrs["custom-riff-answer"] ||
+        attrs["custom-lv-answer"] ||
+        attrs["custom-card-answer"] ||
+        attrs["custom-flashcard-answer"] ||
+        attrs["custom-exam-answer"] ||
+        ""
+    ).trim();
     const memo = String(attrs.memo || attrs["custom-card-memo"] || attrs["custom-memo"] || attrs["custom-exam-analysis"] || "").trim();
-    const customRiffTitle = String(attrs["custom-riff-title"] || attrs["custom-card-title"] || "").trim();
+    const customRiffTitle = String(attrs["custom-riff-title"] || attrs["custom-lv-question"] || attrs["custom-card-title"] || "").trim();
     const isCustomPluginAnswer = Boolean(customAnswer);
     const cardMemo = customAnswer || memo;
     let expectedText = currentExpectedText;
     if (marksCount === 0 && (!expectedText || expectedText === rawHolderText) && cardMemo) {
         expectedText = cardMemo;
+    } else if (marksCount === 0 && (!expectedText || expectedText === rawHolderText) && customRiffTitle) {
+        expectedText = rawHolderText;
     }
     return {
         occlusion,
@@ -454,6 +577,7 @@ export function parseCardAttrsMetadata<TOccl = any>(
         isCustomPluginAnswer,
         expectedText,
         customRiffTitle,
+        customRiffAnswer: customAnswer,
     };
 }
 

@@ -1,6 +1,8 @@
 <script lang="ts">
     import { showMessage } from "@/libs/notice";
-    import { getBlockDOM, sqlQuery } from "@/api/siyuan";
+    import { getBlockDOM, getBlockAttrs, setBlockAttrs, sqlQuery } from "@/api/siyuan";
+    import { extractCardQuestionAttr, extractCardAnswerAttr, buildCardQuestionAttrs, buildCardAnswerAttrs } from "@/core/block-attributes";
+    import { decorateEditorBlock } from "@/core/editor-qa-service";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { diffLines, type DiffRow } from "@/core/line-diff";
     import { isSuperBlockHtml, renderSuperBlockAnswerFace } from "@/core/card-face";
@@ -144,6 +146,63 @@
             if (seq === cardSeq && block.id === blockID) diffBusy = false;
         }
     }
+    let customQuestion = $state("");
+    let isEditingQuestion = $state(false);
+    let questionDraft = $state("");
+    let questionSaving = $state(false);
+    let customAnswer = $state("");
+    let isEditingAnswer = $state(false);
+    let answerDraft = $state("");
+    let answerSaving = $state(false);
+
+    async function saveAnswer() {
+        answerSaving = true;
+        try {
+            const trimmed = answerDraft.trim();
+            await setBlockAttrs(block.id, buildCardAnswerAttrs(trimmed));
+            customAnswer = trimmed;
+            isEditingAnswer = false;
+            try {
+                const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${block.id}"], [data-node-id="${block.id}"]`);
+                blockEls.forEach((blockEl) => {
+                    if (trimmed) blockEl.setAttribute("custom-riff-answer", trimmed);
+                    else blockEl.removeAttribute("custom-riff-answer");
+                });
+            } catch { /* ignore */ }
+            showMessage(trimmed ? "自定义答案已保存至块属性" : "已恢复使用笔记正文作为答案", 2000, "info");
+            onSaved?.(block.id);
+        } catch (e: any) {
+            showMessage(e?.message || "保存失败", 3000, "error");
+        } finally {
+            answerSaving = false;
+        }
+    }
+
+    async function saveQuestion() {
+        questionSaving = true;
+        try {
+            const trimmed = questionDraft.trim();
+            await setBlockAttrs(block.id, buildCardQuestionAttrs(trimmed));
+            customQuestion = trimmed;
+            isEditingQuestion = false;
+            try {
+                document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: block.id, question: trimmed } }));
+                const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${block.id}"], [data-node-id="${block.id}"]`);
+                blockEls.forEach((blockEl) => {
+                    if (trimmed) blockEl.setAttribute("custom-riff-title", trimmed);
+                    else blockEl.removeAttribute("custom-riff-title");
+                    decorateEditorBlock(blockEl as HTMLElement, () => {});
+                });
+            } catch { /* ignore */ }
+            showMessage(t.cardQuestionSaved ?? "闪卡问题已保存至块属性", 2000, "info");
+            onSaved?.(block.id);
+        } catch (e: any) {
+            showMessage(e?.message || "保存失败", 3000, "error");
+        } finally {
+            questionSaving = false;
+        }
+    }
+
     async function loadPreview(blockID: string): Promise<void> {
         const seq = ++loadSeq;
         html = "";
@@ -151,8 +210,19 @@
         previewError = false;
         try {
             // AQ-20：统一内核响应校验，非 0/缺字段直接进错误态
-            const dom = await getBlockDOM(blockID);
-            if (seq === loadSeq) html = dom;
+            const [dom, attrs] = await Promise.all([
+                getBlockDOM(blockID),
+                typeof getBlockAttrs === "function"
+                    ? getBlockAttrs(blockID).catch(() => ({} as Record<string, string>))
+                    : Promise.resolve({} as Record<string, string>),
+            ]);
+            if (seq === loadSeq) {
+                html = dom;
+                customQuestion = extractCardQuestionAttr(attrs);
+                questionDraft = customQuestion;
+                customAnswer = extractCardAnswerAttr(attrs);
+                answerDraft = customAnswer;
+            }
         } catch {
             if (seq === loadSeq) {
                 html = "";
@@ -457,6 +527,71 @@
                 <button class="b3-button b3-button--small lv-btn-tool" onclick={() => loadPreview(block.id)}>
                     <LvIcon name="refresh" size={12} />
                     <span>{t.dashboard.refresh}</span>
+                </button>
+            </div>
+        {/if}
+        {#if customQuestion || isEditingQuestion}
+            <div class="lv-detail-qa-card">
+                <div class="lv-detail-qa-header">
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <span class="lv-qa-attr-badge">问</span>
+                        <span class="lv-detail-qa-label ft__smaller ft__on-surface"><b>闪卡问题</b> (属性问答 custom-riff-title)</span>
+                    </div>
+                    {#if !isEditingQuestion}
+                        <button type="button" class="b3-button b3-button--text b3-button--small lv-btn-tool" onclick={() => { isEditingQuestion = true; questionDraft = customQuestion; }}>
+                            <LvIcon name="edit" size={12} />
+                            <span>编辑</span>
+                        </button>
+                    {/if}
+                </div>
+                {#if isEditingQuestion}
+                    <div class="lv-detail-qa-editor" style="margin-top: 6px;">
+                        <textarea class="b3-text-field fn__block" rows="2" bind:value={questionDraft} placeholder="输入复习时的提问问题..." style="font-size: 13px; resize: vertical; line-height: 1.5; padding: 6px 8px;"></textarea>
+                        <div class="fn__flex" style="justify-content: flex-end; gap: 8px; margin-top: 6px;">
+                            <button type="button" class="b3-button b3-button--cancel b3-button--small" onclick={() => (isEditingQuestion = false)}>取消</button>
+                            <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={questionSaving} onclick={saveQuestion}>
+                                {questionSaving ? "保存中..." : "保存问题"}
+                            </button>
+                        </div>
+                    </div>
+                {:else}
+                    <div class="lv-detail-qa-text">{customQuestion}</div>
+                {/if}
+
+                <!-- 自定义答案（可选，custom-riff-answer；留空回退笔记正文） -->
+                <div class="lv-detail-qa-header" style="margin-top: 10px;">
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <span class="lv-qa-attr-badge lv-qa-attr-badge--answer">答</span>
+                        <span class="lv-detail-qa-label ft__smaller ft__on-surface"><b>自定义答案</b> (custom-riff-answer{customAnswer ? "" : " · 留空回退正文"})</span>
+                    </div>
+                    {#if !isEditingAnswer}
+                        <button type="button" class="b3-button b3-button--text b3-button--small lv-btn-tool" onclick={() => { isEditingAnswer = true; answerDraft = customAnswer; }}>
+                            <LvIcon name="edit" size={12} />
+                            <span>{customAnswer ? "编辑" : "设置"}</span>
+                        </button>
+                    {/if}
+                </div>
+                {#if isEditingAnswer}
+                    <div class="lv-detail-qa-editor" style="margin-top: 6px;">
+                        <textarea class="b3-text-field fn__block" rows="2" bind:value={answerDraft} placeholder="可选：输入标准答案要点 (留空则使用笔记正文作为答案)..." style="font-size: 13px; resize: vertical; line-height: 1.5; padding: 6px 8px;"></textarea>
+                        <div class="fn__flex" style="justify-content: flex-end; gap: 8px; margin-top: 6px;">
+                            <button type="button" class="b3-button b3-button--cancel b3-button--small" onclick={() => (isEditingAnswer = false)}>取消</button>
+                            <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={answerSaving} onclick={saveAnswer}>
+                                {answerSaving ? "保存中..." : "保存答案"}
+                            </button>
+                        </div>
+                    </div>
+                {:else if customAnswer}
+                    <div class="lv-detail-qa-text">{customAnswer}</div>
+                {:else}
+                    <div class="lv-detail-qa-text ft__on-surface" style="opacity: 0.6;">未设置 — 复习背面直接展示笔记正文</div>
+                {/if}
+            </div>
+        {:else if html && !previewLoading}
+            <div style="margin-bottom: var(--lv-sp-2)">
+                <button type="button" class="b3-button b3-button--outline b3-button--small lv-btn-tool" onclick={() => { isEditingQuestion = true; questionDraft = ""; }}>
+                    <LvIcon name="edit" size={12} />
+                    <span>添加闪卡问答 (免侵入正文)</span>
                 </button>
             </div>
         {/if}
@@ -869,6 +1004,50 @@
             min-width: 34px !important;
             height: 34px !important;
             justify-content: center;
+        }
+    }
+
+    .lv-detail-qa-card {
+        padding: var(--lv-sp-3);
+        margin-bottom: var(--lv-sp-3);
+        border-radius: var(--lv-r-m);
+        background: color-mix(in srgb, var(--lv-color-brand) 6%, var(--lv-color-surface));
+        border: 1px solid color-mix(in srgb, var(--lv-color-brand) 25%, transparent);
+
+        .lv-detail-qa-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: var(--lv-sp-1);
+        }
+
+        .lv-qa-attr-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 4px;
+            border-radius: var(--lv-r-xs);
+            background: var(--lv-color-brand);
+            color: var(--lv-color-on-brand);
+            font-size: var(--lv-type-caption-size);
+            font-weight: var(--lv-fw-semibold);
+        }
+
+        /* 答案徽章：绿色系呼应「背面答案」语义 */
+        .lv-qa-attr-badge--answer {
+            background: var(--lv-color-success, var(--b3-theme-success));
+            color: var(--lv-color-on-brand, var(--b3-theme-on-primary));
+        }
+
+        .lv-detail-qa-text {
+            font-size: var(--lv-type-title-size);
+            font-weight: var(--lv-fw-semibold);
+            color: var(--lv-color-text);
+            line-height: var(--lv-lh-reading-tight);
+            word-break: break-word;
+            margin-top: 4px;
         }
     }
 </style>

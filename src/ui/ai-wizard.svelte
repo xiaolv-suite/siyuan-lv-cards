@@ -374,8 +374,16 @@ TCP 建立连接需要进行三次握手：
     let currentJobId = $state("");
     let restoredCandidates = $state(false);
     let busy = $state(false);
+    let aiElapsedSec = $state(0);
     let creating = $state(false);
     let errorMsg = $state("");
+
+    const aiStageText = $derived.by(() => {
+        if (aiElapsedSec < 3) return "📖 正在快速阅读与解析笔记材料上下文…";
+        if (aiElapsedSec < 8) return "🎯 正在提炼核心知识点与记忆图谱锚点…";
+        if (aiElapsedSec < 16) return `✍️ 正在批量构思并设计高质量的 ${cardType === "cloze" ? "挖空" : "问答"} 卡片…`;
+        return "✨ 正在进行格式合规性审查与答案校验，马上就来…";
+    });
 
     /** 将网络/服务端错误转换为稳定、可操作的提示；不把响应正文或 URL 原样展示。 */
     function aiErrorText(err: unknown): string {
@@ -686,6 +694,11 @@ TCP 建立连接需要进行三次握手：
         genCtrl = new AbortController();
         const myCtrl = genCtrl;
         busy = true;
+        aiElapsedSec = 0;
+        let timer: any = setInterval(() => {
+            if (busy) aiElapsedSec += 1;
+            else clearInterval(timer);
+        }, 1000);
         errorMsg = "";
         try {
             const focusInstruction = FOCUS_OPTIONS.find(f => f.id === promptFocus)?.instruction;
@@ -718,6 +731,7 @@ TCP 建立连接需要进行三次握手：
             }
             errorMsg = aiErrorText(e);
         } finally {
+            clearInterval(timer);
             if (seq === genSeq) {
                 busy = false;
                 genCtrl = null;
@@ -887,7 +901,7 @@ TCP 建立连接需要进行三次握手：
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <div class:lv-aiwiz-embedded={embedded} class="lv-aiwiz b3-typography">
     {#if resume}
@@ -1224,13 +1238,26 @@ TCP 建立连接需要进行三次握手：
                     </div>
                 </div>
             {/if}
+            {#if busy}
+                <div class="lv-ai-thinking" role="status" aria-live="polite" style="margin: var(--lv-sp-3) 0; padding: 18px 12px; background: color-mix(in srgb, var(--b3-theme-surface) 95%, transparent); border: 1px solid var(--lv-border); border-radius: var(--lv-r-card, 12px);">
+                    <div class="lv-ai-thinking__glow">
+                        <span class="lv-ai-thinking__icon">✨</span>
+                    </div>
+                    <div class="lv-ai-thinking__stage">{aiStageText}</div>
+                    <div class="lv-ai-thinking__timer">已思考 <b>{aiElapsedSec}</b> 秒</div>
+                    <div class="lv-ai-thinking__progress"><div class="lv-ai-thinking__bar"></div></div>
+                    <button type="button" class="b3-button b3-button--cancel lv-ai-thinking__cancel" onclick={cancelGeneration}>
+                        取消生成
+                    </button>
+                </div>
+            {/if}
             <div class="fn__flex lv-aiwiz-actions" style="justify-content: flex-end; gap: var(--lv-sp-2)">
                 <button
                     class="b3-button b3-button--cancel"
                     aria-keyshortcuts="Escape"
-                    title={`${closeLabel ?? window.siyuan.languages.cancel} (Esc)`}
+                    title={`${closeLabel ?? window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                     onclick={closeWizard}
-                >{closeLabel ?? window.siyuan.languages.cancel}</button>
+                >{closeLabel ?? window.siyuan?.languages?.cancel ?? "取消"}</button>
                 <button
                     class="b3-button lv-btn-primary"
                     disabled={busy || loadDocBusy || !source.trim()}

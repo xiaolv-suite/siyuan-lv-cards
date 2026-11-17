@@ -8,6 +8,7 @@
     import { decideTodayAction } from "@/core/today-decision";
     import { exportLvCardsDeckPackage, LvCardsExportError } from "@/core/lvcards-export";
     import { sqlQuery } from "@/api/siyuan";
+    import { buildDocReviewQuerySql, parseDocReviewItem } from "@/core/document-review";
     import { downloadFile } from "@/core/data-transfer";
     import { type MigrationStatus } from "@/api/flashcardV2";
     import { calcStreak, lastNDays, localDate, studySecondsOn, coverageStats, computeRetention, computeRetentionCurve, reviewStatsFor, type RevlogData, type RetentionResult, type CurvePoint, type CoverageStats } from "@/core/revlog";
@@ -152,7 +153,7 @@
                 const mapped = rows.map((r: any) => ({
                     id: String(r.id ?? ""),
                     markdown: String(r.markdown ?? ""),
-                    ial: String(r.ial ?? ""),
+                    ial: typeof r.ial === "string" ? r.ial : (r.ial ? JSON.stringify(r.ial) : ""),
                 }));
                 const candidates = findDormantKnowledgeBlocks(mapped, 10);
                 if (seq !== dormantSeq) return;
@@ -197,6 +198,7 @@
     let oldCount = $state(0);
     let streak = $state(0);
     let todayReview = $state(0);
+    let dueDocCount = $state(0);
     /** 今日作答用时分钟（AQ-13）：无 dur 记录时为 0 不展示 */
     let todayStudyMinutes = $state(0);
     /** 卡片覆盖（AQ-12 本地证据口径）：分母缺失时为 null 不展示 */
@@ -664,6 +666,13 @@
             dueCount = due?.unreviewedCount ?? 0;
             ctx.onDueCount?.(dueCount);
             newCount = due?.unreviewedNewCardCount ?? 0;
+            try {
+                const docRows = await sqlQuery(buildDocReviewQuerySql());
+                const docItems = (Array.isArray(docRows) ? docRows : []).map(r => parseDocReviewItem(r));
+                dueDocCount = docItems.filter(d => d.isDue).length;
+            } catch {
+                dueDocCount = 0;
+            }
             const sess = ctx.getSessionState?.();
             const d = new Date();
             const localToday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -890,23 +899,22 @@
 
         <!-- 对齐小驴考试设计：上次未刷完的闪卡复习现场横幅提示，可随时一键进入继续或重置 -->
         {#if sessLive && sessReps > 0}
-            <div class="lv-card2 lv-session-resume-banner" style="margin-bottom: var(--lv-sp-4); padding: 14px 18px; background: color-mix(in srgb, var(--lv-color-brand) 6%, var(--lv-color-surface)); border-left: 4px solid var(--lv-color-brand); border-radius: var(--lv-r-m); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; box-shadow: var(--lv-shadow-card);">
-                <div style="min-width: 220px; flex: 1;">
-                    <div style="font-size: 14px; font-weight: var(--lv-fw-bold); display: flex; align-items: center; gap: 6px; color: var(--lv-color-text);">
+            <div class="lv-card2 lv-session-resume-banner">
+                <div class="banner-info">
+                    <div class="banner-title-row">
                         <LvIcon name="timer" size={16} />
                         <span>{t.dashboard?.resumeBannerTitle ?? "上次复习尚未完成"}</span>
                         <span class="lv-chip2 lv-chip2--primary" style="font-size: 11px;">{t.dashboard?.resumeBannerBadge ?? "进行中"}</span>
                     </div>
-                    <div class="lv-muted ft__smaller" style="margin-top: 4px; color: var(--lv-color-text-muted);">
+                    <div class="banner-desc">
                         今日已完成 <strong class="num" style="color: var(--lv-color-brand);">{sessReps}</strong> 张卡片{#if dueCount > 0} · 尚有 <strong class="num" style="color: var(--lv-color-warning);">{dueCount}</strong> 张到期待复习{/if} · 学习进度与本场偏好已安全保留
                     </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div class="banner-actions">
                     <button
                         type="button"
                         class="b3-button lv-btn-primary"
                         onclick={() => ctx.openReview()}
-                        style="min-height: 32px; display: inline-flex; align-items: center; gap: 6px;"
                     >
                         <LvIcon name="learn" size={14} />
                         <span>{t.dashboard?.resumeBannerContinue ?? "继续复习"}</span>
@@ -917,7 +925,7 @@
                             class="b3-button b3-button--cancel lv-btn-tool"
                             onclick={discardSessionPrompt}
                             title="重置本场未完成进度，从头开始新的复习会话"
-                            style="min-height: 32px; color: var(--lv-color-text-muted);"
+                            style="color: var(--lv-color-text-muted);"
                         >
                             <span>{t.dashboard?.resumeBannerReset ?? "重置本场"}</span>
                         </button>
@@ -926,23 +934,22 @@
             </div>
         {:else if dueCount > 0 && totalCards > 0}
             <!-- 当日有待刷闪卡但未进入学习现场时的优雅提醒横幅（对齐小驴考试设计规范） -->
-            <div class="lv-card2 lv-session-due-banner" style="margin-bottom: var(--lv-sp-4); padding: 12px 18px; background: color-mix(in srgb, var(--lv-color-warning) 8%, var(--lv-color-surface)); border-left: 4px solid var(--lv-color-warning); border-radius: var(--lv-r-m); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; box-shadow: var(--lv-shadow-card);">
-                <div style="min-width: 220px; flex: 1;">
-                    <div style="font-size: 14px; font-weight: var(--lv-fw-bold); display: flex; align-items: center; gap: 6px; color: var(--lv-color-text);">
+            <div class="lv-card2 lv-session-due-banner">
+                <div class="banner-info">
+                    <div class="banner-title-row">
                         <LvIcon name="cards" size={16} />
                         <span>{t.dashboard?.dueBannerTitle ?? "今日待复习闪卡"}</span>
                         <span class="lv-chip2 lv-chip2--warn" style="font-size: 11px;">{dueCount} 张待刷</span>
                     </div>
-                    <div class="lv-muted ft__smaller" style="margin-top: 4px; color: var(--lv-color-text-muted);">
+                    <div class="banner-desc">
                         根据 FSRS 记忆曲线算法，今日有 <strong class="num" style="color: var(--lv-color-warning);">{dueCount}</strong> 张卡片到达最佳复习时点{#if newCount > 0}（含 <strong class="num">{newCount}</strong> 张新卡）{/if}，可随时开始
                     </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div class="banner-actions">
                     <button
                         type="button"
                         class="b3-button lv-btn-primary"
                         onclick={() => ctx.openReview()}
-                        style="min-height: 32px; display: inline-flex; align-items: center; gap: 6px;"
                     >
                         <LvIcon name="learn" size={14} />
                         <span>{t.dashboard?.dueBannerStart ?? "开始今日复习"}</span>
@@ -954,7 +961,6 @@
                             const el = document.getElementById("sec-today-decks");
                             if (el) el.scrollIntoView({ behavior: "smooth" });
                         }}
-                        style="min-height: 32px;"
                     >
                         <span>{t.dashboard?.dueBannerPickDeck ?? "选择卡包"}</span>
                     </button>
@@ -1075,6 +1081,20 @@
             </div>
             <div class="lv-stat-cell">
                 <LvStat label={t.dashboard.newCards} detail={t.dashboard.newCardsDetail} value={newCount} tone="warn" animate />
+            </div>
+            <div class="lv-stat-cell">
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div
+                    class="lv-stat-clickable"
+                    style="cursor: pointer;"
+                    onclick={() => {
+                        ctx.openReview?.();
+                        setTimeout(() => window.dispatchEvent(new CustomEvent("lv-start-doc-review")), 120);
+                    }}
+                    title="点击开启整篇文档间隔温故"
+                >
+                    <LvStat label={t.docReviewDue ?? "待温故文档"} detail="整篇文档间隔温故" value={dueDocCount} tone="primary" animate />
+                </div>
             </div>
             <div class="lv-stat-cell">
                 <LvStat label={t.dashboard.reviewCards} detail={t.dashboard.reviewCardsDetail} value={oldCount} tone="primary" animate />

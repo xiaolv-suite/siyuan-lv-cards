@@ -9,7 +9,7 @@
         batchSetRiffCardsDueTime, getRiffCards, getNotebookRiffCards, getTreeRiffCards,
         type RiffDueCard, type RiffDeck, type Rating,
     } from "@/api/riff";
-    import { getNotebooks, getBlockAttrs, getBlockDOM, sqlQuery, canOpenMobileFile, openMobileFile, type Notebook } from "@/api/siyuan";
+    import { getNotebooks, getBlockAttrs, getBlockDOM, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
     import * as siyuanApi from "@/api/siyuan";
     import { isCardNew, calcStreak, isLeechCard, DEFAULT_LEECH_THRESHOLD, type RevlogData } from "@/core/revlog";
     import type { Rating1to4 } from "@/core/card-types";
@@ -27,6 +27,7 @@
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
     import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady } from "@/core/card-face";
+    import { isSequenceCard } from "@/core/sequence-card";
     import { loadReliefChoices, toggleReliefChoice, type LoadChoice } from "@/core/load-relief";
     import { recoveryOptions, resolveRecoveryAction, createRecoverySnapshotFromCounters, type RecoveryOption, type RecoverySnapshot } from "@/core/session-recovery";
     import { deriveReturnBanner } from "@/core/return-triage";
@@ -49,7 +50,7 @@
     import { friendlyError } from "@/api/errors";
     import { triggerHaptic, getRatingHapticPattern } from "@/core/haptic";
     import { lvLog } from "@/libs/log";
-    import { resolveCardBreadcrumbsFromRows, buildHPathQuerySql, buildRecursiveAncestorSql, createBreadcrumbCache, type ReviewBreadcrumbChain } from "@/core/review-breadcrumbs";
+    import { resolveCardBreadcrumbsFromRows, resolveBreadcrumbsFromHeadingNodes, buildHPathQuerySql, buildRecursiveAncestorSql, createBreadcrumbCache, type ReviewBreadcrumbChain } from "@/core/review-breadcrumbs";
     import { parseInteractiveQuiz, evaluateChoiceQuiz, evaluateJudgeQuiz, evaluateFillQuiz, resolveQuizKeyboardAction, toggleChoiceSelection, updateQuizScoreCounters, createInitialEphemeralQuizState, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { logCheckinEventSafely, findMatchingCheckinItemId } from "@/libs/ecosystem-bridge-kit";
     import { ATTR_LV_DISMISSED, buildDismissAttrs, shouldBypassFsrs } from "@/core/incremental-learning";
@@ -74,6 +75,8 @@
     import ReviewRequeueWaiting from "./review/ReviewRequeueWaiting.svelte";
     import ReviewCardBody from "./review/ReviewCardBody.svelte";
     import ReviewCramModal from "./review/ReviewCramModal.svelte";
+    import ReviewDocumentCanvas from "./review/ReviewDocumentCanvas.svelte";
+    import { buildDocReviewQuerySql, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReviewItem } from "@/core/document-review";
     import { type CramScope } from "@/core/cram-mode";
     import { createOnboardingSampleCards } from "@/core/workspace-samples";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -251,8 +254,12 @@
     let errTagCardID = $state("");
     let errTagBlockID = $state("");
     let errTagged = $state(false);
+    let currentRiffTitle = $state("");
+    let currentRiffAnswer = $state("");
+    let currentCardAttrs = $state<Record<string, string> | null>(null);
     let cardHtml = $state("");
-    let maskedCardHtml = $derived(maskMarkedAnswersForQuestion(cardHtml));
+    let maskedCardHtml = $derived(maskMarkedAnswersForQuestion(cardHtml, currentRiffTitle));
+    const isCurrentSequence = $derived(isSequenceCard(cardHtml, currentCardAttrs));
     /** AS-3：卡面加载失败占位（区别于队列级 errorMsg——队列保持可用，占位可重试） */
     let faceError = $state("");
     // 卡面尚未加载时不允许提前翻面，避免空卡面进入评分流程。
@@ -275,6 +282,9 @@
     let cramScope = $state<CramScope>("all");
     let cramRandomOrder = $state(false);
     let showCramModal = $state(false);
+    let isDocumentReview = $state(false);
+    let docReviewQueue = $state<DocReviewItem[]>([]);
+    let currentDocReviewItem = $state<DocReviewItem | null>(null);
     let decks: RiffDeck[] = $state([]);
     let notebooks: Notebook[] = $state([]);
     let sessionNew = $state(0);
@@ -431,7 +441,6 @@
     let typingInput = $state("");
     let typingGrade = $state<{ chars: { ch: string; ok: boolean }[]; suggested: Rating1to4; isTypo?: boolean } | null>(null);
     let expectedText = $state("");
-    let currentRiffTitle = $state("");
     // 评分音效（M 组 P2，Web Audio 合成）
     let audioCtx: AudioContext | null = null;
     let activeUtterance: SpeechSynthesisUtterance | null = null;
@@ -782,6 +791,7 @@
             try {
                 const attrs = await getBlockAttrs(blockID);
                 if (seq === loadSeq) {
+                    currentCardAttrs = attrs;
                     const holder = document.createElement("div");
                     holder.innerHTML = cardHtml;
                     const marksCount = extractMarkTexts(holder).length;
@@ -793,6 +803,7 @@
                     memoDraft = cardMemo;
                     expectedText = meta.expectedText;
                     currentRiffTitle = meta.customRiffTitle ?? "";
+                    currentRiffAnswer = meta.customRiffAnswer ?? "";
                     answerCache.set(blockID, expectedText);
 
                     interactiveQuiz = parseInteractiveQuiz({
@@ -805,10 +816,12 @@
                 }
             } catch {
                 if (seq === loadSeq) {
+                    currentCardAttrs = null;
+                    currentRiffAnswer = "";
                     occl = null;
                 }
             }
-            // 汲取自闪卡小助手 ZY 与 RemNote：查询卡片所属文档层级路径与标题面包屑上下文
+            // 汲取自闪卡小助手 ZY 与 RemNote：查询卡片所属文档层级路径与标题面包屑上下文（双通道：内核原生优先 + CTE/HPath 兜底）
             try {
                 if (breadcrumbCache.has(blockID)) {
                     const cached = breadcrumbCache.get(blockID)!;
@@ -816,18 +829,36 @@
                         currentHPath = cached.currentHPath;
                         currentBreadcrumbs = cached.currentBreadcrumbs;
                     }
-                } else if (siyuanApi.sqlQuery) {
-                    let rows: any[] | null = null;
+                } else {
+                    let resolved = false;
                     try {
-                        rows = await siyuanApi.sqlQuery(buildRecursiveAncestorSql(blockID));
-                    } catch {
-                        rows = await siyuanApi.sqlQuery(buildHPathQuerySql(blockID));
-                    }
-                    if (seq === loadSeq) {
-                        const pathRes = resolveCardBreadcrumbsFromRows(blockID, rows);
-                        breadcrumbCache.set(blockID, pathRes);
-                        currentHPath = pathRes.currentHPath;
-                        currentBreadcrumbs = pathRes.currentBreadcrumbs;
+                        const nodes = await fetchKernelBlockBreadcrumbs(blockID);
+                        if (Array.isArray(nodes) && nodes.length > 0) {
+                            const pathRes = resolveBreadcrumbsFromHeadingNodes(blockID, nodes);
+                            if (pathRes.currentBreadcrumbs) {
+                                breadcrumbCache.set(blockID, pathRes);
+                                if (seq === loadSeq) {
+                                    currentHPath = pathRes.currentHPath;
+                                    currentBreadcrumbs = pathRes.currentBreadcrumbs;
+                                }
+                                resolved = true;
+                            }
+                        }
+                    } catch {}
+
+                    if (!resolved && siyuanApi.sqlQuery) {
+                        let rows: any[] | null = null;
+                        try {
+                            rows = await siyuanApi.sqlQuery(buildRecursiveAncestorSql(blockID));
+                        } catch {
+                            rows = await siyuanApi.sqlQuery(buildHPathQuerySql(blockID));
+                        }
+                        if (seq === loadSeq) {
+                            const pathRes = resolveCardBreadcrumbsFromRows(blockID, rows);
+                            breadcrumbCache.set(blockID, pathRes);
+                            currentHPath = pathRes.currentHPath;
+                            currentBreadcrumbs = pathRes.currentBreadcrumbs;
+                        }
                     }
                 }
             } catch {
@@ -1257,6 +1288,9 @@
         occlBox = null;
         occlHidden = [];
         cardHtml = ""; // AS-3：切卡先清卡面——新卡加载失败显示占位而非上一张的残留内容
+        currentCardAttrs = null;
+        currentRiffTitle = "";
+        currentRiffAnswer = "";
         faceError = "";
         showReschedule = false;
         rescheduleError = "";
@@ -2059,6 +2093,9 @@
 
         const rating = resolveRatingFromShortcutAction(action);
         if (rating !== null) {
+            if (isCurrentSequence && !showAnswer) {
+                return; // 阶梯列表卡未全部揭晓前严格禁用 1-4 档评分键
+            }
             if (Date.now() - answerRevealedAt < 150) {
                 return;
             }
@@ -2585,15 +2622,96 @@
         }
         rootEl?.addEventListener("lv-switch-scope", onSwitchScopeEvent);
 
+        function onStartDocReviewEvent(e: Event) {
+            const ce = e as CustomEvent<{ docId?: string }>;
+            void loadDocReviewQueue(ce.detail?.docId);
+        }
+        window.addEventListener("lv-start-doc-review", onStartDocReviewEvent);
+
         return () => {
             offSettings?.();
             rootEl?.removeEventListener("lv-switch-scope", onSwitchScopeEvent);
+            window.removeEventListener("lv-start-doc-review", onStartDocReviewEvent);
             if (typeof window !== "undefined" && window.visualViewport) {
                 window.visualViewport.removeEventListener("resize", onViewportChange);
                 window.visualViewport.removeEventListener("scroll", onViewportChange);
             }
         };
     });
+
+    async function loadDocReviewQueue(targetDocId?: string) {
+        if (!siyuanApi.sqlQuery) return;
+        try {
+            const rows = await siyuanApi.sqlQuery(buildDocReviewQuerySql());
+            const items = (Array.isArray(rows) ? rows : []).map(r => parseDocReviewItem(r));
+            if (targetDocId) {
+                const idx = items.findIndex(it => it.docId === targetDocId);
+                if (idx > 0) {
+                    const [target] = items.splice(idx, 1);
+                    items.unshift(target);
+                }
+            }
+            docReviewQueue = items;
+            currentDocReviewItem = items[0] ?? null;
+            if (items.length > 0) {
+                isDocumentReview = true;
+                sessionDone = false;
+            } else {
+                showMessage(t?.docReviewNone ?? "暂无待温故的文档", 2000, "info");
+            }
+        } catch (e) {
+            showMessage("加载文档温故队列失败：" + (e instanceof Error ? e.message : e), 3000, "error");
+        }
+    }
+
+    async function handleDocRate(rating: 1 | 2 | 3 | 4) {
+        if (!currentDocReviewItem || !siyuanApi.setBlockAttrs) return;
+        const item = currentDocReviewItem;
+        try {
+            await siyuanApi.setBlockAttrs(item.docId, buildDocReviewAttrs(rating, item));
+            showMessage(t?.docReviewDoneToast ?? "文档温故进度已更新", 2000, "info");
+            docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
+            currentDocReviewItem = docReviewQueue[0] ?? null;
+            if (!currentDocReviewItem) {
+                isDocumentReview = false;
+                sessionDone = true;
+            }
+        } catch (e) {
+            showMessage(friendlyError(e, t), 3000, "error");
+        }
+    }
+
+    async function handleDocSnooze(days: number) {
+        if (!currentDocReviewItem || !siyuanApi.setBlockAttrs) return;
+        const item = currentDocReviewItem;
+        try {
+            await siyuanApi.setBlockAttrs(item.docId, buildDocSnoozeAttrs(item, days));
+            showMessage("已延期 " + days + " 天", 2000, "info");
+            docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
+            currentDocReviewItem = docReviewQueue[0] ?? null;
+            if (!currentDocReviewItem) {
+                isDocumentReview = false;
+            }
+        } catch (e) {
+            showMessage(friendlyError(e, t), 3000, "error");
+        }
+    }
+
+    async function handleDocRemove() {
+        if (!currentDocReviewItem || !siyuanApi.setBlockAttrs) return;
+        const item = currentDocReviewItem;
+        try {
+            await siyuanApi.setBlockAttrs(item.docId, buildDocRemoveAttrs());
+            showMessage(t?.menuRemoveDocReviewSuccess ?? "已移出文档温故排期", 2000, "info");
+            docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
+            currentDocReviewItem = docReviewQueue[0] ?? null;
+            if (!currentDocReviewItem) {
+                isDocumentReview = false;
+            }
+        } catch (e) {
+            showMessage(friendlyError(e, t), 3000, "error");
+        }
+    }
 
     // 遮罩 overlay 定位：监听图片加载、卡面布局和视口变化，避免晚加载或窄屏时坐标过期。
     $effect(() => {
@@ -2652,8 +2770,8 @@
     });
 </script>
 
-<svelte:window on:keydown={onWindowKeydown} on:keyup={onWindowKeyup} />
-<svelte:document on:pointerdown={onPanelPointerDown} />
+<svelte:window onkeydown={onWindowKeydown} onkeyup={onWindowKeyup} />
+<svelte:document onpointerdown={onPanelPointerDown} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
@@ -2674,7 +2792,7 @@
         <div class="lv-review-topbar">
             <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => { disarmReviewHistory(); ctx.openDashboard(); }} title={t.review?.returnHome ?? "返回闪卡主页"}>
                 <LvIcon name="chevron-left" size={13} />
-                <span>{t.review?.backToHub ?? "返回闪卡中心"}</span>
+                <span class="lv-review-topbar-back-text">{t.review?.backToHub ?? "返回闪卡中心"}</span>
             </button>
             <span class="lv-review-topbar-crumb">{t.review?.panelTitle ?? "复习"}</span>
             {#if ctx.onClose}
@@ -2900,6 +3018,16 @@
             onResetOverrides={() => (sessionOverride = {})}
             onClose={() => (prefsOpen = false)}
         />
+        {#if isDocumentReview && currentDocReviewItem}
+            <ReviewDocumentCanvas
+                docItem={currentDocReviewItem}
+                {t}
+                onRate={handleDocRate}
+                onSnooze={handleDocSnooze}
+                onRemove={handleDocRemove}
+                onClose={() => { isDocumentReview = false; }}
+            />
+        {:else}
         <div class="lv-card b3-typography" class:lv-anim-glow={showAnswer} bind:this={cardEl} style={`max-width:${eff().cardMaxWidth}px; width:100%; margin:0 auto;`}>
             {#if current && isLeechCard(current, eff().leechThreshold ?? DEFAULT_LEECH_THRESHOLD)}
                 <div class="lv-leech-warning-banner" role="alert" aria-live="assertive" data-testid="review-leech-warning">
@@ -2916,6 +3044,7 @@
                 {t}
                 onToggleContext={toggleContext}
                 onOpenInEditor={openInEditor}
+                onLocateHeading={(hId) => openCanvasInEditor(hId)}
                 onContextMenu={openCurrentDocContextMenu}
             />
             {#if stopwatchSuspendedAt > 0}
@@ -2935,6 +3064,8 @@
                 {userJudgeChoice}
                 {typingInput}
                 customRiffTitle={currentRiffTitle}
+                customRiffAnswer={currentRiffAnswer}
+                cardAttrs={currentCardAttrs}
                 cardFontScale={eff().cardFontScale}
                 customCardCss={eff().customCardCss}
                 {faceHints}
@@ -2948,6 +3079,7 @@
                 onJudgePick={handleJudgePick}
                 onFillCheck={handleFillCheck}
                 onTypingInput={(val) => { typingInput = val; }}
+                onSequenceFullyRevealed={() => { revealAnswer(); }}
             />
             {#if isPeekingAnswer && !showAnswer}
                 <div class="lv-peeking-banner" data-testid="review-peeking-badge" role="status">
@@ -2992,6 +3124,7 @@
                 {choiceFallbackMode}
                 {choices}
                 {choiceLoading}
+                hasInteractiveQuiz={Boolean(interactiveQuiz?.hasInteractiveWidgets) || isCurrentSequence}
                 {hintText}
                 hintLevelLabel={hintLevelText()}
                 {faceReady}
@@ -3055,6 +3188,7 @@
             }}
             onClose={() => (showErrTags = false)}
         />
+        {/if}
     {/if}
 
     <ReviewHelpAndPeek
@@ -3190,6 +3324,14 @@
             max-width: 760px;
             width: 100%;
             margin: 0 auto;
+
+            @media (max-width: 680px) {
+                min-height: 32px;
+                gap: 4px;
+                .lv-review-topbar-back-text {
+                    display: none;
+                }
+            }
         }
         .lv-review-topbar-crumb {
             color: var(--lv-color-text-muted);

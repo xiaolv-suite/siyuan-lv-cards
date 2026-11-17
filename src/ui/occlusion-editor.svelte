@@ -268,7 +268,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <div class="lv-occed b3-typography" role="dialog" aria-modal="true" aria-label={t.occlusion?.title ?? "图片遮挡制卡"}>
     <div class="lv-ob-head">
@@ -375,10 +375,10 @@
         <button
             class="b3-button b3-button--cancel"
             disabled={busy}
-            title={`${window.siyuan.languages.cancel} (Esc)`}
+            title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
             aria-keyshortcuts="Escape"
             onclick={close}
-        >{window.siyuan.languages.cancel}</button>
+        >{window.siyuan?.languages?.cancel ?? "取消"}</button>
         <div class="fn__space"></div>
         <button
             class="b3-button lv-btn-primary"
@@ -461,6 +461,7 @@
         .lv-occed .lv-ob-step { flex: 1 0 100%; }
         .lv-occed .lv-ob-head > .ft__smaller { flex: 1 0 100%; }
         .lv-occed .lv-ob-head > .fn__flex-1 { display: none; }
-        .lv-occed .lv-ob-head :global(button) { min-height: 44px; flex: 1 1 auto; white-space: nowrap; }
+        .lv-occed .lv-ob-head :global(button),
+        .lv-occed .fn__flex :global(button) { min-height: 44px; flex: 1 1 auto; white-space: nowrap; }
     }
 </style>

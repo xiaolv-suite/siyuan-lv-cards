@@ -377,13 +377,25 @@
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                gap: var(--lv-sp-2);
+                gap: var(--lv-sp-1);
                 font-weight: var(--lv-fw-semibold);
+                min-width: 0;
+                max-width: 100%;
+
+                .lv-rate-label {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
             }
             small {
                 opacity: 0.72;
                 font-size: var(--lv-type-meta-size);
                 font-variant-numeric: tabular-nums;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                max-width: 100%;
             }
         }
 
@@ -391,10 +403,12 @@
         @media (max-width: 740px) {
             display: flex;
             flex-wrap: nowrap;
-            gap: var(--lv-sp-2);
+            gap: 6px;
             margin-top: var(--lv-sp-1);
             padding-top: var(--lv-sp-2);
             padding-bottom: max(var(--lv-sp-2), env(safe-area-inset-bottom));
+            padding-left: 6px;
+            padding-right: 6px;
             background: linear-gradient(
                 to bottom,
                 color-mix(in srgb, var(--lv-bg-page, var(--b3-theme-background)) 68%, transparent),
@@ -405,16 +419,21 @@
                 flex: 1 1 0;
                 min-width: 0;
                 max-width: none;
-                min-height: 48px;
-                padding: var(--lv-sp-2) var(--lv-sp-2);
+                min-height: 44px;
+                padding: 6px 4px;
                 align-items: center;
                 text-align: center;
-                gap: calc(var(--lv-space-unit) * 1);
+                gap: 2px;
+                box-sizing: border-box;
 
                 .lv-rate-top {
                     justify-content: center;
-                    gap: var(--lv-sp-1);
-                    font-size: var(--lv-type-control-size);
+                    gap: 2px;
+                    font-size: 12px;
+                }
+                small {
+                    font-size: 10px;
+                    line-height: 1.2;
                 }
                 :global(.lv-kbd2) {
                     display: none;

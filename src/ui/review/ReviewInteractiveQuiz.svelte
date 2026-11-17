@@ -42,7 +42,13 @@
         <div class="lv-interactive-choice-container" role={interactiveQuiz.isMultiple ? "group" : "radiogroup"} aria-label={interactiveQuiz.isMultiple ? "多选题选项列表" : "单选题选项列表"}>
             <div class="lv-interactive-choice-prompt">
                 <LvIcon name="check" size={14} />
-                <span>{interactiveQuiz.isMultiple ? "多选作答（点击选项）" : "选择作答（点击或敲键盘 A/B/C/D）"}</span>
+                <span>
+                    {#if interactiveQuiz.isMultiple}
+                        多选作答（点击选项）
+                    {:else}
+                        选择作答（点击选项<span class="lv-quiz-kbd-hint">或敲键盘 A/B/C/D</span>）
+                    {/if}
+                </span>
             </div>
             <div class="lv-interactive-choice-grid">
                 {#each interactiveQuiz.options as opt (opt.key)}
@@ -92,7 +98,7 @@
         <div class="lv-interactive-judge-container" role="radiogroup" aria-label="判断题正误判定">
             <div class="lv-interactive-choice-prompt">
                 <LvIcon name="target" size={14} />
-                <span>判断作答（点击判定或敲键盘 T/F）</span>
+                <span>判断作答（点击判定<span class="lv-quiz-kbd-hint">或敲键盘 T/F</span>）</span>
             </div>
             <div class="lv-interactive-judge-grid">
                 <button

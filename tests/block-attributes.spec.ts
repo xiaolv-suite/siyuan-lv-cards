@@ -6,6 +6,9 @@ import {
     ATTR_LV_SOURCE_BLOCK,
     ATTR_LV_SOURCE_DOC,
     ATTR_LV_STARRED,
+    ATTR_RIFF_TITLE,
+    ATTR_LV_QUESTION,
+    ATTR_CARD_TITLE,
     attachCardSourceBacklink,
     buildCardSourceBacklink,
     buildErrorReasonAttrs,
@@ -13,6 +16,8 @@ import {
     buildSourceLinkAttrs,
     buildStarredAttrs,
     hasCardSourceBacklink,
+    extractCardQuestionAttr,
+    buildCardQuestionAttrs,
 } from "../src/core/block-attributes";
 
 describe("block-attributes 思源块属性与来源反链规约", () => {
@@ -72,5 +77,22 @@ describe("block-attributes 思源块属性与来源反链规约", () => {
         // 超级块语法保持完整闭合
         const superblock = "{{{col\n问题\n\n答案\n}}}";
         expect(attachCardSourceBacklink(superblock, "doc-999", "生物")).toBe(superblock);
+    });
+
+    it("构建与提取免侵入闪卡问题属性补丁（custom-riff-title 与闪卡工具箱保持互通）", () => {
+        expect(buildCardQuestionAttrs("什么是光合作用？")).toEqual({
+            [ATTR_RIFF_TITLE]: "什么是光合作用？",
+        });
+        expect(buildCardQuestionAttrs("")).toEqual({
+            [ATTR_RIFF_TITLE]: "",
+        });
+
+        // 提取属性：优先 custom-riff-title，兼容 custom-lv-question 与 custom-card-title
+        expect(extractCardQuestionAttr({ [ATTR_RIFF_TITLE]: "问题 A" })).toBe("问题 A");
+        expect(extractCardQuestionAttr({ [ATTR_LV_QUESTION]: "问题 B" })).toBe("问题 B");
+        expect(extractCardQuestionAttr({ [ATTR_CARD_TITLE]: "问题 C" })).toBe("问题 C");
+        expect(extractCardQuestionAttr({ [ATTR_RIFF_TITLE]: "问题 A", [ATTR_LV_QUESTION]: "问题 B" })).toBe("问题 A");
+        expect(extractCardQuestionAttr(null)).toBe("");
+        expect(extractCardQuestionAttr({})).toBe("");
     });
 });

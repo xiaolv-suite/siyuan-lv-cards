@@ -95,7 +95,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <div class="lv-marker b3-typography">
     <div class="lv-marker-header">

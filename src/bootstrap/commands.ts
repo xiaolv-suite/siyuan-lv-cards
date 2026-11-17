@@ -27,9 +27,14 @@ export interface CommandHost {
     createSampleWorkspace: () => Promise<void>;
     openDynamicBoard?: () => void;
     togglePresentationPrivacy?: () => void;
+    openCurrentBlockQuestionDialog?: () => void;
+    /** 键盘直达：光标所在块展开块助手操作中心（无鼠标依赖） */
+    openBlockActionCenter?: () => void;
 }
 
 export const REGISTERED_COMMAND_KEYS = [
+    "setCardQuestion",
+    "blockActionCenter",
     "openDashboard",
     "openManager",
     "startReview",
@@ -54,6 +59,22 @@ export type RegisteredCommandKey = typeof REGISTERED_COMMAND_KEYS[number];
  * 注册小驴闪卡所有命令面板入口与快捷键
  */
 export function registerPluginCommands(host: CommandHost): void {
+    // 快捷设题与制卡（Alt+Q 极速直达）
+    host.addCommand({
+        langKey: "setCardQuestion",
+        langText: host.i18n.cmdSetCardQuestion ?? "设置闪卡问题 (免侵入属性问答)",
+        hotkey: "⌥Q",
+        callback: () => host.openCurrentBlockQuestionDialog?.(),
+    });
+    // 块助手键盘直达（Alt+B：光标所在块直接展开块操作中心，无鼠标依赖）
+    if (typeof host.openBlockActionCenter === "function") {
+        host.addCommand({
+            langKey: "blockActionCenter",
+            langText: host.i18n.cmdBlockActionCenter ?? "打开块助手操作中心（当前块）",
+            hotkey: "Alt+B",
+            callback: () => host.openBlockActionCenter!(),
+        });
+    }
     host.addCommand({
         langKey: "openDashboard",
         langText: host.i18n.cmdOpenDashboard ?? host.i18n.menuDashboard ?? "打开闪卡中心",

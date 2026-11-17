@@ -266,7 +266,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <div class="lv-r54-workbench lv-studio">
     <div class="lv-studio-heading">
@@ -511,9 +511,23 @@
         line-height: var(--lv-lh-reading, 1.65);
     }
     .lv-studio-loading { padding: calc(var(--lv-space-unit) * 9) 0; color: var(--lv-color-text-muted); font-size: var(--lv-type-body-size); }
+    @media (max-width: 680px) {
+        .lv-studio { padding: 6px 8px !important; }
+        .lv-studio-heading { display: none !important; }
+        .lv-studio-toolbar { align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px !important; }
+        .lv-studio-modes .b3-button { min-height: 32px !important; padding: 0 10px !important; font-size: 12px !important; }
+        .lv-studio-tools { margin-left: auto; gap: 4px; }
+        .lv-studio-tools .b3-button { min-height: 32px !important; padding: 0 8px !important; font-size: 12px !important; }
+        .lv-studio-replace { align-items: stretch; }
+        .lv-studio-replace button { flex: 1 1 140px; }
+    }
     @container lv-studio (max-width: 680px) {
-        .lv-studio-toolbar { align-items: flex-start; flex-wrap: wrap; }
-        .lv-studio-tools { margin-left: auto; }
+        .lv-studio { padding: 6px 8px !important; }
+        .lv-studio-heading { display: none !important; }
+        .lv-studio-toolbar { align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px !important; }
+        .lv-studio-modes .b3-button { min-height: 32px !important; padding: 0 10px !important; font-size: 12px !important; }
+        .lv-studio-tools { margin-left: auto; gap: 4px; }
+        .lv-studio-tools .b3-button { min-height: 32px !important; padding: 0 8px !important; font-size: 12px !important; }
         .lv-studio-replace { align-items: stretch; }
         .lv-studio-replace button { flex: 1 1 140px; }
     }

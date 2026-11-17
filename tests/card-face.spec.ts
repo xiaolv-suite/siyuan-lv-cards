@@ -14,6 +14,9 @@ import {
     deriveFaceHints,
     isCardFaceReady,
     scopeCustomCardCss,
+    isAttrQaCard,
+    renderAttrQaQuestionFace,
+    renderAttrQaAnswerFace,
 } from "../src/core/card-face";
 
 describe("自定义卡面 CSS 作用域（docs/53 TODO-09）", () => {
@@ -174,6 +177,60 @@ describe("统一卡面渲染管线（renderUnifiedCardFace & formatMarkdownToSaf
         expect(card.cardType).toBe("qa");
     });
 
+    it("属性问答卡：自定义答案优先作为主答案，笔记原文降级为备查区", () => {
+        const card = renderUnifiedCardFace({
+            markdown: "<p>这是一段冗长的笔记原文内容，包含完整上下文与推导过程。</p>",
+            customQuestion: "什么是 REST？",
+            customAnswer: "表述性状态转移，一种资源导向的架构风格",
+        });
+        // 答案面：主答案区为自定义答案，标签为「参考答案」
+        expect(card.answerHtml).toContain("参考答案");
+        expect(card.answerHtml).toContain("表述性状态转移，一种资源导向的架构风格");
+        // 笔记原文附后备查
+        expect(card.answerHtml).toContain("笔记原文");
+        expect(card.answerHtml).toContain("这是一段冗长的笔记原文内容");
+        // 问题面遮蔽一切答案
+        expect(card.questionHtml).not.toContain("表述性状态转移");
+        expect(card.questionHtml).toContain("什么是 REST？");
+        // 抽取答案以自定义答案为准
+        expect(card.extractedAnswers).toContain("表述性状态转移，一种资源导向的架构风格");
+    });
+
+    it("属性问答卡：未设自定义答案时保持原有正文答案形态", () => {
+        const card = renderUnifiedCardFace({
+            markdown: "<p>光合作用是绿色植物利用光能合成有机物的过程。</p>",
+            customQuestion: "什么是光合作用？",
+        });
+        expect(card.answerHtml).toContain("参考答案 (正文)");
+        expect(card.answerHtml).toContain("光合作用是绿色植物利用光能合成有机物的过程");
+        expect(card.answerHtml).not.toContain("笔记原文");
+    });
+
+    it("parseCardAttrsMetadata：custom-riff-answer 进入打字判分 expectedText 并暴露 customRiffAnswer", () => {
+        const meta = parseCardAttrsMetadata(
+            { "custom-riff-title": "什么是 REST？", "custom-riff-answer": "表述性状态转移" },
+            "",
+            "冗长的笔记原文",
+            0,
+            () => null
+        );
+        expect(meta.customRiffAnswer).toBe("表述性状态转移");
+        expect(meta.isCustomPluginAnswer).toBe(true);
+        expect(meta.cardMemo).toBe("表述性状态转移");
+        expect(meta.expectedText).toBe("表述性状态转移");
+
+        // 答案为空时不劫持判分（回退正文）
+        const meta2 = parseCardAttrsMetadata(
+            { "custom-riff-title": "什么是 REST？" },
+            "",
+            "冗长的笔记原文",
+            0,
+            () => null
+        );
+        expect(meta2.customRiffAnswer).toBe("");
+        expect(meta2.expectedText).toBe("冗长的笔记原文");
+    });
+
     it("存量闪卡支持 :: 双冒号概念分隔与思源块备注作为答案", () => {
         // :: 概念卡自适应
         const colonCard = renderUnifiedCardFace({
@@ -248,6 +305,42 @@ describe("统一卡面渲染管线（renderUnifiedCardFace & formatMarkdownToSaf
         expect(card.questionHtml).toContain('<img src="https://example.com/net.png"');
         expect(card.answerHtml).toContain('<img src="https://example.com/net.png"');
         expect(card.answerHtml).toContain("环形拓扑");
+    });
+
+    it("支持基于块属性（custom-riff-title / custom-lv-question）的免侵入属性问答卡", () => {
+        const rawContent = "光合作用是绿色植物利用光能将水和二氧化碳转化为葡萄糖的过程。";
+        const customQ = "什么是光合作用？其主要反应物与生成物是什么？";
+
+        // 1. isAttrQaCard 判定
+        expect(isAttrQaCard(rawContent, customQ)).toBe(true);
+        // 如果包含 ==挖空==，则不判定为纯属性问答卡
+        expect(isAttrQaCard("光合作用是 ==绿色植物== 利用光能", customQ)).toBe(false);
+        // 如果是超级块，也不判定为纯属性问答卡
+        expect(isAttrQaCard('<div data-type="NodeSuperBlock">...</div>', customQ)).toBe(false);
+
+        // 2. 问题态：maskMarkedAnswersForQuestion 自动遮蔽正文并展示属性问题
+        const questionStage = maskMarkedAnswersForQuestion(rawContent, customQ);
+        expect(questionStage).toContain("什么是光合作用？");
+        expect(questionStage).toContain("问");
+        expect(questionStage).toContain("参考答案（正文已遮蔽）");
+        expect(questionStage).not.toContain("将水和二氧化碳转化为葡萄糖");
+
+        // 3. 答案态：renderAttrQaAnswerFace 正确展示题面 + 答案区
+        const answerStage = renderAttrQaAnswerFace(rawContent, customQ);
+        expect(answerStage).toContain("什么是光合作用？");
+        expect(answerStage).toContain("参考答案 (正文)");
+        expect(answerStage).toContain("将水和二氧化碳转化为葡萄糖");
+
+        // 4. renderUnifiedCardFace 统一管线支持
+        const unified = renderUnifiedCardFace({
+            markdown: rawContent,
+            customRiffTitle: customQ,
+        });
+        expect(unified.questionHtml).toContain("什么是光合作用？");
+        expect(unified.questionHtml).not.toContain("将水和二氧化碳转化为葡萄糖");
+        expect(unified.answerHtml).toContain("什么是光合作用？");
+        expect(unified.answerHtml).toContain("将水和二氧化碳转化为葡萄糖");
+        expect(unified.cardType).toBe("qa");
     });
 
     it("preserves image URLs and literal alt text while escaping markup once", () => {

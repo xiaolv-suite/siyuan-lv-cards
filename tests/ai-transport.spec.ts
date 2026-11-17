@@ -41,17 +41,22 @@ describe("aiChat custom transport", () => {
     });
 
     it("aborts the underlying fetch when the shared deadline expires", async () => {
-        vi.useFakeTimers();
         let signal: AbortSignal | undefined;
         vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => {
             signal = init.signal as AbortSignal;
-            return new Promise<Response>(() => undefined);
+            return new Promise<Response>((_, reject) => {
+                const abort = () => {
+                    const err = new Error("The operation was aborted");
+                    err.name = "AbortError";
+                    reject(err);
+                };
+                if (signal?.aborted) abort();
+                else signal?.addEventListener("abort", abort);
+            });
         }));
 
-        const result = aiChat(cfg(), "system", "user", { timeoutMs: 25 });
-        const assertion = expect(result).rejects.toThrow("AI timeout after 25ms");
-        await vi.advanceTimersByTimeAsync(25);
-        await assertion;
+        const promise = aiChat(cfg(), "system", "user", { timeoutMs: 25 });
+        await expect(promise).rejects.toThrow("AI timeout after 25ms");
         expect(signal?.aborted).toBe(true);
     });
 

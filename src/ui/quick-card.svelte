@@ -53,8 +53,8 @@
     let previewAnswer = $state(false);
     let createdNotice = $state("");
 
-    // R59/R60 卡面表达支持问答/挖空/超级块/选择题/公式推导
-    type TemplateKind = "qa" | "cloze" | "superblock" | "choice" | "formula";
+    // R59/R60 卡面表达支持问答/属性问答/挖空/阶梯列表/超级块/选择题/公式推导
+    type TemplateKind = "qa" | "attr-qa" | "cloze" | "sequence" | "superblock" | "choice" | "formula";
     type ChoiceMode = "single" | "multiple" | "judge";
     let choiceMode = $state<ChoiceMode>("single");
     let optionTexts = $state<{ text: string }[]>([
@@ -363,9 +363,9 @@
 
     const isAllMandatorySatisfied = $derived(deckReady && stemReady && answerCheck.ready);
 
-    // 选择题、挖空题、超级块与公式题不走纯文本问答校验（校验由 answerCheck 承担，允许合法 == 或多段语法）
+    // 选择题、挖空题、属性问答、超级块与公式题不走纯文本问答校验（校验由 answerCheck 承担，允许合法 == 或多段语法）
     const draftIssues = $derived(template !== "qa" ? [] : validateQaDraft(q, a));
-    const overloadNotice = $derived(inspectCardLearnability({ question: q, answer: a, template: template === "choice" || template === "formula" ? "qa" : template }));
+    const overloadNotice = $derived(inspectCardLearnability({ question: q, answer: a, template: template === "choice" || template === "formula" || template === "sequence" || template === "attr-qa" ? "qa" : template }));
     let showSplitPreview = $state(false);
     const canSubmit = $derived(
         !busy && isAllMandatorySatisfied && (template !== "qa" || draftIssues.length === 0)
@@ -509,7 +509,9 @@
     /** R58/R60 一键示例：仅在内容为空时可用，避免覆盖用户已输入的草稿 */
     const SAMPLE_DRAFTS: Record<TemplateKind, { q: string; a: string }> = {
         qa: { q: "FSRS 调度模型中的 S 代表什么？", a: "稳定性（Stability），表示记忆当前的坚固程度。" },
+        "attr-qa": { q: "什么是哈希表（Hash Table）的核心优势？", a: "哈希表通过散列函数建立键到内存地址的映射，平均情况下具有 O(1) 的极速查找与插入时间复杂度。" },
         cloze: { q: "细胞进行有氧呼吸的主要场所是____。", a: "线粒体" },
+        sequence: { q: "请列举敏捷软件开发的 4 大核心价值观：", a: "个体和互动高于流程和工具\n工作的软件高于详尽的文档\n客户合作高于合同谈判\n响应变化高于遵循计划" },
         superblock: { q: "细胞呼吸分为哪三个阶段？\n\n糖酵解、柠檬酸循环、氧化磷酸化。", a: "" },
         choice: { q: "地球绕太阳公转一周大约需要多长时间？", a: "" },
         formula: { q: "爱因斯坦质能方程的数学表达式是什么？", a: "E = mc^2" },
@@ -634,6 +636,38 @@
                 return;
             }
 
+            if (template === "attr-qa") {
+                const question = q.trim();
+                const answer = a.trim();
+                const markdown = answer;
+                const opts = {
+                    ...(docOpts ?? {}),
+                    examAttrs: {
+                        "custom-riff-title": question,
+                    },
+                };
+                const callArgs: any[] = [markdown, deckID, deckName, question, answer];
+                if (targetDocID || Object.keys(opts).length > 0) {
+                    callArgs.push(targetDocID);
+                    callArgs.push(opts);
+                }
+                await (onCreate as any)(...callArgs);
+                if (disposed) return;
+                rememberDeck(deckID, deckName);
+                lvLaunchpad.haptic(10);
+                if (embedded) {
+                    q = "";
+                    a = "";
+                    previewAnswer = false;
+                    createdNotice = insertInPlace
+                        ? (t.quickCardDocInPlaceDone ?? "已在当前笔记就地制卡并加入卡组")
+                        : "免侵入属性问答卡已生成并加入卡组（正文零污染）";
+                } else {
+                    onClose();
+                }
+                return;
+            }
+
             const question = q.trim();
             const answer = a.trim();
             if (template === "qa" && isBidirectional) {
@@ -667,6 +701,34 @@
                     createdNotice = insertInPlace
                         ? (t.quickCardDocInPlaceDone ?? "已在当前笔记就地制卡并加入卡组")
                         : (t.quickCardBidiDone ?? "双向卡片已生成（2 张）并加入卡组");
+                } else {
+                    onClose();
+                }
+            } else if (template === "sequence") {
+                const items = answer.split("\n").map(l => l.trim()).filter(Boolean);
+                const listMd = items.map(it => `* ${it}`).join("\n");
+                const markdown = `${question}\n${listMd}`;
+                const opts = {
+                    ...(docOpts ?? {}),
+                    examAttrs: {
+                        "custom-lv-card-type": "sequence",
+                        "custom-riff-title": question,
+                    },
+                };
+                const callArgs: any[] = [markdown, deckID, deckName, question, answer];
+                if (targetDocID || Object.keys(opts).length > 0) {
+                    callArgs.push(targetDocID);
+                    callArgs.push(opts);
+                }
+                await (onCreate as any)(...callArgs);
+                if (disposed) return;
+                rememberDeck(deckID, deckName);
+                lvLaunchpad.haptic(10);
+                if (embedded) {
+                    q = "";
+                    a = "";
+                    previewAnswer = false;
+                    createdNotice = "阶梯列表卡已成功创建并加入卡组";
                 } else {
                     onClose();
                 }
@@ -726,7 +788,7 @@
     }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <div class="lv-quickcard b3-typography" bind:this={editorRoot}>
     <!-- 三步引导条（R57）：让首次制卡的用户一眼看懂操作路径 -->
@@ -749,12 +811,18 @@
         {/if}
     </div>
     <div class="lv-qc-toolbar">
-        <div class="lv-qc-template" role="group" aria-label={t.quickCardTemplateLabel}>
+        <div class="lv-qc-template" role="group" aria-label={t.quickCardTemplateLabel} data-prevent-swipe="true">
             <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "qa"} aria-pressed={template === "qa"} disabled={busy} onclick={() => setTemplate("qa")} aria-keyshortcuts="Control+1 Meta+1" title={`${t.quickCardTemplateQA} (Ctrl+1)`}>
                 <LvIcon name="message" size={15} /> <strong>{t.quickCardTemplateQA}</strong>
             </button>
+            <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "attr-qa"} aria-pressed={template === "attr-qa"} disabled={busy} onclick={() => setTemplate("attr-qa")} title="免侵入属性问答：正文作为答案，问题存于块属性，正文保持 100% 纯净零污染">
+                <LvIcon name="target" size={15} /> <strong>{t.cardTypeBadgeAttrQa ?? "属性问答"}</strong>
+            </button>
             <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "cloze"} aria-pressed={template === "cloze"} disabled={busy} onclick={() => setTemplate("cloze")} aria-keyshortcuts="Control+2 Meta+2" title={`${t.quickCardTemplateCloze} (Ctrl+2)`}>
                 <LvIcon name="edit" size={15} /> <strong>{t.quickCardTemplateCloze}</strong>
+            </button>
+            <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "sequence"} aria-pressed={template === "sequence"} disabled={busy} onclick={() => setTemplate("sequence")} title="阶梯列表：每行一个要点，复习时按空格逐行展开">
+                <LvIcon name="list" size={15} /> <strong>{t.sequenceBadge ?? "阶梯列表"}</strong>
             </button>
             <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "superblock"} aria-pressed={template === "superblock"} disabled={busy} onclick={() => setTemplate("superblock")} title={`${t.quickCardTemplateSuperBlockDesc} (Ctrl+3)`} aria-keyshortcuts="Control+3 Meta+3">
                 <LvIcon name="cards" size={15} /> <strong>{t.quickCardTemplateSuperBlock}</strong>
@@ -790,7 +858,7 @@
                     <input class="b3-text-field lv-qc-new" aria-label={t.deckNewName} placeholder={t.deckNewName} bind:value={newName} bind:this={newNameInputEl} disabled={busy} />
                 </div>
                 <!-- Mobile Spec v1：牌组 chips 选择（手机端替代下拉直选，桌面端隐藏） -->
-                <div class="lv-qc-deck-chips" role="listbox" aria-label={t.deckPickerTitle}>
+                <div class="lv-qc-deck-chips" role="listbox" aria-label={t.deckPickerTitle} data-prevent-swipe="true">
                     {#each decks as d (d.id)}
                         <button
                             type="button"
@@ -948,6 +1016,7 @@
                             type="file"
                             accept="image/*"
                             style="display: none;"
+                            aria-label="选择图片文件"
                             bind:this={imageInputEl}
                             onchange={handleImageUpload}
                         />
@@ -1137,7 +1206,7 @@
                         aria-label={t.quickCardA}
                         rows="4"
                         bind:value={a}
-                        placeholder={template === "superblock" ? (t.quickCardSuperBlockHint ?? "答案区支持多段文字，段落之间空行将自动拆分成独立的答案子块") : template === "formula" ? "输入公式表达式（如 E = mc^2）与推导解析" : t.quickCardA}
+                        placeholder={template === "superblock" ? (t.quickCardSuperBlockHint ?? "答案区支持多段文字，段落之间空行将自动拆分成独立的答案子块") : template === "sequence" ? "每行输入一个要点（按回车换行，复习时按空格逐行阶梯展开回忆）" : template === "formula" ? "输入公式表达式（如 E = mc^2）与推导解析" : t.quickCardA}
                         disabled={busy}
                         spellcheck="false"
                         onfocus={() => (lastFocusedField = "a")}
@@ -1172,6 +1241,8 @@
                     <span class="lv-chip2 lv-chip2--default">
                         {#if template === "choice"}<LvIcon name="check" size={14} /> {choiceMode === "judge" ? (t.cardTypeBadgeJudge ?? "判断") : choiceMode === "multiple" ? (t.cardTypeBadgeMulti ?? "多选") : (t.cardTypeBadgeChoice ?? "单选")}
                         {:else if template === "qa" && isBidirectional}<LvIcon name="swap" size={14} /> {t.cardTypeBadgeBidi ?? "双向"}
+                        {:else if template === "attr-qa"}<LvIcon name="target" size={14} /> {t.cardTypeBadgeAttrQa ?? "属性问答"}
+                        {:else if template === "sequence"}<LvIcon name="list" size={14} /> {t.sequenceBadge ?? "阶梯列表"}
                         {:else if template === "superblock"}<LvIcon name="cards" size={14} /> {t.cardTypeBadgeSuperBlock ?? "超级块"}
                         {:else if template === "cloze"}<LvIcon name="edit" size={14} /> {t.cardTypeBadgeCloze ?? "挖空"}
                         {:else if template === "formula"}<LvIcon name="code" size={14} /> {t.quickCardTemplateFormula ?? "公式"}
@@ -1213,6 +1284,23 @@
                         {/if}
                     {:else if template === "cloze" && hasClozeMarker}
                         <p>{#each clozeParts as part, i (i)}{part}{#if i < clozeParts.length - 1}<span class="lv-qc-mask">{t.quickCardHiddenAnswer}</span>{/if}{/each}</p>
+                    {:else if template === "sequence"}
+                        <div class="lv-sequence-preview-box">
+                            <p style="font-weight: 600; margin-bottom: 8px;">{q}</p>
+                            <div class="lv-card-answer-divider"></div>
+                            {#if a.trim()}
+                                <div class="lv-seq-preview-items" style="display: flex; flex-direction: column; gap: 6px;">
+                                    {#each a.split("\n").map(l => l.trim()).filter(Boolean) as item, idx}
+                                        <div class="lv-seq-prev-row" style="display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 4px; background: color-mix(in srgb, var(--lv-color-brand) 6%, transparent);">
+                                            <span style="font-size: 11px; font-weight: 700; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--lv-color-brand) 18%, transparent); display: flex; align-items: center; justify-content: center; color: var(--lv-color-brand);">{idx + 1}</span>
+                                            <span style="font-size: 13px;">{previewAnswer ? item : "［ 阶梯骨架 · 按空格逐行展开 ］"}</span>
+                                        </div>
+                                    {/each}
+                                </div>
+                            {:else}
+                                <p class="lv-qc-placeholder">在左侧答案区每行输入一个要点即可实时预览阶梯</p>
+                            {/if}
+                        </div>
                     {:else if template === "superblock"}
                         <div class="lv-sb-question-section">
                             <p>{q}</p>
@@ -1220,6 +1308,15 @@
                         <div class="lv-card-answer-divider"></div>
                         <div class="lv-sb-answer-placeholder" aria-hidden="true">
                             <span class="lv-mask-slot">［ 超级块答案（{a.trim().split(/\n{2,}/).filter(Boolean).length || 1} 块内容）· 点击查看答案揭晓 ］</span>
+                        </div>
+                    {:else if template === "attr-qa"}
+                        <div class="lv-qa-attr-hero">
+                            <span class="lv-qa-attr-badge" aria-label="问">问</span>
+                            <div class="lv-qa-attr-title">{q}</div>
+                        </div>
+                        <div class="lv-card-answer-divider"></div>
+                        <div class="lv-qa-answer-placeholder" aria-hidden="true">
+                            <span class="lv-mask-slot">［ 笔记正文答案（复习时遮蔽）· 点击查看答案揭晓 ］</span>
                         </div>
                     {:else}
                         <p>{q}{#if template === "qa" && a.trim()}<span class="lv-qc-mask">{t.quickCardHiddenAnswer}</span>{/if}</p>
@@ -1234,6 +1331,11 @@
                             <p>{serializeChoiceCard().aText}</p>
                         {:else if template === "cloze" && hasClozeMarker && a.trim()}
                             <p>{q.split("____").join(a)}</p>
+                        {:else if template === "attr-qa"}
+                            <div class="lv-qa-attr-answer-wrap">
+                                <span class="ft__smaller" style="color: var(--lv-color-brand); font-weight: 600;">参考答案（笔记正文）：</span>
+                                <p style="white-space: pre-wrap; margin-top: 4px;">{a}</p>
+                            </div>
                         {:else if a.trim()}
                             <p>{a}</p>
                         {:else}
@@ -1302,11 +1404,11 @@
             <button
                 class="b3-button b3-button--cancel"
                 disabled={busy}
-                title={`${window.siyuan.languages.cancel} (Esc)`}
+                title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                 aria-keyshortcuts="Escape"
                 onclick={onClose}
             >
-                {window.siyuan.languages.cancel}
+                {window.siyuan?.languages?.cancel ?? "取消"}
             </button>
         {/if}
         <button
@@ -1759,11 +1861,17 @@
         .lv-qc-content { grid-template-columns: minmax(0, 1fr) minmax(300px, .88fr); gap: 20px; }
         .lv-qc-preview { position: sticky; top: var(--lv-sp-4); }
     }
-    @container lv-quickcard (max-width: 780px) {
+    @media (max-width: 780px) {
+        .lv-quickcard {
+            padding: 8px 10px;
+        }
+        .lv-qc-steps { display: none !important; }
         .lv-qc-toolbar {
             flex-direction: column;
             align-items: stretch;
-            gap: var(--lv-sp-3);
+            gap: 6px;
+            margin-bottom: 6px;
+            padding-bottom: 6px;
         }
         .lv-qc-template {
             display: flex;
@@ -1772,23 +1880,29 @@
             scrollbar-width: none;
             flex-wrap: nowrap;
             -webkit-overflow-scrolling: touch;
+            padding: 2px;
+            gap: 3px;
             &::-webkit-scrollbar { display: none; }
             button {
                 flex: none;
                 white-space: nowrap;
-                padding: 0 var(--lv-sp-3);
+                padding: 0 10px;
+                min-height: 32px;
+                font-size: 12.5px;
             }
         }
-        .lv-qc-deck { width: 100%; max-width: none; }
-        .lv-qc-preview-face { min-height: 180px; }
-        /* Mobile Spec v1：牌组 chips 化——下拉+新建输入行收起，chips 横滑直选（空库新建输入不受影响） */
+        .lv-qc-deck { width: 100%; max-width: none; margin: 0; }
+        .lv-qc-label-bar {
+            margin-bottom: 2px;
+            .lv-qc-label { font-size: 12px; margin-bottom: 0; }
+        }
         .lv-qc-deck-inputs--pick { display: none; }
         .lv-qc-deck-chips {
             display: flex;
             flex-wrap: nowrap;
-            gap: 8px;
-            margin: 2px 0 6px;
-            padding-bottom: 4px;
+            gap: 6px;
+            margin: 2px 0 4px;
+            padding-bottom: 2px;
             overflow-x: auto;
             overscroll-behavior-x: contain;
             scrollbar-width: none;
@@ -1798,15 +1912,144 @@
         .lv-qc-deck-chip {
             flex: none;
             max-width: 48%;
-            min-height: 44px;
+            min-height: 32px;
             display: inline-flex;
             align-items: center;
-            padding: 0 14px;
+            padding: 0 10px;
             border: 1px solid var(--lv-border);
             border-radius: 999px;
             background: var(--lv-color-surface);
             color: var(--lv-color-text);
-            font-size: var(--lv-type-control-size);
+            font-size: 12px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            cursor: pointer;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .lv-qc-deck-chip-active {
+            border-color: var(--lv-primary-border);
+            background: var(--lv-primary-soft);
+            color: var(--lv-color-brand);
+            font-weight: var(--lv-fw-semibold);
+        }
+        .lv-qc-mand-bar {
+            padding: 4px 8px;
+            margin-bottom: 6px;
+            gap: 4px;
+            font-size: 11px;
+            .lv-qc-mand-title { display: none; }
+            .lv-qc-mand-pill { padding: 1px 6px; font-size: 10.5px; }
+            .lv-qc-mand-status { font-size: 10.5px; }
+        }
+        .lv-qc-doc-banner {
+            padding: 6px 10px;
+            margin-bottom: 6px;
+            font-size: 12px;
+        }
+        .lv-qc-symbol-dock {
+            padding: 2px 6px;
+            margin-bottom: 4px;
+            .lv-qc-symbol-tab-btn { min-height: 26px; padding: 2px 6px; font-size: 11px; }
+            .lv-chip-tool { min-height: 26px; padding: 2px 6px; font-size: 11px; }
+        }
+        .lv-qc-editor textarea.b3-text-field {
+            min-height: 80px;
+            font-size: 15px;
+            line-height: 1.45;
+        }
+        .lv-qc-field { margin-bottom: 8px; }
+        .lv-qc-guidance { font-size: 11.5px; margin-top: 4px; }
+        .lv-qc-preview { margin-top: 4px; }
+        .lv-qc-preview-sub { display: none; }
+        .lv-qc-preview-face {
+            min-height: 88px;
+            padding: 10px 12px;
+            p { margin-top: 6px; font-size: 14.5px; line-height: 1.45; }
+        }
+        .lv-qc-actions {
+            position: sticky;
+            bottom: 0;
+            z-index: var(--lv-z-card-control);
+            margin-top: auto;
+            justify-content: stretch;
+            background: var(--lv-color-surface);
+            border-top: 1px solid var(--lv-border);
+            padding: var(--lv-sp-2) 0 max(var(--lv-sp-2), env(safe-area-inset-bottom));
+        }
+        .lv-qc-actions .b3-button--cancel {
+            min-height: 40px;
+            min-width: 60px;
+            font-size: 13.5px;
+        }
+        .lv-qc-actions .lv-btn-primary {
+            flex: 1;
+            min-height: 40px;
+            font-size: 14px;
+        }
+    }
+    @container lv-quickcard (max-width: 780px) {
+        .lv-quickcard {
+            padding: 8px 10px;
+        }
+        .lv-qc-steps { display: none !important; }
+        .lv-qc-toolbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 6px;
+            margin-bottom: 6px;
+            padding-bottom: 6px;
+        }
+        .lv-qc-template {
+            display: flex;
+            max-width: 100%;
+            overflow-x: auto;
+            scrollbar-width: none;
+            flex-wrap: nowrap;
+            -webkit-overflow-scrolling: touch;
+            padding: 2px;
+            gap: 3px;
+            &::-webkit-scrollbar { display: none; }
+            button {
+                flex: none;
+                white-space: nowrap;
+                padding: 0 10px;
+                min-height: 32px;
+                font-size: 12.5px;
+            }
+        }
+        .lv-qc-deck { width: 100%; max-width: none; margin: 0; }
+        .lv-qc-label-bar {
+            margin-bottom: 2px;
+            .lv-qc-label { font-size: 12px; margin-bottom: 0; }
+        }
+        .lv-qc-deck-inputs--pick { display: none; }
+        .lv-qc-deck-chips {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 6px;
+            margin: 2px 0 4px;
+            padding-bottom: 2px;
+            overflow-x: auto;
+            overscroll-behavior-x: contain;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .lv-qc-deck-chips::-webkit-scrollbar { display: none; }
+        .lv-qc-deck-chip {
+            flex: none;
+            max-width: 48%;
+            min-height: 32px;
+            display: inline-flex;
+            align-items: center;
+            padding: 0 10px;
+            border: 1px solid var(--lv-border);
+            border-radius: 999px;
+            background: var(--lv-color-surface);
+            color: var(--lv-color-text);
+            font-size: 12px;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1826,13 +2069,40 @@
             color: var(--lv-color-brand);
             font-weight: var(--lv-fw-semibold);
         }
-        /* 大输入框：拇指键盘舒适区；16px 防 iOS 聚焦自动放大 */
-        .lv-qc-editor textarea.b3-text-field {
-            min-height: 120px;
-            font-size: 16px;
-            line-height: 1.6;
+        .lv-qc-mand-bar {
+            padding: 4px 8px;
+            margin-bottom: 6px;
+            gap: 4px;
+            font-size: 11px;
+            .lv-qc-mand-title { display: none; }
+            .lv-qc-mand-pill { padding: 1px 6px; font-size: 10.5px; }
+            .lv-qc-mand-status { font-size: 10.5px; }
         }
-        /* 大保存按钮固定可见：软键盘弹起时随 --lv-vv-h 吸附在可视底部 */
+        .lv-qc-doc-banner {
+            padding: 6px 10px;
+            margin-bottom: 6px;
+            font-size: 12px;
+        }
+        .lv-qc-symbol-dock {
+            padding: 2px 6px;
+            margin-bottom: 4px;
+            .lv-qc-symbol-tab-btn { min-height: 26px; padding: 2px 6px; font-size: 11px; }
+            .lv-chip-tool { min-height: 26px; padding: 2px 6px; font-size: 11px; }
+        }
+        .lv-qc-editor textarea.b3-text-field {
+            min-height: 80px;
+            font-size: 15px;
+            line-height: 1.45;
+        }
+        .lv-qc-field { margin-bottom: 8px; }
+        .lv-qc-guidance { font-size: 11.5px; margin-top: 4px; }
+        .lv-qc-preview { margin-top: 4px; }
+        .lv-qc-preview-sub { display: none; }
+        .lv-qc-preview-face {
+            min-height: 88px;
+            padding: 10px 12px;
+            p { margin-top: 6px; font-size: 14.5px; line-height: 1.45; }
+        }
         .lv-qc-actions {
             position: sticky;
             bottom: 0;
@@ -1844,18 +2114,19 @@
             padding: var(--lv-sp-2) 0 max(var(--lv-sp-2), env(safe-area-inset-bottom));
         }
         .lv-qc-actions .b3-button--cancel {
-            min-height: 46px;
-            min-width: 72px;
+            min-height: 40px;
+            min-width: 60px;
+            font-size: 13.5px;
         }
         .lv-qc-actions .lv-btn-primary {
             flex: 1;
-            min-height: 46px;
-            font-size: var(--lv-type-body-size);
+            min-height: 40px;
+            font-size: 14px;
         }
     }
     @container lv-quickcard (max-width: 480px) {
         .lv-qc-preview-heading { flex-direction: column; gap: 3px; }
-        .lv-qc-preview-face { padding: calc(var(--lv-space-unit) * 10); }
+        .lv-qc-preview-face { padding: 10px 12px; }
     }
     .lv-quickcard .lv-qc-error {
         color: var(--lv-color-danger);

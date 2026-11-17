@@ -95,6 +95,7 @@
             disabled={saving}
             spellcheck="false"
             onkeydown={(e: KeyboardEvent) => {
+                if (e.isComposing || e.keyCode === 229) return;
                 if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "h") {
                     e.preventDefault();
                     e.stopPropagation();

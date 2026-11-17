@@ -11,6 +11,7 @@
     import { trapFocus } from "@/libs/focus-trap";
     import { parseManagerView } from "@/core/settings";
     import { srExportLine, composeSrExport } from "@/core/obsidian-import";
+    import { isSequenceCard } from "@/core/sequence-card";
     import CardDetail from "./card-detail.svelte";
     import LvPage from "./kit/LvPage.svelte";
     import LvEmpty from "./kit/LvEmpty.svelte";
@@ -144,7 +145,7 @@
     let leechOnly = $state(false);
     let starredOnly = $state(false);
     let statusFilter = $state<"all" | "new" | "review" | "due">("all");
-    let cardTypeFilter = $state<"all" | "outline-cloze" | "superblock">("all");
+    let cardTypeFilter = $state<"all" | "outline-cloze" | "superblock" | "attr-qa" | "sequence" | "doc-review">("all");
     let dueSet = $state(new Set<string>());
     let loadSeq = 0;  // AR-6：分页/刷新请求序号
     let dueSeq = 0;   // AR-6：到期清单请求序号
@@ -179,6 +180,62 @@
             plainTextCache.set(id, cached);
         }
         return cached;
+    }
+
+    function blockMatchesAttr(b: any, attrName: string, expectedVal?: string): boolean {
+        if (!b) return false;
+        if (b[attrName] !== undefined && b[attrName] !== null) {
+            return expectedVal !== undefined ? String(b[attrName]) === expectedVal : true;
+        }
+        if (b.ial && typeof b.ial === "object") {
+            const val = b.ial[attrName];
+            if (val !== undefined && val !== null) {
+                return expectedVal !== undefined ? String(val) === expectedVal : true;
+            }
+            try {
+                const raw = JSON.stringify(b.ial);
+                if (expectedVal) {
+                    return raw.includes(`${attrName}="${expectedVal}"`) || raw.includes(`"${attrName}":"${expectedVal}"`);
+                }
+                return raw.includes(attrName);
+            } catch { /* ignore */ }
+        }
+        if (typeof b.ial === "string") {
+            if (expectedVal) {
+                return b.ial.includes(`${attrName}="${expectedVal}"`) || b.ial.includes(`${attrName}='${expectedVal}'`);
+            }
+            return b.ial.includes(attrName);
+        }
+        if (typeof b.content === "string") {
+            if (expectedVal) {
+                return b.content.includes(`${attrName}="${expectedVal}"`);
+            }
+            return b.content.includes(attrName);
+        }
+        return false;
+    }
+
+    function getAttrQaQuestion(b: SearchBlock): string {
+        if (b["custom-riff-title"]) return String(b["custom-riff-title"]).trim();
+        if (b["custom-lv-question"]) return String(b["custom-lv-question"]).trim();
+        if (b.content && typeof b.content === "string") {
+            const m = b.content.match(/custom-riff-title="([^"]+)"|custom-lv-question="([^"]+)"/);
+            if (m) return (m[1] || m[2] || "").trim();
+        }
+        if ((b as any).ial) {
+            if (typeof (b as any).ial === "string") {
+                const m = (b as any).ial.match(/custom-riff-title="([^"]+)"|custom-lv-question="([^"]+)"/);
+                if (m) return (m[1] || m[2] || "").trim();
+            } else if (typeof (b as any).ial === "object") {
+                const q = (b as any).ial["custom-riff-title"] || (b as any).ial["custom-lv-question"];
+                if (q) return String(q).trim();
+            }
+        }
+        return "";
+    }
+
+    function isAttrQaBlock(b: SearchBlock): boolean {
+        return Boolean(getAttrQaQuestion(b));
     }
 
     let leechBlockIDSet = $derived.by(() => {
@@ -226,6 +283,12 @@
                 arr = arr.filter(b => (b.content?.includes("NodeList") || b.content?.includes("<ul") || b.content?.includes("<ol") || b.content?.includes("NodeListItem")) && (b.content?.includes("lv-masked") || b.content?.includes("data-type=\"mark\"")));
             } else if (cardTypeFilter === "superblock") {
                 arr = arr.filter(b => b.content?.includes("NodeSuperBlock") || b.content?.includes("data-type=\"NodeSuperBlock\"") || b.content?.includes("{{{col") || b.content?.includes("{{{row"));
+            } else if (cardTypeFilter === "attr-qa") {
+                arr = arr.filter(b => isAttrQaBlock(b));
+            } else if (cardTypeFilter === "sequence") {
+                arr = arr.filter(b => (b as any).type === "l" || blockMatchesAttr(b, "custom-lv-card-type", "sequence") || b.content?.includes("NodeList") || b.content?.includes("NodeListItem") || isSequenceCard(b.content));
+            } else if (cardTypeFilter === "doc-review") {
+                arr = arr.filter(b => (b as any).type === "d" || blockMatchesAttr(b, "custom-lv-note-review", "true"));
             }
             if (sortMode === "path") {
                 return [...arr].sort((a, b) => ((a.hPath as string) ?? "").localeCompare((b.hPath as string) ?? ""));
@@ -1041,6 +1104,9 @@
         </select>
         <select class="b3-select lv-sort" bind:value={cardTypeFilter} onchange={applyCardTypeFilter} title={t.manager.cardTypeFilter ?? "卡型"} aria-label={t.manager.cardTypeFilter ?? "卡型"}>
             <option value="all">{t.manager.cardTypeAll ?? "卡型：全部"}</option>
+            <option value="attr-qa">{t.manager.cardTypeAttrQa ?? "卡型：属性问答"}</option>
+            <option value="sequence">📋 阶梯列表</option>
+            <option value="doc-review">📄 文档温故</option>
             <option value="outline-cloze">{t.manager.cardTypeOutlineCloze ?? "卡型：大纲挖空"}</option>
             <option value="superblock">{t.manager.cardTypeSuperBlock ?? "卡型：超级块"}</option>
         </select>
@@ -1201,9 +1267,9 @@
                 />
             </div>
             <div class="fn__flex" style="justify-content: flex-end; gap: var(--lv-sp-2)">
-                <button class="b3-button b3-button--cancel" disabled={deckActionBusy} onclick={() => (showDeckModal = false)}>{window.siyuan.languages.cancel}</button>
+                <button class="b3-button b3-button--cancel" disabled={deckActionBusy} onclick={() => (showDeckModal = false)}>{window.siyuan?.languages?.cancel ?? "取消"}</button>
                 <button class="b3-button lv-btn-primary" disabled={deckActionBusy} onclick={submitBatchDeckAction}>
-                    {deckActionBusy ? "…" : (window.siyuan.languages.confirm ?? "确认")}
+                    {deckActionBusy ? "…" : (window.siyuan?.languages?.confirm ?? "确认")}
                 </button>
             </div>
         </div>
@@ -1273,6 +1339,21 @@
                                 {#if (ctx.getStarredCardIDs?.() ?? []).includes(b.id)}
                                     <span class="lv-chip2 lv-chip2--warn" title="星标重点卡"><LvIcon name="star" size={11} /> 星标</span>
                                 {/if}
+                                {#if isAttrQaBlock(b)}
+                                    <span class="lv-chip2 lv-chip2--default" style="color: var(--lv-color-brand); border-color: color-mix(in srgb, var(--lv-color-brand) 30%, transparent); background: color-mix(in srgb, var(--lv-color-brand) 8%, var(--lv-color-surface));" title={`属性提问：${getAttrQaQuestion(b)}`}>
+                                        <LvIcon name="edit" size={10} /> {t.cardTypeBadgeAttrQa ?? "属性问答"}
+                                    </span>
+                                {/if}
+                                {#if (b as any).type === "l" || blockMatchesAttr(b, "custom-lv-card-type", "sequence") || isSequenceCard(b.content)}
+                                    <span class="lv-chip2 lv-chip2--default" style="color: var(--lv-color-brand); border-color: color-mix(in srgb, var(--lv-color-brand) 30%, transparent); background: color-mix(in srgb, var(--lv-color-brand) 8%, var(--lv-color-surface));" title="RemNote 风格列表阶梯展开卡">
+                                        <LvIcon name="list" size={10} /> {t.sequenceBadge ?? "阶梯列表"}
+                                    </span>
+                                {/if}
+                                {#if (b as any).type === "d" || blockMatchesAttr(b, "custom-lv-note-review", "true")}
+                                    <span class="lv-chip2 lv-chip2--default" style="color: var(--lv-color-data, #0284c7); border-color: color-mix(in srgb, var(--lv-color-data, #0284c7) 30%, transparent); background: color-mix(in srgb, var(--lv-color-data, #0284c7) 8%, var(--lv-color-surface));" title="整篇文档间隔温故">
+                                        <LvIcon name="book" size={10} /> {t.docReviewBadge ?? "文档温故"}
+                                    </span>
+                                {/if}
                                 {#if !stripHtml(b.content)}
                                     <span class="lv-chip2 lv-chip2--error" title="原笔记块内容为空或已丢失"><LvIcon name="warning" size={11} /> 内容缺失</span>
                                 {/if}
@@ -1324,7 +1405,7 @@
                     {/if}
                     <button
                         type="button"
-                        class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                        class="b3-button b3-button--small b3-button--outline lv-btn-tool lv-mgr-copy-btn"
                         title={t.manager.copyRef ?? "复制块引用 ((id '内容'))"}
                         onclick={async (e: Event) => {
                             e.stopPropagation();
@@ -1339,9 +1420,12 @@
                         }}
                     >
                         <LvIcon name="book" size={12} />
-                        <span>{t.manager.copyRef ?? "复制块引"}</span>
+                        <span class="lv-mgr-btn-text">{t.manager.copyRef ?? "复制块引"}</span>
                     </button>
-                    <button class="b3-button b3-button--small" onclick={(e: Event) => { e.stopPropagation(); openDoc(b); }}><LvIcon name="target" size={12} /> <span class="lv-mgr-opendoc-label">{t.manager.openDoc}</span></button>
+                    <button class="b3-button b3-button--small lv-mgr-doc-btn" onclick={(e: Event) => { e.stopPropagation(); openDoc(b); }} title={t.manager.openDoc}>
+                        <LvIcon name="target" size={12} />
+                        <span class="lv-mgr-opendoc-label lv-mgr-btn-text">{t.manager.openDoc}</span>
+                    </button>
                 </div>
             {/each}
         </div>
@@ -1811,9 +1895,9 @@
                 }
             }
 
-            /* span 需块化，否则 overflow:hidden 不生效——窄屏文字会压到行内按钮上 */
-            .lv-content { flex: 1; min-width: 0; }
-            .lv-text, .lv-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            /* span 需块化，否则 overflow:hidden 不生效——窄屏文字会压到行内按钮上（2026-11-17 走查：补 display: flex/column/width: 0 彻底根除移动端 390px 标题塌陷为竖条缺陷） */
+            .lv-content { display: flex; flex-direction: column; justify-content: center; flex: 1 1 auto; min-width: 0; width: 0; }
+            .lv-text, .lv-meta { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
             .lv-arrow {
                 color: var(--lv-color-brand);
@@ -1858,8 +1942,8 @@
         .lv-row { flex-wrap: wrap; }
     }
 
-    /* Mobile Spec v2：≤560px 默认仅展示单行「搜索框 + [筛选 ▾]」，折叠 4 个 select 与次级筛选，保障卡片列表占屏 ≥ 65% */
-    @container lv-hub (max-width: 560px) {
+    /* Mobile Spec v2：≤680px 默认仅展示单行「搜索框 + [筛选 ▾]」，折叠 4 个 select 与次级筛选，保障卡片列表占屏 ≥ 65% */
+    @container lv-hub (max-width: 680px) {
         :global(#lv-manager-page .lv-pagehead-main) {
             display: none;
         }
@@ -1963,7 +2047,7 @@
         }
     }
 
-    @media (max-width: 560px) {
+    @media (max-width: 680px) {
         :global(#lv-manager-page .lv-pagehead-main) {
             display: none;
         }
@@ -2077,25 +2161,116 @@
             > * { flex: 0 0 auto; white-space: nowrap; }
         }
         .lv-list .lv-row {
-            flex-wrap: nowrap;
-            padding: var(--lv-sp-2) var(--lv-sp-3);
-            gap: var(--lv-sp-2);
-            .lv-row-main { flex: 1 1 0; min-width: 0; }
-            > .b3-button { flex: none; width: auto; margin-left: 0; padding: 0 var(--lv-sp-2); }
+            /* 2026-11-17 走查：≤680px 移动窄屏采用两行自适应卡片布局，
+               第一行 checkbox + row-main 占满整行（宽度 270px+，根治标题塌陷为 18px 竖条缺陷），
+               第二行靠右排 3 个小操作按钮，兼顾标题可读性与拇指触控。 */
+            flex-wrap: wrap;
+            padding: 10px 12px;
+            gap: 4px var(--lv-sp-2);
+
+            .lv-check {
+                align-self: flex-start;
+                margin-top: 4px;
+            }
+            .lv-row-main {
+                flex: 1 1 calc(100% - 32px);
+                width: calc(100% - 32px);
+                min-width: 0;
+            }
+            .lv-content {
+                display: flex;
+                flex-direction: column;
+                width: 100%;
+                min-width: 0;
+            }
+            .lv-text {
+                width: 100%;
+                font-size: 13.5px;
+                font-weight: 550;
+                line-height: 1.4;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .lv-meta {
+                width: 100%;
+                margin-top: 4px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .lv-arrow { display: none; }
+
+            .lv-mgr-star-btn {
+                margin-left: auto;
+            }
+            > .b3-button {
+                flex: none;
+                width: auto;
+                min-height: 28px !important;
+                height: 28px !important;
+                padding: 0 var(--lv-sp-2);
+                border-radius: 6px;
+            }
             > .lv-btn-tool span,
-            .lv-mgr-opendoc-label { display: none; }
+            .lv-mgr-btn-text,
+            .lv-mgr-opendoc-label { display: none !important; }
         }
     }
 
     @container lv-hub (max-width: 420px) {
         .lv-list .lv-row {
-            flex-wrap: nowrap;
-            padding: var(--lv-sp-2) var(--lv-sp-3);
-            gap: var(--lv-sp-2);
-            .lv-row-main { flex: 1 1 0; min-width: 0; }
-            > .b3-button { flex: none; width: auto; margin-left: 0; padding: 0 var(--lv-sp-2); }
+            flex-wrap: wrap;
+            padding: 10px 12px;
+            gap: 4px var(--lv-sp-2);
+
+            .lv-check {
+                align-self: flex-start;
+                margin-top: 4px;
+            }
+            .lv-row-main {
+                flex: 1 1 calc(100% - 32px);
+                width: calc(100% - 32px);
+                min-width: 0;
+            }
+            .lv-content {
+                display: flex;
+                flex-direction: column;
+                width: 100%;
+                min-width: 0;
+            }
+            .lv-text {
+                width: 100%;
+                font-size: 13.5px;
+                font-weight: 550;
+                line-height: 1.4;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .lv-meta {
+                width: 100%;
+                margin-top: 4px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .lv-arrow { display: none; }
+
+            .lv-mgr-star-btn {
+                margin-left: auto;
+            }
+            > .b3-button {
+                flex: none;
+                width: auto;
+                min-height: 28px !important;
+                height: 28px !important;
+                padding: 0 var(--lv-sp-2);
+                border-radius: 6px;
+            }
             > .lv-btn-tool span,
-            .lv-mgr-opendoc-label { display: none; }
+            .lv-mgr-btn-text,
+            .lv-mgr-opendoc-label { display: none !important; }
         }
     }
 </style>

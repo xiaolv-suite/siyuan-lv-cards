@@ -251,8 +251,7 @@
             </label>
             <label class="lv-field">
                 <span>{t.minutes}</span>
-                <input class="b3-text-field" type="number" inputMode="numeric" min="0" step="5" bind:value={form.minutesPerDay} />
-                inputMode="numeric"
+                <input class="b3-text-field" type="number" inputmode="numeric" min="0" step="5" bind:value={form.minutesPerDay} />
             </label>
             <label class="lv-field">
                 <span>{t.criteriaLabel}</span>

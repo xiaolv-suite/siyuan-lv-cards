@@ -510,13 +510,13 @@
                     type="button"
                     disabled={savingPlan}
                     aria-keyshortcuts="Escape"
-                    title={`${window.siyuan.languages.cancel} (Esc)`}
+                    title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                     onclick={() => (editing = null)}
                 >
-                    {window.siyuan.languages.cancel}
+                    {window.siyuan?.languages?.cancel ?? "取消"}
                 </button>
                 <div class="fn__space"></div>
-                <button class="b3-button lv-btn-primary" type="submit" disabled={savingPlan}>{savingPlan ? (isChinese ? "保存中…" : "Saving…") : saveFailed ? (isChinese ? "重试保存" : "Retry save") : window.siyuan.languages.confirm}</button>
+                <button class="b3-button lv-btn-primary" type="submit" disabled={savingPlan}>{savingPlan ? (isChinese ? "保存中…" : "Saving…") : saveFailed ? (isChinese ? "重试保存" : "Retry save") : window.siyuan?.languages?.confirm ?? "确认"}</button>
             </div>
             </form>
         </div>
