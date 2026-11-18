@@ -251,7 +251,9 @@ export function lvMascot(pose: LvMascotPose, opts?: { class?: string; size?: num
     let dim = 'width="96" height="85"';
     if (opts?.size && opts.size > 0) {
         const parts = vb.split(" ").map(Number);
-        dim = ` width="${opts.size}" height="${Math.round((opts.size * parts[3]) / parts[2])}"`;
+        const vw = parts[2] ?? 144;
+        const vh = parts[3] ?? 128;
+        dim = ` width="${opts.size}" height="${Math.round((opts.size * vh) / vw)}"`;
     }
     return `<svg class="lvx-mascot${cls}" viewBox="${vb}" ${dim} role="img" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
 }
