@@ -343,16 +343,39 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
     }
     header.appendChild(badge);
 
+    const toolsWrap = document.createElement("div");
+    toolsWrap.style.cssText = "display: flex; align-items: center; gap: 6px; margin-left: auto;";
+
     const blockIdEl = document.createElement("span");
     blockIdEl.className = `${MENU_CLASS}__blockid`;
     if (isBatch) {
         blockIdEl.textContent = `多选选中`;
         blockIdEl.title = snapshot.batchBlockIDs!.join(", ");
     } else {
-        blockIdEl.textContent = `#${snapshot.blockID.slice(0, 10)}`;
+        blockIdEl.textContent = `#${snapshot.blockID.slice(0, 8)}`;
         blockIdEl.title = snapshot.blockID;
     }
-    header.appendChild(blockIdEl);
+    toolsWrap.appendChild(blockIdEl);
+
+    // 右上角：【📦 资产库】直达按钮（置于头部右上角，直观且不遮挡主菜单内容）
+    const storeBtn = document.createElement("button");
+    storeBtn.type = "button";
+    storeBtn.className = `${MENU_CLASS}__store-btn`;
+    storeBtn.style.cssText = "border: 1px solid color-mix(in srgb, var(--b3-theme-primary, #6366f1) 28%, transparent); background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 10%, var(--b3-theme-surface, transparent)); cursor: pointer; color: var(--b3-theme-primary, #6366f1); font-size: 11px; padding: 2px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 3px; font-weight: 600; line-height: 1.2; transition: all 0.15s ease;";
+    storeBtn.title = "打开块助手资产库，分类装配动作与快捷栏";
+    storeBtn.innerHTML = `<span>📦</span><span>资产库</span>`;
+    storeBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeBlockActionMenu();
+        const hub = (window as any).LvBlockAssistant || (window as any).__LV_BLOCK_ASSISTANT_HUB__;
+        if (hub && typeof hub.openStoreDialog === "function") {
+            hub.openStoreDialog();
+        }
+    });
+    toolsWrap.appendChild(storeBtn);
+
+    header.appendChild(toolsWrap);
     menu.appendChild(header);
 
     const pick = (action: BlockActionDescriptor) => {
@@ -368,31 +391,15 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
     }
 
     // ─────────────────────────────────────────────────────────────
-    // 底部贴心操作栏：快捷键指引与资产库入口
+    // 底部贴心操作栏：快捷键指引
     // ─────────────────────────────────────────────────────────────
     const footer = document.createElement("div");
     footer.className = `${MENU_CLASS}__footer`;
-    footer.style.cssText = "display: flex; align-items: center; justify-content: space-between;";
     footer.innerHTML = `
         <span class="${MENU_CLASS}__footer-hint">
             <kbd>↑</kbd><kbd>↓</kbd> 选择 &nbsp;·&nbsp; <kbd>Enter</kbd> 确认 &nbsp;·&nbsp; <kbd>Esc</kbd> 关闭
         </span>
-        <button class="${MENU_CLASS}__store-btn" style="border: none; background: transparent; cursor: pointer; color: var(--b3-theme-primary, #6366f1); font-size: 11px; padding: 2px 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px;" title="打开块助手资产库，自由装配与勾选动作">
-            <span>📦</span>
-            <span style="font-weight: 500;">动作库</span>
-        </button>
     `;
-
-    footer.querySelector(`.${MENU_CLASS}__store-btn`)?.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        closeBlockActionMenu();
-        const hub = (window as any).LvBlockAssistant || (window as any).__LV_BLOCK_ASSISTANT_HUB__;
-        if (hub && typeof hub.openStoreDialog === "function") {
-            hub.openStoreDialog();
-        }
-    });
-
     menu.appendChild(footer);
 
     document.body.appendChild(menu);
