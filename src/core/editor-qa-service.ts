@@ -11,6 +11,13 @@
 
 import { inferBlockKindFromElement, BLOCK_KIND_LABELS, type SiYuanBlockKind } from "./block-actions";
 
+export interface PinnedQuickActionItem {
+    id: string;
+    glyph: string;
+    label: string;
+    badgeText?: string;
+}
+
 export interface EditorQaServiceOptions {
     onEditQuestion: (blockID: string) => void;
     /**
@@ -23,6 +30,10 @@ export interface EditorQaServiceOptions {
      * 鼠标首次掠过编辑器块时在浏览器 idle 空闲时刻执行预热，达成后续点击 0ms 秒开。
      */
     onPrefetch?: () => void;
+    /** 读取当前置顶常驻快捷动作 (最多 3 个展示在胶囊内) */
+    getPinnedActions?: () => PinnedQuickActionItem[];
+    /** 执行置顶快捷动作回调 */
+    onRunAction?: (actionId: string, blockID: string) => void | Promise<void>;
 }
 
 export interface EditorQaServiceInstance {
@@ -71,7 +82,9 @@ export function isBlockDecorated(blockEl: HTMLElement): boolean {
 export function decorateEditorBlock(
     blockEl: HTMLElement,
     onEditQuestion: (blockID: string) => void,
-    onOpenBlockActions?: (blockID: string, anchor: HTMLElement) => void
+    onOpenBlockActions?: (blockID: string, anchor: HTMLElement) => void,
+    getPinnedActions?: () => PinnedQuickActionItem[],
+    onRunAction?: (actionId: string, blockID: string) => void | Promise<void>,
 ): boolean {
     const blockID = blockEl.getAttribute("data-node-id");
     if (!blockID) return false;
@@ -145,8 +158,10 @@ export function decorateEditorBlock(
         btn.setAttribute("data-lv-card-attr-btn", "1");
 
         const wantsMore = Boolean(onOpenBlockActions);
-        renderPillContent(btn, isCard, wantsMore, blockKind);
+        const pinnedActions = getPinnedActions ? getPinnedActions() : [];
+        renderPillContent(btn, isCard, wantsMore, blockKind, pinnedActions, onRunAction, blockID);
         (btn as any).__lvHasMore = wantsMore;
+        (btn as any).__lvPinnedCount = pinnedActions.length;
         // 展开区在 click 时读取该引用（而非闭包捕获），保证回调更新后立即生效
         (btn as any).__lvOpenBlockActions = onOpenBlockActions;
         (lastAttr as any).__lvPill = btn;
@@ -209,13 +224,16 @@ export function decorateEditorBlock(
         // ▾ 展开区是否存在需与回调可用性保持一致（首次渲染时回调可能尚未就绪）
         const wantsMore = Boolean(onOpenBlockActions);
         const hasMore = Boolean((existingPill as any).__lvHasMore ?? existingPill.querySelector(".lv-card-badge-pill__more"));
-        if (wasCard !== isCard || wantsMore !== hasMore || prevKind !== blockKind) {
+        const pinnedActions = getPinnedActions ? getPinnedActions() : [];
+        const prevPinnedCount = (existingPill as any).__lvPinnedCount ?? 0;
+        if (wasCard !== isCard || wantsMore !== hasMore || prevKind !== blockKind || prevPinnedCount !== pinnedActions.length) {
             // 同样不得复用旧类名 lv-cards-attr-edit-btn（会被 display:none !important 隐藏）
             existingPill.className = `b3-tooltips b3-tooltips__w lv-card-badge-pill ${isCard ? 'lv-card-badge-pill--card' : 'lv-card-badge-pill--ordinary'}`;
             existingPill.setAttribute("data-lv-card-attr-btn", "1");
             existingPill.setAttribute("data-block-kind", blockKind);
-            renderPillContent(existingPill, isCard, wantsMore, blockKind);
+            renderPillContent(existingPill, isCard, wantsMore, blockKind, pinnedActions, onRunAction, blockID);
             (existingPill as any).__lvHasMore = wantsMore;
+            (existingPill as any).__lvPinnedCount = pinnedActions.length;
         }
         (existingPill as any).__lvOpenBlockActions = onOpenBlockActions;
     }
@@ -227,15 +245,19 @@ export function decorateEditorBlock(
  *
  * 现代一体化 Capsule 设计：整颗胶囊整体可点，直接呼出下拉菜单。
  * 形态 A（无 ▾）：纯编辑按钮，向后兼容。
- * 形态 B（有 ▾）：主体（图标 + 自适应块文案/卡片序号）+ ▾ 指示标，
- *   整颗胶囊单击 = 展开块操作中心下拉菜单；双击 / Alt+Q = 直达问答工作台。
+ * 形态 B（有 ▾）：主体（图标 + 自适应块文案/卡片序号）+ 快捷槽 + ▾ 指示标，
+ *   整颗胶囊单击 = 展开块操作中心下拉菜单；双击 / Alt+Q = 直达问答工作台；快捷微图标 = 0ms 零菜单直达。
  */
 function renderPillContent(
     pill: HTMLElement,
     isCard: boolean,
     withMore: boolean,
     blockKind: SiYuanBlockKind = "paragraph",
+    pinnedActions?: PinnedQuickActionItem[],
+    onRunAction?: (actionId: string, blockID: string) => void | Promise<void>,
+    blockID?: string,
 ): void {
+    pill.innerHTML = "";
     const kindMeta = BLOCK_KIND_LABELS[blockKind] || BLOCK_KIND_LABELS.paragraph;
 
     // 用 DOM API 构建：语义字形（如代码块的 </>）含 HTML 敏感字符，
@@ -259,6 +281,33 @@ function renderPillContent(
         text.className = "lv-card-badge-pill__text";
         text.textContent = kindMeta.actionLead;
         pill.appendChild(text);
+    }
+
+    // 常驻快捷动作槽 (Pinned Quick Slots)：最多呈现 3 个高频微图标按钮
+    if (pinnedActions && pinnedActions.length > 0 && onRunAction && blockID) {
+        const quickSlot = document.createElement("span");
+        quickSlot.className = "lv-card-badge-pill__quick-slot";
+        pinnedActions.slice(0, 3).forEach((act) => {
+            const qBtn = document.createElement("span");
+            qBtn.className = "lv-card-badge-pill__quick-btn";
+            qBtn.setAttribute("role", "button");
+            qBtn.setAttribute("tabindex", "0");
+            qBtn.setAttribute("data-action-id", act.id);
+            const tip = `${act.label}${act.badgeText ? ` (${act.badgeText})` : ""}`;
+            qBtn.setAttribute("title", tip);
+            qBtn.setAttribute("aria-label", tip);
+            qBtn.textContent = act.glyph;
+            qBtn.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void onRunAction(act.id, blockID);
+            });
+            qBtn.addEventListener("mousedown", (e) => {
+                e.stopPropagation();
+            });
+            quickSlot.appendChild(qBtn);
+        });
+        pill.appendChild(quickSlot);
     }
 
     if (!withMore) return;
@@ -292,7 +341,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         const blocks = root.querySelectorAll?.(selector) ?? [];
         blocks.forEach((el) => {
             if (el instanceof HTMLElement) {
-                if (decorateEditorBlock(el, options.onEditQuestion, options.onOpenBlockActions)) {
+                if (decorateEditorBlock(el, options.onEditQuestion, options.onOpenBlockActions, options.getPinnedActions, options.onRunAction)) {
                     el.setAttribute("data-lv-decorated", "true");
                 }
             }
@@ -431,7 +480,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
 
         // 装饰判据：标记缺失【或】胶囊已被思源局部重渲染清空时均重新装饰。
         if (!target.hasAttribute("data-lv-decorated") || !isBlockDecorated(target)) {
-            if (decorateEditorBlock(target, options.onEditQuestion, options.onOpenBlockActions)) {
+            if (decorateEditorBlock(target, options.onEditQuestion, options.onOpenBlockActions, options.getPinnedActions, options.onRunAction)) {
                 target.setAttribute("data-lv-decorated", "true");
             }
         }
@@ -463,7 +512,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         }
 
         if (!target.hasAttribute("data-lv-decorated") || !isBlockDecorated(target)) {
-            if (decorateEditorBlock(target, options.onEditQuestion, options.onOpenBlockActions)) {
+            if (decorateEditorBlock(target, options.onEditQuestion, options.onOpenBlockActions, options.getPinnedActions, options.onRunAction)) {
                 target.setAttribute("data-lv-decorated", "true");
             }
         }
@@ -475,7 +524,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         const block = (e.target as HTMLElement)?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
         if (block && !block.classList.contains("protyle-title")) {
             if (!block.hasAttribute("data-lv-decorated") || !isBlockDecorated(block)) {
-                if (decorateEditorBlock(block, options.onEditQuestion, options.onOpenBlockActions)) {
+                if (decorateEditorBlock(block, options.onEditQuestion, options.onOpenBlockActions, options.getPinnedActions, options.onRunAction)) {
                     block.setAttribute("data-lv-decorated", "true");
                 }
             }

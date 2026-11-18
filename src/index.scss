@@ -3476,6 +3476,41 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
             }
         }
 
+        // 常驻快捷动作槽 (Pinned Quick Slots)：展示在胶囊内的高频单图标按钮
+        .lv-card-badge-pill__quick-slot {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            margin-left: 2px;
+        }
+
+        .lv-card-badge-pill__quick-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 1px;
+            border-radius: 4px;
+            font-size: 11px;
+            line-height: 1;
+            opacity: 0.75;
+            cursor: pointer;
+            transition: opacity var(--lv-dur-fast, 0.15s) ease, background var(--lv-dur-fast, 0.15s) ease, transform var(--lv-dur-fast, 0.15s) ease;
+
+            &:hover,
+            &:focus-visible {
+                opacity: 1;
+                background: color-mix(in srgb, currentColor 18%, transparent);
+                transform: scale(1.15);
+                outline: none;
+            }
+
+            &:active {
+                transform: scale(0.92);
+            }
+        }
+
         // 主体与 ▾ 之间的细分隔线：视觉上把「高频编辑」与「更多操作」分开
         .lv-card-badge-pill__divider {
             width: 1px;

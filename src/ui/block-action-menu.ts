@@ -368,15 +368,31 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
     }
 
     // ─────────────────────────────────────────────────────────────
-    // 底部贴心操作栏：快捷键指引
+    // 底部贴心操作栏：快捷键指引与资产库入口
     // ─────────────────────────────────────────────────────────────
     const footer = document.createElement("div");
     footer.className = `${MENU_CLASS}__footer`;
+    footer.style.cssText = "display: flex; align-items: center; justify-content: space-between;";
     footer.innerHTML = `
         <span class="${MENU_CLASS}__footer-hint">
             <kbd>↑</kbd><kbd>↓</kbd> 选择 &nbsp;·&nbsp; <kbd>Enter</kbd> 确认 &nbsp;·&nbsp; <kbd>Esc</kbd> 关闭
         </span>
+        <button class="${MENU_CLASS}__store-btn" style="border: none; background: transparent; cursor: pointer; color: var(--b3-theme-primary, #6366f1); font-size: 11px; padding: 2px 6px; border-radius: 4px; display: inline-flex; align-items: center; gap: 3px;" title="打开块助手资产库，自由装配与勾选动作">
+            <span>📦</span>
+            <span style="font-weight: 500;">动作库</span>
+        </button>
     `;
+
+    footer.querySelector(`.${MENU_CLASS}__store-btn`)?.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeBlockActionMenu();
+        const hub = (window as any).LvBlockAssistant || (window as any).__LV_BLOCK_ASSISTANT_HUB__;
+        if (hub && typeof hub.openStoreDialog === "function") {
+            hub.openStoreDialog();
+        }
+    });
+
     menu.appendChild(footer);
 
     document.body.appendChild(menu);

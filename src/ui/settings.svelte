@@ -1825,9 +1825,13 @@
         <LvRow label="块操作中心动作管理" hint="自定义编辑器块胶囊展开菜单中显示的动作，支持场景预设、单项开关与星标置顶">
             {#snippet children()}
                 <div class="lv-settings-action-panel" style="width: 100%; margin-top: 6px;">
-                    <!-- 场景预设一键切换栏 -->
+                    <!-- 块助手资产库入口与场景预设一键切换栏 -->
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
-                        <span style="font-size: 11.5px; opacity: 0.75;">场景预设：</span>
+                        <button type="button" class="b3-button" style="padding: 3px 10px; font-size: 11.5px; background: #6366f1; color: #ffffff; display: inline-flex; align-items: center; gap: 4px; font-weight: 600;" onclick={() => { const hub = (window as any).LvBlockAssistant || (window as any).__LV_BLOCK_ASSISTANT_HUB__; if (hub?.openStoreDialog) hub.openStoreDialog(); }}>
+                            <span>📦</span>
+                            <span>块助手资产库 (Action Store)</span>
+                        </button>
+                        <span style="font-size: 11.5px; opacity: 0.75; margin-left: 6px;">场景预设：</span>
                         <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("all")}>
                             全部启用
                         </button>
