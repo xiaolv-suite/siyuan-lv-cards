@@ -389,14 +389,25 @@
                 }
             }
             small {
-                opacity: 0.72;
+                font-weight: 600;
                 font-size: var(--lv-type-meta-size);
                 font-variant-numeric: tabular-nums;
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
                 max-width: 100%;
+                opacity: 0.92;
             }
+        }
+
+        .lv-b1 small { color: color-mix(in srgb, var(--lv-color-danger) 85%, var(--lv-color-text)); }
+        .lv-b2 small { color: color-mix(in srgb, var(--lv-color-warning) 85%, var(--lv-color-text)); }
+        .lv-b3 small { color: color-mix(in srgb, var(--lv-color-brand) 85%, var(--lv-color-text)); }
+        .lv-b4 small { color: color-mix(in srgb, var(--lv-color-success, #10B981) 85%, var(--lv-color-text)); }
+
+        .lv-btn-suggested {
+            border-color: var(--lv-color-brand) !important;
+            box-shadow: 0 0 0 2px color-mix(in srgb, var(--lv-color-brand) 28%, transparent), var(--lv-shadow-2) !important;
         }
 
         /* Mobile Spec v2：窄屏评级栏改为紧凑单行布局（高度从 ~180px 降至 ~56px），软键盘弹起时避免把 .lv-card 挤没 */

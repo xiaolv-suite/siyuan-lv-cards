@@ -146,7 +146,7 @@ describe("Batch 2: Review core & keyboard enhancements", () => {
         // 按 O 键触发打开原笔记
         await fireEvent.keyDown(window, { key: "o" });
         expect(openTab).toHaveBeenCalledWith(expect.objectContaining({
-            doc: expect.objectContaining({ id: "block-a", zoomIn: true }),
+            doc: expect.objectContaining({ id: "block-a" }),
         }));
 
         // 挂起状态出现

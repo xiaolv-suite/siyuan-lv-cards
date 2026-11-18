@@ -839,9 +839,11 @@ export default class LvCardsPlugin extends Plugin {
             const restoring = recovery?.blockID === blockID && recovery.markdown === md;
             const riff = restoring ? null : await getRiffCardsByBlockIDs([blockID]);
             if (!restoring && (!riff?.blocks || riff.blocks.length === 0 || riff.blocks.some(block => block.id === blockID))) {
+                const attrs = await getBlockAttrs(blockID).catch(() => ({}));
                 const decision = validateCardEntry({
                     blockID,
                     markdown: md,
+                    attrs,
                     exists: true,
                     occlusionValid: await this.hasValidOcclusionCard(blockID, md),
                 });
@@ -2252,23 +2254,30 @@ export default class LvCardsPlugin extends Plugin {
                         return;
                     }
                     const escapedIDs = blockIDs.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-                    const rows = await sqlQuery(`SELECT id, markdown FROM blocks WHERE id IN (${escapedIDs})`);
-                    const markdownById = new Map(rows.map(row => [String(row.id), String(row.markdown ?? "")]));
+                    const rows = await sqlQuery(`SELECT id, markdown, ial FROM blocks WHERE id IN (${escapedIDs})`);
+                    const rowsById = new Map(rows.map(row => [String(row.id), row]));
                     const invalidIds: string[] = [];
                     for (const id of blockIDs) {
-                        const markdown = markdownById.get(id) ?? "";
+                        const row = rowsById.get(id);
+                        const markdown = String(row?.markdown ?? "");
+                        const ial = String(row?.ial ?? "");
+                        const attrs: Record<string, string> = {};
+                        for (const m of ial.matchAll(/([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+                            attrs[m[1]] = m[2] ?? m[3] ?? m[4] ?? "";
+                        }
                         const occlusionValid = await this.hasValidOcclusionCard(id, markdown);
                         const decision = validateCardEntry({
                             blockID: id,
                             markdown,
-                            exists: markdownById.has(id),
+                            attrs,
+                            exists: Boolean(row),
                             occlusionValid,
                         });
                         if (!decision.ok) invalidIds.push(id);
                     }
                     if (invalidIds.length > 0) {
                         if (blockIDs.length === 1) {
-                            showMessage("该块暂未挖空，正在为您打开免侵入属性问答（设题后自动加入卡包）", 3000, "info");
+                            showMessage("该块暂未发现有效问答或挖空内容，正在为您打开免侵入属性问答（设题后自动加入卡包）", 3000, "info");
                             setTimeout(() => {
                                 void this.openCardQuestionDialog(blockIDs[0]);
                             }, 80);

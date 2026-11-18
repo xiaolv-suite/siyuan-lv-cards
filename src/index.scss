@@ -1361,11 +1361,28 @@ pre,
     opacity: 0.85;
 }
 
-// 问题态遮罩：挖空（mark）文字透明（底色保留），题面可见、答案留空（docs/12 §2.1）
-// 内核 getBlockDOM 把 ==text== 渲染为 span[data-type=mark]（3.8.x），HTML 来源可能是 <mark>，两态都遮
+// 问题态遮罩：优雅内联胶囊挖空，替代生硬大黄块，提供清晰边界与软阴影
 .lv-masked mark,
 .lv-masked span[data-type="mark"] {
-    color: transparent !important;
+    background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 14%, var(--lv-color-surface)) !important;
+    border: 1.5px dashed color-mix(in srgb, var(--lv-color-brand, #5E59CB) 60%, transparent) !important;
+    border-radius: var(--lv-r-pill, 999px) !important;
+    color: var(--lv-color-brand, #5E59CB) !important;
+    font-weight: 600 !important;
+    padding: 1px 12px !important;
+    margin: 0 4px !important;
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--lv-color-brand, #5E59CB) 12%, transparent);
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    vertical-align: baseline;
+    cursor: pointer;
+    transition: all 0.15s ease-out;
+
+    &:hover {
+        background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 22%, var(--lv-color-surface)) !important;
+        border-color: var(--lv-color-brand, #5E59CB) !important;
+    }
 }
 
 // 问题态遮罩：引述块参考解析（未翻面前优雅遮蔽）

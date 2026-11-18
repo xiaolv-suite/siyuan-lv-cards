@@ -142,4 +142,61 @@ describe("ReviewInteractiveQuiz 交互式题型作答组件", () => {
 
         expect(getByText(/普朗克在1900年提出了量子假说/)).toBeTruthy();
     });
+
+    it("选择题乱序状态下展示乱序徽标，翻面后显示原题键位与解析对照映射", async () => {
+        const shuffledQuiz: InteractiveQuizData = {
+            kind: "choice",
+            isMultiple: false,
+            stem: "测试题干",
+            options: [
+                { key: "A", originalKey: "B", text: "电子（原B正确项）", isAnswer: true },
+                { key: "B", originalKey: "A", text: "光子（原A干扰项）", isAnswer: false },
+            ],
+            hasInteractiveWidgets: true,
+            isShuffled: true,
+            originalAnswerKeys: ["B"],
+            shuffledAnswerKeys: ["A"],
+            keyMapping: { A: "B", B: "A" },
+            analysis: "本题原选项为 B，考查电子跃迁理论。",
+            fillExpected: "B",
+            judgeAnswer: null,
+        };
+
+        const { getByText, rerender, queryByText } = render(ReviewInteractiveQuiz, {
+            props: {
+                interactiveQuiz: shuffledQuiz,
+                showAnswer: false,
+                selectedChoiceKeys: ["A"],
+                userJudgeChoice: null,
+                typingInput: "",
+                onOptionPick: vi.fn(),
+                onSubmitChoice: vi.fn(),
+                onJudgePick: vi.fn(),
+                onFillCheck: vi.fn(),
+            },
+        });
+
+        // 未翻面前展示“选项已乱序”徽标，不提前剧透原题键
+        expect(getByText("选项已乱序")).toBeTruthy();
+        expect(queryByText("原 B")).toBeNull();
+
+        // 翻面揭晓答案
+        rerender({
+            interactiveQuiz: shuffledQuiz,
+            showAnswer: true,
+            selectedChoiceKeys: ["A"],
+            userJudgeChoice: null,
+            typingInput: "",
+            onOptionPick: vi.fn(),
+            onSubmitChoice: vi.fn(),
+            onJudgePick: vi.fn(),
+            onFillCheck: vi.fn(),
+        });
+
+        // 翻面后呈现原选项徽标与解析对照映射
+        expect(getByText("原 B")).toBeTruthy();
+        expect(getByText(/原题 B ➔ 当前 A/)).toBeTruthy();
+        expect(getByText((content) => content.includes("正确答案") && content.includes("原 B"))).toBeTruthy();
+        expect(getByText(/本题原选项为 B/)).toBeTruthy();
+    });
 });

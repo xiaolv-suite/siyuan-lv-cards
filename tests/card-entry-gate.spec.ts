@@ -124,4 +124,37 @@ describe("card-entry-gate", () => {
             { blockID: "lost", cardID: "c3", issue: "missing-block" },
         ]);
     });
+
+    it("decouples QA cards from cloze: admits attribute QA and structured QA with zero cloze == markup", () => {
+        expect(validateCardEntries([
+            {
+                blockID: "attr-qa-riff",
+                markdown: "闭包是指有权访问另一个函数作用域变量的函数。",
+                attrs: { "custom-riff-title": "什么是闭包？" },
+            },
+            {
+                blockID: "attr-qa-lv",
+                markdown: "Deoxyribonucleic acid",
+                attrs: { "custom-lv-question": "What is DNA?" },
+            },
+            {
+                blockID: "delimited-bracket",
+                markdown: "【问】什么是哈希表？\n【答】哈希表通过散列函数实现 O(1) 极速查找。",
+            },
+            {
+                blockID: "delimited-bold",
+                markdown: "**问**：什么是递归算法？\n**答**：函数自身调用自身并设有终止条件。",
+            },
+            {
+                blockID: "pure-text-no-qa",
+                markdown: "这是一段普通的笔记正文，没有任何问答标记和属性题干，也没有挖空。",
+            },
+        ])).toEqual([
+            { blockID: "attr-qa-riff", ok: true, kind: "attribute-qa" },
+            { blockID: "attr-qa-lv", ok: true, kind: "attribute-qa" },
+            { blockID: "delimited-bracket", ok: true, kind: "markdown" },
+            { blockID: "delimited-bold", ok: true, kind: "markdown" },
+            { blockID: "pure-text-no-qa", ok: false, issue: "missing-answer" },
+        ]);
+    });
 });

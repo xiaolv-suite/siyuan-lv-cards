@@ -86,8 +86,13 @@ export interface QuickCardFlowInput {
 export async function executeQuickCardCreation(
     input: QuickCardFlowInput,
 ): Promise<{ docID: string; blockID: string }> {
-    const draftDecision = validateCardEntry({ blockID: "quick-card-draft", markdown: input.markdown });
-    if (!draftDecision.ok || validateFlashcardMarkdown(input.markdown)) throw new Error(input.qualityErrorMessage || "quickCardInvalid");
+    const draftAttrs = input.examAttrs || {};
+    const draftDecision = validateCardEntry({
+        blockID: "quick-card-draft",
+        markdown: input.markdown,
+        attrs: draftAttrs,
+    });
+    if (!draftDecision.ok) throw new Error(input.qualityErrorMessage || "quickCardInvalid");
 
     // 如果指定了原文档就地追加（inPlaceDocID），直接使用该文档 ID；否则在快速制卡目录下创建或复用
     const docID = input.docID ?? (input.inPlaceDocID || await createDocWithMd(input.nbId, "小驴闪卡/快速制卡", ""));

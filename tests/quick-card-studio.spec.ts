@@ -72,11 +72,13 @@ describe("R54 manual card workspace", () => {
 
         await fireEvent.click(screen.getByRole("button", { name: /制卡/ }));
         await waitFor(() => expect(onCreate).toHaveBeenCalledWith(
-            "光合作用的主要产物是什么？ ==葡萄糖和氧气==",
+            "葡萄糖和氧气",
             "deck-1",
             "默认卡组",
             "光合作用的主要产物是什么？",
             "葡萄糖和氧气",
+            undefined,
+            { examAttrs: { "custom-riff-title": "光合作用的主要产物是什么？", "custom-lv-card-type": "qa" } },
         ));
         expect(screen.getByRole("status").textContent).toContain("已制卡");
     });
@@ -136,7 +138,15 @@ describe("R54 manual card workspace", () => {
         await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "水的化学式是什么？" } });
         await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "H2O" } });
         await fireEvent.keyDown(screen.getByRole("textbox", { name: "答案" }), { key: "Enter", ctrlKey: true });
-        await waitFor(() => expect(onCreate).toHaveBeenCalledWith("水的化学式是什么？ ==H2O==", "deck-1", "默认卡组", "水的化学式是什么？", "H2O"));
+        await waitFor(() => expect(onCreate).toHaveBeenCalledWith(
+            "H2O",
+            "deck-1",
+            "默认卡组",
+            "水的化学式是什么？",
+            "H2O",
+            undefined,
+            { examAttrs: { "custom-riff-title": "水的化学式是什么？", "custom-lv-card-type": "qa" } },
+        ));
     });
 
     it("does not create the same deck twice when card insertion fails and is retried", async () => {
@@ -157,11 +167,13 @@ describe("R54 manual card workspace", () => {
         await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
         expect(createRiffDeck).toHaveBeenCalledOnce();
         expect(onCreate).toHaveBeenLastCalledWith(
-            "地球绕太阳一周需要多久？ ==一年==",
+            "一年",
             "deck-new",
             "新建卡组",
             "地球绕太阳一周需要多久？",
             "一年",
+            undefined,
+            { examAttrs: { "custom-riff-title": "地球绕太阳一周需要多久？", "custom-lv-card-type": "qa" } },
         );
     });
 
@@ -279,10 +291,14 @@ describe("R54 manual card workspace", () => {
         await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
 
         expect(onCreate).toHaveBeenNthCalledWith(1,
-            "Apple ==苹果==", "deck-1", "默认卡组", "Apple", "苹果"
+            "苹果", "deck-1", "默认卡组", "Apple", "苹果",
+            undefined,
+            { examAttrs: { "custom-riff-title": "Apple", "custom-lv-card-type": "qa" } }
         );
         expect(onCreate).toHaveBeenNthCalledWith(2,
-            "苹果 ==Apple==", "deck-1", "默认卡组", "苹果", "Apple"
+            "Apple", "deck-1", "默认卡组", "苹果", "Apple",
+            undefined,
+            { examAttrs: { "custom-riff-title": "苹果", "custom-lv-card-type": "qa" } }
         );
     });
 
@@ -352,13 +368,18 @@ describe("R54 manual card workspace", () => {
         // 默认关联笔记反链 (inPlace 为 false)
         await fireEvent.click(screen.getByRole("button", { name: /制卡/ }));
         await waitFor(() => expect(onCreate).toHaveBeenCalledWith(
-            "线粒体的功能？ ==产生ATP==",
+            "产生ATP",
             "deck-1",
             "默认卡组",
             "线粒体的功能？",
             "产生ATP",
             undefined,
-            { sourceDocID: "20261031-doc-cell", sourceTitle: "/生物/细胞生物学", inPlace: false },
+            {
+                sourceDocID: "20261031-doc-cell",
+                sourceTitle: "/生物/细胞生物学",
+                inPlace: false,
+                examAttrs: { "custom-riff-title": "线粒体的功能？", "custom-lv-card-type": "qa" },
+            },
         ));
     });
 });

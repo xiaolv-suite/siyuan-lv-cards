@@ -86,8 +86,8 @@ describe("ReviewMemoCallout 助记便签与原生回忆引导组件", () => {
         expect(getByText("口诀ABC")).toBeTruthy();
     });
 
-    it("无 memo、无遮挡、非挖空且非问答时，展示思源原生自由回忆自评引导", () => {
-        const { getByTestId, getByText } = render(ReviewMemoCallout, {
+    it("20261117-04 · 无 memo 时精简移除占地无用的原生自由回忆提示框，保留轻量助记入口", () => {
+        const { queryByTestId, getByTestId, queryByText } = render(ReviewMemoCallout, {
             props: {
                 showAnswer: true,
                 cardMemo: "",
@@ -97,9 +97,11 @@ describe("ReviewMemoCallout 助记便签与原生回忆引导组件", () => {
             },
         });
 
-        expect(getByTestId("review-native-recall")).toBeTruthy();
-        expect(getByText("思源原生自由回忆")).toBeTruthy();
-        expect(getByText("该卡为原生笔记闪卡；原笔记未做任何修改。请对照上方内容，在下方直接自评打分。")).toBeTruthy();
+        // 验证不再展示 70px+ 的原生自由回忆冗余占地框
+        expect(queryByTestId("review-native-recall")).toBeNull();
+        expect(queryByText("思源原生自由回忆")).toBeNull();
+        // 验证展示轻量静默的助记便签添加入口
+        expect(getByTestId("review-memo-prompt")).toBeTruthy();
     });
 
     it("无 memo 但为挖空卡时，展示便签添加按钮并响应点击", async () => {

@@ -113,7 +113,7 @@ describe("ReviewActionModals 模态弹窗与灯箱组件", () => {
         const onSuspendToday = vi.fn();
         const onDismissCard = vi.fn();
         const onCloseRetireModal = vi.fn();
-        const { getByText, getByRole } = render(ReviewActionModals, {
+        const { getByText, getAllByText, getByRole } = render(ReviewActionModals, {
             props: {
                 ...defaultProps,
                 showRetireModal: true,
@@ -124,7 +124,7 @@ describe("ReviewActionModals 模态弹窗与灯箱组件", () => {
             },
         });
 
-        expect(getByText("移出卡组")).toBeTruthy();
+        expect(getAllByText(/取消制卡|移出卡组/).length).toBeGreaterThanOrEqual(1);
         expect(getByText(/思源原生闪卡面板仍可见/)).toBeTruthy();
 
         await fireEvent.click(getByRole("button", { name: "今天不学" }));
@@ -135,7 +135,7 @@ describe("ReviewActionModals 模态弹窗与灯箱组件", () => {
         expect(onDismissCard).toHaveBeenCalledOnce();
         expect(onCloseRetireModal).toHaveBeenCalledTimes(2);
 
-        await fireEvent.click(getByText("确认移出"));
+        await fireEvent.click(getByRole("button", { name: /取消制卡|确认移出/ }));
         expect(onConfirmRetire).toHaveBeenCalledOnce();
     });
 

@@ -49,6 +49,12 @@
                         选择作答（点击选项<span class="lv-quiz-kbd-hint">或敲键盘 A/B/C/D</span>）
                     {/if}
                 </span>
+                {#if interactiveQuiz.isShuffled}
+                    <span class="lv-choice-shuffled-badge" title="选项顺序已随机打乱，打破位置记忆">
+                        <LvIcon name="refresh" size={12} />
+                        <span>选项已乱序</span>
+                    </span>
+                {/if}
             </div>
             <div class="lv-interactive-choice-grid">
                 {#each interactiveQuiz.options as opt (opt.key)}
@@ -66,12 +72,21 @@
                     >
                         <span class="lv-choice-key-badge">{opt.key}</span>
                         <span class="lv-choice-text-body">{opt.text}</span>
+                        {#if showAnswer && interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}
+                            <span class="lv-choice-orig-badge" title={`原题中为选项 ${opt.originalKey}`}>原 {opt.originalKey}</span>
+                        {/if}
                         <span class="lv-choice-kbd-badge" aria-hidden="true">{opt.key}</span>
                         {#if showAnswer}
                             {#if opt.isAnswer}
-                                <span class="lv-choice-result-pill lv-result-correct"><LvIcon name="check" size={12} /> <span>正确答案</span></span>
+                                <span class="lv-choice-result-pill lv-result-correct">
+                                    <LvIcon name="check" size={12} />
+                                    <span>正确答案{#if interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}&nbsp;· 原 {opt.originalKey}{/if}</span>
+                                </span>
                             {:else if selectedChoiceKeys.includes(opt.key)}
-                                <span class="lv-choice-result-pill lv-result-wrong"><LvIcon name="close" size={12} /> <span>你的选择</span></span>
+                                <span class="lv-choice-result-pill lv-result-wrong">
+                                    <LvIcon name="close" size={12} />
+                                    <span>你的选择{#if interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}&nbsp;· 原 {opt.originalKey}{/if}</span>
+                                </span>
                             {/if}
                         {/if}
                     </button>
@@ -172,14 +187,21 @@
         </div>
     {/if}
 
-    <!-- 翻面后参考解析卡片（若存在解析） -->
-    {#if showAnswer && interactiveQuiz.analysis}
+    <!-- 翻面后参考解析卡片（若存在解析或存在乱序映射提示） -->
+    {#if showAnswer && (interactiveQuiz.analysis || (interactiveQuiz.isShuffled && interactiveQuiz.originalAnswerKeys && interactiveQuiz.originalAnswerKeys.length > 0))}
         <div class="lv-interactive-analysis-card">
             <div class="lv-analysis-head">
                 <span class="lv-analysis-icon"><LvIcon name="lightbulb" size={16} /></span>
                 <strong>参考解析</strong>
+                {#if interactiveQuiz.isShuffled && interactiveQuiz.originalAnswerKeys && interactiveQuiz.originalAnswerKeys.length > 0}
+                    <span class="lv-choice-mapping-pill" title="选项乱序对照关系">
+                        原题 {interactiveQuiz.originalAnswerKeys.join("、")} ➔ 当前 {interactiveQuiz.shuffledAnswerKeys?.join("、") || ""}
+                    </span>
+                {/if}
             </div>
-            <p class="lv-analysis-text">{interactiveQuiz.analysis}</p>
+            {#if interactiveQuiz.analysis}
+                <p class="lv-analysis-text">{interactiveQuiz.analysis}</p>
+            {/if}
         </div>
     {/if}
 {/if}

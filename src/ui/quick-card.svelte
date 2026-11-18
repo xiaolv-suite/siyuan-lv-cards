@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
     import { getRiffDecks, createRiffDeck, type RiffDeck } from "@/api/riff";
-    import { inspectCardLearnability, serializeQaCard, validateQaDraft, type CardSplitDraft } from "@/core/flashcard-quality";
+    import { inspectCardLearnability, validateQaDraft, type CardSplitDraft } from "@/core/flashcard-quality";
     import { parsePastedQuestionText } from "@/core/question-splitter";
     import { extractDroppedBlockText } from "@/core/drag-drop";
     import { compressImageFile } from "@/core/image-compress";
@@ -398,7 +398,10 @@
         if (template === "formula") {
             return `${question}\n==${cleanFormulaCloze(answer)}==`;
         }
-        return serializeQaCard(question, answer);
+        if (template === "qa" || template === "attr-qa") {
+            return answer;
+        }
+        return answer;
     }
 
     async function confirmSplitCreate() {
@@ -429,6 +432,13 @@
             } : undefined;
             let sharedDocID: string | undefined = insertInPlace ? activeDoc?.docId : undefined;
             for (const draft of drafts) {
+                const draftOpts = {
+                    ...(docOpts ?? {}),
+                    examAttrs: {
+                        ...((docOpts as any)?.examAttrs ?? {}),
+                        ...(template === "qa" || template === "attr-qa" ? { "custom-riff-title": draft.q.trim(), "custom-lv-card-type": "qa" } : {}),
+                    },
+                };
                 const splitArgs: any[] = [
                     serializeDraftByTemplate(draft),
                     deckID,
@@ -436,9 +446,9 @@
                     draft.q.trim(),
                     draft.a.trim(),
                 ];
-                if (sharedDocID || docOpts) {
+                if (sharedDocID || Object.keys(draftOpts).length > 0) {
                     splitArgs.push(sharedDocID);
-                    if (docOpts) splitArgs.push(docOpts);
+                    splitArgs.push(draftOpts);
                 }
                 const res = await (onCreate as any)(...splitArgs);
                 if (!sharedDocID && res && res.docID) {
@@ -636,32 +646,68 @@
                 return;
             }
 
-            if (template === "attr-qa") {
+            if (template === "qa" || template === "attr-qa") {
                 const question = q.trim();
                 const answer = a.trim();
                 const markdown = answer;
                 const opts = {
                     ...(docOpts ?? {}),
                     examAttrs: {
+                        ...((docOpts as any)?.examAttrs ?? {}),
                         "custom-riff-title": question,
+                        "custom-lv-card-type": "qa",
                     },
                 };
-                const callArgs: any[] = [markdown, deckID, deckName, question, answer];
-                if (targetDocID || Object.keys(opts).length > 0) {
-                    callArgs.push(targetDocID);
-                    callArgs.push(opts);
+                if (isBidirectional) {
+                    // 双向卡片：生成正向与反向两张免侵入问答卡（正文零涂黄）
+                    const firstArgs: any[] = [markdown, deckID, deckName, question, answer];
+                    if (targetDocID || Object.keys(opts).length > 0) {
+                        firstArgs.push(targetDocID);
+                        firstArgs.push(opts);
+                    }
+                    const first = await (onCreate as any)(...firstArgs);
+                    if (first && first.docID) {
+                        const secondOpts = {
+                            ...(docOpts ?? {}),
+                            examAttrs: {
+                                ...((docOpts as any)?.examAttrs ?? {}),
+                                "custom-riff-title": answer,
+                                "custom-lv-card-type": "qa",
+                            },
+                        };
+                        const secondArgs: any[] = [question, deckID, deckName, answer, question, first.docID, secondOpts];
+                        await (onCreate as any)(...secondArgs);
+                    } else {
+                        const altOpts = {
+                            ...(docOpts ?? {}),
+                            examAttrs: {
+                                ...((docOpts as any)?.examAttrs ?? {}),
+                                "custom-riff-title": answer,
+                                "custom-lv-card-type": "qa",
+                            },
+                        };
+                        const altArgs: any[] = [question, deckID, deckName, answer, question, undefined, altOpts];
+                        await (onCreate as any)(...altArgs);
+                    }
+                } else {
+                    const callArgs: any[] = [markdown, deckID, deckName, question, answer];
+                    if (targetDocID || Object.keys(opts).length > 0) {
+                        callArgs.push(targetDocID);
+                        callArgs.push(opts);
+                    }
+                    await (onCreate as any)(...callArgs);
                 }
-                await (onCreate as any)(...callArgs);
                 if (disposed) return;
                 rememberDeck(deckID, deckName);
                 lvLaunchpad.haptic(10);
                 if (embedded) {
                     q = "";
                     a = "";
+                    isBidirectional = false;
                     previewAnswer = false;
                     createdNotice = insertInPlace
                         ? (t.quickCardDocInPlaceDone ?? "已在当前笔记就地制卡并加入卡组")
-                        : "免侵入属性问答卡已生成并加入卡组（正文零污染）";
+                        : (isBidirectional ? (t.quickCardBidiDone ?? "双向问答卡片已生成（2 张 · 零挖空正文纯净）") : (t.quickCardDone ?? "已制卡（正文零污染）"));
                 } else {
                     onClose();
                 }
@@ -670,41 +716,7 @@
 
             const question = q.trim();
             const answer = a.trim();
-            if (template === "qa" && isBidirectional) {
-                // 双向卡片：互为问答生成两张卡片（A -> B 与 B -> A）
-                const firstArgs: any[] = [serializeQaCard(question, answer), deckID, deckName, question, answer];
-                if (targetDocID || docOpts) {
-                    firstArgs.push(targetDocID);
-                    if (docOpts) firstArgs.push(docOpts);
-                }
-                const first = await (onCreate as any)(...firstArgs);
-                if (first && first.docID) {
-                    const secondArgs: any[] = [serializeQaCard(answer, question), deckID, deckName, answer, question, first.docID];
-                    if (docOpts) secondArgs.push(docOpts);
-                    await (onCreate as any)(...secondArgs);
-                } else {
-                    const altArgs: any[] = [serializeQaCard(answer, question), deckID, deckName, answer, question];
-                    if (targetDocID || docOpts) {
-                        altArgs.push(targetDocID);
-                        if (docOpts) altArgs.push(docOpts);
-                    }
-                    await (onCreate as any)(...altArgs);
-                }
-                if (disposed) return;
-                rememberDeck(deckID, deckName);
-                lvLaunchpad.haptic(10); // Mobile Spec v1：制卡成功触感确认
-                if (embedded) {
-                    q = "";
-                    a = "";
-                    isBidirectional = false;
-                    previewAnswer = false;
-                    createdNotice = insertInPlace
-                        ? (t.quickCardDocInPlaceDone ?? "已在当前笔记就地制卡并加入卡组")
-                        : (t.quickCardBidiDone ?? "双向卡片已生成（2 张）并加入卡组");
-                } else {
-                    onClose();
-                }
-            } else if (template === "sequence") {
+            if (template === "sequence") {
                 const items = answer.split("\n").map(l => l.trim()).filter(Boolean);
                 const listMd = items.map(it => `* ${it}`).join("\n");
                 const markdown = `${question}\n${listMd}`;
@@ -739,9 +751,7 @@
                         : (question.includes("==") && answer && !question.includes(answer) ? `${question}\n> 💡 ${answer}` : question))
                     : template === "superblock"
                     ? `{{{col\n${question}\n\n${answer}\n}}}`
-                    : template === "formula"
-                    ? `${question}\n==${cleanFormulaCloze(answer)}==`
-                    : serializeQaCard(question, answer);
+                    : `${question}\n==${cleanFormulaCloze(answer)}==`;
                 const callArgs: any[] = [markdown, deckID, deckName, question, answer];
                 if (targetDocID || docOpts) {
                     callArgs.push(targetDocID);

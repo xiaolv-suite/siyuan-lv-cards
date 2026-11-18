@@ -219,6 +219,12 @@ export const setBlockAttrs = async (id: string, attrs: Record<string, string>): 
     await kernelPost<unknown>("/api/attr/setBlockAttrs", { id, attrs });
 };
 
+/** 物理删除笔记块（高危操作）：非 0 抛错，成功返回 true */
+export const deleteBlock = async (id: string): Promise<boolean> => {
+    await kernelPost<unknown>("/api/block/deleteBlock", { id });
+    return true;
+};
+
 /** 导出文档为 Markdown（AI 向导「当前文档」源） */
 export const exportMdContent = async (id: string): Promise<{ hPath: string; content: string }> => {
     const d = (await kernelRead<Record<string, unknown>>("/api/export/exportMdContent", { id })) ?? {};

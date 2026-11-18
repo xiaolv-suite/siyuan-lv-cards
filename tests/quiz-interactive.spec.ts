@@ -274,5 +274,99 @@ C. 广州
             expect(answerOpt).toBeDefined();
             expect(answerOpt?.text).toBe("对的");
         });
+
+        it("维护原答案映射、原选项键与 keyMapping 双向索引", () => {
+            const raw = [
+                { key: "A", text: "选项A-错", isAnswer: false },
+                { key: "B", text: "选项B-对", isAnswer: true },
+                { key: "C", text: "选项C-错", isAnswer: false },
+                { key: "D", text: "选项D-错", isAnswer: false },
+            ];
+            // 顺时针循环移动：[D, A, B, C]
+            const shuffled = shuffleInteractiveOptions(raw, (arr) => [arr[3], arr[0], arr[1], arr[2]]);
+            expect(shuffled).toHaveLength(4);
+            expect(shuffled.isShuffled).toBe(true);
+            expect(shuffled.keyMapping).toEqual({
+                A: "D",
+                B: "A",
+                C: "B",
+                D: "C",
+            });
+            // 原题正确答案是 B，乱序后落在 C
+            expect(shuffled.originalAnswerKeys).toEqual(["B"]);
+            expect(shuffled.shuffledAnswerKeys).toEqual(["C"]);
+            expect(shuffled[2].key).toBe("C");
+            expect(shuffled[2].originalKey).toBe("B");
+            expect(shuffled[2].isAnswer).toBe(true);
+
+            // 答题评测：用户选中新键 C 能够正确判为答对
+            const evalResult = evaluateChoiceQuiz(shuffled, ["C"], false);
+            expect(evalResult?.isCorrect).toBe(true);
+            expect(evalResult?.suggestedRating).toBe(3);
+        });
+
+        it("支持多选题多个正确答案在乱序后的精准映射与评分", () => {
+            const text = `
+【多选题】以下属于我国直辖市的是？
+A. 北京
+B. 广州
+C. 上海
+D. 深圳
+            `;
+            const res = parseInteractiveQuiz({
+                markdown: text,
+                expectedText: "A, C",
+                shuffleOptions: true,
+            });
+            expect(res.kind).toBe("choice");
+            expect(res.isMultiple).toBe(true);
+            expect(res.options).toHaveLength(4);
+            expect(res.originalAnswerKeys?.sort()).toEqual(["A", "C"]);
+
+            // 验证当前标记为 isAnswer 的选项内容必定是北京与上海
+            const currentAnswers = res.options.filter(o => o.isAnswer);
+            expect(currentAnswers).toHaveLength(2);
+            const ansTexts = currentAnswers.map(o => o.text).sort();
+            expect(ansTexts).toEqual(["上海", "北京"]);
+
+            // 模拟用户提交全部正确选项
+            const currentAnswerKeys = currentAnswers.map(o => o.key);
+            const evalRes = evaluateChoiceQuiz(res.options, currentAnswerKeys, true);
+            expect(evalRes?.isCorrect).toBe(true);
+            expect(evalRes?.message).toContain("多选全部正确");
+        });
+
+        it("shuffleOptions 为 false 时严格保留原选项顺序与原答案键", () => {
+            const text = "【单选】中国首都是？\nA. 上海\nB. 北京\nC. 广州";
+            const res = parseInteractiveQuiz({
+                markdown: text,
+                expectedText: "B",
+                shuffleOptions: false,
+            });
+            expect(res.isShuffled).toBe(false);
+            expect(res.options[0].key).toBe("A");
+            expect(res.options[1].key).toBe("B");
+            expect(res.options[1].isAnswer).toBe(true);
+            expect(res.originalAnswerKeys).toEqual(["B"]);
+            expect(res.shuffledAnswerKeys).toEqual(["B"]);
+        });
+
+        it("支持 (A) 【B】 [C] 等各种常见中英文选项格式解析与打乱", () => {
+            const text = `
+（A）选项一
+（B）选项二
+【C】选项三
+【D】选项四
+            `;
+            const res = parseInteractiveQuiz({
+                markdown: text,
+                expectedText: "C",
+                shuffleOptions: true,
+            });
+            expect(res.options).toHaveLength(4);
+            const answer = res.options.find(o => o.text === "选项三");
+            expect(answer?.isAnswer).toBe(true);
+            expect(answer?.originalKey).toBe("C");
+        });
     });
 });

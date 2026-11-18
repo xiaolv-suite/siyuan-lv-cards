@@ -36,6 +36,7 @@
         onRefreshCard,
         onOpenMemoEditor,
         onOpenRetireModal,
+        onOpenDeleteModal,
         onOpenHelp,
         onFocusScope,
         onOpenContextMenu,
@@ -77,6 +78,7 @@
         onOpenMemoEditor: () => void;
         onDismissCard?: () => void;
         onOpenRetireModal: () => void;
+        onOpenDeleteModal?: () => void;
         onOpenHelp: () => void;
         onFocusScope?: () => void;
         onOpenContextMenu?: (e: MouseEvent) => void;
@@ -298,18 +300,32 @@
                     <span class="lv-menu-scope">保留进度</span>
                 </button>
 
-                <!-- 阶段 B · I1：将“今天不学 / 归档隐藏 / 移出卡组”收口为单一“移出复习…”入口 -->
+                <!-- 20261117-03：复习界面快捷删卡与删块操作 -->
                 <button
                     type="button"
                     class="lv-toolbar-menu-item lv-menu-danger"
                     disabled={!current || actionBusy}
-                    title="暂缓或移出此卡：今天不学 / 归档隐藏 / 移出卡组"
+                    title="卡片处置与移出：今天不学 / 归档隐藏 / 取消制卡（保留正文） / 物理删除原块"
                     onclick={() => { onOpenRetireModal(); showMoreToolbar = false; }}
                 >
                     <span class="lv-menu-icon"><LvIcon name="ban" size={16} /></span>
-                    <span>{t.review?.retireCard ?? "移出复习…"}</span>
-                    <span class="lv-menu-scope">今日/隐藏/清组</span>
+                    <span>{t.review?.retireCard ?? "卡片处置（删卡/删块）…"}</span>
+                    <span class="lv-menu-scope">取消/删块/隐藏</span>
                 </button>
+
+                {#if onOpenDeleteModal}
+                    <button
+                        type="button"
+                        class="lv-toolbar-menu-item lv-menu-danger"
+                        disabled={!current || actionBusy}
+                        title="从思源笔记中永久物理删除原笔记块及全部正文（二次确认）"
+                        onclick={() => { onOpenDeleteModal(); showMoreToolbar = false; }}
+                    >
+                        <span class="lv-menu-icon"><LvIcon name="close" size={16} /></span>
+                        <span>物理删除原笔记块…</span>
+                        <span class="lv-menu-scope">高危</span>
+                    </button>
+                {/if}
 
                 <div class="lv-toolbar-menu-divider"></div>
 

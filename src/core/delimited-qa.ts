@@ -78,8 +78,8 @@ export function parseDelimitedQa(markdown: string): DelimitedQaResult | null {
         }
     }
 
-    // 3. Q: ... \nA: ... (英文标记，允许中英文冒号，跨行或同行)
-    const qaMatch = raw.match(/(?:^|\n)\s*(?:Q|q|Question)[:：]\s*([\s\S]+?)(?:\n|\s{2,})(?:A|a|Answer)[:：]\s*([\s\S]+)$/i);
+    // 3. Q: ... \nA: ... (英文标记，允许中英文冒号、方括号/中括号与粗体，跨行或同行)
+    const qaMatch = raw.match(/(?:^|\n)\s*(?:(?:\*{2})?(?:Q|q|Question)(?:\*{2})?[:：\s]|【(?:Q|q|Question)】\s*|\[(?:Q|q|Question)\]\s*)([\s\S]+?)(?:\n|\s{2,})(?:(?:\*{2})?(?:A|a|Answer)(?:\*{2})?[:：\s]|【(?:A|a|Answer)】\s*|\[(?:A|a|Answer)\]\s*)([\s\S]+)$/i);
     if (qaMatch && qaMatch[1]?.trim() && qaMatch[2]?.trim()) {
         return {
             question: qaMatch[1].trim(),
@@ -88,8 +88,8 @@ export function parseDelimitedQa(markdown: string): DelimitedQaResult | null {
         };
     }
 
-    // 4. 问: ... \n答: ... (中文标记，允许 问题 / 答案)
-    const zhMatch = raw.match(/(?:^|\n)\s*(?:问|问题)[:：]\s*([\s\S]+?)(?:\n|\s{2,})(?:答|答案)[:：]\s*([\s\S]+)$/);
+    // 4. 问: ... \n答: ... (中文标记，允许 问题 / 答案，支持【问】/【答】或粗体)
+    const zhMatch = raw.match(/(?:^|\n)\s*(?:(?:\*{2})?(?:问|问题)(?:\*{2})?[:：\s]|【(?:问|问题)】\s*|\[(?:问|问题)\]\s*)([\s\S]+?)(?:\n|\s{2,})(?:(?:\*{2})?(?:答|答案)(?:\*{2})?[:：\s]|【(?:答|答案)】\s*|\[(?:答|答案)\]\s*)([\s\S]+)$/);
     if (zhMatch && zhMatch[1]?.trim() && zhMatch[2]?.trim()) {
         return {
             question: zhMatch[1].trim(),

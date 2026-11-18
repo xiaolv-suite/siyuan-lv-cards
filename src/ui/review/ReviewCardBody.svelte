@@ -272,6 +272,44 @@
         overflow-x: auto;
         max-width: 100%;
 
+        &.lv-masked {
+            :global(mark),
+            :global(span[data-type="mark"]) {
+                background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 14%, var(--lv-color-surface)) !important;
+                border: 1.5px dashed color-mix(in srgb, var(--lv-color-brand, #5E59CB) 60%, transparent) !important;
+                border-radius: var(--lv-r-pill, 999px) !important;
+                color: var(--lv-color-brand, #5E59CB) !important;
+                font-weight: 600 !important;
+                padding: 1px 12px !important;
+                margin: 0 4px !important;
+                box-shadow: 0 1px 3px color-mix(in srgb, var(--lv-color-brand, #5E59CB) 12%, transparent);
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                vertical-align: baseline;
+                cursor: pointer;
+                transition: all 0.15s ease-out;
+
+                &:hover {
+                    background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 22%, var(--lv-color-surface)) !important;
+                    border-color: var(--lv-color-brand, #5E59CB) !important;
+                    transform: translateY(-1px);
+                }
+            }
+        }
+
+        &:not(.lv-masked) {
+            :global(mark),
+            :global(span[data-type="mark"]) {
+                background: color-mix(in srgb, var(--lv-color-success, #10B981) 16%, transparent) !important;
+                color: var(--lv-color-text) !important;
+                border-radius: var(--lv-r-s, 4px);
+                padding: 1px 6px;
+                font-weight: 600;
+                border-bottom: 2px solid var(--lv-color-success, #10B981);
+            }
+        }
+
         :global(p) {
             max-width: 48em;
             margin: var(--lv-sp-2) 0;

@@ -67,7 +67,7 @@
 </script>
 
 <div class="lv-head-row" data-testid="review-head-row" data-prevent-swipe="true">
-    <div class="fn__flex" style="align-items: center; gap: var(--lv-sp-2)">
+    <div class="lv-head-left" style="align-items: center; gap: var(--lv-sp-2); display: flex;">
         <span class="lv-eyebrow">REVIEW / {headScopeLabel}</span>
         <button
             type="button"
@@ -106,25 +106,35 @@
             </button>
         </span>
     {/if}
-    <div class="fn__flex-1"></div>
-    {#if cramActive}
-        <span class="lv-chip2 lv-cram-golden-chip" data-testid="review-cram-chip" data-test-badge="cram-golden" title="突击快刷模式：不更新排期参数，不写 revlog">
-            <LvIcon name="zap" size={12} />
-            <span>⚡ 突击快刷模式（排期保护中）</span>
-        </span>
-    {/if}
-    {#if budgetMin > 0}
-        <!-- BI-12：预算倒计时；到点转为中性提示（不自动结束、不算失败） -->
-        {#if budgetExpired}
-            <span class="lv-chip2 lv-chip2--default" title={t?.review?.budgetDoneTip ?? "已达会话预算目标"} data-testid="review-budget-done-chip">{t?.review?.budgetDone ?? "时间到"}</span>
-        {:else}
-            <span class="lv-timeout lv-budget-chip" title={t?.review?.budgetLabel ?? "会话总倒计时"} data-testid="review-budget-chip"><LvIcon name="timer" size={13} /><small>总余</small> {budgetClockText}</span>
+    <div class="lv-head-center">
+        <span class="lv-progress" data-testid="review-progress-text">{currentProgress} / {totalCount}</span>
+    </div>
+    <div class="lv-head-right">
+        {#if cramActive}
+            <span class="lv-chip2 lv-cram-golden-chip" data-testid="review-cram-chip" data-test-badge="cram-golden" title="突击快刷模式：不更新排期参数，不写 revlog">
+                <LvIcon name="zap" size={12} />
+                <span>⚡ 突击快刷模式</span>
+            </span>
         {/if}
-    {/if}
-    {#if current?.lvRequeue}<span class="lv-chip2 lv-chip2--warn" title={t?.review?.requeueTip ?? "由于评分较低，本次会话内已自动重新入队"} data-testid="review-requeue-chip">{t?.review?.requeueChip ?? "重考"}</span>{/if}
-    {#if timeoutMode !== "off" && !showAnswer}
-        <span class="lv-timeout lv-card-timeout-chip" class:lv-timeout-low={timeoutLeft <= 10} title="单卡作答限时" data-testid="review-card-timeout-chip"><LvIcon name="zap" size={13} /><small>限时</small> {timeoutText}</span>
-    {/if}
+        {#if budgetMin > 0}
+            <!-- BI-12：预算倒计时；到点转为中性提示（不自动结束、不算失败） -->
+            {#if budgetExpired}
+                <span class="lv-chip2 lv-chip2--default" title={t?.review?.budgetDoneTip ?? "已达会话预算目标"} data-testid="review-budget-done-chip">{t?.review?.budgetDone ?? "时间到"}</span>
+            {:else}
+                <span class="lv-timeout lv-budget-chip" title={t?.review?.budgetLabel ?? "会话总倒计时"} data-testid="review-budget-chip"><LvIcon name="timer" size={13} /><small>总余</small> {budgetClockText}</span>
+            {/if}
+        {/if}
+        {#if current?.lvRequeue}<span class="lv-chip2 lv-chip2--warn" title={t?.review?.requeueTip ?? "由于评分较低，本次会话内已自动重新入队"} data-testid="review-requeue-chip">{t?.review?.requeueChip ?? "重考"}</span>{/if}
+        {#if timeoutMode !== "off" && !showAnswer}
+            <span class="lv-timeout lv-card-timeout-chip" class:lv-timeout-low={timeoutLeft <= 10} title="单卡作答限时" data-testid="review-card-timeout-chip"><LvIcon name="zap" size={13} /><small>限时</small> {timeoutText}</span>
+        {/if}
+    </div>
+</div>
+<div class="lv-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={totalCount} aria-valuenow={reviewedCount} data-testid="review-progress-bar">
+    <div class="lv-progress-seg lv-progress-seg--forget" style={`width:${forgetWidth}`}></div>
+    <div class="lv-progress-seg" style={`width:${passWidth}`}></div>
+</div>
+<div class="lv-card-meta-bar" data-prevent-swipe="true">
     <span class="lv-tags">
         {#if !(hideMetaUntilAnswer && !showAnswer) && current}
             {#if current.state === 0}<span class="lv-chip2 lv-chip2--primary" data-testid="review-tag-new">{t?.review?.tagNew ?? "新卡"}</span>{/if}
@@ -148,17 +158,13 @@
             <span class="lv-chip2 lv-chip2--warn" title={t?.review?.issueMarked ?? "已标记格式问题"} data-testid="review-tag-issue"><LvIcon name="flag" size={14} /> {t?.review?.issueChip ?? "格式问题"}</span>
         {/if}
     </span>
-    <span class="lv-progress" data-testid="review-progress-text">{currentProgress} / {totalCount}</span>
-</div>
-<div class="lv-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={totalCount} aria-valuenow={reviewedCount} data-testid="review-progress-bar">
-    <div class="lv-progress-seg lv-progress-seg--forget" style={`width:${forgetWidth}`}></div>
-    <div class="lv-progress-seg" style={`width:${passWidth}`}></div>
 </div>
 
 <style lang="scss">
     .lv-head-row {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: var(--lv-sp-2);
         min-width: 0;
         flex-wrap: nowrap;
@@ -176,9 +182,6 @@
             }
             -webkit-mask-image: none;
             mask-image: none;
-            .lv-tags {
-                flex-shrink: 0;
-            }
             .lv-progress {
                 padding-inline: calc(var(--lv-space-unit) * 2);
             }
@@ -194,6 +197,36 @@
                 box-shadow: var(--lv-focus-ring);
             }
         }
+    }
+    .lv-head-left {
+        display: flex;
+        align-items: center;
+        gap: var(--lv-sp-2);
+        min-width: 0;
+        flex-shrink: 1;
+    }
+    .lv-head-center {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .lv-head-right {
+        display: flex;
+        align-items: center;
+        gap: var(--lv-sp-1);
+        flex-shrink: 0;
+    }
+    .lv-card-meta-bar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: var(--lv-sp-1);
+        margin: 2px 0 4px;
+        min-height: 24px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        &::-webkit-scrollbar { display: none; }
     }
     .lv-entry {
         display: inline-flex;
