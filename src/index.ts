@@ -52,6 +52,7 @@ import { appendBlock, createDocWithMd, getNotebooks, getBlockAttrs, exportMdCont
 import { buildStarredAttrs, buildLeechAttrs, buildErrorReasonAttrs, extractCardQuestionAttr, extractCardAnswerAttr, buildAttrQaAttrs } from "./core/block-attributes";
 import { startEditorQaService, decorateEditorBlock, type EditorQaServiceInstance } from "./core/editor-qa-service";
 import { buildBlockSnapshot, executeBlockAction, probeEcosystemPresence } from "./core/block-action-executor";
+import { BLOCK_ACTIONS } from "./core/block-actions";
 import { openBlockActionMenu, closeBlockActionMenu } from "./ui/block-action-menu";
 import { buildDynamicBoardMarkdown, DYNAMIC_BOARD_DOC_PATH } from "./core/dynamic-notebook";
 import { aiChat, estimateTokens, parseCards, isAICanceled } from "./api/ai";
@@ -1731,6 +1732,25 @@ export default class LvCardsPlugin extends Plugin {
                 // 智能预热：在主线程空闲时静默预加载问答组件分包，确保用户点击时 0 延迟秒开
                 void loadQuestionAttrDialog().catch(() => {});
             },
+            getPinnedActions: () => {
+                return lvBlockAssistant.getPinnedActions().map(a => ({
+                    id: a.id,
+                    glyph: a.glyph,
+                    label: a.label,
+                    badgeText: a.badgeText,
+                }));
+            },
+            onRunAction: async (actionId: string, blockID: string) => {
+                if (actionId === "edit-card-qa") {
+                    void this.openCardQuestionDialog(blockID);
+                    return;
+                }
+                const allActions = lvBlockAssistant.getActions();
+                const matched = allActions.find(a => a.id === actionId);
+                if (matched) {
+                    await matched.execute(blockID);
+                }
+            },
         });
         // 参与全能块助手跨插件单例 Leader 竞选与仲裁
         this.blockAssistantCleaner = lvBlockAssistant.ensureLeader("siyuan-lv-cards", (blockID: string, anchor: HTMLElement) => {
@@ -1748,34 +1768,90 @@ export default class LvCardsPlugin extends Plugin {
         try {
             const snapshot = await buildBlockSnapshot(blockID);
             const presence = probeEcosystemPresence();
-            // 动态接入第三方社区插件扩展动作与开放总线动作
-            const communityActions = lvBlockAssistant.getActions()
-                .filter(a => a.group === "community")
-                .map(a => ({
-                    id: a.id,
-                    group: "community" as const,
-                    labelKey: a.id,
-                    fallbackLabel: a.label,
-                    subtitle: a.subtitle,
-                    glyph: a.glyph,
-                    supportsBatch: a.supportsBatch,
-                    singleOnly: a.singleOnly,
-                    sourcePlugin: a.sourcePlugin as any,
-                    handler: (id: string, s: any, b?: string[]) => a.execute(id, s, b),
-                }));
+            
+            // 读取全能块助手资产库 (Block Action Store) 用户装配偏好，具备严密防崩退兜底
+            let storeConfig: import("./libs/lv-notice-kit").BlockActionStoreConfig = { version: 1, enabledActionIds: [], pinnedActionIds: [] };
+            try {
+                if (typeof lvBlockAssistant?.getStoreConfig === "function") {
+                    storeConfig = lvBlockAssistant.getStoreConfig();
+                }
+            } catch { /* ignore */ }
+
+            const localActionIds = new Set(BLOCK_ACTIONS.map(a => a.id));
+
+            // 动态接入来自全生态中枢的动作，带异常隔离防护
+            let externalActions: import("./core/block-actions").BlockActionDescriptor[] = [];
+            try {
+                const rawActions = (typeof lvBlockAssistant?.getActions === "function" ? lvBlockAssistant.getActions() : []) || [];
+                externalActions = rawActions
+                    .filter(a => a && a.id && !localActionIds.has(a.id))
+                    .map(a => ({
+                        id: a.id,
+                        group: (a.group === "study" || a.group === "flashcard" ? "flashcard"
+                               : a.group === "reading" || a.group === "knowledge" ? "knowledge"
+                               : a.group === "organization" || a.group === "native" ? "native"
+                               : a.group === "clipboard" ? "clipboard"
+                               : a.group === "time" ? "time"
+                               : "community") as any,
+                        labelKey: a.id,
+                        fallbackLabel: a.label || a.id,
+                        subtitle: a.subtitle,
+                        glyph: a.glyph || "⚡",
+                        supportsBatch: Boolean(a.supportsBatch),
+                        singleOnly: Boolean(a.singleOnly),
+                        sourcePlugin: a.sourcePlugin as any,
+                        preferredBlockKinds: a.preferredBlockKinds as any,
+                        handler: (id: string, s: any, b?: string[]) => a.execute?.(id, s, b),
+                    }));
+            } catch (extErr: any) {
+                lvLog("warn", `[block-action] failed to resolve external actions: ${extErr?.message || String(extErr)}`);
+            }
+
+            // 综合计算用户启用的动作与置顶动作（块助手资产库优先驱动）
+            const allAvailableIds = [...BLOCK_ACTIONS, ...externalActions].map(a => a.id);
+            const disabledFromStore = (Array.isArray(storeConfig?.enabledActionIds) && storeConfig.enabledActionIds.length > 0)
+                ? allAvailableIds.filter(id => !storeConfig.enabledActionIds.includes(id))
+                : [];
+
+            const combinedDisabled = Array.from(new Set([
+                ...(this.settings.blockActionPreferences?.disabledActionIds ?? []),
+                ...disabledFromStore,
+            ]));
+
+            const combinedPinned = (Array.isArray(storeConfig?.pinnedActionIds) && storeConfig.pinnedActionIds.length > 0)
+                ? storeConfig.pinnedActionIds
+                : (this.settings.blockActionPreferences?.pinnedActionIds ?? []);
+
+            const effectivePreferences = {
+                disabledActionIds: combinedDisabled,
+                pinnedActionIds: combinedPinned,
+            };
 
             openBlockActionMenu({
                 snapshot,
                 presence,
-                preferences: this.settings.blockActionPreferences,
-                externalActions: communityActions,
+                preferences: effectivePreferences,
+                externalActions,
                 i18n: this.i18n as unknown as Record<string, any>,
                 anchor,
                 onAction: (action) => this.runBlockAction(action, blockID, snapshot.batchBlockIDs),
             });
         } catch (err: any) {
-            lvLog("error", `[block-action] open center failed: ${err?.message || String(err)}`);
-            showMessage("打开块操作中心失败，请稍后重试", 2600, "info");
+            lvLog("error", `[block-action] open center failed: ${err?.message || String(err)} ${err?.stack || ""}`);
+            // 极速容灾兜底：降级打开纯净核心菜单，确保界面永不卡死
+            try {
+                const fallbackSnapshot = await buildBlockSnapshot(blockID);
+                openBlockActionMenu({
+                    snapshot: fallbackSnapshot,
+                    presence: {},
+                    i18n: this.i18n as unknown as Record<string, any>,
+                    anchor,
+                    onAction: (action) => this.runBlockAction(action, blockID, fallbackSnapshot.batchBlockIDs),
+                });
+            } catch (fatalErr: any) {
+                lvLog("error", `[block-action] fallback failed: ${fatalErr?.message || String(fatalErr)}`);
+                showMessage("打开块操作中心失败，请稍后重试", 2600, "info");
+            }
         }
     }
 
