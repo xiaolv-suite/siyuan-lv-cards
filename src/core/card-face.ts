@@ -205,6 +205,12 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
         if (sbMasked !== html) return sbMasked;
     }
 
+    // 0.5 凡通过块属性（custom-riff-title / custom-lv-question）设定了题干问题：
+    // 问题态必须严格以属性问题作为瞩目题面，彻底遮蔽正文答案，杜绝提前剧透！
+    if (customQuestion && customQuestion.trim()) {
+        return renderAttrQaQuestionFace(customQuestion.trim());
+    }
+
     const template = document.createElement("template");
     template.innerHTML = String(html ?? "");
     const marks = Array.from(template.content.querySelectorAll(MARK_SELECTOR));
@@ -221,12 +227,6 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
             mark.setAttribute("title", marks.length > 1 ? `第 ${idx} 空（点击揭晓）` : "答案遮蔽（点击揭晓）");
         }
         return template.innerHTML;
-    }
-
-    // 0.5 若通过块属性（custom-riff-title / custom-lv-question）设定了题干问题，且无 == 挖空：
-    // 问题态必须严格遮蔽正文，将属性问题作为高亮题面呈现，彻底根治答案提前泄露的问题！
-    if (customQuestion && customQuestion.trim()) {
-        return renderAttrQaQuestionFace(customQuestion.trim());
     }
 
     // 存量闪卡无损遮罩自适应：若无 == 标记，检查是否存在 :: 概念分隔或 Q/A 问答

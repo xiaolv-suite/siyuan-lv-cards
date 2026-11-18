@@ -1,6 +1,6 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, isAttrQaCard, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
+    import { isSuperBlockHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
     import { isSequenceCard, parseSequenceCard, revealAllSequence, type SequenceCardModel } from "@/core/sequence-card";
@@ -90,8 +90,8 @@
         }
     });
 
-    /** 判断当前卡片是否为纯属性免侵入问答卡 */
-    const isPureAttrQa = $derived(isAttrQaCard(cardHtml, customRiffTitle));
+    /** 判断当前卡片是否为属性问答卡（具备题干问题，严格执行问题在正、答案在反逻辑） */
+    const isQaCard = $derived(Boolean(customRiffTitle && customRiffTitle.trim()));
 
     /** 属性问答卡答案面：自定义答案（custom-riff-answer）优先作为主答案，笔记正文附后备查 */
     const attrQaAnswerHtml = $derived.by(() => {
@@ -112,10 +112,10 @@
                   showAnswer
                       ? isSuperBlockHtml(cardHtml)
                           ? renderSuperBlockAnswerFace(cardHtml)
-                          : isPureAttrQa
+                          : isQaCard
                           ? attrQaAnswerHtml
                           : cardHtml
-                      : isPureAttrQa
+                      : isQaCard
                       ? renderAttrQaQuestionFace(customRiffTitle)
                       : maskedCardHtml,
                   interactiveQuiz.options
@@ -123,10 +123,10 @@
             : showAnswer
             ? isSuperBlockHtml(cardHtml)
                 ? renderSuperBlockAnswerFace(cardHtml)
-                : isPureAttrQa
+                : isQaCard
                 ? attrQaAnswerHtml
                 : cardHtml
-            : isPureAttrQa
+            : isQaCard
             ? renderAttrQaQuestionFace(customRiffTitle)
             : maskedCardHtml
     );
@@ -197,8 +197,8 @@
                 onFullyRevealed={onSequenceFullyRevealed}
             />
         {:else}
-            <!-- 闪卡自定义题面标题（custom-riff-title）：若为纯属性问答卡，已在卡面正文内作为主问答渲染；若为带挖空卡，展示顶部情境徽章 -->
-            {#if customRiffTitle && !isPureAttrQa}
+            <!-- 闪卡自定义题面标题（custom-riff-title）：若为问答卡，已在卡面正文内作为主问答渲染；若非问答卡，展示顶部情境徽章 -->
+            {#if customRiffTitle && !isQaCard}
                 <div class="lv-riff-title-badge" title="闪卡自定义题面 (custom-riff-title)">
                     <LvIcon name="target" size={12} />
                     <span>{customRiffTitle}</span>
