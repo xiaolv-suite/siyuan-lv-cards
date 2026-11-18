@@ -54,7 +54,7 @@ interface HomeBridgeLike {
 interface GleanBridgeLike {
     whenReady?: () => Promise<boolean> | boolean;
     hasCapability?: (name: string) => boolean;
-    ingestClip?: (options: Record<string, unknown>) => Promise<unknown> | unknown;
+    ingestClip?: (options: Record<string, unknown>) => Promise<{ ok: boolean; docId?: string } | any> | any;
 }
 
 /** 打卡桥最小面（支持把块快速设为打卡项） */
@@ -104,25 +104,41 @@ function reportBridgeFailure(
     showMessage(`${pluginName}响应超时，操作可能仍在进行，请稍后确认`, 3200, "info");
 }
 
-/** 取出块的纯文本（优先 kramdown，去掉 IAL 与标记符号；降级 DOM 时排除属性栏装饰） */
+/** 纯净提取块文本（去除 .protyle-attr、胶囊、IAL 及 Markdown 标记） */
+function getCleanTextFromDom(el: HTMLElement | null): string {
+    if (!el) return "";
+    const edit = el.querySelector<HTMLElement>(':scope > [contenteditable="true"]')
+        || el.querySelector<HTMLElement>('[contenteditable="true"]');
+    if (edit) {
+        const clone = edit.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach(n => n.remove());
+        return (clone.textContent || "").trim();
+    }
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach(n => n.remove());
+    return (clone.textContent || "").trim();
+}
+
+/** 取出块的纯文本（优先 DOM 纯净文本，彻底杜绝 IAL 与属性栏胶囊污染；降级 API 时严格剥离 IAL 与结构前缀） */
 async function readBlockText(blockID: string): Promise<string> {
-    try {
-        const md = await getBlockMarkdown(blockID);
-        if (md && md.trim()) return md.trim();
-    } catch { /* 降级到 DOM */ }
     try {
         const el = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`)
             || document.querySelector(`[data-node-id="${blockID}"]`);
-        if (!el) return "";
-        const edit = el.querySelector<HTMLElement>(':scope > [contenteditable="true"]')
-            || el.querySelector<HTMLElement>('[contenteditable="true"]');
-        if (edit) return (edit.textContent || "").trim();
-        const clone = el.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll(".protyle-attr, .protyle-action, .lv-card-badge-pill").forEach(n => n.remove());
-        return (clone.textContent || "").trim();
-    } catch {
-        return "";
-    }
+        if (el) {
+            const cleanText = getCleanTextFromDom(el as HTMLElement);
+            if (cleanText) return cleanText;
+        }
+    } catch { /* 降级到 API */ }
+    try {
+        const md = await getBlockMarkdown(blockID);
+        if (md && md.trim()) {
+            return md
+                .replace(/\{:[^}]*\}\s*$/g, "")
+                .replace(/^(\#{1,6}\s+|\>\s+|\*\s*\[[ x]\]\s+|[-*+]\s+)/i, "")
+                .trim();
+        }
+    } catch { /* ignore */ }
+    return "";
 }
 
 function getTodayISO(): string {
@@ -209,11 +225,17 @@ export async function executeBlockAction(
                     const w = window as any;
                     if (w.siyuan?.ws?.send) {
                         w.siyuan.ws.send("openFileById", { id: blockID, mode: 0 });
-                        showMessage("已进入当前块聚焦沉浸模式", 2000, "info");
                     } else {
                         window.location.hash = `#${blockID}`;
-                        showMessage("已定位当前块", 1600, "info");
                     }
+                    const el = (document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`)
+                        || document.querySelector(`[data-node-id="${blockID}"]`)) as HTMLElement | null;
+                    if (el) {
+                        el.scrollIntoView({ behavior: "smooth", block: "center" });
+                        el.classList.add("protyle-wysiwyg--select");
+                        setTimeout(() => el.classList.remove("protyle-wysiwyg--select"), 1200);
+                    }
+                    showMessage("已进入当前块聚焦沉浸模式", 2000, "info");
                 } catch (err: any) {
                     showMessage(`聚焦当前块失败：${err?.message || "未知原因"}`, 2200, "error");
                 }
@@ -235,14 +257,16 @@ export async function executeBlockAction(
 
             case "toggle-fold-block": {
                 try {
-                    const el = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`)
-                        || document.querySelector(`[data-node-id="${blockID}"]`);
+                    const el = (document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`)
+                        || document.querySelector(`[data-node-id="${blockID}"]`)) as HTMLElement | null;
                     const currentFold = el?.getAttribute("data-fold") === "1" || el?.getAttribute("fold") === "1";
                     const nextFold = currentFold ? "0" : "1";
                     await setBlockAttrs(blockID, { fold: nextFold });
                     if (el) {
                         el.setAttribute("data-fold", nextFold);
                         el.setAttribute("fold", nextFold);
+                        if (nextFold === "1") el.classList.add("protyle-wysiwyg--fold");
+                        else el.classList.remove("protyle-wysiwyg--fold");
                     }
                     showMessage(nextFold === "1" ? "已收起当前分支" : "已展开当前分支", 1800, "info");
                 } catch (err: any) {
@@ -253,22 +277,23 @@ export async function executeBlockAction(
 
             case "morph-block-type": {
                 try {
-                    const el = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`)
-                        || document.querySelector(`[data-node-id="${blockID}"]`);
-                    const currentType = el?.getAttribute("data-type") || "";
-                    const currentSubtype = el?.getAttribute("data-subtype") || "";
-                    if (currentType === "NodeParagraph") {
-                        const text = await readBlockText(blockID);
-                        const md = `* [ ] ${text.replace(/^(\* \[ \]|\* \[x\]|[-*+]\s+)/i, "").trim()}`;
-                        await updateBlock("markdown", md, blockID);
-                        showMessage("已将段落转为待办任务项", 2000, "info");
-                    } else if (currentType === "NodeListItem" || currentSubtype === "t") {
-                        const text = await readBlockText(blockID);
-                        const md = text.replace(/^(\* \[ \]|\* \[x\]|[-*+]\s+)/i, "").trim();
-                        await updateBlock("markdown", md, blockID);
+                    const el = (document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`)
+                        || document.querySelector(`[data-node-id="${blockID}"]`)) as HTMLElement | null;
+                    const listItem = el?.closest?.('[data-type="NodeListItem"]');
+                    const isTask = el?.classList.contains("protyle-action--task")
+                        || el?.getAttribute("data-subtype") === "t"
+                        || Boolean(listItem && (listItem.getAttribute("data-subtype") === "t" || listItem.querySelector(".protyle-action--task")));
+
+                    const text = await readBlockText(blockID);
+                    if (isTask) {
+                        const targetId = listItem?.getAttribute("data-node-id") || blockID;
+                        const cleanMd = text.replace(/^([-*+]\s*\[[ xX]\]\s*|[-*+]\s+)/, "").trim();
+                        await updateBlock("markdown", cleanMd, targetId);
                         showMessage("已将待办项转为普通段落", 2000, "info");
                     } else {
-                        showMessage("当前块类型暂不支持极速转换", 2000, "info");
+                        const cleanMd = text.replace(/^([-*+]\s*\[[ xX]\]\s*|[-*+]\s+)/, "").trim();
+                        await updateBlock("markdown", `* [ ] ${cleanMd}`, blockID);
+                        showMessage("已将段落转为待办任务项", 2000, "info");
                     }
                 } catch (err: any) {
                     showMessage(`转换类型失败：${err?.message || "未知原因"}`, 2200, "error");
@@ -338,16 +363,18 @@ export async function executeBlockAction(
             }
 
             case "to-glean-library": {
-                const outcome = await callBridgeOutcome<GleanBridgeLike, unknown>(
+                const text = await readBlockText(blockID);
+                const title = text.split("\n")[0].trim().slice(0, 40) || "精选笔记剪藏";
+                const outcome = await callBridgeOutcome<GleanBridgeLike, { ok: boolean; docId?: string }>(
                     "glean",
                     "ingestClip",
                     (bridge) => {
                         if (!bridge.ingestClip) throw new Error("missing ingestClip");
-                        return bridge.ingestClip({ blockId: blockID });
+                        return bridge.ingestClip({ blockId: blockID, title, summary: text.slice(0, 160) });
                     },
                     { timeoutMs: BRIDGE_TIMEOUT_MS },
                 );
-                if (isApplied(outcome)) {
+                if (isApplied(outcome) && (outcome.data as any)?.ok !== false) {
                     showMessage("已加入小驴拾遗读库", 2400, "info");
                 } else {
                     reportBridgeFailure("小驴拾遗", outcome);
@@ -386,9 +413,17 @@ export async function executeBlockAction(
                         ? await contactsBridge.searchPeople(kw)
                         : [];
                     if (candidates && candidates.length > 0) {
-                        showMessage(`小驴人脉：已关联联系人「${candidates[0].name}」`, 2600, "info");
+                        const targetPerson = candidates[0];
+                        if (typeof contactsBridge.recordInteraction === "function") {
+                            await contactsBridge.recordInteraction([targetPerson.docId], {
+                                ref: `((${blockID}))`,
+                                note: text.slice(0, 120),
+                                date: getTodayISO(),
+                            });
+                        }
+                        showMessage(`小驴人脉：已为「${targetPerson.name}」记入一笔互动记录`, 2600, "info");
                     } else {
-                        showMessage(`小驴人脉：为「${kw}」关联人脉互动`, 2600, "info");
+                        showMessage(`小驴人脉：已准备「${kw.slice(0, 14)}」人脉关联素材`, 2600, "info");
                     }
                 } catch {
                     showMessage("小驴人脉操作完成", 2000, "info");
@@ -502,7 +537,7 @@ export async function executeBlockAction(
                     const refs: string[] = [];
                     for (const id of targetIDs) {
                         const text = await readBlockText(id);
-                        const anchor = text.split("\n")[0].trim().slice(0, 24).replace(/'/g, "’");
+                        const anchor = text.split("\n")[0].trim().slice(0, 24).replace(/'/g, "’").replace(/\)\)/g, ") )");
                         refs.push(anchor ? `((${id} '${anchor}'))` : `((${id}))`);
                     }
                     const ok = await copyToClipboard(refs.join("\n"));
@@ -512,7 +547,7 @@ export async function executeBlockAction(
 
                 // 思源块引用语法：((id '锚文本'))
                 const text = await readBlockText(blockID);
-                const anchorText = text.split("\n")[0].trim().slice(0, 30).replace(/'/g, "’");
+                const anchorText = text.split("\n")[0].trim().slice(0, 30).replace(/'/g, "’").replace(/\)\)/g, ") )");
                 const ref = anchorText
                     ? `((${blockID} '${anchorText}'))`
                     : `((${blockID}))`;
@@ -570,15 +605,25 @@ export function probeEcosystemPresence(): EcosystemPresence {
         return cachedPresence;
     }
     const w = window as unknown as Record<string, any>;
-    const has = (aliases: string[]) => aliases.some((a) => w[a] && typeof w[a] === "object");
+    const installedPluginIds = new Set<string>();
+    const plugins = w.siyuan?.ws?.app?.plugins;
+    if (Array.isArray(plugins)) {
+        for (const p of plugins) {
+            const pid = String(p.name || p.id || "");
+            if (pid) installedPluginIds.add(pid);
+        }
+    }
+    const has = (aliases: string[], officialId?: string) =>
+        aliases.some((a) => w[a] && typeof w[a] === "object") || Boolean(officialId && installedPluginIds.has(officialId));
+
     const res: EcosystemPresence = {
-        exam: has(["LvExam", "siyuanExam", "xiaolvExam", "lvExam"]),
-        home: has(["LvHome", "siyuanHome", "xiaolvHome", "lvHome"]),
-        contacts: has(["LvContacts", "lvContacts", "xiaolvContacts", "siyuanContacts"]),
-        glean: has(["siyuanGlean", "xiaolvGlean", "lvGlean", "LvGlean"]),
-        checkin: has(["siyuanCheckin", "LvCheckin", "lvCheckin", "xiaolvCheckin"]),
-        raikiri: has(["siyuanSpeedSwitch", "xiaolvSpeedSwitch", "xiaolvRaikiri", "lvRaikiri"]),
-        common: has(["xiaolvCommon", "LvCommon", "lvCommon", "siyuanCommon"]),
+        exam: has(["LvExam", "siyuanExam", "xiaolvExam", "lvExam"], "siyuan-exam"),
+        home: has(["LvHome", "siyuanHome", "xiaolvHome", "lvHome"], "siyuan-home"),
+        contacts: has(["LvContacts", "lvContacts", "xiaolvContacts", "siyuanContacts"], "siyuan-contacts"),
+        glean: has(["siyuanGlean", "xiaolvGlean", "lvGlean", "LvGlean"], "siyuan-glean"),
+        checkin: has(["siyuanCheckin", "LvCheckin", "lvCheckin", "xiaolvCheckin"], "siyuan-checkin"),
+        raikiri: has(["siyuanSpeedSwitch", "xiaolvSpeedSwitch", "xiaolvRaikiri", "lvRaikiri"], "siyuan-speed-switch"),
+        common: has(["xiaolvCommon", "LvCommon", "lvCommon", "siyuanCommon"], "xiaolv-common"),
     };
     cachedPresence = res;
     cachedPresenceTime = now;
@@ -602,6 +647,21 @@ function setCachedAttrs(blockID: string, attrs: Record<string, string>) {
         if (oldestKey) blockAttrsCache.delete(oldestKey);
     }
     blockAttrsCache.set(blockID, { attrs, time: Date.now() });
+}
+
+/** 纯净提取块内可见正文，递归剥离 .protyle-attr 属性栏与胶囊微按钮，杜绝脏文本污染 */
+export function getCleanBlockText(el: HTMLElement | null): string {
+    if (!el) return "";
+    const edit = el.querySelector<HTMLElement>(':scope > [contenteditable="true"]')
+        || el.querySelector<HTMLElement>('[contenteditable="true"]');
+    if (edit) {
+        const clone = edit.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach(n => n.remove());
+        return (clone.textContent || "").trim();
+    }
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach(n => n.remove());
+    return (clone.textContent || "").trim();
 }
 
 /** 读取块属性并组装菜单所需的块快照（优先 DOM 同步极速提取，消除网络往返，达成 0ms 秒开） */
@@ -656,7 +716,7 @@ export async function buildBlockSnapshot(blockID: string, explicitBatchIDs?: str
     }
 
     const domIsDoc = el?.getAttribute("data-type") === "NodeDocument";
-    const domText = (el?.textContent || "").trim();
+    const domText = getCleanBlockText(el as HTMLElement | null);
     const blockKind = inferBlockKindFromElement(el as HTMLElement | null);
     let headingLevel: number | undefined;
     if (blockKind === "heading" && el) {
@@ -678,13 +738,14 @@ export async function buildBlockSnapshot(blockID: string, explicitBatchIDs?: str
 
     // 块内是否包含图片（遮挡卡门禁）
     const hasImage = Boolean(el?.querySelector("img"));
+    const isFolded = Boolean(el?.getAttribute("data-fold") === "1" || el?.getAttribute("fold") === "1" || el?.classList.contains("protyle-wysiwyg--fold"));
 
-    // 探查当前编辑器内多选选中的块
+    // 探查当前编辑器内多选选中的块（严格校验当前块必须属于选中集合，防止误判视口历史选区）
     let batchBlockIDs = explicitBatchIDs && explicitBatchIDs.length > 1 ? explicitBatchIDs : undefined;
     if (!batchBlockIDs && typeof document !== "undefined") {
         const selectEls = Array.from(document.querySelectorAll<HTMLElement>(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]"));
-        const selectedIDs = selectEls.map((e) => e.getAttribute("data-node-id") || "").filter(Boolean);
-        if (selectedIDs.length > 1) {
+        const selectedIDs = Array.from(new Set(selectEls.map((e) => e.getAttribute("data-node-id") || "").filter(Boolean)));
+        if (selectedIDs.length > 1 && selectedIDs.includes(blockID)) {
             batchBlockIDs = selectedIDs;
         }
     }
@@ -700,5 +761,6 @@ export async function buildBlockSnapshot(blockID: string, explicitBatchIDs?: str
         hasSelection,
         hasImage,
         hasText: domText.length > 0,
+        isFolded,
     };
 }

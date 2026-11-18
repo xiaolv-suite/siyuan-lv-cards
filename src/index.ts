@@ -847,6 +847,7 @@ export default class LvCardsPlugin extends Plugin {
                     attrs,
                     exists: true,
                     occlusionValid: await this.hasValidOcclusionCard(blockID, md),
+                    allowLegacyFormat: true,
                 });
                 if (!decision.ok) {
                     const errorKey = decision.issue === "empty-card" ? "qualityEmpty"
@@ -1506,6 +1507,24 @@ export default class LvCardsPlugin extends Plugin {
                     }
                 },
             },
+            {
+                filter: ["block", "action", "kuai", "kuaizhushou", "zhushou", "cz", "caozuo", "块助手", "操作中心", "块操作中心", "块级操作"],
+                html: `<div class="b3-list-item__first"><span class="b3-list-item__text">${this.i18n.slashBlockActionCenter ?? "小驴块助手：打开块操作中心"}</span><span class="b3-list-item__meta">Alt+B / Action</span></div>`,
+                id: "lv-cards-slash-block-action",
+                callback: (_protyle, nodeElement) => {
+                    const blockID = nodeElement?.getAttribute("data-node-id")
+                        || nodeElement?.closest?.("[data-node-id]")?.getAttribute("data-node-id");
+                    if (blockID) {
+                        const targetEl = (document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) || nodeElement) as HTMLElement;
+                        const anchor = (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null)
+                            || targetEl
+                            || document.body;
+                        void this.openBlockActionCenter(blockID, anchor);
+                    } else {
+                        void this.openActiveBlockActionCenter();
+                    }
+                },
+            },
         ];
 
         // 原生复习界面的评分事件 → 本地 revlog（宽容解析，事件结构变化不致崩）
@@ -1741,14 +1760,32 @@ export default class LvCardsPlugin extends Plugin {
                 }));
             },
             onRunAction: async (actionId: string, blockID: string) => {
-                if (actionId === "edit-card-qa") {
-                    void this.openCardQuestionDialog(blockID);
+                // 探查是否处于多选批量状态
+                let batchIDs: string[] | undefined;
+                if (typeof document !== "undefined") {
+                    const activeSelected = document.querySelectorAll(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
+                    const selectedIDs = Array.from(new Set(Array.from(activeSelected).map(e => e.getAttribute("data-node-id") || "").filter(Boolean)));
+                    if (selectedIDs.length > 1 && selectedIDs.includes(blockID)) {
+                        batchIDs = selectedIDs;
+                    }
+                }
+
+                const localAction = BLOCK_ACTIONS.find(a => a.id === actionId);
+                if (localAction) {
+                    if (batchIDs && localAction.singleOnly) {
+                        showMessage("该快捷动作仅限单块操作，已为您展开批量操作中心", 2400, "info");
+                        const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) as HTMLElement;
+                        const anchor = (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null) || targetEl || document.body;
+                        void this.openBlockActionCenter(blockID, anchor);
+                        return;
+                    }
+                    await this.runBlockAction(localAction, blockID, batchIDs);
                     return;
                 }
                 const allActions = lvBlockAssistant.getActions();
                 const matched = allActions.find(a => a.id === actionId);
                 if (matched) {
-                    await matched.execute(blockID);
+                    await matched.execute(blockID, undefined, batchIDs);
                 }
             },
         });
@@ -1807,23 +1844,21 @@ export default class LvCardsPlugin extends Plugin {
                 lvLog("warn", `[block-action] failed to resolve external actions: ${extErr?.message || String(extErr)}`);
             }
 
-            // 综合计算用户启用的动作与置顶动作（块助手资产库优先驱动）
+            // 综合计算用户启用的动作与置顶动作（块助手资产库作为第一权威事实源）
             const allAvailableIds = [...BLOCK_ACTIONS, ...externalActions].map(a => a.id);
-            const disabledFromStore = (Array.isArray(storeConfig?.enabledActionIds) && storeConfig.enabledActionIds.length > 0)
-                ? allAvailableIds.filter(id => !storeConfig.enabledActionIds.includes(id))
-                : [];
-
-            const combinedDisabled = Array.from(new Set([
-                ...(this.settings.blockActionPreferences?.disabledActionIds ?? []),
-                ...disabledFromStore,
-            ]));
+            let effectiveDisabled: string[] = [];
+            if (Array.isArray(storeConfig?.enabledActionIds) && storeConfig.enabledActionIds.length > 0) {
+                effectiveDisabled = allAvailableIds.filter(id => !storeConfig.enabledActionIds.includes(id));
+            } else {
+                effectiveDisabled = this.settings.blockActionPreferences?.disabledActionIds ?? [];
+            }
 
             const combinedPinned = (Array.isArray(storeConfig?.pinnedActionIds) && storeConfig.pinnedActionIds.length > 0)
                 ? storeConfig.pinnedActionIds
                 : (this.settings.blockActionPreferences?.pinnedActionIds ?? []);
 
             const effectivePreferences = {
-                disabledActionIds: combinedDisabled,
+                disabledActionIds: effectiveDisabled,
                 pinnedActionIds: combinedPinned,
             };
 
@@ -2221,6 +2256,14 @@ export default class LvCardsPlugin extends Plugin {
                 isAlreadyCard,
                 actions: {
                     addToDeck: (ids) => this.openDeckPicker(ids),
+                    openBlockActionCenter: (ids) => {
+                        const targetId = ids[0];
+                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (targetId ? document.querySelector(`[data-node-id="${targetId}"]`) : undefined)) as HTMLElement | undefined;
+                        const anchor = (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null)
+                            || targetEl
+                            || document.body;
+                        void this.openBlockActionCenter(targetId, anchor);
+                    },
                     makeFromSelection: (id, text) => {
                         void this.openQuickCardFromSelection(id, text);
                     },
@@ -2483,13 +2526,31 @@ export default class LvCardsPlugin extends Plugin {
         let blockID = "";
         const activeEl = document.activeElement;
         if (activeEl instanceof HTMLElement) {
-            blockID = activeEl.closest("[data-node-id]")?.getAttribute("data-node-id") || "";
+            // 若焦点位于文档大标题上（.protyle-title），自动向下回溯至正文首个内容块
+            if (activeEl.closest(".protyle-title") || activeEl.classList.contains("protyle-title__input")) {
+                const activeProtyle = activeEl.closest(".protyle") || document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
+                const firstContentBlock = activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
+                if (firstContentBlock) {
+                    blockID = firstContentBlock.getAttribute("data-node-id") || "";
+                }
+            } else {
+                blockID = activeEl.closest("[data-node-id]")?.getAttribute("data-node-id") || "";
+            }
         }
         if (!blockID) {
             const sel = document.getSelection();
             if (sel && sel.rangeCount > 0) {
                 const node = sel.getRangeAt(0).commonAncestorContainer;
-                blockID = (node instanceof HTMLElement ? node : node?.parentElement)?.closest?.("[data-node-id]")?.getAttribute?.("data-node-id") || "";
+                const closestEl = node instanceof HTMLElement ? node : node?.parentElement;
+                if (closestEl?.closest?.(".protyle-title")) {
+                    const activeProtyle = closestEl.closest(".protyle") || document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
+                    const firstContentBlock = activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
+                    if (firstContentBlock) {
+                        blockID = firstContentBlock.getAttribute("data-node-id") || "";
+                    }
+                } else {
+                    blockID = closestEl?.closest?.("[data-node-id]")?.getAttribute?.("data-node-id") || "";
+                }
             }
         }
         if (!blockID) {
@@ -2513,6 +2574,15 @@ export default class LvCardsPlugin extends Plugin {
                 blockEl,
                 (id) => void this.openCardQuestionDialog(id),
                 (id, anchor) => void this.openBlockActionCenter(id, anchor),
+                () => lvBlockAssistant.getPinnedActions().map(a => ({ id: a.id, glyph: a.glyph, label: a.label, badgeText: a.badgeText })),
+                (actionId, id) => {
+                    const localAction = BLOCK_ACTIONS.find(a => a.id === actionId);
+                    if (localAction) {
+                        return this.runBlockAction(localAction, id);
+                    }
+                    const matched = lvBlockAssistant.getActions().find(a => a.id === actionId);
+                    if (matched) return matched.execute(id);
+                },
             );
             if (ok) blockEl.setAttribute("data-lv-decorated", "true");
         }
@@ -4447,11 +4517,12 @@ export default class LvCardsPlugin extends Plugin {
     /** Mobile Spec v2：手机端复习工作台全屏 Dialog 宿主（复用 buildReviewMountProps 同源装配，支持与闪卡中心双向流转） */
     private async openReviewMobileDialog(data?: Record<string, unknown>) {
         if (this.mobileReviewDialog && this.mobileReviewDialog.element.isConnected) {
-            this.mobileReviewDialog.element
-                .querySelector(".lv-review")
-                ?.dispatchEvent(new CustomEvent("lv-switch-scope", {
-                    detail: { ...(data ?? {}), cram: Boolean(data?.cram) },
-                }));
+            const reviewEl = this.mobileReviewDialog.element.querySelector(".lv-review");
+            if (reviewEl) {
+                const detailPayload = { ...(data ?? {}), cram: Boolean(data?.cram) };
+                reviewEl.dispatchEvent(new CustomEvent("lv-switch-scope", { detail: detailPayload }));
+                reviewEl.dispatchEvent(new CustomEvent("lv-switch-review", { detail: detailPayload }));
+            }
             return;
         }
         this.mobileReviewDialog = null;

@@ -3502,6 +3502,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
             &:focus-visible {
                 opacity: 1;
                 background: color-mix(in srgb, currentColor 18%, transparent);
+                box-shadow: 0 0 6px color-mix(in srgb, currentColor 28%, transparent);
                 transform: scale(1.15);
                 outline: none;
             }
@@ -3633,6 +3634,43 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
             &::before {
                 inset: -11px -8px !important;
             }
+
+            .lv-card-badge-pill__quick-slot {
+                gap: 4px;
+                margin-left: 3px;
+            }
+
+            .lv-card-badge-pill__quick-btn {
+                min-width: 18px;
+                height: 18px;
+                font-size: 11.5px;
+                position: relative;
+
+                &::before {
+                    content: "";
+                    position: absolute;
+                    inset: -8px -4px;
+                    border-radius: 6px;
+                }
+            }
+        }
+    }
+
+    // ── 深色模式胶囊对比度与呼吸感强化 ──
+    [data-theme-mode="dark"] &,
+    .body--dark &,
+    body.dark & {
+        .lv-card-badge-pill--card {
+            background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 22%, var(--b3-theme-surface, #1e1e20));
+            border-color: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 45%, transparent);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+        }
+
+        .lv-card-badge-pill--ordinary {
+            background: color-mix(in srgb, var(--lv-pill-tint) 16%, var(--b3-theme-surface, #1e1e20));
+            border-color: color-mix(in srgb, var(--lv-pill-tint) 38%, transparent);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+            color: color-mix(in srgb, var(--lv-pill-tint) 75%, var(--b3-theme-on-surface, #f1f5f9));
         }
     }
 
@@ -3690,8 +3728,8 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 .lv-bam {
     position: fixed;
     z-index: 62; // 高于 .b3-dialog.lv-dialog(60)，避免被弹窗盖住
-    min-width: 280px;
-    max-width: 330px;
+    min-width: min(280px, calc(100vw - 24px));
+    max-width: min(330px, calc(100vw - 24px));
     max-height: min(72vh, 600px);
     overflow-y: auto;
     overflow-x: hidden;
@@ -3721,16 +3759,25 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
     &[data-kind="table"]   { --lv-bam-accent: #ea580c; }
     &[data-kind="math"]    { --lv-bam-accent: #db2777; }
 
+    &--above {
+        animation-name: lv-bam-in-above;
+    }
+
     @keyframes lv-bam-in {
         from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes lv-bam-in-above {
+        from { opacity: 0; transform: translateY(6px) scale(0.98); }
         to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
     // ── Command 中枢模式（>8 项）：桌面加宽双列，移动端回落见底部媒体查询 ──
     &--dense {
         @media (min-width: 641px) {
-            min-width: 400px;
-            max-width: 470px;
+            min-width: min(400px, calc(100vw - 24px));
+            max-width: min(470px, calc(100vw - 24px));
         }
     }
 
@@ -3891,16 +3938,16 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
             transform: scale(0.995);
         }
 
-        // Hero 推荐项高亮（例如第一项问答制卡）
+        // Hero 推荐项高亮（自动与当前块类型身份色板同色呼应，代码青/标题金/金句紫等）
         &--featured {
-            --lv-glyph-tint: var(--b3-theme-primary, #6366f1);
-            background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 7%, transparent);
-            border-color: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 20%, transparent);
+            --lv-glyph-tint: var(--lv-bam-accent, var(--b3-theme-primary, #6366f1));
+            background: color-mix(in srgb, var(--lv-bam-accent, var(--b3-theme-primary, #6366f1)) 8%, transparent);
+            border-color: color-mix(in srgb, var(--lv-bam-accent, var(--b3-theme-primary, #6366f1)) 22%, transparent);
 
             &:hover,
             &:focus-visible {
-                background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 14%, transparent);
-                border-color: var(--b3-theme-primary, #6366f1);
+                background: color-mix(in srgb, var(--lv-bam-accent, var(--b3-theme-primary, #6366f1)) 15%, transparent);
+                border-color: var(--lv-bam-accent, var(--b3-theme-primary, #6366f1));
             }
         }
 

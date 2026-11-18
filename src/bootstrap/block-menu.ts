@@ -22,7 +22,7 @@ export function extractBlockIDs(elements?: BlockElementLike[]): string[] {
 }
 
 export interface BlockMenuItemDescriptor {
-    id: "add-to-deck" | "add-to-inbox" | "make-cloze" | "make-occlusion" | "remove-from-deck" | "make-from-selection" | "set-card-question" | "add-doc-review" | "remove-doc-review";
+    id: "open-block-action-center" | "add-to-deck" | "add-to-inbox" | "make-cloze" | "make-occlusion" | "remove-from-deck" | "make-from-selection" | "set-card-question" | "add-doc-review" | "remove-doc-review";
     icon: string;
     label: string;
     click: () => void | Promise<void>;
@@ -66,6 +66,8 @@ export interface BlockMenuConfig {
         addDocReview?: (docId: string) => void;
         /** 移出整篇文档间隔温故排期 */
         removeDocReview?: (docId: string) => void;
+        /** 展开块操作中心 */
+        openBlockActionCenter?: (blockIDs: string[]) => void;
     };
     /** R59 编辑器当前选区文本（菜单弹出会抢焦点，须在构建期捕获） */
     selectionText?: string;
@@ -86,6 +88,15 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
 
     const items: BlockMenuItemDescriptor[] = [];
     const countSuffix = blockIDs.length > 1 ? ` ×${blockIDs.length}` : "";
+
+    if (actions.openBlockActionCenter) {
+        items.push({
+            id: "open-block-action-center",
+            icon: "iconSparkles",
+            label: (i18n.menuBlockActionCenter ?? "小驴块助手：展开块操作中心") + countSuffix,
+            click: () => actions.openBlockActionCenter!(blockIDs),
+        });
+    }
 
     items.push({
         id: "add-to-deck",

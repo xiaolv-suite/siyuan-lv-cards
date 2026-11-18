@@ -105,7 +105,7 @@ describe("思源本体高频功能专项单测（聚焦/嵌入/折叠/转换）"
         const pBlock = document.createElement("div");
         pBlock.setAttribute("data-node-id", "b-morph-p");
         pBlock.setAttribute("data-type", "NodeParagraph");
-        pBlock.textContent = "待办事项标题";
+        pBlock.textContent = "测试段落文本";
         document.body.appendChild(pBlock);
 
         mockUpdateBlock.mockResolvedValue({});
@@ -117,6 +117,20 @@ describe("思源本体高频功能专项单测（聚焦/嵌入/折叠/转换）"
         await executeBlockAction(action, "b-morph-p", host);
         expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "* [ ] 测试段落文本", "b-morph-p");
         expect(mockShowMessage).toHaveBeenCalledWith("已将段落转为待办任务项", expect.any(Number), "info");
+
+        // 待办转段落
+        mockUpdateBlock.mockClear();
+        mockShowMessage.mockClear();
+        const tBlock = document.createElement("div");
+        tBlock.setAttribute("data-node-id", "b-morph-t");
+        tBlock.setAttribute("data-type", "NodeListItem");
+        tBlock.setAttribute("data-subtype", "t");
+        tBlock.textContent = "* [ ] 待办事项内容";
+        document.body.appendChild(tBlock);
+
+        await executeBlockAction(action, "b-morph-t", host);
+        expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "待办事项内容", "b-morph-t");
+        expect(mockShowMessage).toHaveBeenCalledWith("已将待办项转为普通段落", expect.any(Number), "info");
     });
 
     it("buildBlockSnapshot 门禁快照：hasImage 检测块内图片，选区必须归属当前块", async () => {

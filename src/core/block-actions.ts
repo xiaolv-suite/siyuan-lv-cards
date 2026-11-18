@@ -73,6 +73,8 @@ export interface BlockSnapshot {
     hasText?: boolean;
     /** 块内是否包含图片（遮挡卡仅对含图块有意义） */
     hasImage?: boolean;
+    /** 当前块（如标题/列表）是否处于折叠收起状态 */
+    isFolded?: boolean;
 }
 
 /** 已安装插件的探测结果：null/undefined 表示未知，false 表示确认未安装 */
@@ -421,7 +423,13 @@ export function inferBlockKindFromElement(el: HTMLElement | null): SiYuanBlockKi
     if (!el) return "paragraph";
     // 性能优化：优先极速 O(1) 匹配 data-type，消除 95%+ 场景下的 querySelector 引擎开销
     const type = el.getAttribute("data-type") || "";
-    if (type === "NodeParagraph") return "paragraph";
+    if (type === "NodeParagraph") {
+        const listItem = el.closest?.('[data-type="NodeListItem"]');
+        if (listItem && (listItem.getAttribute("data-subtype") === "t" || listItem.querySelector(".protyle-action--task"))) {
+            return "task";
+        }
+        return "paragraph";
+    }
     if (type === "NodeHeading") return "heading";
     if (type === "NodeCodeBlock") return "code";
     if (type === "NodeBlockquote") return "quote";
@@ -436,7 +444,13 @@ export function inferBlockKindFromElement(el: HTMLElement | null): SiYuanBlockKi
     // 容错降级：仅当 data-type 缺失或非标准时才检查类名与选择器
     const subtype = el.getAttribute("data-subtype") || "";
     if (/^h[1-6]$/i.test(subtype)) return "heading";
-    if (el.classList.contains("p")) return "paragraph";
+    if (el.classList.contains("p")) {
+        const listItem = el.closest?.('[data-type="NodeListItem"], [data-subtype="t"]');
+        if (listItem && (listItem.getAttribute("data-subtype") === "t" || listItem.querySelector(".protyle-action--task"))) {
+            return "task";
+        }
+        return "paragraph";
+    }
     if (el.classList.contains("bq")) return "quote";
     if (el.querySelector(".code-block")) return "code";
     if (el.querySelector("table")) return "table";
