@@ -352,7 +352,7 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
         blockIdEl.textContent = `多选选中`;
         blockIdEl.title = snapshot.batchBlockIDs!.join(", ");
     } else {
-        blockIdEl.textContent = `#${snapshot.blockID.slice(0, 8)}`;
+        blockIdEl.textContent = `#${snapshot.blockID.slice(0, 10)}`;
         blockIdEl.title = snapshot.blockID;
     }
     toolsWrap.appendChild(blockIdEl);

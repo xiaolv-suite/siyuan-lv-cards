@@ -86,7 +86,7 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
         return { blockID, ok: true, kind: "memo-qa" };
     }
 
-    // 6. 存量闪卡兼容机制 2：存量卡整块自由回忆（在复习或明确兼容模式下放行）
+    // 6. 存量闪卡与自由回忆入包放行：允许整块纯文本无挖空卡加入卡组
     if (candidate.allowLegacyFormat && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
         return { blockID, ok: true, kind: "free-recall" };
     }

@@ -1,6 +1,6 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, isAttrQaCard, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
+    import { isSuperBlockHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, isAttrQaCard, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
     import { isSequenceCard, parseSequenceCard, revealAllSequence, type SequenceCardModel } from "@/core/sequence-card";
@@ -115,6 +115,8 @@
                           : isPureAttrQa
                           ? attrQaAnswerHtml
                           : cardHtml
+                      : isPureAttrQa
+                      ? renderAttrQaQuestionFace(customRiffTitle)
                       : maskedCardHtml,
                   interactiveQuiz.options
               )
@@ -124,6 +126,8 @@
                 : isPureAttrQa
                 ? attrQaAnswerHtml
                 : cardHtml
+            : isPureAttrQa
+            ? renderAttrQaQuestionFace(customRiffTitle)
             : maskedCardHtml
     );
 

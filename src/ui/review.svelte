@@ -2641,48 +2641,32 @@
         function onSwitchScopeEvent(e: Event) {
             const ce = e as CustomEvent<{ scope?: string; cram?: boolean }>;
             if (ce.detail) {
-                let changed = false;
                 if (typeof ce.detail.scope === "string") {
-                    const nextScope = normalizeScopeKey(ce.detail.scope);
-                    if (nextScope !== scopeKey) {
-                        scopeKey = nextScope;
-                        changed = true;
-                    }
+                    scopeKey = normalizeScopeKey(ce.detail.scope);
                 }
-                if (typeof ce.detail.cram === "boolean" && ce.detail.cram !== cramActive) {
+                if (typeof ce.detail.cram === "boolean") {
                     cramActive = ce.detail.cram;
-                    changed = true;
-                    if (cramActive) {
-                        resetCramSessionState();
-                    } else {
-                        purpose = "review";
-                        clearPendingRequeues();
-                        history = [];
-                        const ss = ctx.getSessionState();
-                        const restored = restoreSessionProgress(ss, todayKey());
-                        if (restored) {
-                            reviewedIDs = restored.reviewedIDs;
-                            sessionSkipped = restored.skippedIDs;
-                            sessionNew = restored.counters.new;
-                            sessionReview = restored.counters.review;
-                            sessionForget = restored.counters.forget;
-                            sessionSkip = restored.counters.skip;
-                        } else {
-                            reviewedIDs = [];
-                            sessionSkipped = [];
-                            sessionNew = 0;
-                            sessionReview = 0;
-                            sessionForget = 0;
-                            sessionSkip = 0;
-                        }
-                    }
                 }
-                if (changed) {
-                    changeScope();
+                isDocumentReview = false;
+                sessionDone = false;
+                clearPendingRequeues();
+                history = [];
+                if (cramActive) {
+                    resetCramSessionState();
+                } else {
+                    purpose = "review";
+                    reviewedIDs = [];
+                    sessionSkipped = [];
+                    sessionNew = 0;
+                    sessionReview = 0;
+                    sessionForget = 0;
+                    sessionSkip = 0;
                 }
+                changeScope();
             }
         }
         rootEl?.addEventListener("lv-switch-scope", onSwitchScopeEvent);
+        rootEl?.addEventListener("lv-switch-review", onSwitchScopeEvent);
 
         function onStartDocReviewEvent(e: Event) {
             const ce = e as CustomEvent<{ docId?: string }>;
@@ -2693,6 +2677,7 @@
         return () => {
             offSettings?.();
             rootEl?.removeEventListener("lv-switch-scope", onSwitchScopeEvent);
+            rootEl?.removeEventListener("lv-switch-review", onSwitchScopeEvent);
             window.removeEventListener("lv-start-doc-review", onStartDocReviewEvent);
             if (typeof window !== "undefined" && window.visualViewport) {
                 window.visualViewport.removeEventListener("resize", onViewportChange);

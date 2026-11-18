@@ -707,11 +707,13 @@ export function questionToLvPackageCard(q: MarketplaceQuestion): LvPackageCard {
   // 构建便签/思路拓展 (随卡流转的 memo)
   const memo = q.expansion?.trim() || q.analysis?.trim() || undefined;
 
-  // 拼接完整的 Markdown 正文
-  let markdown = `## 题目\n${questionPart}\n\n---\n\n## 答案\n${answerPart}`;
+  // 拼接完整的 Markdown 正文：使用思源原生超级块封装（{{{col ... }}}），
+  // 第 1 子块为题干，第 2 子块为答案与解析，彻底杜绝裸 Markdown 被思源按段拆分导致仅将 '## 题目' 标题块作为卡片入库的缺陷！
+  let answerContent = answerPart;
   if (q.expansion && q.expansion.trim()) {
-    markdown += `\n\n> 💡 **思路拓展与秒杀技巧**：\n> ${q.expansion.trim()}`;
+    answerContent += `\n\n> 💡 **思路拓展与秒杀技巧**：\n> ${q.expansion.trim()}`;
   }
+  const markdown = `{{{col\n## 题目\n${questionPart}\n\n## 答案\n${answerContent}\n}}}`;
 
   // 汇聚标签
   const tagSet = new Set<string>();

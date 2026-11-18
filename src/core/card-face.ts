@@ -108,7 +108,7 @@ export function extractMarkTexts(holder: HTMLElement): string[] {
 
 /**
  * 判断卡片是否为基于块属性（custom-riff-title / custom-lv-question）设定的免侵入问答卡
- * （非超级块且正文未带挖空标记，属性作为题干，正文作为答案）
+ * （非超级块，属性作为题干，正文作为背面答案）
  */
 export function isAttrQaCard(
     html: string | undefined | null,

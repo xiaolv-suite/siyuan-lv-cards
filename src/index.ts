@@ -2348,18 +2348,12 @@ export default class LvCardsPlugin extends Plugin {
                             attrs,
                             exists: Boolean(row),
                             occlusionValid,
+                            allowLegacyFormat: true,
                         });
                         if (!decision.ok) invalidIds.push(id);
                     }
                     if (invalidIds.length > 0) {
-                        if (blockIDs.length === 1) {
-                            showMessage("该块暂未发现有效问答或挖空内容，正在为您打开免侵入属性问答（设题后自动加入卡包）", 3000, "info");
-                            setTimeout(() => {
-                                void this.openCardQuestionDialog(blockIDs[0]);
-                            }, 80);
-                            return true;
-                        }
-                        showMessage(this.i18n.flashcardNeedsAnswer, 3000, "error");
+                        showMessage(this.i18n.flashcardNeedsAnswer || "选中的块内容为空，无法加入卡包", 3000, "error");
                         return false;
                     }
                     const dupes = await checkDuplicateCards(blockIDs);
@@ -2369,6 +2363,7 @@ export default class LvCardsPlugin extends Plugin {
                             content: `<div class="b3-typography">${this.i18n.dupConfirm.replace("${n}", String(dupes))}</div>`,
                         });
                     }
+                    return true;
                 },
                 onConfirm: async (deckID: string) => {
                     if (!opts.skipAdd) {
@@ -2382,6 +2377,7 @@ export default class LvCardsPlugin extends Plugin {
                         notifyBatchCardCreation(this.i18n.deckAdded.replace("${n}", String(blockIDs.length)));
                     }
                     opts.onPicked?.(deckID);
+                    return true;
                 },
                 onClose: noop,
             },
@@ -3286,10 +3282,16 @@ export default class LvCardsPlugin extends Plugin {
         });
     }
 
-    openReviewScope(scopeKind: "all" | "deck" | "notebook", scopeId: string, cram: boolean, entrySourceID = "") {
-        const scope = buildReviewScopeKey(scopeKind, scopeId);
+    openReviewScope(scopeKindOrKey: string, scopeIdOrCram?: string | boolean, cram = false, entrySourceID = "") {
+        let scope = scopeKindOrKey;
+        let isCram = cram;
+        if (typeof scopeIdOrCram === "boolean") {
+            isCram = scopeIdOrCram;
+        } else if (typeof scopeIdOrCram === "string" && scopeIdOrCram) {
+            scope = buildReviewScopeKey(scopeKindOrKey as any, scopeIdOrCram);
+        }
         // BI-3：考试报告入口（来源=试卷计划，返回点=Hub 考试页签）
-        this.openReviewWithEntry(scope, cram, entrySourceID
+        this.openReviewWithEntry(scope, isCram, entrySourceID
             ? { entryKind: "report", sourceID: entrySourceID, returnPoint: "hub:exam" }
             : undefined);
     }
@@ -4535,9 +4537,12 @@ export default class LvCardsPlugin extends Plugin {
                     ?.querySelector(".lv-hub")
                     ?.dispatchEvent(new CustomEvent("lv-switch-tab", { detail: { tab: targetTab, focusBlockID: data?.focusBlockID } }));
             } else if (isReview) {
-                existing.panelElement
-                    ?.querySelector(".lv-review")
-                    ?.dispatchEvent(new CustomEvent("lv-switch-review", { detail: data }));
+                const reviewEl = existing.panelElement?.querySelector(".lv-review");
+                if (reviewEl) {
+                    const detailPayload = { ...(data ?? {}), cram: Boolean(data?.cram) };
+                    reviewEl.dispatchEvent(new CustomEvent("lv-switch-scope", { detail: detailPayload }));
+                    reviewEl.dispatchEvent(new CustomEvent("lv-switch-review", { detail: detailPayload }));
+                }
             }
             return;
         }
