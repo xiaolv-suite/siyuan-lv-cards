@@ -1,5 +1,6 @@
 <script lang="ts">
     import type { Snippet } from "svelte";
+    import { lvxAutoRoot } from "@/libs/ui/svelte-action";
 
     let { eyebrow = "", title = "", subtitle = "", pageId, onscroll, onfocusin, actions, children }: {
         /** 页眉线（如 TODAY / 2026.10.07），R53 .page-head 的 eyebrow 层 */
@@ -16,7 +17,7 @@
     } = $props();
 </script>
 
-<div class="lv-page" id={pageId} role="main" aria-label={title || eyebrow || undefined} {onscroll} {onfocusin}>
+<div class="lv-page" use:lvxAutoRoot={{ surface: "tab" }} id={pageId} role="main" aria-label={title || eyebrow || undefined} {onscroll} {onfocusin}>
     {#if title || actions}
         <div class="lv-pagehead">
             <div class="lv-pagehead-main">
