@@ -1,3 +1,6 @@
+import { setupLvUiRoot } from "./ui/lv-ui";
+import { watchSiYuanTheme } from "./lv-theme";
+import { installLvUiPrefsAutoApply } from "./lv-ui-prefs";
 /*
  * Copyright (c) 2024 by frostime. All Rights Reserved.
  * @Author       : frostime
@@ -185,12 +188,16 @@ export const simpleDialog = (args: {
         dismiss: dismissOnce,
     });
 
+    let unwatchTheme: (() => void) | undefined;
+    let unPrefs: (() => void) | undefined;
     const dialog = new Dialog({
         title: `<div class="lv-dialog-title-wrap">${args.title}</div>`,
         content: `<div class="lv-cards-dialog-content dialog-content" style="display: flex; flex-direction: column; align-items: stretch; width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box;"></div>`,
         width: args.width,
         height: args.height,
         destroyCallback: () => {
+            unwatchTheme?.();
+            unPrefs?.();
             if (!closed) {
                 closed = true;
                 popSurface();
@@ -198,6 +205,10 @@ export const simpleDialog = (args: {
             args.callback?.();
         }
     });
+    const targetRoot = dialog.element.querySelector<HTMLElement>(".lv-cards-dialog-content") || dialog.element;
+    setupLvUiRoot(targetRoot);
+    unwatchTheme = watchSiYuanTheme(targetRoot);
+    unPrefs = installLvUiPrefsAutoApply(targetRoot);
     const contentEl = dialog.element.querySelector(".lv-cards-dialog-content")
         || dialog.element.querySelector(".dialog-content")
         || dialog.element.querySelector(".b3-dialog__body")
