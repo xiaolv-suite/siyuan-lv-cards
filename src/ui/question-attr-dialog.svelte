@@ -4,9 +4,6 @@
     import { showMessage } from "@/libs/notice";
     import { aiChat } from "@/api/ai";
     import type { RiffDeck } from "@/api/riff";
-    import { formatMarkdownToSafeHtml } from "@/core/card-face";
-    import { parseDelimitedQa } from "@/core/delimited-qa";
-    import { renderMathIn, mathTokensPresent } from "@/libs/math-render";
 
     interface Props {
         blockID: string;
@@ -44,8 +41,6 @@
 
     // 预览翻牌面：front (正面提问) | back (背面答案)
     let previewFace = $state<"front" | "back">("front");
-    // 翻转自测效果预览开关
-    let previewReversed = $state(false);
     // 使用指南抽屉展开状态（默认收起，点击随时呼出，不抢占工作区）
     let showGuideDrawer = $state(false);
 
@@ -53,7 +48,6 @@
     let answer = $state("");
     let currentDecks = $state<RiffDeck[]>([]);
     let selectedDeckID = $state("");
-    let mockupBodyEl = $state<HTMLDivElement | null>(null);
 
     $effect(() => {
         if (Array.isArray(initialDecks) && initialDecks.length > 0) {
@@ -67,25 +61,10 @@
     let isAiGenerating = $state(false);
     let aiElapsedSec = $state(0);
     let aiAbortCtrl = $state<AbortController | null>(null);
-    let aiTimer: any = null;
     let isSaving = $state(false);
     let isClearing = $state(false);
     let textareaEl: HTMLTextAreaElement | null = $state(null);
     let answerEl: HTMLTextAreaElement | null = $state(null);
-
-    // 探查正文是否包含挖空标记或结构化问答
-    const hasClozeMarker = $derived(
-        Boolean(previewText && /(?<!=)==(?!=)/.test(previewText))
-    );
-
-    const hasExtractableQa = $derived.by(() => {
-        const text = (previewText || "").trim();
-        if (!text || text === "(空内容块)") return false;
-        if (parseDelimitedQa(text)) return true;
-        if (text.includes("？") || text.includes("?")) return true;
-        if (/(?<!=)==(?!=)/.test(text)) return true;
-        return false;
-    });
 
     // 防御性卡包安全数组
     let safeDecks = $derived(Array.isArray(currentDecks) ? currentDecks : []);
@@ -104,24 +83,6 @@
         if (aiElapsedSec < 8) return "🎯 正在提炼核心知识点与主动回忆记忆锚点…";
         if (aiElapsedSec < 15) return "✍️ 正在组织单步提问与精炼答案要点…";
         return "✨ 正在校验格式排版，马上就来…";
-    });
-
-    $effect(() => {
-        void question;
-        void answer;
-        void previewFace;
-        void previewReversed;
-        if (mockupBodyEl && (mathTokensPresent(question) || mathTokensPresent(answer) || mathTokensPresent(previewText))) {
-            const timer = setTimeout(() => {
-                try {
-                    if (mockupBodyEl && typeof (window as any).siyuan?.initKaTeX === "function") {
-                        (window as any).siyuan.initKaTeX(mockupBodyEl);
-                    }
-                } catch {}
-                void renderMathIn(mockupBodyEl);
-            }, 0);
-            return () => clearTimeout(timer);
-        }
     });
 
     onMount(() => {
@@ -158,10 +119,6 @@
     }
 
     function cancelAiSuggest() {
-        if (aiTimer) {
-            clearInterval(aiTimer);
-            aiTimer = null;
-        }
         if (aiAbortCtrl) {
             aiAbortCtrl.abort();
             aiAbortCtrl = null;
@@ -171,10 +128,6 @@
     }
 
     onDestroy(() => {
-        if (aiTimer) {
-            clearInterval(aiTimer);
-            aiTimer = null;
-        }
         if (aiAbortCtrl) {
             aiAbortCtrl.abort();
             aiAbortCtrl = null;
@@ -193,18 +146,9 @@
         aiElapsedSec = 0;
         const ctrl = new AbortController();
         aiAbortCtrl = ctrl;
-        if (aiTimer) {
-            clearInterval(aiTimer);
-            aiTimer = null;
-        }
-        aiTimer = setInterval(() => {
+        let timer: any = setInterval(() => {
             if (isAiGenerating) aiElapsedSec += 1;
-            else {
-                if (aiTimer) {
-                    clearInterval(aiTimer);
-                    aiTimer = null;
-                }
-            }
+            else clearInterval(timer);
         }, 1000);
 
         try {
@@ -234,64 +178,13 @@
             }
         } catch (err: any) {
             if (!ctrl.signal.aborted) {
-                const msg = err?.message || String(err || "");
-                if (aiSettings.aiMode === "siyuan" && (msg.includes("400") || msg.includes("500") || msg.includes("code="))) {
-                    showMessage("思源内置 AI 未就绪：请在思源「设置 → AI」确认已配置并启用有效的大模型", 4000, "error");
-                } else {
-                    showMessage(msg || "AI 拟题失败，请检查 AI 配置", 3000, "error");
-                }
+                showMessage(err?.message || "AI 拟题失败，请检查 AI 配置", 3000, "error");
             }
         } finally {
-            if (aiTimer) {
-                clearInterval(aiTimer);
-                aiTimer = null;
-            }
+            clearInterval(timer);
             isAiGenerating = false;
             aiAbortCtrl = null;
         }
-    }
-
-    function smartExtractFromNote() {
-        const text = (previewText || "").trim();
-        if (!text || text === "(空内容块)") return;
-
-        // 1. 优先尝试 :: 或 Q/A 或 ::: 结构化问答
-        const delimited = parseDelimitedQa(text);
-        if (delimited) {
-            question = delimited.question.trim();
-            answer = delimited.answer.trim();
-            showMessage(`已根据【${delimited.format === "double-colon" ? "双冒号概念语法" : "问答格式"}】智能提取题干与答案`, 2000, "info");
-            textareaEl?.focus();
-            return;
-        }
-
-        // 2. 检查是否含 ==挖空==（以挖空前文本为题，挖空内容为答案）
-        const clozeMatches = [...text.matchAll(/(?<!=)==(?!=)([\s\S]*?)(?<!=)==(?!=)/g)];
-        if (clozeMatches.length > 0) {
-            const answers = clozeMatches.map(m => (m[1] ?? "").trim()).filter(Boolean);
-            const stem = text.replace(/(?<!=)==(?!=)[\s\S]*?(?<!=)==(?!=)/g, "____").trim();
-            question = stem;
-            answer = answers.join("；");
-            showMessage("已从正文挖空标记中提炼题干与答案要点", 2000, "info");
-            textareaEl?.focus();
-            return;
-        }
-
-        // 3. 检查是否含问号分割（如 "问题？答案"）
-        const qMarkIdx = text.search(/[？?]/);
-        if (qMarkIdx > 0 && qMarkIdx < text.length - 1) {
-            const potentialQ = text.slice(0, qMarkIdx + 1).trim();
-            const potentialA = text.slice(qMarkIdx + 1).trim();
-            if (potentialQ.length >= 3 && potentialA.length >= 1) {
-                question = potentialQ;
-                answer = potentialA;
-                showMessage("已按问号切分智能填入提问与答案", 2000, "info");
-                textareaEl?.focus();
-                return;
-            }
-        }
-
-        copyTextToAnswer();
     }
 
     async function handleSave() {
@@ -356,13 +249,10 @@
             togglePreviewFace();
         }
     }
-
-    import { lvxAutoRoot } from "@/libs/ui/svelte-action";
 </script>
 
 <div
     class="lv-qa-dialog-modal b3-typography"
-    use:lvxAutoRoot
     data-prevent-swipe="true"
     data-block-id={blockID}
     tabindex="-1"
@@ -453,16 +343,6 @@
                     </span>
                     <div class="lv-qa-card-header-actions">
                         {#if (previewText || "").trim() && previewText !== "(空内容块)"}
-                            {#if hasExtractableQa}
-                                <button
-                                    type="button"
-                                    class="lv-qa-text-action-btn lv-qa-extract-btn"
-                                    onclick={smartExtractFromNote}
-                                    title="智能从笔记中提取题干与答案（支持 :: 概念、Q/A、问号或挖空）"
-                                >
-                                    ⚡ 提炼问答
-                                </button>
-                            {/if}
                             <button
                                 type="button"
                                 class="lv-qa-text-action-btn"
@@ -477,11 +357,6 @@
                 </div>
                 <div class="lv-qa-answer-content">
                     {previewText || "(空内容块)"}
-                    {#if hasClozeMarker}
-                        <div class="lv-qa-cloze-hint-banner">
-                            💡 正文包含 <code>==挖空==</code> 标记：此提问将作为卡面顶部【情境考点徽章】，正文保留完形填空复习
-                        </div>
-                    {/if}
                 </div>
             </section>
 
@@ -654,16 +529,6 @@
 
                     <button
                         type="button"
-                        class="lv-qa-flip-btn lv-qa-rev-toggle-btn"
-                        class:is-active={previewReversed}
-                        onclick={() => { previewReversed = !previewReversed; }}
-                        title="切换查看翻转自测效果（以笔记正文为题，回忆题干概念）"
-                    >
-                        <span>🔁 {previewReversed ? "自测中" : "翻转自测"}</span>
-                    </button>
-
-                    <button
-                        type="button"
                         class="lv-qa-flip-btn"
                         onclick={togglePreviewFace}
                         title="翻转卡面查看另一侧效果（或按空格键）"
@@ -696,37 +561,27 @@
                 </div>
 
                 <!-- 卡片正文区 -->
-                <div class="lv-mockup-body" bind:this={mockupBodyEl}>
+                <div class="lv-mockup-body">
                     {#if previewFace === "front"}
                         <div class="lv-mockup-front">
-                            <div class="lv-mockup-q-badge">💡 {previewReversed ? "翻转自测 · 题面 (回忆概念)" : "提问"}</div>
-                            <div class="lv-mockup-q-text" class:is-empty={previewReversed ? !(answer.trim() || previewText) : !question.trim()}>
-                                {@html formatMarkdownToSafeHtml(previewReversed ? (answer.trim() || previewText || "（暂无答案内容）") : (question.trim() || "（尚未输入提问内容，请在左侧填写或点击 AI 拟题…）"))}
+                            <div class="lv-mockup-q-badge">💡 提问</div>
+                            <div class="lv-mockup-q-text" class:is-empty={!question.trim()}>
+                                {question.trim() || "（尚未输入提问内容，请在左侧填写或点击 AI 拟题…）"}
                             </div>
                             <div class="lv-mockup-cue-strip">
-                                <span>{hasClozeMarker ? "🎯 正文包含挖空标记：题问将作为情境考点徽章，正文保留完形填空" : (previewReversed ? "🔁 翻转自测：正面展示概念内容/要点，自测回忆题干或概念名称" : "🎯 复习时正面仅展示此提问，强迫主动回忆，绝不剧透正文")}</span>
+                                <span>🎯 复习时正面仅展示此提问，强迫主动回忆，绝不剧透正文</span>
                             </div>
                         </div>
                     {:else}
                         <div class="lv-mockup-back">
-                            {#if previewReversed}
-                                <!-- 翻转自测模式背面：展示题干概念 -->
-                                <div class="lv-mockup-single-answer">
-                                    <div class="lv-mockup-badge-row">
-                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--custom">🎯 题干 / 概念名称 (翻转揭晓)</span>
-                                    </div>
-                                    <div class="lv-mockup-ans-text">
-                                        {@html formatMarkdownToSafeHtml(question.trim() || "（尚未输入题干概念）")}
-                                    </div>
-                                </div>
-                            {:else if hasCustomAnswer}
+                            {#if hasCustomAnswer}
                                 <!-- 双轨答案展示：自定义答案优先 + 笔记原文备查 -->
                                 <div class="lv-mockup-custom-answer">
                                     <div class="lv-mockup-badge-row">
                                         <span class="lv-mockup-ans-badge lv-mockup-ans-badge--custom">🌿 参考答案 (自定义要点)</span>
                                     </div>
                                     <div class="lv-mockup-ans-text">
-                                        {@html formatMarkdownToSafeHtml(answer.trim())}
+                                        {answer.trim()}
                                     </div>
                                 </div>
 
@@ -739,7 +594,7 @@
                                         <span class="lv-mockup-ans-badge lv-mockup-ans-badge--note">📖 笔记原文</span>
                                     </div>
                                     <div class="lv-mockup-note-text">
-                                        {@html formatMarkdownToSafeHtml(previewText || "(空内容块)")}
+                                        {previewText || "(空内容块)"}
                                     </div>
                                 </div>
                             {:else}
@@ -749,7 +604,7 @@
                                         <span class="lv-mockup-ans-badge lv-mockup-ans-badge--default">📖 参考答案 (笔记正文)</span>
                                     </div>
                                     <div class="lv-mockup-ans-text">
-                                        {@html formatMarkdownToSafeHtml(previewText || "(空内容块)")}
+                                        {previewText || "(空内容块)"}
                                     </div>
                                     <div class="lv-mockup-cue-strip">
                                         <span>未设置自定义答案时，复习背面将直接呈现整段笔记正文</span>
@@ -1102,36 +957,6 @@
             background: color-mix(in srgb, var(--b3-theme-primary) 18%, transparent);
             border-color: var(--b3-theme-primary);
         }
-
-        &.lv-qa-extract-btn {
-            background: color-mix(in srgb, #f59e0b 10%, transparent);
-            border-color: color-mix(in srgb, #f59e0b 35%, transparent);
-            color: #d97706;
-
-            &:hover {
-                background: color-mix(in srgb, #f59e0b 20%, transparent);
-                border-color: #f59e0b;
-            }
-        }
-    }
-
-    .lv-qa-cloze-hint-banner {
-        margin-top: 6px;
-        padding: 5px 8px;
-        border-radius: 4px;
-        font-size: 11px;
-        line-height: 1.4;
-        background: color-mix(in srgb, #6366f1 8%, transparent);
-        border: 1px solid color-mix(in srgb, #6366f1 22%, transparent);
-        color: var(--b3-theme-on-surface);
-        opacity: 0.9;
-
-        code {
-            padding: 1px 4px;
-            border-radius: 3px;
-            background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
-            font-size: 10px;
-        }
     }
 
     .lv-qa-card-title {
@@ -1457,18 +1282,6 @@
             transform: translateY(-1px);
             background: color-mix(in srgb, var(--b3-theme-primary) 20%, transparent);
         }
-
-        &.lv-qa-rev-toggle-btn {
-            background: color-mix(in srgb, var(--b3-theme-on-surface) 8%, transparent);
-            border-color: color-mix(in srgb, var(--b3-theme-on-surface) 20%, transparent);
-            color: var(--b3-theme-on-surface);
-
-            &.is-active {
-                background: color-mix(in srgb, var(--b3-theme-primary) 18%, transparent);
-                border-color: var(--b3-theme-primary);
-                color: var(--b3-theme-primary);
-            }
-        }
     }
 
     // 卡面模拟实体
@@ -1592,11 +1405,6 @@
             color: var(--b3-theme-on-surface);
             word-break: break-all;
 
-            :global(p) {
-                margin: 0;
-                display: inline;
-            }
-
             &.is-empty {
                 font-style: italic;
                 opacity: 0.55;
@@ -1650,11 +1458,6 @@
         color: var(--b3-theme-on-surface);
         word-break: break-all;
         white-space: pre-wrap;
-
-        :global(p) {
-            margin: 0;
-            display: inline;
-        }
     }
 
     .lv-mockup-divider {

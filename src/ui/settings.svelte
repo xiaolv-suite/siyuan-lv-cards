@@ -95,18 +95,10 @@
 
     let { ctx, initialSection }: { ctx: SettingsCtx; initialSection?: "imports" } = $props();
 
-    /** DL2 阶段0：挂载生态外观偏好分组（svelte action，支持弹窗关闭时自动解绑销毁） */
+    /** DL2 阶段0：挂载生态外观偏好分组（svelte action） */
     function mountLvUiPrefsSectionAction(node: HTMLElement) {
-        const sec = createLvUiPrefsSection();
-        node.appendChild(sec);
-        return {
-            destroy() {
-                try {
-                    (sec as any).__lvDestroy?.();
-                    sec.remove();
-                } catch { /* ignore */ }
-            },
-        };
+        node.appendChild(createLvUiPrefsSection());
+        return {};
     }
     const t = $derived(ctx.i18n);
     let searchInput: HTMLInputElement;
@@ -1089,13 +1081,11 @@
             void save();
         }
     }
-
-    import { lvxAutoRoot } from "@/libs/ui/svelte-action";
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="lv-settings b3-typography" use:trapFocus={{ onEscape: requestClose }} use:lvxAutoRoot>
+<div class="lv-settings b3-typography" use:trapFocus={{ onEscape: requestClose }}>
 
     <!-- T09 三件套（docs/40）：搜索定位 + 本地样例预览（虚构内容，不触真实卡片） -->
     <div class="lv-searchbar">
