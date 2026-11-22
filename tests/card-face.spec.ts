@@ -206,6 +206,23 @@ describe("统一卡面渲染管线（renderUnifiedCardFace & formatMarkdownToSaf
         expect(card.answerHtml).not.toContain("笔记原文");
     });
 
+    it("挖空卡带有 custom-riff-title 时保持挖空卡形态，不被误吞为全遮蔽属性问答卡", () => {
+        const clozeHtml = "<p>HTTP 状态码中 <span data-type=\"mark\">200</span> 表示成功</p>";
+        const masked = maskMarkedAnswersForQuestion(clozeHtml, "计算机网络考点");
+        // 挖空区域应被遮蔽，但题干非挖空文本正常呈现
+        expect(masked).toContain("HTTP 状态码中");
+        expect(masked).toContain("表示成功");
+        expect(masked).not.toContain("lv-qa-attr-hero"); // 不走纯问答卡全遮蔽占位
+    });
+
+    it("maskMarkedAnswersForQuestion 未显式传 customQuestion 时，可自适应从 HTML 属性提取题干并安全遮蔽正文", () => {
+        const rawAttrBlock = `<div data-node-id="20261118-qa1" custom-riff-title="什么是哈希冲突？"><div contenteditable="true">不同的键通过哈希函数计算得到相同的哈希地址。</div></div>`;
+        const masked = maskMarkedAnswersForQuestion(rawAttrBlock);
+        expect(masked).toContain("什么是哈希冲突？");
+        expect(masked).toContain("lv-qa-attr-hero");
+        expect(masked).not.toContain("不同的键通过哈希函数计算得到相同的哈希地址");
+    });
+
     it("parseCardAttrsMetadata：custom-riff-answer 进入打字判分 expectedText 并暴露 customRiffAnswer", () => {
         const meta = parseCardAttrsMetadata(
             { "custom-riff-title": "什么是 REST？", "custom-riff-answer": "表述性状态转移" },

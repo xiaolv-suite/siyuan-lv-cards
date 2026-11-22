@@ -4,10 +4,14 @@ import { parseOcclusion, serializeOcclusion, emptyOcclusion, calculateOcclusionB
 describe("occlusion 数据契约（M4·FR4）", () => {
     const valid = { v: 1 as const, rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }] };
 
-    it("serialize→parse 往返一致", () => {
+    it("serialize→parse 往返一致（标准 custom- 键可被内核索引；裸键只在读取侧兼容）", () => {
         const attrs = serializeOcclusion(valid);
-        expect(attrs["lv-occlusion"]).toBeTruthy();
+        expect(attrs["custom-lv-occlusion"]).toBeTruthy();
+        // 保存侧绝不回写历史裸键：遮挡 JSON 不得在块 IAL 双份落盘（数据零污染）
+        expect(attrs["lv-occlusion"]).toBeUndefined();
         expect(parseOcclusion(attrs)).toEqual(valid);
+        // 旧版本裸键数据仍可经读取侧兼容回填解析
+        expect(parseOcclusion({ "lv-occlusion": JSON.stringify(valid) })).toEqual(valid);
     });
 
     it("缺属性/空串/坏 JSON/错版本/rects 非数组 → null（宽容不抛错）", () => {

@@ -240,5 +240,17 @@ describe("BT-3 误解簇地图（Misconception Cluster Map）", () => {
             expect(md).toContain("EventLoop");
             expect(md).toContain("绝不篡改内核原生 FSRS 调度历史");
         });
+
+        it("导出 Markdown 报告表格时转义概念名称中的竖线管道符号，防止破坏表格结构", () => {
+            const tags: ErrorTag[] = [
+                { id: "t1", cardID: "c-pipe", date: "2026-10-20", reason: "confused" },
+            ];
+            const contexts: CardConceptContext[] = [
+                { cardID: "c-pipe", title: "类型运算", concepts: ["TypeA | TypeB"] },
+            ];
+            const clusters = buildMisconceptionClusters(tags, contexts);
+            const md = exportMisconceptionReportMarkdown(clusters);
+            expect(md).toContain("TypeA \\| TypeB");
+        });
     });
 });

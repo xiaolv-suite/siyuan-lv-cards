@@ -37,10 +37,11 @@ describe("block-actions 块操作中心动作注册表与块特化", () => {
         isDocument: true,
     };
 
-    it("普通块：提供问答/加卡组/设打卡等基础能力，选区/图片/类型门禁动作默认隐藏", () => {
+    it("普通块：提供问答/设打卡等基础能力，非闪卡排除加卡组，非大纲排除折叠，选区/图片/类型门禁动作默认隐藏", () => {
         const ids = resolveBlockActions(plainBlock, {}).map((a) => a.id);
         expect(ids).toContain("edit-card-qa");
-        expect(ids).toContain("add-to-deck");
+        // 非闪卡（普通未制卡文本）坚决不展示【加入卡组】，避免点击报错卡死
+        expect(ids).not.toContain("add-to-deck");
         expect(ids).toContain("bind-checkin-item");
         // 未划选文本时挖空制卡不出现（避免承诺兜底跳转的死端体验）
         expect(ids).not.toContain("make-cloze");
@@ -50,11 +51,22 @@ describe("block-actions 块操作中心动作注册表与块特化", () => {
         expect(ids).not.toContain("preview-card-face");
         // 未入卡组时不提供移除
         expect(ids).not.toContain("remove-from-deck");
+        // 普通段落不可折叠，排除折叠分支
+        expect(ids).not.toContain("toggle-fold-block");
         // 包含思源原生高频增强动作
         expect(ids).toContain("focus-block");
         expect(ids).toContain("copy-embed-ref");
-        expect(ids).toContain("toggle-fold-block");
         expect(ids).toContain("morph-block-type");
+
+        // 闪卡或含挖空/问答结构的块展示【加入卡组】
+        const cardIds = resolveBlockActions(cardBlock, {}).map((a) => a.id);
+        expect(cardIds).toContain("add-to-deck");
+        const clozeIds = resolveBlockActions({ ...plainBlock, hasCloze: true }, {}).map((a) => a.id);
+        expect(clozeIds).toContain("add-to-deck");
+
+        // 标题或大纲结构块展示【折叠分支】
+        const headingIds = resolveBlockActions({ ...plainBlock, blockKind: "heading" }, {}).map((a) => a.id);
+        expect(headingIds).toContain("toggle-fold-block");
     });
 
     it("选区与图片门禁：块内划选解锁挖空制卡，含图块解锁遮挡卡", () => {
@@ -70,17 +82,20 @@ describe("block-actions 块操作中心动作注册表与块特化", () => {
         expect(withBoth).toContain("make-occlusion");
     });
 
-    it("类型门禁：morph 仅限段落/待办，雷切工作台仅限代码块", () => {
+    it("类型门禁：morph 支持绝大部分内容块（标题/代码/任务/段落），排除文档级整体容器", () => {
         const headingIds = resolveBlockActions({ ...plainBlock, blockKind: "heading" }, {}).map((a) => a.id);
-        expect(headingIds).not.toContain("morph-block-type");
+        expect(headingIds).toContain("morph-block-type");
         expect(headingIds).not.toContain("speedswitch-workbench");
 
         const codeIds = resolveBlockActions({ ...plainBlock, blockKind: "code" }, {}).map((a) => a.id);
         expect(codeIds).toContain("speedswitch-workbench");
-        expect(codeIds).not.toContain("morph-block-type");
+        expect(codeIds).toContain("morph-block-type");
 
         const taskIds = resolveBlockActions({ ...plainBlock, blockKind: "task" }, {}).map((a) => a.id);
         expect(taskIds).toContain("morph-block-type");
+
+        const docIds = resolveBlockActions({ ...plainBlock, isDocument: true }, {}).map((a) => a.id);
+        expect(docIds).not.toContain("morph-block-type");
     });
 
     it("已入卡组的块：追加「从卡组移除」且标记为破坏性动作", () => {
@@ -145,6 +160,7 @@ describe("block-actions 块操作中心动作注册表与块特化", () => {
     it("多选批量模式（batchBlockIDs > 1）：自动过滤单块专属动作，仅保留支持批量的动作", () => {
         const batchBlock = {
             ...plainBlock,
+            isCard: true,
             batchBlockIDs: ["b-1", "b-2", "b-3"],
         };
         const batchActions = resolveBlockActions(batchBlock, {});

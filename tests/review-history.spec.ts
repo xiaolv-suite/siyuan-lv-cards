@@ -87,4 +87,17 @@ describe("review-history 复习历史栈管理", () => {
         expect(suspendedSnap.suspendedCardID).toBe("card-1");
         expect(suspendedSnap.dismissedBlockID).toBeUndefined();
     });
+
+    it("完整记录并隔离 customRiffTitle、customRiffAnswer 与 cardAttrs 状态", () => {
+        const snap = createReviewHistorySnapshot({
+            ...mockSnapshotInput,
+            customRiffTitle: "什么是闭包？",
+            customRiffAnswer: "函数与其词法环境的组合",
+            cardAttrs: { "custom-exam-type": "single", "custom-exam-answer": "A" },
+        });
+
+        expect(snap.customRiffTitle).toBe("什么是闭包？");
+        expect(snap.customRiffAnswer).toBe("函数与其词法环境的组合");
+        expect(snap.cardAttrs).toEqual({ "custom-exam-type": "single", "custom-exam-answer": "A" });
+    });
 });

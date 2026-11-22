@@ -56,39 +56,49 @@ export function checkIsAnswer(key: string, optionText: string, knownAnswer: stri
     const upperKey = key.toUpperCase();
     const upperKnown = cleanKnown.toUpperCase();
 
-    // 1. 若包含前缀（如 "答案：B"、"正确选项：B"、"【答案】A、C" 等）
-    const prefixMatch = cleanKnown.match(/(?:答案|选择|选项|正确|参考答案)[：:\s]*([A-Za-z\s,\/、·]+)/i);
+    // 1. 若包含明确的前缀（如 "答案：B"、"正确选项：B"、"【答案】A、C" 等）
+    const prefixMatch = cleanKnown.match(/(?:[【\[]?(?:正确)?(?:答案|选择|选项|参考答案)[】\]]?[：:\s]*)([A-Za-z\s,\/、·]+)/i);
     if (prefixMatch) {
         const letters = prefixMatch[1].toUpperCase().split(/[\s,\/、·]+/).filter(Boolean);
-        if (letters.includes(upperKey)) return true;
-        if (/^[A-G]{1,6}$/i.test(prefixMatch[1].trim()) && prefixMatch[1].toUpperCase().includes(upperKey)) return true;
+        if (letters.length > 0 && letters.every(l => /^[A-Z]$/.test(l))) {
+            return letters.includes(upperKey);
+        }
+        if (/^[A-Z]{1,8}$/i.test(prefixMatch[1].trim())) {
+            return prefixMatch[1].toUpperCase().includes(upperKey);
+        }
     }
 
     // 2. 若 knownAnswer 直接是纯字母集合（如 "B"、"BC"、"A,B"、"A / C"、"A and C"）
     const letterTokens = upperKnown.split(/[\s,\/、·+&]+|\band\b/i).filter(Boolean);
-    const isAllSingleLetters = letterTokens.length > 0 && letterTokens.every(t => /^[A-G]$/.test(t));
+    const isAllSingleLetters = letterTokens.length > 0 && letterTokens.every(t => /^[A-Z]$/.test(t));
     if (isAllSingleLetters) {
-        if (letterTokens.includes(upperKey)) return true;
-    } else if (/^[A-G]{1,6}$/i.test(cleanKnown)) {
-        if (upperKnown.includes(upperKey)) return true;
+        return letterTokens.includes(upperKey);
+    }
+    if (/^[A-Z]{1,8}$/i.test(cleanKnown)) {
+        return upperKnown.includes(upperKey);
     }
 
     // 3. 若 knownAnswer 开头是字母加分隔符（如 "B. 25%"、"B、北京"、"(B) 北京"）
     const leadMatch = cleanKnown.match(/^(?:[\(（\[【]?([A-Za-z])[\)）\]】]?[\.\、\:\：\s]|[\(（\[【]?([A-Za-z])[\)）\]】]\s*)/i);
-    const leadKey = leadMatch ? (leadMatch[1] || leadMatch[2]) : null;
-    if (leadKey && leadKey.toUpperCase() === upperKey) return true;
+    if (leadMatch) {
+        const leadKey = (leadMatch[1] || leadMatch[2]).toUpperCase();
+        return leadKey === upperKey;
+    }
 
-    // 4. 若选项内容文本直接匹配答案（如 optionText="北京"，knownAnswer="北京"）
+    // 4. 仅在已知答案未包含任何字母代号时，才回退到选项内容文本匹配（杜绝在解析中提及错项文本时引发误判）
     const cleanOpt = cleanText(optionText).trim();
-    if (cleanOpt && (cleanOpt === cleanKnown || cleanKnown.includes(cleanOpt) || (cleanOpt.length >= 2 && cleanOpt.includes(cleanKnown)))) {
-        return true;
+    if (cleanOpt && cleanKnown) {
+        if (cleanOpt.toLowerCase() === cleanKnown.toLowerCase()) return true;
+        if (cleanKnown.length >= 2 && cleanOpt.length >= 2) {
+            if (cleanOpt === cleanKnown || (cleanOpt.length >= 4 && cleanKnown.includes(cleanOpt))) return true;
+        }
     }
 
     return false;
 }
 
-/** 匹配以 A.、B.、(A)、[A] 等开头的选项行正则 */
-const OPTION_LINE_REGEX = /^\s*(?:[•·●\-\*\+]\s*)?(?:<[^>]*>)*(?:[\(（\[【]?([A-Fa-f])[\)）\]】]?[\.\、\:\：\s]\s*|[\(（\[【]?([A-Fa-f])[\)）\]】]\s*)(.+)$/;
+/** 匹配以 A.、B.、(A)、[A] 等开头的选项行正则（支持 A 至 Z 选项） */
+const OPTION_LINE_REGEX = /^\s*(?:[•·●\-\*\+]\s*)?(?:<[^>]*>)*(?:[\(（\[【]?([A-Za-z])[\)）\]】]?[\.\、\:\：\s]\s*|[\(（\[【]?([A-Za-z])[\)）\]】]\s*)(.+)$/;
 
 /**
  * 解析并提取题干中的选项列表（如 A. 20%  B. 25% 等）
@@ -122,7 +132,7 @@ export function extractChoiceOptionsFromText(content: string, knownAnswer = ""):
 
     // 2. 如果分行没拆出来，尝试单行内多选项正则扫描（如 "A. 20% B. 25% C. 80% D. 125%" 或 "(A) 选项一 (B) 选项二"）
     if (options.length < 2) {
-        const inlineRegex = /(?:^|\s+)(?:[\(（\[【]?([A-Fa-f])[\)）\]】]?[\.\、\:\：\s]\s*|[\(（\[【]?([A-Fa-f])[\)）\]】]\s*)([^\sA-Fa-f\.\、\:\：\)\）\]】][^A-Fa-f\.\、\:\：\)\）\]】]*?)(?=(?:\s+(?:[\(（\[【]?[A-Fa-f][\)）\]】]?[\.\、\:\：\s]|[\(（\[【]?[A-Fa-f][\)）\]】]))|$)/g;
+        const inlineRegex = /(?:^|\s+)(?:[\(（\[【]?([A-Za-z])[\)）\]】]?[\.\、\:\：\s]\s*|[\(（\[【]?([A-Za-z])[\)）\]】]\s*)([^\sA-Za-z\.\、\:\：\)\）\]】][^A-Za-z\.\、\:\：\)\）\]】]*?)(?=(?:\s+(?:[\(（\[【]?[A-Za-z][\)）\]】]?[\.\、\:\：\s]|[\(（\[【]?[A-Za-z][\)）\]】]))|$)/g;
         let m: RegExpExecArray | null;
         const inlineOpts: InteractiveOption[] = [];
         const cleanContent = cleanText(text);
@@ -156,6 +166,23 @@ export function parseJudgeAnswer(answerText: string): boolean | null {
     if (!raw) return null;
     if (["t", "true", "对", "正确", "√", "1", "yes", "y", "v"].includes(raw)) return true;
     if (["f", "false", "错", "错误", "×", "x", "0", "no", "n"].includes(raw)) return false;
+
+    // 提取带前缀的判断结论（如 "正确答案：对"、"答案：错误"、"【答案】正确"）
+    const prefixMatch = raw.match(/(?:[【\[]?(?:正确)?(?:答案|判断|结论|结果)[】\]]?[：:\s]*)(正确|错误|对|错|true|false|yes|no|[tf√×10])/i);
+    if (prefixMatch) {
+        const val = prefixMatch[1].toLowerCase();
+        if (["t", "true", "对", "正确", "√", "1", "yes", "y", "v"].includes(val)) return true;
+        if (["f", "false", "错", "错误", "×", "x", "0", "no", "n"].includes(val)) return false;
+    }
+
+    // 开头明确带判定词与标点分隔（如 "正确。因为..."、"错误，解析如下："）
+    const leadMatch = raw.match(/^(正确|错误|对|错|true|false|yes|no)[。，,.\s、\n;；:：]/i);
+    if (leadMatch) {
+        const val = leadMatch[1].toLowerCase();
+        if (["t", "true", "对", "正确", "yes"].includes(val)) return true;
+        if (["f", "false", "错", "错误", "no"].includes(val)) return false;
+    }
+
     return null;
 }
 
@@ -217,7 +244,7 @@ export function cleanChoiceHtml(html: string, options: InteractiveOption[]): str
                 el.remove();
             } else {
                 // 如果段落中包含换行或尾随内联选项，剥离掉末尾的选项部分，保留前面的题干
-                const stripped = el.innerHTML.replace(/(?:<br\s*\/?>|\s+)(?:[•·●\-\*\+]\s*)?(?:[\(（\[【]?[A-Fa-f][\)）\]】]?[\.\、\:\：\s]|[\(（\[【]?[A-Fa-f][\)）\]】]).*$/is, "");
+                const stripped = el.innerHTML.replace(/(?:<br\s*\/?>|\s+)(?:[•·●\-\*\+]\s*)?(?:[\(（\[【]?[A-Za-z][\)）\]】]?[\.\、\:\：\s]|[\(（\[【]?[A-Za-z][\)）\]】]).*$/is, "");
                 if (stripped && stripped !== el.innerHTML) {
                     el.innerHTML = stripped.trim();
                 }
@@ -319,7 +346,7 @@ export function parseInteractiveQuiz(params: {
     const extractedOptions = extractChoiceOptionsFromText(fullContent, knownAnswer);
 
     if (examType === "single" || examType === "multiple" || extractedOptions.length >= 2) {
-        const isMultiple = examType === "multiple" || (/^[A-Za-z\s,\/、]+$/.test(cleanText(knownAnswer)) && cleanText(knownAnswer).replace(/[^A-Za-z]/g, "").length > 1);
+        const isMultiple = examType === "multiple" || extractedOptions.filter((option) => option.isAnswer).length > 1;
         const shuffledRes = shuffleOptions ? shuffleInteractiveOptions(extractedOptions) : null;
         const options = shuffledRes || extractedOptions;
         const origAnswers = extractedOptions.filter(o => o.isAnswer).map(o => o.originalKey || o.key);
@@ -482,7 +509,13 @@ export function evaluateFillQuiz(
     const text = actualInput.trim();
     if (!text || !expectedText) return null;
 
-    const g = gradeTyping(expectedText, text, strict);
+    // 清洗期望答案前缀（如 "正确答案：SQLite" 剥离为 "SQLite"）与首尾 == 挖空符号
+    const cleanTarget = expectedText
+        .replace(/^(?:[【\[]?(?:正确)?(?:答案|参考答案)[】\]]?[：:\s]*)/i, "")
+        .replace(/^==|==$/g, "")
+        .trim();
+
+    const g = gradeTyping(cleanTarget || expectedText, text, strict);
     const isCorrect = g.suggested >= 3;
 
     return {

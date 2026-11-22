@@ -116,7 +116,7 @@ describe("公共集市核心协议与契约 (marketplace.ts)", () => {
 
     const card = questionToLvPackageCard(q);
     expect(card.id).toBe("test-q1");
-    expect(card.markdown).toContain("## 题目");
+    expect(card.markdown).toContain(q.stem);
     expect(card.markdown).toContain("## 答案");
     expect(card.markdown).toContain("【秒杀技巧】正余互化口诀");
     expect(card.memo).toBe("【秒杀技巧】正余互化口诀");

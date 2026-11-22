@@ -195,9 +195,13 @@ describe("T7880 - 第一期核心功能纯逻辑验收套件", () => {
             const snoozeAttrs = buildDocSnoozeAttrs(item, 7, today);
             expect(snoozeAttrs["custom-lv-note-interval"]).toBe("14");
 
-            // 移出属性
+            // 移出属性（思源内核契约：传 null 才真正删除键，"" 只会保留空值键）
             const removeAttrs = buildDocRemoveAttrs();
-            expect(removeAttrs["custom-lv-note-review"]).toBe("");
+            expect(removeAttrs["custom-lv-note-review"]).toBeNull();
+            expect(removeAttrs["custom-lv-note-last-review"]).toBeNull();
+            expect(removeAttrs["custom-lv-note-interval"]).toBeNull();
+            expect(removeAttrs["custom-lv-note-reps"]).toBeNull();
+            expect(removeAttrs["custom-lv-note-ease"]).toBeNull();
         });
 
         it("buildDocReviewQuerySql 生成标准 SQL", () => {
@@ -205,6 +209,22 @@ describe("T7880 - 第一期核心功能纯逻辑验收套件", () => {
             expect(sql).toContain("SELECT id, content, hpath, ial");
             expect(sql).toContain("type = 'd'");
             expect(sql).toContain('custom-lv-note-review="true"');
+        });
+
+        it("parseDateString 严格解析 8 位紧凑与连字符日期，非法格式安全降级", () => {
+            const validCompact = parseDateString("20261120");
+            expect(validCompact.getFullYear()).toBe(2026);
+            expect(validCompact.getMonth()).toBe(10);
+            expect(validCompact.getDate()).toBe(20);
+
+            const validHyphen = parseDateString("2026-11-20");
+            expect(validHyphen.getFullYear()).toBe(2026);
+            expect(validHyphen.getMonth()).toBe(10);
+            expect(validHyphen.getDate()).toBe(20);
+
+            // 拦截非法日历月日（如 20261345 或 not-a-date）
+            const invalidDate = parseDateString("not-a-date");
+            expect(Number.isNaN(invalidDate.getTime())).toBe(false); // 安全降级为今日，不产生 NaN
         });
     });
 

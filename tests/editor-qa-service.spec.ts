@@ -209,7 +209,7 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
         delete (window as any).ontouchstart;
     });
 
-    it("传入 onOpenBlockActions 时胶囊整体单击直接展开下拉菜单，双击直达问答工作台", () => {
+    it("传入 onOpenBlockActions 时胶囊整体单击直接展开下拉菜单，双击默认快捷转换块类型", () => {
         const block = document.createElement("div");
         block.setAttribute("data-node-id", "b-more");
         const attr = document.createElement("div");
@@ -219,7 +219,8 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
 
         const onEdit = vi.fn();
         const onMore = vi.fn();
-        decorateEditorBlock(block, onEdit, onMore);
+        const onRun = vi.fn();
+        decorateEditorBlock(block, onEdit, onMore, undefined, onRun);
 
         const pill = attr.querySelector(".lv-card-badge-pill") as HTMLElement;
         const more = pill.querySelector(".lv-card-badge-pill__more") as HTMLElement;
@@ -232,10 +233,10 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
         expect(onMore).toHaveBeenCalledWith("b-more", pill);
         expect(onEdit).not.toHaveBeenCalled();
 
-        // 双击胶囊极速直达问答弹窗工作台
+        // 双击胶囊默认：【快捷转换块类型】
         onMore.mockClear();
         pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-        expect(onEdit).toHaveBeenCalledWith("b-more");
+        expect(onRun).toHaveBeenCalledWith("morph-block-type", "b-more", pill);
     });
 
     it("未传入 onOpenBlockActions 时保持纯编辑按钮形态（向后兼容）", () => {

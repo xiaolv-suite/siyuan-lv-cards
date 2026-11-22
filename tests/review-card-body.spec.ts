@@ -101,4 +101,51 @@ describe("ReviewCardBody 卡面正文渲染与题型呈现组件", () => {
         expect(getByText("包含公式")).toBeTruthy();
         expect(getByText("可横向滚动查看完整内容")).toBeTruthy();
     });
+
+    it("属性问答卡在正面完全遮蔽笔记正文，且支持 reversedRecall 翻转问答自测", () => {
+        const { getByText, queryByText, rerender } = render(ReviewCardBody, {
+            props: {
+                cardHtml: "<p>闭包是函数与其词法环境的组合。</p>",
+                customRiffTitle: "什么是闭包？",
+                showAnswer: false,
+                reversedRecall: false,
+                t: mockT,
+            },
+        });
+
+        // 正面：必须展示题干问题，绝不泄露正文答案
+        expect(getByText("什么是闭包？")).toBeTruthy();
+        expect(queryByText("闭包是函数与其词法环境的组合")).toBeNull();
+
+        // 翻面：呈现答案
+        rerender({
+            cardHtml: "<p>闭包是函数与其词法环境的组合。</p>",
+            customRiffTitle: "什么是闭包？",
+            showAnswer: true,
+            reversedRecall: false,
+            t: mockT,
+        });
+        expect(getByText("闭包是函数与其词法环境的组合。")).toBeTruthy();
+
+        // 激活 reversedRecall（翻转问答）：正面以笔记正文为题面，反面揭晓概念标题
+        rerender({
+            cardHtml: "<p>闭包是函数与其词法环境的组合。</p>",
+            customRiffTitle: "什么是闭包？",
+            showAnswer: false,
+            reversedRecall: true,
+            t: mockT,
+        });
+        expect(getByText("闭包是函数与其词法环境的组合。")).toBeTruthy();
+        expect(queryByText("什么是闭包？")).toBeNull();
+
+        // 翻转模式下翻面揭晓原概念
+        rerender({
+            cardHtml: "<p>闭包是函数与其词法环境的组合。</p>",
+            customRiffTitle: "什么是闭包？",
+            showAnswer: true,
+            reversedRecall: true,
+            t: mockT,
+        });
+        expect(getByText("什么是闭包？")).toBeTruthy();
+    });
 });

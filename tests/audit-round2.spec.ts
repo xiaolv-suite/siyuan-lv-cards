@@ -43,7 +43,7 @@ describe("private journal disk boundary", () => {
         expect(rejected).toHaveBeenCalledTimes(1);
     });
     it("actual missing-file protocol reaches first intake without consulting SDK cache", async () => {
-        vi.stubGlobal("navigator", { locks: { request: (_name: string, task: () => Promise<unknown>) => task() } });
+        vi.stubGlobal("navigator", { locks: { request: (_name: string, optsOrTask: any, maybeTask?: any) => (typeof maybeTask === "function" ? maybeTask() : optsOrTask()) } });
         const disk = new Map<string, unknown>();
         const fetcher = vi.fn(async (route: string, options: any) => {
             if (route.endsWith("getFile")) {

@@ -10,6 +10,7 @@
  */
 
 import { inferBlockKindFromElement, BLOCK_KIND_LABELS, type SiYuanBlockKind } from "./block-actions";
+import { openBlockTypeMorphPicker, morphBlockTypeTo } from "../libs/lv-notice-kit";
 
 export interface PinnedQuickActionItem {
     id: string;
@@ -33,7 +34,13 @@ export interface EditorQaServiceOptions {
     /** 读取当前置顶常驻快捷动作 (最多 3 个展示在胶囊内) */
     getPinnedActions?: () => PinnedQuickActionItem[];
     /** 执行置顶快捷动作回调 */
-    onRunAction?: (actionId: string, blockID: string) => void | Promise<void>;
+    onRunAction?: (actionId: string, blockID: string, anchor?: HTMLElement) => void | Promise<void>;
+    /**
+     * 针对编辑器中心容器的监听挂载点（可选）。
+     * 轨道 A 启动优化：将 MutationObserver 范围限定到编辑器中心容器（.layout__center），
+     * 避免全全局 document.body 监听引发的 CPU 抖动；并在 onunload / dispose 时彻底断开。
+     */
+    targetContainer?: HTMLElement | null;
 }
 
 export interface EditorQaServiceInstance {
@@ -84,7 +91,7 @@ export function decorateEditorBlock(
     onEditQuestion: (blockID: string) => void,
     onOpenBlockActions?: (blockID: string, anchor: HTMLElement) => void,
     getPinnedActions?: () => PinnedQuickActionItem[],
-    onRunAction?: (actionId: string, blockID: string) => void | Promise<void>,
+    onRunAction?: (actionId: string, blockID: string, anchor?: HTMLElement) => void | Promise<void>,
 ): boolean {
     const blockID = blockEl.getAttribute("data-node-id");
     if (!blockID) return false;
@@ -141,8 +148,8 @@ export function decorateEditorBlock(
     if (existingPill) (lastAttr as any).__lvPill = existingPill;
 
     const tooltipText = isCard
-        ? (title ? `✦ 闪卡「${title.slice(0, 16)}${title.length > 16 ? '…' : ''}」· 块助手：单击或 Alt+B 展开操作中心 (双击或 Alt+Q 编辑问答)` : "✦ 闪卡 · 块助手：单击或 Alt+B 展开操作中心 (双击或 Alt+Q 编辑问答)")
-        : `✦ ${kindMeta.actionLead} · 块助手：单击或 Alt+B 展开操作中心 (双击或 Alt+Q 问答工作台)`;
+        ? (title ? `✦ 闪卡「${title.slice(0, 16)}${title.length > 16 ? '…' : ''}」· 块助手：单击展开操作中心 (双击快捷转换块类型 · Alt+Q 编辑问答)` : "✦ 闪卡 · 块助手：单击展开操作中心 (双击快捷转换块类型 · Alt+Q 编辑问答)")
+        : `✦ ${kindMeta.actionLead} · 块助手：单击展开操作中心 (双击快捷转换块类型 · Alt+Q 问答工作台)`;
 
     if (!existingPill) {
         const btn = document.createElement("button");
@@ -164,6 +171,7 @@ export function decorateEditorBlock(
         (btn as any).__lvPinnedCount = pinnedActions.length;
         // 展开区在 click 时读取该引用（而非闭包捕获），保证回调更新后立即生效
         (btn as any).__lvOpenBlockActions = onOpenBlockActions;
+        (btn as any).__lvRunAction = onRunAction;
         (lastAttr as any).__lvPill = btn;
 
         let lastTriggerTime = 0;
@@ -216,11 +224,18 @@ export function decorateEditorBlock(
             triggerAction(e);
         }, { passive: false });
 
-        // 双击胶囊直达问答设置工作台（保留高频制卡用户的极速物理通道）
+        // 双击胶囊默认：【快捷转换块类型】（弹出全生态块类型选择器浮层）
         btn.addEventListener("dblclick", (e) => {
             e.preventDefault();
             e.stopPropagation();
-            onEditQuestion(blockID);
+            const runner = (btn as any).__lvRunAction || onRunAction;
+            if (runner) {
+                void runner("morph-block-type", blockID, btn);
+            } else {
+                openBlockTypeMorphPicker(blockID, btn, async (targetType) => {
+                    await morphBlockTypeTo(blockID, targetType);
+                });
+            }
         });
 
         // 右键胶囊 = 展开块操作中心
@@ -255,6 +270,7 @@ export function decorateEditorBlock(
             (existingPill as any).__lvPinnedKey = pinnedKey;
         }
         (existingPill as any).__lvOpenBlockActions = onOpenBlockActions;
+        (existingPill as any).__lvRunAction = onRunAction;
     }
     return true;
 }
@@ -273,7 +289,7 @@ function renderPillContent(
     withMore: boolean,
     blockKind: SiYuanBlockKind = "paragraph",
     pinnedActions?: PinnedQuickActionItem[],
-    onRunAction?: (actionId: string, blockID: string) => void | Promise<void>,
+    onRunAction?: (actionId: string, blockID: string, anchor?: HTMLElement) => void | Promise<void>,
     blockID?: string,
 ): void {
     pill.innerHTML = "";
@@ -302,11 +318,13 @@ function renderPillContent(
         pill.appendChild(text);
     }
 
-    // 常驻快捷动作槽 (Pinned Quick Slots)：最多呈现 3 个高频微图标按钮
+    // 常驻快捷动作槽 (Pinned Quick Slots)：桌面端自适应呈现多达 5 个，移动端容纳 3 个
     if (pinnedActions && pinnedActions.length > 0 && onRunAction && blockID) {
         const quickSlot = document.createElement("span");
         quickSlot.className = "lv-card-badge-pill__quick-slot";
-        pinnedActions.slice(0, 3).forEach((act) => {
+        const isMobileScreen = typeof window !== "undefined" && window.innerWidth <= 640;
+        const maxSlots = isMobileScreen ? 3 : 5;
+        pinnedActions.slice(0, maxSlots).forEach((act) => {
             const qBtn = document.createElement("span");
             qBtn.className = "b3-tooltips b3-tooltips__s lv-card-badge-pill__quick-btn";
             qBtn.setAttribute("role", "button");
@@ -323,7 +341,7 @@ function renderPillContent(
                 } catch { /* ignore */ }
                 const originalGlyph = qBtn.textContent;
                 try {
-                    await onRunAction(act.id, blockID);
+                    await onRunAction(act.id, blockID, qBtn);
                     if (act.id.startsWith("copy-") || act.id.includes("copy")) {
                         qBtn.textContent = "✓";
                         qBtn.style.color = "#10b981";
@@ -477,15 +495,22 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             }
         });
 
-        try {
-            observer.observe(document.body || document.documentElement, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ["custom-riff-decks", "custom-riff-title", "custom-lv-question"],
-            });
-        } catch {
-            /* ignore */
+        const center = options.targetContainer
+            || (typeof document !== "undefined"
+                ? (document.querySelector(".layout__center") || document.querySelector(".protyle-content") || document.querySelector("#layouts") || document.body || document.documentElement)
+                : null);
+
+        if (center) {
+            try {
+                observer.observe(center, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ["custom-riff-decks", "custom-riff-title", "custom-lv-question"],
+                });
+            } catch {
+                /* ignore */
+            }
         }
     }
 
@@ -568,12 +593,32 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
 
     const onWysiwygTouchStart = (e: TouchEvent) => {
         if (disposed) return;
-        const touch = e.touches?.[0];
-        if (!touch) return;
-        touchStartX = touch.clientX;
-        touchStartY = touch.clientY;
+        const touch = e.touches?.[0] || (e as any).changedTouches?.[0];
+        if (touch) {
+            touchStartX = touch.clientX;
+            touchStartY = touch.clientY;
+        } else {
+            touchStartX = 0;
+            touchStartY = 0;
+        }
         isTouchScrolling = false;
-        touchTargetBlock = (e.target as HTMLElement)?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
+        const target = (e.target as HTMLElement)?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
+        touchTargetBlock = target;
+        if (!target) {
+            const insideMenu = (e.target as HTMLElement)?.closest?.(".lv-bam, .b3-dialog, .b3-menu");
+            if (!insideMenu) {
+                setActiveSelectedBlock(null);
+            }
+            return;
+        }
+        if (target.classList.contains("protyle-title")) return;
+
+        if (!target.hasAttribute("data-lv-decorated") || !isBlockDecorated(target)) {
+            if (decorateEditorBlock(target, options.onEditQuestion, options.onOpenBlockActions, options.getPinnedActions, options.onRunAction)) {
+                target.setAttribute("data-lv-decorated", "true");
+            }
+        }
+        setActiveSelectedBlock(target);
     };
 
     const onWysiwygTouchMove = (e: TouchEvent) => {
@@ -684,6 +729,8 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                 }
                 document.removeEventListener("focusin", onWysiwygFocusIn);
                 document.removeEventListener("selectionchange", onSelectionChange);
+                lastHoveredBlock = null;
+                touchTargetBlock = null;
                 setActiveSelectedBlock(null);
                 // 干净清理所有注入的按钮与数据属性
                 document.querySelectorAll(".lv-card-badge-pill, .lv-cards-attr-edit-btn").forEach((el) => el.remove());

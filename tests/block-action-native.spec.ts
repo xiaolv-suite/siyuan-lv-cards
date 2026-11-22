@@ -8,7 +8,7 @@ const mockUpdateBlock = vi.fn();
 
 vi.mock("../src/api/siyuan", () => ({
     getBlockAttrs: vi.fn().mockResolvedValue({}),
-    getBlockMarkdown: vi.fn().mockResolvedValue("测试段落文本"),
+    getBlockMarkdown: vi.fn().mockImplementation((id: string) => Promise.resolve(id === "b-morph-t" ? "* [ ] 待办事项内容" : (id === "b-morph-qa" ? "水和二氧化碳在光能催化下合成有机物" : "测试段落文本"))),
     setBlockAttrs: (...args: any[]) => mockSetBlockAttrs(...args),
     updateBlock: (...args: any[]) => mockUpdateBlock(...args),
 }));
@@ -101,7 +101,7 @@ describe("思源本体高频功能专项单测（聚焦/嵌入/折叠/转换）"
         expect(mockShowMessage).toHaveBeenCalledWith("已展开当前分支", expect.any(Number), "info");
     });
 
-    it("morph-block-type 在段落与待办之间智能转换", async () => {
+    it("morph-block-type 弹出全能块类型选择器并支持无损转换为多种块类型", async () => {
         const pBlock = document.createElement("div");
         pBlock.setAttribute("data-node-id", "b-morph-p");
         pBlock.setAttribute("data-type", "NodeParagraph");
@@ -113,12 +113,49 @@ describe("思源本体高频功能专项单测（聚焦/嵌入/折叠/转换）"
         const action = BLOCK_ACTIONS.find((a) => a.id === "morph-block-type")!;
         expect(action).toBeTruthy();
 
-        // 段落转待办
+        // 1. 交互触发：弹出块类型选择器浮层
         await executeBlockAction(action, "b-morph-p", host);
-        expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "* [ ] 测试段落文本", "b-morph-p");
-        expect(mockShowMessage).toHaveBeenCalledWith("已将段落转为待办任务项", expect.any(Number), "info");
+        const picker = document.querySelector(".lv-block-type-picker");
+        expect(picker).toBeTruthy();
+        expect(picker?.textContent).toContain("转换块类型");
 
-        // 待办转段落
+        // 验证弹层中展示了丰富的块类型（标题、待办、列表、引述、代码等）
+        const taskOption = document.querySelector<HTMLElement>('[data-morph-type="task"]');
+        const h2Option = document.querySelector<HTMLElement>('[data-morph-type="h2"]');
+        const quoteOption = document.querySelector<HTMLElement>('[data-morph-type="quote"]');
+        expect(taskOption).toBeTruthy();
+        expect(h2Option).toBeTruthy();
+        expect(quoteOption).toBeTruthy();
+
+        // 2. 点击选择「待办任务」
+        taskOption?.click();
+        // 等待微任务
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "* [ ] 测试段落文本", "b-morph-p");
+        expect(mockShowMessage).toHaveBeenCalledWith("已将块转换为【待办任务】", expect.any(Number), "info");
+
+        // 3. 显式目标类型转换：转为二级标题
+        mockUpdateBlock.mockClear();
+        mockShowMessage.mockClear();
+        await executeBlockAction(action, "b-morph-p", host, undefined, undefined, { targetType: "h2" });
+        expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "## 测试段落文本", "b-morph-p");
+        expect(mockShowMessage).toHaveBeenCalledWith("已将块转换为【二级标题】", expect.any(Number), "info");
+
+        // 4. 显式目标类型转换：转为引述块
+        mockUpdateBlock.mockClear();
+        mockShowMessage.mockClear();
+        await executeBlockAction(action, "b-morph-p", host, undefined, undefined, { targetType: "quote" });
+        expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "> 测试段落文本", "b-morph-p");
+        expect(mockShowMessage).toHaveBeenCalledWith("已将块转换为【引述高亮】", expect.any(Number), "info");
+
+        // 4.5 显式目标类型转换：转为提示块 (Callout)
+        mockUpdateBlock.mockClear();
+        mockShowMessage.mockClear();
+        await executeBlockAction(action, "b-morph-p", host, undefined, undefined, { targetType: "callout" });
+        expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "> [!NOTE]\n> 测试段落文本", "b-morph-p");
+        expect(mockShowMessage).toHaveBeenCalledWith("已将块转换为【提示块】", expect.any(Number), "info");
+
+        // 5. 待办转回普通段落
         mockUpdateBlock.mockClear();
         mockShowMessage.mockClear();
         const tBlock = document.createElement("div");
@@ -128,9 +165,27 @@ describe("思源本体高频功能专项单测（聚焦/嵌入/折叠/转换）"
         tBlock.textContent = "* [ ] 待办事项内容";
         document.body.appendChild(tBlock);
 
-        await executeBlockAction(action, "b-morph-t", host);
+        await executeBlockAction(action, "b-morph-t", host, undefined, undefined, { targetType: "paragraph" });
         expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "待办事项内容", "b-morph-t");
-        expect(mockShowMessage).toHaveBeenCalledWith("已将待办项转为普通段落", expect.any(Number), "info");
+        expect(mockShowMessage).toHaveBeenCalledWith("已将块转换为【普通正文】", expect.any(Number), "info");
+
+        // 6. 属性问答闪卡核心保活：带有 custom-riff-title 时转换后完整恢复属性
+        mockUpdateBlock.mockClear();
+        mockSetBlockAttrs.mockClear();
+        const qaBlock = document.createElement("div");
+        qaBlock.setAttribute("data-node-id", "b-morph-qa");
+        qaBlock.setAttribute("data-type", "NodeParagraph");
+        qaBlock.setAttribute("custom-riff-title", "光合作用的核心反应物？");
+        qaBlock.setAttribute("custom-riff-answer", "水和二氧化碳");
+        qaBlock.textContent = "水和二氧化碳在光能催化下合成有机物";
+        document.body.appendChild(qaBlock);
+
+        await executeBlockAction(action, "b-morph-qa", host, undefined, undefined, { targetType: "h1" });
+        expect(mockUpdateBlock).toHaveBeenCalledWith("markdown", "# 水和二氧化碳在光能催化下合成有机物", "b-morph-qa");
+        expect(mockSetBlockAttrs).toHaveBeenCalledWith("b-morph-qa", expect.objectContaining({
+            "custom-riff-title": "光合作用的核心反应物？",
+            "custom-riff-answer": "水和二氧化碳"
+        }));
     });
 
     it("buildBlockSnapshot 门禁快照：hasImage 检测块内图片，选区必须归属当前块", async () => {

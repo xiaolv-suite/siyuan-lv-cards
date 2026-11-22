@@ -27,8 +27,8 @@ export function parseDelimitedQa(markdown: string): DelimitedQaResult | null {
     const raw = String(markdown ?? "").trim();
     if (!raw) return null;
 
-    // 已包含标准 ==答案== 的优先交由挖空/问答门禁处理
-    if (raw.includes("==")) return null;
+    // 已包含标准 ==答案== 的优先交由挖空/问答门禁处理（严格排除代码中的 === 运算符）
+    if (/(?<!=)==(?!=)/.test(raw)) return null;
 
     // 0. Anki 风格挖空兼容：{{c1::答案}} 或 {{c1::答案::提示}}（支持单卡多处挖空提取）
     const ankiMatches = Array.from(raw.matchAll(/\{\{c\d+::([^}]+?)(?:::([^}]+?))?\}\}/g));
@@ -260,7 +260,7 @@ export function upgradeLegacyCardToStandard(markdown: string, memo?: string): { 
     if (!text) return null;
 
     // 已具备 ==答案== 的不需要重复转换
-    if (text.includes("==")) return null;
+    if (/(?<!=)==(?!=)/.test(text)) return null;
 
     // 0. 优先支持 Anki 风格挖空 {{c1::答案}} 升级为标准 ==答案==
     if (/\{\{c\d+::/.test(text)) {

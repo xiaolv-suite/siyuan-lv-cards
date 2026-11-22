@@ -51,12 +51,17 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
     // 题干来自 custom-riff-title / custom-lv-question / custom-card-title，正文即为答案（或在 custom-riff-answer）
     // 100% 保持笔记正文原貌，绝不强制涂黄或添加 == 标记
     const customQ = String(attrs["custom-riff-title"] || attrs["custom-lv-question"] || attrs["custom-card-title"] || "").trim();
-    const customA = String(attrs["custom-riff-answer"] || "").trim();
+    const customA = String(attrs["custom-riff-answer"] || attrs["custom-exam-answer"] || "").trim();
     if (customQ && (hasMeaningfulPrompt(customQ) || hasQuestionMediaContent(customQ))) {
         const hasAnsContent = hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown) || hasMeaningfulPrompt(customA);
         if (hasAnsContent) {
             return { blockID, ok: true, kind: "attribute-qa" };
         }
+    }
+
+    // 1.5 核心解耦：考试客观题卡（Exam Question：单选/多选/判断/填空）—— 属性已定义题型与答案直接放行！
+    if (attrs["custom-exam-type"] && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
+        return { blockID, ok: true, kind: "qa" };
     }
 
     // 2. 核心解耦：结构化与分隔符问答卡（Delimited Q&A）—— 零挖空直接放行！
@@ -86,8 +91,8 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
         return { blockID, ok: true, kind: "memo-qa" };
     }
 
-    // 6. 存量闪卡与自由回忆入包放行：允许整块纯文本无挖空卡加入卡组
-    if (candidate.allowLegacyFormat && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
+    // 6. 存量闪卡与自由回忆入包放行：允许整块纯文本无挖空卡加入卡组（仅限 missing-answer）
+    if (candidate.allowLegacyFormat && markdownIssue === "missing-answer" && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
         return { blockID, ok: true, kind: "free-recall" };
     }
 

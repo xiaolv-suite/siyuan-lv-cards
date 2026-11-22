@@ -3,6 +3,7 @@ import { parseAnkiPackage } from "../src/core/anki-package";
 import { planForModel } from "../src/core/anki-map";
 import { cardFingerprint } from "../src/core/anki-dedupe";
 import { buildImportPreview } from "../src/core/anki-preview";
+import { cleanAnkiField } from "../src/core/anki-clean";
 import { buildAnki2DbBytes, buildApkg, nodeSqliteAdapter } from "./helpers/anki-fixture";
 
 /**
@@ -114,5 +115,13 @@ describe("buildImportPreview（M2 全链）", () => {
     it("指纹稳定且异文异指纹", () => {
         expect(cardFingerprint("TCP")).toBe(cardFingerprint("tcp"));
         expect(cardFingerprint("TCP")).not.toBe(cardFingerprint("UDP"));
+    });
+
+    it("cleanAnkiField 支持 Anki 经典公式标签 [latex] 与 [$]", () => {
+        const r1 = cleanAnkiField("质能方程：[$]E=mc^2[/$]");
+        expect(r1.text).toBe("质能方程：$E=mc^2$");
+
+        const r2 = cleanAnkiField("块级公式：[latex]\\frac{1}{2}[/latex]");
+        expect(r2.text).toBe("块级公式：$$\\frac{1}{2}$$");
     });
 });

@@ -66,6 +66,11 @@ describe("obsidian-import（导入编排）", () => {
         expect(plan.cards[1].markdown).toBe("裸tag卡 ==答案2==");
     });
 
+    it("答案部分若原本已包含 ==挖空==，不会重复包裹造成 ==== 畸形定界符", () => {
+        const plan = planObsidianImport("什么是 DNA？ :: ==脱氧核糖核酸==");
+        expect(plan.cards[0].markdown).toBe("什么是 DNA？ ==脱氧核糖核酸==");
+    });
+
     it("对位约定：每卡恰一个空行分段（数量守恒）", () => {
         const plan = planObsidianImport("A :: 1\n\nB :: 2\n\nC ==3==");
         const md = composeObsidianImportMarkdown(plan.cards);

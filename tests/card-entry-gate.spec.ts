@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateCardEntries } from "../src/core/card-entry-gate";
+import { validateCardEntry, validateCardEntries } from "../src/core/card-entry-gate";
 import { partitionReviewCardsByQuality } from "../src/core/review-queue-quality";
 
 describe("card-entry-gate", () => {
@@ -156,5 +156,21 @@ describe("card-entry-gate", () => {
             { blockID: "delimited-bold", ok: true, kind: "markdown" },
             { blockID: "pure-text-no-qa", ok: false, issue: "missing-answer" },
         ]);
+    });
+
+    it("supports exam question cards defined via block attributes without cloze marks", () => {
+        const decision = validateCardEntry({
+            blockID: "exam-q1",
+            markdown: "地球绕太阳公转一周大约需要多长时间？\nA. 1 天\nB. 30 天\nC. 365 天\nD. 10 年",
+            attrs: {
+                "custom-exam-type": "single",
+                "custom-exam-answer": "C",
+            },
+        });
+        expect(decision).toEqual({
+            blockID: "exam-q1",
+            ok: true,
+            kind: "qa",
+        });
     });
 });

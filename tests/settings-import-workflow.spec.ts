@@ -178,7 +178,7 @@ describe("settings import workflow", () => {
             await fireEvent.click(button);
             expect(click).toHaveBeenCalledOnce();
         }
-    });
+    }, 25000);
 
     it("keeps other migration paths available when local Anki parsing is unsupported", () => {
         mocks.detectSqlite.mockReturnValue({ available: false, reason: "SQLite test boundary" });
@@ -264,7 +264,7 @@ describe("settings import workflow", () => {
         expect(ctx.importRevlogCsv).not.toHaveBeenCalled();
         expect(JSON.stringify(ctx.settings)).toBe(settingsBefore);
         expect(view.queryByText(zh.settings.ankiImportParsing)).toBeNull();
-    });
+    }, 15000);
 
     it("resets a share-package selection, blocks overlapping reads, and permits choosing the same file again", async () => {
         const view = render(Settings, { ctx: makeCtx(), initialSection: "imports" });

@@ -182,9 +182,9 @@
     <button
         type="button"
         class="b3-button b3-button--small lv-btn-ghost lv-tool-btn"
-        title={t.review?.undoTitle ?? "撤销上一张评分 (P/Q)"}
-        aria-label={t.review?.undoTitle ?? "撤销上一张评分 (P/Q)"}
-        aria-keyshortcuts="p q"
+        title={t.review?.undoTitle ?? "撤销上一张评分 (Ctrl+Z / P / Q)"}
+        aria-label={t.review?.undoTitle ?? "撤销上一张评分 (Ctrl+Z / P / Q)"}
+        aria-keyshortcuts="ctrl+z p q"
         disabled={actionBusy}
         onclick={onUndo}
     >
@@ -477,21 +477,23 @@
         }
 
         .lv-scope-summary {
-            height: 32px;
-            min-height: 32px;
+            height: 28px;
+            min-height: 28px;
             max-width: 220px;
             box-sizing: border-box;
             padding: 0 calc(var(--lv-space-unit) * 3 + var(--lv-space-hairline));
             border-radius: var(--lv-r-pill);
-            background: var(--lv-color-surface);
+            background: color-mix(in srgb, var(--lv-color-surface) 92%, transparent);
             border: 1px solid var(--lv-border);
             color: var(--lv-color-text-muted);
             display: inline-flex;
             align-items: center;
-            gap: calc(var(--lv-space-unit) * 2);
+            gap: calc(var(--lv-space-unit) * 1.5);
             font-size: var(--lv-type-meta-size);
             white-space: nowrap;
             flex-shrink: 0;
+            box-shadow: 0 1px 2px color-mix(in srgb, black 3%, transparent);
+            transition: all var(--lv-dur-1) var(--lv-ease);
 
             .lv-scope-summary-text {
                 overflow: hidden;
@@ -677,6 +679,8 @@
             .lv-head-tools-scroll { gap: var(--lv-sp-1); }
             .lv-scope-summary {
                 max-width: 112px;
+                min-height: 36px !important;
+                height: 36px !important;
                 padding: 0 var(--lv-sp-2);
             }
             .lv-tool-btn-label { display: none; }
@@ -695,6 +699,8 @@
             .lv-head-tools-scroll { gap: var(--lv-sp-1); }
             .lv-scope-summary {
                 max-width: 112px;
+                min-height: 36px !important;
+                height: 36px !important;
                 padding: 0 var(--lv-sp-2);
             }
             .lv-tool-btn-label { display: none; }

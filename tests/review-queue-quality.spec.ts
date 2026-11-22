@@ -71,4 +71,18 @@ describe("review-queue-quality 出题队列卡片质量过滤", () => {
         expect(res.invalid).toEqual([]);
         expect(res.dismissedBlockIDs).toEqual(["b2"]);
     });
+
+    it("正确放行 IAL 属性中带有 custom-riff-title 的免侵入问答卡与客观题卡", () => {
+        const testCards: ReviewQualityCard[] = [
+            { cardID: "c-qa", blockID: "b-qa" },
+            { cardID: "c-exam", blockID: "b-exam" },
+        ];
+        const testRows: ReviewQualityRow[] = [
+            { id: "b-qa", markdown: "闭包是指有权访问另一个函数作用域变量的函数。", ial: '{: id="b-qa" custom-riff-title="什么是闭包？"}' },
+            { id: "b-exam", markdown: "地球绕太阳公转一周大约需要 365 天。", ial: '{: id="b-exam" custom-exam-type="judge" custom-exam-answer="对"}' },
+        ];
+        const res = partitionReviewCardsByQuality(testCards, testRows);
+        expect(res.valid.map(c => c.cardID)).toEqual(["c-qa", "c-exam"]);
+        expect(res.invalid).toHaveLength(0);
+    });
 });

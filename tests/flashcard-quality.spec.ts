@@ -71,6 +71,10 @@ describe("flashcard-quality", () => {
         expect(validateFlashcardMarkdown("question ==answer===")).toBe("invalid-markup");
         expect(validateFlashcardMarkdown("question ===answer==")).toBe("invalid-markup");
         expect(validateFlashcardMarkdown("question ====answer====")).toBe("invalid-markup");
+        // 保护合法代码中的 === 运算符
+        expect(hasMarkedAnswer("JS 中 `===` 运算符：==类型与值均需相同==")).toBe(true);
+        expect(hasMarkedAnswer("在 JS 中 a === b 的结果是 ==布尔值==")).toBe(true);
+        expect(validateFlashcardMarkdown("代码题：\n```js\nif (a === b) return true;\n```\n==全等==")).toBeNull();
         expect(validateFlashcardMarkdown("ordinary text")).toBe("missing-answer");
         expect(validateFlashcardMarkdown("  ")).toBe("empty-card");
     });

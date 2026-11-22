@@ -1,6 +1,7 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml } from "@/core/card-face";
+    import { isSuperBlockHtml, isAttrQaCard } from "@/core/card-face";
+    import { isSequenceCard } from "@/core/sequence-card";
     import { hasDelimitedQa } from "@/core/delimited-qa";
     import { DEFAULT_LEECH_THRESHOLD } from "@/core/revlog";
 
@@ -21,6 +22,9 @@
         cardHtml?: string;
         cardMemo?: string;
         isCustomPluginAnswer?: boolean;
+        customRiffTitle?: string;
+        cardAttrs?: Record<string, string> | null;
+        interactiveQuiz?: any;
         leechThreshold?: number;
         isMarkedIssue?: boolean;
         currentProgress?: number;
@@ -50,6 +54,9 @@
         cardHtml = "",
         cardMemo = "",
         isCustomPluginAnswer = false,
+        customRiffTitle = "",
+        cardAttrs = null,
+        interactiveQuiz = null,
         leechThreshold = DEFAULT_LEECH_THRESHOLD,
         isMarkedIssue = false,
         currentProgress = 1,
@@ -143,12 +150,18 @@
         <span class="lv-chip2 lv-chip2--default" data-testid="review-tag-type">
             {#if occl}<LvIcon name="image" size={14} /> {t?.cardTypeBadgeOcclusion ?? "遮挡"}
             {:else if isSuperBlockHtml(cardHtml)}<LvIcon name="cards" size={14} /> {t?.cardTypeBadgeSuperBlock ?? "超级块"}
+            {:else if isSequenceCard(cardHtml, cardAttrs)}<LvIcon name="list" size={14} /> {t?.cardTypeBadgeSequence ?? "阶梯展开"}
+            {:else if interactiveQuiz?.kind === "choice"}<LvIcon name="check" size={14} /> {interactiveQuiz.isMultiple ? (t?.cardTypeBadgeChoiceMulti ?? "多选题") : (t?.cardTypeBadgeChoiceSingle ?? "单选题")}
+            {:else if interactiveQuiz?.kind === "judge"}<LvIcon name="check" size={14} /> {t?.cardTypeBadgeJudge ?? "判断题"}
+            {:else if interactiveQuiz?.kind === "fill"}<LvIcon name="edit" size={14} /> {t?.cardTypeBadgeFill ?? "填空题"}
+            {:else if isAttrQaCard(cardHtml, customRiffTitle)}<LvIcon name="target" size={14} /> {t?.cardTypeBadgeAttrQa ?? "属性问答"}
             {:else if cardHtml?.includes("language-")}<LvIcon name="code" size={14} /> {t?.cardTypeBadgeCode ?? "代码"}
             {:else if (cardHtml?.includes("NodeList") || cardHtml?.includes("<ul") || cardHtml?.includes("<ol") || cardHtml?.includes("NodeListItem")) && (cardHtml?.includes("lv-masked") || cardHtml?.includes('data-type="mark"'))}<LvIcon name="list" size={14} /> {t?.cardTypeBadgeOutlineCloze ?? "大纲挖空"}
             {:else if cardHtml?.includes("lv-masked") || cardHtml?.includes('data-type="mark"')}<LvIcon name="edit" size={14} /> {t?.cardTypeBadgeCloze ?? "挖空"}
             {:else if cardMemo}<LvIcon name="lightbulb" size={14} /> {isCustomPluginAnswer ? (t?.cardTypeBadgePlugin ?? "插件答") : (t?.cardTypeBadgeMemo ?? "备注答")}
             {:else if hasDelimitedQa(cardHtml)}<LvIcon name="message" size={14} /> {t?.cardTypeBadgeQA ?? "问答"}
-            {:else}<LvIcon name="book" size={14} /> {t?.cardTypeBadgeNative ?? "原生闪卡"}
+            {:else if cardHtml?.includes("NodeTable") || cardHtml?.includes("<table")}<LvIcon name="table" size={14} /> {t?.cardTypeBadgeTable ?? "表格"}
+            {:else}<LvIcon name="book" size={14} /> {t?.cardTypeBadgeNative ?? "自由回忆"}
             {/if}
         </span>
         {#if current && current.lapses >= leechThreshold}
@@ -168,13 +181,13 @@
         gap: var(--lv-sp-2);
         min-width: 0;
         flex-wrap: nowrap;
-        min-height: 36px;
+        min-height: 28px;
         overflow-x: auto;
         scrollbar-width: none;
         &::-webkit-scrollbar { display: none; }
 
         @media (max-width: 680px) {
-            min-height: 28px;
+            min-height: 26px;
             gap: var(--lv-sp-1);
             .lv-eyebrow,
             .lv-review-return-home {
@@ -222,8 +235,8 @@
         align-items: center;
         justify-content: flex-start;
         gap: var(--lv-sp-1);
-        margin: 2px 0 4px;
-        min-height: 24px;
+        margin: 1px 0 2px;
+        min-height: 20px;
         overflow-x: auto;
         scrollbar-width: none;
         &::-webkit-scrollbar { display: none; }
@@ -256,7 +269,7 @@
         background: var(--lv-data-soft);
         border: 1px solid var(--lv-data-border);
         border-radius: var(--lv-r-pill);
-        padding: calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline)) calc(var(--lv-space-unit) * 6);
+        padding: 1px 8px;
         font-weight: var(--lv-fw-semibold);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
@@ -264,12 +277,12 @@
     }
     .lv-progress-bar {
         width: 100%;
-        height: 6px;
+        height: 4px;
         border-radius: var(--lv-r-pill);
         background: color-mix(in srgb, var(--lv-color-text) 8%, transparent);
         overflow: hidden;
         display: flex;
-        margin: calc(var(--lv-space-unit) * 2) 0 calc(var(--lv-space-unit) * 4);
+        margin: 2px 0 3px;
         .lv-progress-seg {
             height: 100%;
             border-radius: var(--lv-r-pill);

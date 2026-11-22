@@ -1,6 +1,7 @@
 <script lang="ts">
     import LvIcon from "@/ui/kit/LvIcon.svelte";
     import type { InteractiveQuizData } from "@/core/quiz-interactive";
+    import { ensureKatex } from "@/libs/math-render";
 
     let {
         interactiveQuiz = null,
@@ -34,6 +35,44 @@
             try { node.focus(); } catch {}
         }, 50);
     }
+
+    // 2026-11-21 走查修复（bug⑩）：QA 选项/解析为纯文本（生成时数学 span 结构已丢失），
+    // 原 {text} 插值使数学卡选项显示原始 TeX（如 y = \pm \frac{b}{c} x）。
+    // 方案：检测 TeX 命令 → KaTeX renderToString（throwOnError:false，输出为转义 HTML 无注入面）→ {@html} 呈现；失败回退纯文本。
+    const TEX_CMD_RE = /\\[a-zA-Z]+/;
+    let renderedOptions = $state<Record<string, string>>({});
+    let renderedAnalysis = $state("");
+
+    $effect(() => {
+        if (!interactiveQuiz) { renderedOptions = {}; renderedAnalysis = ""; return; }
+        const opts = interactiveQuiz.options ?? [];
+        const analysis = interactiveQuiz.analysis ?? "";
+        const needRender = opts.some((o) => TEX_CMD_RE.test(o.text ?? "")) || TEX_CMD_RE.test(analysis);
+        if (!needRender) { renderedOptions = {}; renderedAnalysis = ""; return; }
+        let cancelled = false;
+        void (async () => {
+            const ok = await ensureKatex();
+            if (!ok || cancelled) return;
+            const katex = (window as any).katex;
+            if (!katex || typeof katex.renderToString !== "function") return;
+            const next: Record<string, string> = {};
+            for (const o of opts) {
+                const t = o.text ?? "";
+                if (!TEX_CMD_RE.test(t)) continue;
+                try {
+                    next[o.key] = katex.renderToString(t, { throwOnError: false, output: "html" });
+                } catch { /* 单项失败回退纯文本 */ }
+            }
+            let analysisHtml = "";
+            if (TEX_CMD_RE.test(analysis)) {
+                try { analysisHtml = katex.renderToString(analysis, { throwOnError: false, output: "html" }); } catch { /* ignore */ }
+            }
+            if (cancelled) return;
+            renderedOptions = next;
+            renderedAnalysis = analysisHtml;
+        })();
+        return () => { cancelled = true; };
+    });
 </script>
 
 {#if interactiveQuiz}
@@ -71,7 +110,11 @@
                         onclick={() => onOptionPick(opt.key)}
                     >
                         <span class="lv-choice-key-badge">{opt.key}</span>
-                        <span class="lv-choice-text-body">{opt.text}</span>
+                        {#if renderedOptions[opt.key]}
+                            <span class="lv-choice-text-body">{@html renderedOptions[opt.key]}</span>
+                        {:else}
+                            <span class="lv-choice-text-body">{opt.text}</span>
+                        {/if}
                         {#if showAnswer && interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}
                             <span class="lv-choice-orig-badge" title={`原题中为选项 ${opt.originalKey}`}>原 {opt.originalKey}</span>
                         {/if}
@@ -200,7 +243,11 @@
                 {/if}
             </div>
             {#if interactiveQuiz.analysis}
-                <p class="lv-analysis-text">{interactiveQuiz.analysis}</p>
+                {#if renderedAnalysis}
+                    <p class="lv-analysis-text">{@html renderedAnalysis}</p>
+                {:else}
+                    <p class="lv-analysis-text">{interactiveQuiz.analysis}</p>
+                {/if}
             {/if}
         </div>
     {/if}

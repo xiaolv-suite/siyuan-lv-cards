@@ -103,6 +103,7 @@ describe("block-action-menu 现代块操作中心菜单 UI 契约", () => {
                 blockKind: "paragraph",
                 batchBlockIDs: ["b1", "b2", "b3"],
                 hasText: true,
+                hasCloze: true,
             },
             presence: { exam: false, checkin: false, common: false, home: false, contacts: false, glean: false, raikiri: false },
             onAction: vi.fn(),
@@ -347,6 +348,42 @@ describe("block-action-menu 现代块操作中心菜单 UI 契约", () => {
         });
         expect(isBlockActionMenuOpen()).toBe(true);
         expect(document.querySelector(".lv-bam")).toBeTruthy();
+        closeBlockActionMenu();
+    });
+
+    it("用户配置优先常驻项时，在头部下方渲染快速优先动作栏，支持数字快捷键", async () => {
+        const anchor = createAnchor();
+        const onAction = vi.fn();
+        openBlockActionMenu({
+            snapshot: {
+                blockID: "20261116120000-priority",
+                blockKind: "paragraph",
+                isCard: false,
+                hasText: true,
+            },
+            presence: { checkin: true },
+            preferences: {
+                pinnedActionIds: ["copy-block-ref", "focus-block"],
+            },
+            onAction,
+            anchor,
+        });
+
+        const menu = document.querySelector(".lv-bam") as HTMLElement;
+        const quickBar = menu.querySelector(".lv-bam__quick-bar") as HTMLElement;
+        expect(quickBar).toBeTruthy();
+
+        const quickBtns = quickBar.querySelectorAll(".lv-bam__quick-btn");
+        expect(quickBtns.length).toBe(2);
+        expect(quickBtns[0].textContent).toContain("1");
+        expect(quickBtns[0].textContent).toContain("复制块引用");
+        expect(quickBtns[1].textContent).toContain("2");
+        expect(quickBtns[1].textContent).toContain("聚焦当前块");
+
+        // 按数字 1 键极速触发第 1 个优先项
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }));
+        await Promise.resolve();
+        expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ id: "copy-block-ref" }));
         closeBlockActionMenu();
     });
 });

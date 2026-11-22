@@ -336,6 +336,15 @@ D. 深圳
             expect(evalRes?.message).toContain("多选全部正确");
         });
 
+        it("???????????????????????", () => {
+            const text = "?????????\nA. ?\nB. ?\nC. ?\nD. ?";
+            const prefix = "\u6b63\u786e\u7b54\u6848\uff1aA\u3001C";
+            const parsed = parseInteractiveQuiz({markdown: text, expectedText: prefix, shuffleOptions: false});
+            expect(parsed.kind).toBe("choice");
+            expect(parsed.isMultiple).toBe(true);
+            expect(parsed.options.filter((option) => option.isAnswer).map((option) => option.key)).toEqual(["A", "C"]);
+        });
+
         it("shuffleOptions 为 false 时严格保留原选项顺序与原答案键", () => {
             const text = "【单选】中国首都是？\nA. 上海\nB. 北京\nC. 广州";
             const res = parseInteractiveQuiz({
@@ -367,6 +376,50 @@ D. 深圳
             const answer = res.options.find(o => o.text === "选项三");
             expect(answer?.isAnswer).toBe(true);
             expect(answer?.originalKey).toBe("C");
+        });
+
+        it("checkIsAnswer 在已知答案明确指定字母代号时，严格仅比对字母，绝不误判错项文本", () => {
+            const answerWithExplanation = "正确答案：A。注意：30 天是月球绕地球的周期。";
+            expect(checkIsAnswer("A", "365 天", answerWithExplanation)).toBe(true);
+            expect(checkIsAnswer("B", "30 天", answerWithExplanation)).toBe(false);
+            expect(checkIsAnswer("C", "1 天", answerWithExplanation)).toBe(false);
+        });
+
+        it("parseJudgeAnswer 兼容带前缀与开头的各种常见判断表达", () => {
+            expect(parseJudgeAnswer("对")).toBe(true);
+            expect(parseJudgeAnswer("正确答案：对")).toBe(true);
+            expect(parseJudgeAnswer("【答案】错误。解析：说明省略")).toBe(false);
+            expect(parseJudgeAnswer("正确。因为地球公转是一年")).toBe(true);
+            expect(parseJudgeAnswer("错误，解析如下：")).toBe(false);
+            expect(parseJudgeAnswer("对照组实验")).toBeNull();
+        });
+
+        it("evaluateFillQuiz 自动清洗正确答案前缀与外层挖空符号", () => {
+            const res1 = evaluateFillQuiz("正确答案：SQLite", "SQLite");
+            expect(res1?.isCorrect).toBe(true);
+            expect(res1?.suggestedRating).toBe(3);
+
+            const res2 = evaluateFillQuiz("==葡萄糖==", "葡萄糖");
+            expect(res2?.isCorrect).toBe(true);
+        });
+
+        it("支持扩展选项（A 至 G/H，如考研七选五或多项匹配）", () => {
+            const text = `
+A. 选项A
+B. 选项B
+C. 选项C
+D. 选项D
+E. 选项E
+F. 选项F
+G. 选项G
+`;
+            const res = parseInteractiveQuiz({
+                markdown: text,
+                expectedText: "G",
+            });
+            expect(res.options).toHaveLength(7);
+            expect(res.options[6].key).toBe("G");
+            expect(res.options[6].isAnswer).toBe(true);
         });
     });
 });

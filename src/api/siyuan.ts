@@ -214,8 +214,8 @@ export const getBlockDOM = async (id: string): Promise<string> => {
     return dataStr(await kernelRead<Record<string, unknown>>("/api/block/getBlockDOM", { id }), "dom");
 };
 
-/** 写块自定义属性 */
-export const setBlockAttrs = async (id: string, attrs: Record<string, string>): Promise<void> => {
+/** 写块自定义属性（支持传入 null 彻底移除指定自定义属性键） */
+export const setBlockAttrs = async (id: string, attrs: Record<string, string | null>): Promise<void> => {
     await kernelPost<unknown>("/api/attr/setBlockAttrs", { id, attrs });
 };
 

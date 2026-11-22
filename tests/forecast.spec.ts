@@ -22,6 +22,22 @@ describe("parseCardDue", () => {
         expect(d.getMonth()).toBe(9);
         expect(d.getDate()).toBe(12);
     });
+    it("解析 8 位紧凑格式 YYYYMMDD 与 YYYY-MM-DD", () => {
+        const d8 = parseCardDue("20261012")!;
+        expect(d8.getFullYear()).toBe(2026);
+        expect(d8.getMonth()).toBe(9);
+        expect(d8.getDate()).toBe(12);
+
+        const dHyphen = parseCardDue("2026-10-12")!;
+        expect(dHyphen.getFullYear()).toBe(2026);
+        expect(dHyphen.getMonth()).toBe(9);
+        expect(dHyphen.getDate()).toBe(12);
+    });
+    it("拦截非法月日（如 20261345 或 20260231）", () => {
+        expect(parseCardDue("20261345")).toBeNull();
+        expect(parseCardDue("20260231")).toBeNull();
+        expect(parseCardDue("2026-02-31")).toBeNull();
+    });
     it("解析 ISO 并容忍缺省", () => {
         expect(parseCardDue("2026-10-12T09:30:00")!.getDate()).toBe(12);
         expect(parseCardDue("")).toBeNull();

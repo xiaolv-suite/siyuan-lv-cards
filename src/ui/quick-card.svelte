@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
     import { getRiffDecks, createRiffDeck, type RiffDeck } from "@/api/riff";
-    import { inspectCardLearnability, validateQaDraft, type CardSplitDraft } from "@/core/flashcard-quality";
+    import { inspectCardLearnability, validateQaDraft, hasMarkedAnswer, type CardSplitDraft } from "@/core/flashcard-quality";
     import { parsePastedQuestionText } from "@/core/question-splitter";
     import { extractDroppedBlockText } from "@/core/drag-drop";
     import { compressImageFile } from "@/core/image-compress";
@@ -342,8 +342,11 @@
             }
         }
         if (template === "cloze") {
-            const hasMarker = q.includes("____") || q.includes("==");
-            const ansOk = a.trim().length > 0 || q.includes("==");
+            // 与质量门禁同口径：题干内联挖空必须成对闭合（hasMarkedAnswer），
+            // 单个未闭合的 "=="（如数学式 a == b）此前会被 includes("==") 误判为就绪，
+            // 提交时才被门禁以 invalid-markup 打回——制作页应提前拦截并给出同样语义的提示。
+            const hasMarker = q.includes("____") || hasMarkedAnswer(q);
+            const ansOk = a.trim().length > 0 || hasMarkedAnswer(q);
             return {
                 ready: hasMarker && ansOk,
                 label: !hasMarker ? "题干需包含空位(____或==答案==)" : !ansOk ? "需填写挖空内容" : "挖空要素已就绪",
@@ -393,7 +396,10 @@
             }
         }
         if (template === "superblock") {
-            return `{{{col\n${question}\n\n${answer}\n}}}`;
+            // 超级块契约：第 1 个非空子块=题干、第 2 个起=答案（parseSuperBlockMarkdown 按空行切块）。
+            // 题干内部若含空行，第二段会被内核解析误当作答案块——先把题干内空行合并为单换行，
+            // 保证整段题干落在第一个子块内。
+            return `{{{col\n${question.replace(/\n\s*\n+/g, "\n")}\n\n${answer}\n}}}`;
         }
         if (template === "formula") {
             return `${question}\n==${cleanFormulaCloze(answer)}==`;
@@ -522,7 +528,8 @@
         "attr-qa": { q: "什么是哈希表（Hash Table）的核心优势？", a: "哈希表通过散列函数建立键到内存地址的映射，平均情况下具有 O(1) 的极速查找与插入时间复杂度。" },
         cloze: { q: "细胞进行有氧呼吸的主要场所是____。", a: "线粒体" },
         sequence: { q: "请列举敏捷软件开发的 4 大核心价值观：", a: "个体和互动高于流程和工具\n工作的软件高于详尽的文档\n客户合作高于合同谈判\n响应变化高于遵循计划" },
-        superblock: { q: "细胞呼吸分为哪三个阶段？\n\n糖酵解、柠檬酸循环、氧化磷酸化。", a: "" },
+        // 超级块契约：答案必须独立成段（a 非空），题干含空行会被解析成答案块——示例同口径
+        superblock: { q: "细胞呼吸分为哪三个阶段？", a: "糖酵解、柠檬酸循环、氧化磷酸化。" },
         choice: { q: "地球绕太阳公转一周大约需要多长时间？", a: "" },
         formula: { q: "爱因斯坦质能方程的数学表达式是什么？", a: "E = mc^2" },
     };
@@ -703,11 +710,13 @@
                 if (embedded) {
                     q = "";
                     a = "";
+                    // 2026-11-21 走查修复：先快照双向标记再重置——原顺序使双向分支成为死代码，成功提示恒为普通文案
+                    const wasBidirectional = isBidirectional;
                     isBidirectional = false;
                     previewAnswer = false;
                     createdNotice = insertInPlace
                         ? (t.quickCardDocInPlaceDone ?? "已在当前笔记就地制卡并加入卡组")
-                        : (isBidirectional ? (t.quickCardBidiDone ?? "双向问答卡片已生成（2 张 · 零挖空正文纯净）") : (t.quickCardDone ?? "已制卡（正文零污染）"));
+                        : (wasBidirectional ? (t.quickCardBidiDone ?? "双向问答卡片已生成（2 张 · 零挖空正文纯净）") : (t.quickCardDone ?? "已制卡（正文零污染）"));
                 } else {
                     onClose();
                 }
@@ -718,8 +727,11 @@
             const answer = a.trim();
             if (template === "sequence") {
                 const items = answer.split("\n").map(l => l.trim()).filter(Boolean);
-                const listMd = items.map(it => `* ${it}`).join("\n");
-                const markdown = `${question}\n${listMd}`;
+                // 阶梯卡契约（parseSequenceCard 首分支）：入组块必须是列表块本身，
+                // 题干仅存 custom-riff-title 属性（免侵入）。此前把"题干段+列表"混排成
+                // 多块 Markdown——内核 appendBlock 会拆成兄弟块，入组与属性只挂题干段，
+                // 复习端拿到的块里没有任何列表项，阶梯卡退化为空壳。
+                const markdown = items.map(it => `* ${it}`).join("\n");
                 const opts = {
                     ...(docOpts ?? {}),
                     examAttrs: {
@@ -745,12 +757,14 @@
                     onClose();
                 }
             } else {
+                // 该分支仅服务挖空/超级块/公式三个模板（问答、属性问答、选择题与序列卡已在上方分支提前返回）
                 const markdown = template === "cloze"
                     ? (question.includes("____")
                         ? question.split("____").join(`==${answer}==`)
                         : (question.includes("==") && answer && !question.includes(answer) ? `${question}\n> 💡 ${answer}` : question))
                     : template === "superblock"
-                    ? `{{{col\n${question}\n\n${answer}\n}}}`
+                    ? // 题干内空行合并为单换行：防止第二段被超级块解析误当作答案块
+                        `{{{col\n${question.replace(/\n\s*\n+/g, "\n")}\n\n${answer}\n}}}`
                     : `${question}\n==${cleanFormulaCloze(answer)}==`;
                 const callArgs: any[] = [markdown, deckID, deckName, question, answer];
                 if (targetDocID || docOpts) {

@@ -20,9 +20,14 @@ describe("review-unmake-and-delete 删卡与删块业务核心逻辑", () => {
         expect(attrs["custom-riff-decks"]).toBe("");
         expect(attrs["custom-riff-title"]).toBe("");
         expect(attrs["custom-riff-answer"]).toBe("");
+        expect(attrs["custom-riff-occlusion"]).toBe("");
         expect(attrs["custom-lv-question"]).toBe("");
         expect(attrs["custom-card-title"]).toBe("");
         expect(attrs["custom-card-answer"]).toBe("");
+        expect(attrs["custom-lv-card-type"]).toBe("");
+        expect(attrs["custom-lv-starred"]).toBe("");
+        expect(attrs["custom-lv-dismissed"]).toBe("");
+        expect(attrs["custom-lv-error-reason"]).toBe("");
         expect(attrs["custom-exam-type"]).toBe("");
         expect(attrs["custom-exam-answer"]).toBe("");
         expect(attrs["custom-exam-analysis"]).toBe("");

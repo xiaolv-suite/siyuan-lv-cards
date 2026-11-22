@@ -125,6 +125,7 @@ export interface LastAnsweredSnapshot<T = any> {
     html: string;
     card: T;
     revealed: boolean;
+    customRiffTitle?: string;
 }
 
 /**
@@ -133,10 +134,11 @@ export interface LastAnsweredSnapshot<T = any> {
 export function createLastAnsweredSnapshot<T>(
     card: T | null | undefined,
     html: string,
-    revealed: boolean
+    revealed: boolean,
+    customRiffTitle?: string
 ): LastAnsweredSnapshot<T> | null {
     if (!card) return null;
-    return { html, card, revealed };
+    return { html, card, revealed, customRiffTitle };
 }
 
 /**
@@ -160,19 +162,26 @@ export function buildMemoAttributes(memoText: string): { memo: string } {
 }
 
 /**
- * 构造“取消制卡”时需要清空的块属性补丁（清空 custom-riff-*、custom-exam-* 等属性，保留正文）
+ * 构造“取消制卡”时需要清空的块属性补丁（清空 custom-riff-*、custom-exam-*、custom-lv-occlusion 等属性，保留正文）
  */
 export function buildUnmakeCardAttributes(): Record<string, string> {
     return {
         "custom-riff-decks": "",
         "custom-riff-title": "",
         "custom-riff-answer": "",
+        "custom-riff-occlusion": "",
         "custom-lv-question": "",
         "custom-card-title": "",
         "custom-card-answer": "",
+        "custom-lv-card-type": "",
+        "custom-lv-starred": "",
+        "custom-lv-dismissed": "",
+        "custom-lv-error-reason": "",
         "custom-exam-type": "",
         "custom-exam-answer": "",
         "custom-exam-analysis": "",
+        "custom-lv-occlusion": "",
+        "lv-occlusion": "",
     };
 }
 

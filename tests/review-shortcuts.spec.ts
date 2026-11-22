@@ -209,14 +209,18 @@ describe("review-shortcuts 键盘调度解析器", () => {
             expect(resolveReviewKeyAction({ key: "4" }, ctx)).toBeNull();
         });
 
-        it("p 或 q 在有上一张作答记录时触发撤销操作（问题态与答案态均可）", () => {
+        it("p/q 或 Ctrl+Z/Cmd+Z 在有上一张作答记录时触发撤销操作（问题态与答案态均可）", () => {
             const ctxAnswer = baseContext({ showAnswer: true, hasLastAnswered: true });
             expect(resolveReviewKeyAction({ key: "p" }, ctxAnswer)).toBe("undo");
             expect(resolveReviewKeyAction({ key: "q" }, ctxAnswer)).toBe("undo");
+            expect(resolveReviewKeyAction({ key: "z", ctrlKey: true }, ctxAnswer)).toBe("undo");
+            expect(resolveReviewKeyAction({ key: "Z", metaKey: true }, ctxAnswer)).toBe("undo");
 
             const ctxQuestion = baseContext({ showAnswer: false, hasLastAnswered: true });
             expect(resolveReviewKeyAction({ key: "p" }, ctxQuestion)).toBe("undo");
             expect(resolveReviewKeyAction({ key: "q" }, ctxQuestion)).toBe("undo");
+            expect(resolveReviewKeyAction({ key: "z", ctrlKey: true }, ctxQuestion)).toBe("undo");
+            expect(resolveReviewKeyAction({ key: "Z", metaKey: true }, ctxQuestion)).toBe("undo");
         });
 
         it("r/z/* 快捷键触发翻转回忆、专注模式与星标切换", () => {
@@ -226,7 +230,6 @@ describe("review-shortcuts 键盘调度解析器", () => {
 
             expect(resolveReviewKeyAction({ key: "z" }, baseContext())).toBe("toggle-zen");
             expect(resolveReviewKeyAction({ key: "Z" }, baseContext())).toBe("toggle-zen");
-            expect(resolveReviewKeyAction({ key: "z", ctrlKey: true }, baseContext())).toBeNull();
 
             expect(resolveReviewKeyAction({ key: "*" }, baseContext({ hasCurrent: true }))).toBe("toggle-star");
             expect(resolveReviewKeyAction({ key: "*" }, baseContext({ hasCurrent: false }))).toBeNull();

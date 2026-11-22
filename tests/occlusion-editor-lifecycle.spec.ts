@@ -30,7 +30,7 @@ describe("occlusion editor pointer lifecycle", () => {
     it("打开已有遮挡卡时读回已存的遮挡框，新增一个框后保存的是全部框而不是覆盖", async () => {
         // 回归 docs/53 TODO-04：此前编辑器总从空白开始，保存会把旧框清掉
         const saved = { v: 1, rects: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, { x: 0.5, y: 0.5, w: 0.3, h: 0.3 }] };
-        getBlockAttrs.mockResolvedValue({ "lv-occlusion": JSON.stringify(saved) });
+        getBlockAttrs.mockResolvedValue({ "custom-lv-occlusion": JSON.stringify(saved) });
         const { container } = mountEditor();
         const overlay = await waitFor(() => {
             const element = container.querySelector("svg.lv-occed-overlay");
@@ -46,7 +46,7 @@ describe("occlusion editor pointer lifecycle", () => {
         await fireEvent.pointerUp(window, { pointerId: 3, clientX: 95, clientY: 20 });
         await fireEvent.click(screen.getByRole("button", { name: /Save \(3\)/ }));
         await waitFor(() => expect(setBlockAttrs).toHaveBeenCalledTimes(1));
-        const written = JSON.parse(setBlockAttrs.mock.calls[0][1]["lv-occlusion"]);
+        const written = JSON.parse(setBlockAttrs.mock.calls[0][1]["custom-lv-occlusion"]);
         expect(written.rects).toHaveLength(3);
         expect(written.rects.slice(0, 2)).toEqual(saved.rects);
     });
@@ -66,7 +66,7 @@ describe("occlusion editor pointer lifecycle", () => {
         expect(screen.getByRole("button", { name: /Save \(2\)/ })).toBeTruthy();
         await fireEvent.click(screen.getByRole("button", { name: /Save \(2\)/ }));
         await waitFor(() => expect(setBlockAttrs).toHaveBeenCalledTimes(1));
-        const written = JSON.parse(setBlockAttrs.mock.calls[0][1]["lv-occlusion"]);
+        const written = JSON.parse(setBlockAttrs.mock.calls[0][1]["custom-lv-occlusion"]);
         expect(written.rects).toHaveLength(2);
         expect(written.rects[0].x).toBeLessThan(written.rects[1].x);
     });

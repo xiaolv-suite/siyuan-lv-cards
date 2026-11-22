@@ -26,7 +26,8 @@ describe("2026-11-09 audit regression", () => {
 
 describe("durable external card intake", () => {
     let lockTail: Promise<unknown> = Promise.resolve();
-    beforeAll(() => vi.stubGlobal("navigator", { locks: { request: (_name: string, task: () => Promise<unknown>) => {
+    beforeAll(() => vi.stubGlobal("navigator", { locks: { request: (...args: any[]) => {
+        const task = typeof args[1] === "function" ? args[1] : args[2];
         const next = lockTail.catch(() => undefined).then(task); lockTail = next; return next;
     } } }));
     afterAll(() => vi.unstubAllGlobals());

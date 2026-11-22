@@ -54,12 +54,19 @@ describe("appendRevlog（AJ1）", () => {
         expect(d.entries).toHaveLength(1);
         expect(d.days[localDate(t)].new).toBe(1);
         expect(d.days[localDate(t)].forget).toBe(1);
+        expect(d.knownCards).not.toContain("c2");
 
         // 撤销 c1（遗忘卡）
         rollbackLastRevlogEntry(d, "c1");
         expect(d.entries).toHaveLength(0);
         expect(d.days[localDate(t)]?.new ?? 0).toBe(0);
         expect(d.days[localDate(t)]?.forget ?? 0).toBe(0);
+        expect(d.knownCards).toHaveLength(0);
+
+        // 重评 c2：因为 c2 历史已被撤销，重新评分时应当正确识别为「新卡」而非「复习」
+        appendRevlog(d, entry(t + 2, "c2", 3));
+        expect(d.days[localDate(t)].new).toBe(1);
+        expect(d.days[localDate(t)].review).toBe(0);
     });
 });
 
