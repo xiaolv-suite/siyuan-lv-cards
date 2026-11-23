@@ -81,6 +81,15 @@ export class MobileDialogController {
         this.closeHub();
     }
 
+    public async openHubMobileDialog(tab?: string | Record<string, unknown>): Promise<void> {
+        const data = typeof tab === "string" ? { tab } : tab;
+        return this.openHub(data);
+    }
+
+    public async openReviewMobileDialog(data?: Record<string, unknown>): Promise<void> {
+        return this.openReview(data);
+    }
+
     public async openHub(data?: Record<string, unknown>): Promise<void> {
         void this.options.ensureTier2Loaded().catch((err) => {
             lvLog(

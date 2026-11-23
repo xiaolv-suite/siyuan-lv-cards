@@ -52,7 +52,7 @@ export class StorageCoordinator {
     private readonly options: StorageCoordinatorOptions;
 
     private tier2Ready = false;
-    private tier2LoadingPromise: Promise<void> | undefined;
+    public tier2LoadingPromise: Promise<void> | undefined;
     private tier2ScheduledTimer: ReturnType<typeof setTimeout> | undefined;
     public tier2IdleId: any = undefined;
     private tier2LoadGeneration = 0;

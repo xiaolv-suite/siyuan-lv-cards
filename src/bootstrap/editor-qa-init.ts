@@ -1,0 +1,503 @@
+/**
+ * 编辑器问答装饰与块操作中枢集成（Editor QA & Block Action Integration）
+ * 统管实时编辑器块装饰、免侵入属性问答设置、挖空制卡、块操作中心与遮挡卡挂载。
+ */
+
+import { startEditorQaService, decorateEditorBlock } from "@/core/editor-qa-service";
+import { loadQuestionAttrDialog, loadOcclusionEditor } from "@/bootstrap/chunk-loaders";
+import { lvBlockAssistant } from "@/libs/notice";
+import { BLOCK_ACTIONS } from "@/core/block-actions";
+import { buildBlockSnapshot, probeEcosystemPresence, executeBlockAction } from "@/core/block-action-executor";
+import { openBlockActionMenu, closeBlockActionMenu } from "@/ui/block-action-menu";
+import { lvLog } from "@/libs/log";
+import { sqlQuery, setBlockAttrs } from "@/api/siyuan";
+import { getRiffDecks, createRiffDeck } from "@/api/riff";
+import { extractCardQuestionAttr, extractCardAnswerAttr, buildAttrQaAttrs, buildAttrQaClearAttrs } from "@/core/block-attributes";
+import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
+import { removeCardsFromDeckFlow } from "@/core/card-operations";
+import { svelteDialog } from "@/libs/dialog";
+import { buildOcclusionEditorDialogArgs } from "@/bootstrap/dialog-openers";
+import type { RiffDeck } from "@/api/riff";
+
+export function setupEditorQaIntegration(plugin: any) {
+    const centerContainer = typeof document !== "undefined"
+        ? (document.querySelector(".layout__center") || document.querySelector(".protyle-content") || document.querySelector("#layouts"))
+        : null;
+
+    const qaService = startEditorQaService({
+        targetContainer: centerContainer as HTMLElement | undefined,
+        onEditQuestion: (blockID: string) => {
+            setTimeout(() => { void openPluginCardQuestionDialog(plugin, blockID); }, 50);
+        },
+        onOpenBlockActions: (blockID: string, anchor: HTMLElement) => {
+            void openPluginBlockActionCenter(plugin, blockID, anchor);
+        },
+        onPrefetch: () => {
+            void loadQuestionAttrDialog().catch(() => {});
+        },
+        getPinnedActions: () => {
+            const prefPinned = plugin.settings.blockActionPreferences?.pinnedActionIds;
+            const pinnedIds = (Array.isArray(prefPinned) && prefPinned.length > 0)
+                ? prefPinned
+                : lvBlockAssistant.getPinnedActions().map(a => a.id);
+
+            const all = lvBlockAssistant.getActions();
+            const map = new Map(all.map(a => [a.id, a]));
+            const result: Array<{ id: string; glyph: string; label: string; badgeText?: string }> = [];
+            for (const id of pinnedIds) {
+                const a = map.get(id);
+                if (a) result.push({ id: a.id, glyph: a.glyph, label: a.label, badgeText: a.badgeText });
+            }
+            return result;
+        },
+        onRunAction: async (actionId: string, blockID: string, anchor?: HTMLElement) => {
+            let batchIDs: string[] | undefined;
+            if (typeof document !== "undefined") {
+                const activeSelected = document.querySelectorAll(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
+                const selectedIDs = Array.from(new Set(Array.from(activeSelected).map(e => e.getAttribute("data-node-id") || "").filter(Boolean)));
+                if (selectedIDs.length > 1 && selectedIDs.includes(blockID)) {
+                    batchIDs = selectedIDs;
+                }
+            }
+
+            const localAction = BLOCK_ACTIONS.find(a => a.id === actionId);
+            if (localAction) {
+                if (batchIDs && localAction.singleOnly) {
+                    plugin.showNotice("该快捷动作仅限单块操作，已为您展开批量操作中心", 2400, "info");
+                    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) as HTMLElement;
+                    const fallbackAnchor = anchor || (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null) || targetEl || document.body;
+                    void openPluginBlockActionCenter(plugin, blockID, fallbackAnchor);
+                    return;
+                }
+                await runPluginBlockAction(plugin, localAction, blockID, batchIDs, undefined, anchor);
+                return;
+            }
+            const allActions = lvBlockAssistant.getActions();
+            const matched = allActions.find(a => a.id === actionId);
+            if (matched) {
+                const snap = await buildBlockSnapshot(blockID, batchIDs);
+                await matched.execute(blockID, snap, batchIDs);
+            }
+        },
+    });
+
+    return qaService;
+}
+
+export async function openPluginBlockActionCenter(plugin: any, blockID: string, anchor: HTMLElement): Promise<void> {
+    try {
+        const snapshot = await buildBlockSnapshot(blockID);
+        const presence = probeEcosystemPresence();
+        let storeConfig: any = { version: 1, enabledActionIds: [], pinnedActionIds: [] };
+        try {
+            if (typeof lvBlockAssistant?.getStoreConfig === "function") {
+                storeConfig = lvBlockAssistant.getStoreConfig();
+            }
+        } catch {}
+
+        const localActionIds = new Set(BLOCK_ACTIONS.map(a => a.id));
+        let externalActions: any[] = [];
+        try {
+            const rawActions = (typeof lvBlockAssistant?.getActions === "function" ? lvBlockAssistant.getActions() : []) || [];
+            externalActions = rawActions
+                .filter(a => a && a.id && !localActionIds.has(a.id))
+                .map(a => ({
+                    id: a.id,
+                    group: (a.group === "study" || a.group === "flashcard" ? "flashcard"
+                           : a.group === "reading" || a.group === "knowledge" ? "knowledge"
+                           : a.group === "organization" || a.group === "native" ? "native"
+                           : a.group === "clipboard" ? "clipboard"
+                           : a.group === "time" ? "time"
+                           : "community") as any,
+                    labelKey: a.id,
+                    fallbackLabel: a.label || a.id,
+                    subtitle: a.subtitle,
+                    glyph: a.glyph || "⚡",
+                    supportsBatch: Boolean(a.supportsBatch),
+                    singleOnly: Boolean(a.singleOnly),
+                    sourcePlugin: a.sourcePlugin as any,
+                    preferredBlockKinds: a.preferredBlockKinds as any,
+                    excludedBlockKinds: a.excludedBlockKinds as any,
+                    isAvailable: (s: any) => (typeof a.isAvailable === "function" ? Boolean(a.isAvailable(s)) : true),
+                    handler: (id: string, s: any, b?: string[]) => a.execute?.(id, s, b),
+                }));
+        } catch (extErr: any) {
+            lvLog("warn", `[block-action] failed to resolve external actions: ${extErr?.message || String(extErr)}`);
+        }
+
+        const allAvailableIds = [...BLOCK_ACTIONS, ...externalActions].map(a => a.id);
+        let effectiveDisabled: string[] = [];
+        if (Array.isArray(storeConfig?.enabledActionIds) && storeConfig.enabledActionIds.length > 0) {
+            effectiveDisabled = allAvailableIds.filter(id => !storeConfig.enabledActionIds.includes(id));
+        } else {
+            effectiveDisabled = plugin.settings.blockActionPreferences?.disabledActionIds ?? [];
+        }
+
+        const combinedPinned = (Array.isArray(storeConfig?.pinnedActionIds) && storeConfig.pinnedActionIds.length > 0)
+            ? storeConfig.pinnedActionIds
+            : (plugin.settings.blockActionPreferences?.pinnedActionIds ?? []);
+
+        openBlockActionMenu({
+            snapshot,
+            presence,
+            preferences: { disabledActionIds: effectiveDisabled, pinnedActionIds: combinedPinned },
+            externalActions,
+            i18n: plugin.i18n,
+            anchor,
+            onAction: (action) => runPluginBlockAction(plugin, action, blockID, snapshot.batchBlockIDs, snapshot, anchor),
+        });
+    } catch (err: any) {
+        lvLog("error", `[block-action] open center failed: ${err?.message || String(err)}`);
+        try {
+            const fallbackSnapshot = await buildBlockSnapshot(blockID);
+            openBlockActionMenu({
+                snapshot: fallbackSnapshot,
+                presence: {},
+                i18n: plugin.i18n,
+                anchor,
+                onAction: (action) => runPluginBlockAction(plugin, action, blockID, fallbackSnapshot.batchBlockIDs, fallbackSnapshot, anchor),
+            });
+        } catch (fatalErr: any) {
+            lvLog("error", `[block-action] fallback failed: ${fatalErr?.message || String(fatalErr)}`);
+            plugin.showNotice("打开块操作中心失败，请稍后重试", 2600, "info");
+        }
+    }
+}
+
+export async function runPluginBlockAction(
+    plugin: any,
+    action: any,
+    blockID: string,
+    batchBlockIDs?: string[],
+    snapshot?: any,
+    anchor?: HTMLElement,
+): Promise<void> {
+    await executeBlockAction(
+        action,
+        blockID,
+        {
+            i18n: plugin.i18n,
+            openCardQuestionDialog: (id: string) => void openPluginCardQuestionDialog(plugin, id),
+            openDeckPicker: (ids: string[], opts?: any) => plugin.openDeckPicker(ids, opts),
+            makeClozeCard: (id: string) => makePluginClozeCard(plugin, id),
+            openOcclusionFlow: (id: string) => plugin.openDeckPicker([id], {
+                skipAdd: true,
+                onPicked: (deckID: string) => void openPluginOcclusionEditor(plugin, id, deckID),
+            }),
+            addInboxItems: (ids: string[]) => plugin.addInboxItems(ids),
+            removeCardsFromDeck: (ids: string[]) => void removePluginCardsFromDeck(plugin, ids),
+            addDocToReview: (id: string) => void plugin.addDocToReview(id),
+            removeDocFromReview: (id: string) => void plugin.removeDocFromReview(id),
+            openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
+        },
+        batchBlockIDs,
+        snapshot,
+        { anchor },
+    );
+}
+
+export async function openPluginCardQuestionDialog(plugin: any, blockID?: string): Promise<void> {
+    closeBlockActionMenu();
+    let targetId = (blockID ?? "").trim();
+    if (!targetId) {
+        targetId = (document.activeElement?.closest?.("[data-node-id]") as HTMLElement)?.getAttribute?.("data-node-id")
+            || document.querySelector(".protyle-wysiwyg--select[data-node-id]")?.getAttribute("data-node-id")
+            || "";
+    }
+    if (!targetId) {
+        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中", 2500, "info");
+        return;
+    }
+
+    lvLog("info", `[attr-qa] opening question dialog for block: ${targetId}`);
+
+    try {
+        plugin.showNotice(plugin.i18n.cardQuestionOpening ?? "正在打开免侵入属性问答设置…", 800, "info");
+        let previewText = "";
+        const domAttrs: Record<string, string> = {};
+        try {
+            const activeBlockEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${targetId}"]`)
+                || document.querySelector(`[data-node-id="${targetId}"]`);
+            if (activeBlockEl) {
+                const editable = activeBlockEl.querySelector('[contenteditable="true"]');
+                previewText = (editable?.textContent ?? activeBlockEl.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+                const attrs = activeBlockEl.attributes;
+                if (attrs) {
+                    for (let i = 0; i < attrs.length; i++) {
+                        const a = attrs[i];
+                        if (a && a.name.startsWith("custom-")) {
+                            domAttrs[a.name] = a.value;
+                        }
+                    }
+                }
+            }
+        } catch {}
+
+        if (!previewText || previewText === "(空内容块)") {
+            try {
+                const safeId = targetId.replace(/'/g, "''");
+                const rows = await Promise.race([
+                    sqlQuery(`SELECT content, markdown FROM blocks WHERE id = '${safeId}' LIMIT 1`),
+                    new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 250)),
+                ]);
+                if (rows && rows[0]) {
+                    previewText = (rows[0].content || rows[0].markdown || "").replace(/\s+/g, " ").trim().slice(0, 300);
+                }
+            } catch {}
+        }
+
+        if (!previewText) previewText = "(空内容块)";
+
+        const currentQ = extractCardQuestionAttr(domAttrs);
+        const currentA = extractCardAnswerAttr(domAttrs);
+        const currentDecks = String(domAttrs["custom-riff-decks"] || "").trim();
+        const isAlreadyCard = Boolean(currentDecks);
+
+        const QuestionAttrComp = await loadQuestionAttrDialog();
+        if (!QuestionAttrComp) throw new Error("加载问答弹窗组件失败");
+
+        const initialDecks: RiffDeck[] = [];
+        let dialogHandle: { close: () => void } | null = null;
+        dialogHandle = svelteDialog({
+            title: plugin.i18n.cardQuestionTitle ?? "设置属性问答卡 (问题 · 自定义答案)",
+            component: QuestionAttrComp,
+            props: {
+                blockID: targetId,
+                initialQuestion: currentQ,
+                initialAnswer: currentA,
+                isAlreadyCard,
+                previewText,
+                decks: initialDecks,
+                t: plugin.i18n,
+                aiSettings: {
+                    aiMode: plugin.settings.aiMode,
+                    aiEndpoint: plugin.settings.aiEndpoint,
+                    aiKey: plugin.settings.aiKey,
+                    aiModel: plugin.settings.aiModel,
+                },
+                onSave: async (payload: { question: string; answer?: string; targetDeckID?: string }) => {
+                    const newQ = payload.question.trim();
+                    if (!newQ) {
+                        plugin.showNotice("提问内容不能为空", 2000, "info");
+                        return;
+                    }
+                    const newA = (payload.answer ?? "").trim();
+                    const patch = buildAttrQaAttrs(newQ, newA);
+
+                    try {
+                        await setBlockAttrs(targetId, patch);
+                    } catch {
+                        await new Promise(r => setTimeout(r, 80));
+                        await setBlockAttrs(targetId, patch).catch(() => {});
+                    }
+
+                    let targetDeckID = payload.targetDeckID || "";
+                    if (targetDeckID) {
+                        const explicitPick = Boolean(payload.targetDeckID);
+                        try {
+                            await addRiffCards(targetDeckID, [targetId]);
+                        } catch (deckErr: any) {
+                            lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
+                            if (explicitPick) {
+                                plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
+                            }
+                        }
+                    } else if (!isAlreadyCard) {
+                        try {
+                            const allDecks = await getRiffDecks().then(d => Array.isArray(d) ? d : []).catch(() => []);
+                            const defaultDeck = allDecks.find((d: any) => d.name === "小驴闪卡") || allDecks[0];
+                            if (defaultDeck) {
+                                targetDeckID = defaultDeck.id;
+                            } else {
+                                const newDeck = await createRiffDeck("小驴闪卡").catch(() => null);
+                                if (newDeck) targetDeckID = newDeck.id;
+                            }
+                            if (targetDeckID) {
+                                await addRiffCards(targetDeckID, [targetId]).catch(() => {});
+                            }
+                        } catch (deckErr: any) {
+                            lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
+                        }
+                    }
+
+                    const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${targetId}"], [data-node-id="${targetId}"]`);
+                    blockEls.forEach((blockEl) => {
+                        blockEl.setAttribute("custom-riff-title", newQ);
+                        if (newA) blockEl.setAttribute("custom-riff-answer", newA);
+                        else blockEl.removeAttribute("custom-riff-answer");
+                        decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
+                    });
+                    try {
+                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA } }));
+                    } catch {}
+                    plugin.showNotice(newA
+                        ? (plugin.i18n.cardQaSavedBoth ?? "闪卡问题与自定义答案已保存至块属性")
+                        : (plugin.i18n.cardQuestionSaved ?? "闪卡问题已保存至块属性"), 2000, "info");
+                },
+                onClear: async () => {
+                    await setBlockAttrs(targetId, buildAttrQaClearAttrs());
+                    try {
+                        await removePluginCardsFromDeck(plugin, [targetId]);
+                    } catch {}
+                    const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${targetId}"], [data-node-id="${targetId}"]`);
+                    blockEls.forEach((blockEl) => {
+                        blockEl.removeAttribute("custom-riff-title");
+                        blockEl.removeAttribute("custom-riff-answer");
+                        decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
+                    });
+                    try {
+                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: "", answer: "" } }));
+                    } catch {}
+                    plugin.showNotice(plugin.i18n.cardQuestionCleared ?? "已清空闪卡问题并移出卡包", 2000, "info");
+                },
+                onClose: () => dialogHandle?.close(),
+            },
+        });
+    } catch (err: any) {
+        plugin.showNotice(err?.message || "打开设置失败", 3000, "error");
+    }
+}
+
+export function openPluginActiveBlockQuestionDialog(plugin: any): void {
+    let blockID = "";
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLElement) {
+        const block = activeEl.closest("[data-node-id]");
+        if (block) blockID = block.getAttribute("data-node-id") || "";
+    }
+    if (!blockID) {
+        const sel = document.getSelection();
+        if (sel && sel.rangeCount > 0) {
+            const range = sel.getRangeAt(0);
+            const node = range.commonAncestorContainer;
+            const block = (node instanceof HTMLElement ? node : node?.parentElement)?.closest?.("[data-node-id]");
+            if (block) blockID = block.getAttribute("data-node-id") || "";
+        }
+    }
+    if (!blockID) {
+        const selectedBlock = document.querySelector(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
+        if (selectedBlock) blockID = selectedBlock.getAttribute("data-node-id") || "";
+    }
+    if (!blockID) {
+        const activeProtyle = document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
+        const focusBlock = activeProtyle?.querySelector(".protyle-wysiwyg [data-node-id]:focus-within")
+            || activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
+        if (focusBlock) blockID = focusBlock.getAttribute("data-node-id") || "";
+    }
+
+    if (blockID) {
+        setTimeout(() => { void openPluginCardQuestionDialog(plugin, blockID); }, 60);
+    } else {
+        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中，正在为您打开快速制卡", 2500, "info");
+        void plugin.openQuickCard();
+    }
+}
+
+export function openPluginActiveBlockActionCenter(plugin: any): void {
+    let blockID = "";
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLElement) {
+        if (activeEl.closest(".protyle-title") || activeEl.classList.contains("protyle-title__input")) {
+            const activeProtyle = activeEl.closest(".protyle") || document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
+            const firstContentBlock = activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
+            if (firstContentBlock) blockID = firstContentBlock.getAttribute("data-node-id") || "";
+        } else {
+            blockID = activeEl.closest("[data-node-id]")?.getAttribute("data-node-id") || "";
+        }
+    }
+    if (!blockID) {
+        const sel = document.getSelection();
+        if (sel && sel.rangeCount > 0) {
+            const node = sel.getRangeAt(0).commonAncestorContainer;
+            const closestEl = node instanceof HTMLElement ? node : node?.parentElement;
+            if (closestEl?.closest?.(".protyle-title")) {
+                const activeProtyle = closestEl.closest(".protyle") || document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
+                const firstContentBlock = activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
+                if (firstContentBlock) blockID = firstContentBlock.getAttribute("data-node-id") || "";
+            } else {
+                blockID = closestEl?.closest?.("[data-node-id]")?.getAttribute?.("data-node-id") || "";
+            }
+        }
+    }
+    if (!blockID) {
+        blockID = document.querySelector(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]")?.getAttribute("data-node-id") || "";
+    }
+    if (!blockID) {
+        const activeProtyle = document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
+        const focusBlock = activeProtyle?.querySelector(".protyle-wysiwyg [data-node-id]:focus-within")
+            || activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
+        if (focusBlock) blockID = focusBlock.getAttribute("data-node-id") || "";
+    }
+
+    if (!blockID) {
+        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要操作的笔记块中", 2500, "info");
+        return;
+    }
+
+    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) as HTMLElement;
+    const anchor = (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null)
+        || targetEl
+        || document.body;
+    void openPluginBlockActionCenter(plugin, blockID, anchor);
+}
+
+export function makePluginClozeCard(plugin: any, blockID: string, range?: Range | null, text?: string): void {
+    let useRange = range ?? null;
+    let useText = (text ?? "").trim();
+    if (!useRange || !useText) {
+        const sel = document.getSelection();
+        if (sel && sel.rangeCount > 0) {
+            const live = sel.getRangeAt(0);
+            const liveText = live.toString().trim();
+            if (liveText) {
+                useRange = live.cloneRange();
+                useText = liveText;
+            }
+        }
+    }
+    if (!useRange || !useText) {
+        plugin.showNotice("未划选挖空文本，正在为您打开免侵入属性问答制卡", 2500, "info");
+        setTimeout(() => { void openPluginCardQuestionDialog(plugin, blockID); }, 80);
+        return;
+    }
+    const sel = document.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(useRange);
+    let ok = false;
+    try {
+        ok = document.execCommand("insertText", false, `==${useText}==`);
+    } catch {
+        ok = false;
+    }
+    if (!ok) {
+        plugin.showNotice(plugin.i18n.clozeFail, 2500, "error");
+        return;
+    }
+    plugin.openDeckPicker([blockID]);
+}
+
+export async function openPluginOcclusionEditor(plugin: any, blockID: string, deckID: string): Promise<void> {
+    const OcclusionEditor = await loadOcclusionEditor();
+    svelteDialog(buildOcclusionEditorDialogArgs(plugin.i18n, OcclusionEditor, blockID, async () => {
+        await addRiffCards(deckID, [blockID]);
+        await plugin.rememberSourceFingerprint(blockID);
+        plugin.showNotice((plugin.i18n as any).occlusion?.occlusionSaved ?? "遮挡卡保存成功", 2000, "info");
+    }));
+}
+
+export async function removePluginCardsFromDeck(plugin: any, blockIDs: string[]): Promise<void> {
+    try {
+        const result = await removeCardsFromDeckFlow(
+            blockIDs,
+            plugin.cardRelations,
+            (mutator) => plugin.cardRelationsMutations(mutator),
+        );
+        if (!result.hadCards) {
+            plugin.showNotice(plugin.i18n.deckNotCard, 2000, "info");
+            return;
+        }
+        plugin.showNotice(plugin.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");
+    } catch (e: any) {
+        plugin.showNotice(formatRiffCardEntryError(e, plugin.i18n, e?.message ?? String(e)), 3000, "error");
+    }
+}
