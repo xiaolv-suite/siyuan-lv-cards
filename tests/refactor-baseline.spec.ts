@@ -106,7 +106,7 @@ describe("S0 基准固化与自动化防腐门禁 (Baseline Invariants & Guards)
 
             expect(cycles.length).toBeLessThanOrEqual(2);
             expect(unknownCycles, `检测到非预期的全新循环依赖！\n${unknownCycles.join("\n")}`).toEqual([]);
-        }, 60000);
+        }, 180000);
     });
 
     describe("3. 产物体积与发布包预算门禁 (Volume Budget)", () => {

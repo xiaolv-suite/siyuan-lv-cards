@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { createHostBridge, HostBridge } from "../src/api/host-bridge";
 import { createPluginContext } from "../src/core/plugin-context";
 import { defaultSettings } from "../src/core/settings";
@@ -200,6 +202,45 @@ describe("S1: HostBridge 与 IPluginContext 窄契约测试", () => {
             plugin.openTabOf("dashboard");
             expect(plugin.hostBridge.callCounts.getAllTabs).toBe(initialGetAll + 1);
             expect(plugin.hostBridge.callCounts.openTab).toBe(initialOpenTab + 1);
+        });
+
+        it("负向守门断言：src/index.ts 绝无直接 import showMessage 或直调 showMessage 旁路", () => {
+            const indexPath = path.resolve(__dirname, "../src/index.ts");
+            const indexSource = fs.readFileSync(indexPath, "utf8");
+
+            // 1. 断言 index.ts 绝无 import showMessage
+            expect(indexSource).not.toMatch(/import\s+[^;]*\bshowMessage\b[^;]*from/);
+
+            // 2. 断言 index.ts 中绝无直接 showMessage(...) 函数调用
+            const directCalls = indexSource.match(/(?<![\w.$])showMessage\s*\(/g);
+            expect(directCalls, `检测到残留的直接 showMessage(...) 调用:\n${directCalls?.join("\n")}`).toBeNull();
+        });
+
+        it("主类各类业务通知动作均经由 hostBridge.showNotice 路由并精确递增计数", () => {
+            const plugin = new LvCardsPlugin({
+                app: {} as any,
+                id: "siyuan-lv-cards",
+                name: "siyuan-lv-cards",
+            } as any);
+            plugin.i18n = {
+                storageWriteFail: "存储故障",
+                presentationPrivacyTipActive: "私密已开启",
+                presentationPrivacyTipExited: "私密已退出",
+            };
+
+            const startCount = plugin.hostBridge.callCounts.showNotice;
+
+            // 动作 1：快速业务动作通知
+            plugin.handleQuickAction("曲线");
+            expect(plugin.hostBridge.callCounts.showNotice).toBe(startCount + 1);
+
+            // 动作 2：私密演示模式切换通知
+            plugin.togglePresentationPrivacy();
+            expect(plugin.hostBridge.callCounts.showNotice).toBe(startCount + 2);
+
+            // 动作 3：通用业务提示通知
+            plugin.showNotice("操作成功");
+            expect(plugin.hostBridge.callCounts.showNotice).toBe(startCount + 3);
         });
     });
 });

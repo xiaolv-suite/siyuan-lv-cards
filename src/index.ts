@@ -5,7 +5,7 @@ import "./styles/motion-gates.css";
 import "./libs/lv-ui-prefs";
 
 import { Plugin, getAllEditor, type subMenu } from "siyuan";
-import { showMessage, lvNotify, lvTicker, notifyDailyReviewReminder, notifyBatchCardCreation, lvBackup, lvLaunchpad, lvOmnisearch, lvAutomation, lvBlockAssistant, type LvSearchResultItem } from "./libs/notice";
+import { lvNotify, lvTicker, notifyDailyReviewReminder, notifyBatchCardCreation, lvBackup, lvLaunchpad, lvOmnisearch, lvAutomation, lvBlockAssistant, type LvSearchResultItem } from "./libs/notice";
 import { openBlockTypeMorphPicker, morphBlockTypeTo } from "./libs/lv-notice-kit";
 import * as siyuanNamespace from "siyuan";
 
@@ -1260,7 +1260,7 @@ export default class LvCardsPlugin extends Plugin {
         } else if (act.includes("重新计算") || act.includes("曲线") || act.includes("排期") || act.includes("fsrs")) {
             invalidateDueCache();
             this.refreshDueBadge();
-            showMessage("已重新计算卡片遗忘曲线排期与待复习卡池", 2500, "info");
+            this.showNotice("已重新计算卡片遗忘曲线排期与待复习卡池", 2500, "info");
         } else if (act.includes("水蛭")) {
             // Mobile Spec v1：水蛭卡预警直达维护债务页（后收位，手机弹射坞直办）
             this.openTabOf(TAB_DASHBOARD, { tab: "maintenance" });
@@ -1573,7 +1573,7 @@ export default class LvCardsPlugin extends Plugin {
             removeTopBar: (id) => (this as any).removeTopBar(id),
             openTabOf: (tab) => this.openTabOf(tab),
             showTopbarMenu: (menu) => this.showTopbarMenu(menu),
-            showMessage: (msg, timeout, type) => showMessage(msg, timeout, type),
+            showMessage: (msg, timeout, type) => this.showNotice(msg, timeout, type),
             onDueCountChanged: (newDue) => {
                 this.lastDue = newDue;
                 try {
@@ -1949,7 +1949,7 @@ export default class LvCardsPlugin extends Plugin {
                 const localAction = BLOCK_ACTIONS.find(a => a.id === actionId);
                 if (localAction) {
                     if (batchIDs && localAction.singleOnly) {
-                        showMessage("该快捷动作仅限单块操作，已为您展开批量操作中心", 2400, "info");
+                        this.showNotice("该快捷动作仅限单块操作，已为您展开批量操作中心", 2400, "info");
                         const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) as HTMLElement;
                         const fallbackAnchor = anchor || (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null) || targetEl || document.body;
                         void this.openBlockActionCenter(blockID, fallbackAnchor);
@@ -2078,7 +2078,7 @@ export default class LvCardsPlugin extends Plugin {
                 });
             } catch (fatalErr: any) {
                 lvLog("error", `[block-action] fallback failed: ${fatalErr?.message || String(fatalErr)}`);
-                showMessage("打开块操作中心失败，请稍后重试", 2600, "info");
+                this.showNotice("打开块操作中心失败，请稍后重试", 2600, "info");
             }
         }
     }
@@ -2194,7 +2194,7 @@ export default class LvCardsPlugin extends Plugin {
         });
         if (decision.shouldWarn) {
             this.backlogWarnedFor = todayDate();
-            showMessage(this.i18n.backlogWarn.replace("${n}", String(decision.days)), 4000, "info");
+            this.showNotice(this.i18n.backlogWarn.replace("${n}", String(decision.days)), 4000, "info");
         }
     }
     /** 考试里程碑提醒（X·372/382）：30/7/1 天各提醒一次，同日同计划去重 */
@@ -2284,18 +2284,18 @@ export default class LvCardsPlugin extends Plugin {
     private async addDocToReview(docId: string) {
         try {
             await setBlockAttrs(docId, buildDocInitialAttrs());
-            showMessage(this.i18n.menuAddDocReviewSuccess ?? "✦ 已加入整篇文档温故排期", 2500, "info");
+            this.showNotice(this.i18n.menuAddDocReviewSuccess ?? "✦ 已加入整篇文档温故排期", 2500, "info");
         } catch (e) {
-            showMessage("加入文档温故排期失败：" + (e instanceof Error ? e.message : e), 3000, "error");
+            this.showNotice("加入文档温故排期失败：" + (e instanceof Error ? e.message : e), 3000, "error");
         }
     }
 
     private async removeDocFromReview(docId: string) {
         try {
             await setBlockAttrs(docId, buildDocRemoveAttrs());
-            showMessage(this.i18n.menuRemoveDocReviewSuccess ?? "已移出文档温故排期", 2500, "info");
+            this.showNotice(this.i18n.menuRemoveDocReviewSuccess ?? "已移出文档温故排期", 2500, "info");
         } catch (e) {
-            showMessage("移出文档温故排期失败：" + (e instanceof Error ? e.message : e), 3000, "error");
+            this.showNotice("移出文档温故排期失败：" + (e instanceof Error ? e.message : e), 3000, "error");
         }
     }
 
@@ -2387,7 +2387,7 @@ export default class LvCardsPlugin extends Plugin {
                     removeDocReview: (id) => void this.removeDocFromReview(id),
                     addToInbox: (ids) => {
                         const added = this.addInboxItems(ids);
-                        showMessage(added > 0 ? this.i18n.inboxAdded.replace("${n}", String(added)) : this.i18n.inboxAlready, 2000, "info");
+                        this.showNotice(added > 0 ? this.i18n.inboxAdded.replace("${n}", String(added)) : this.i18n.inboxAlready, 2000, "info");
                     },
                     makeCloze: (id) => this.makeClozeCard(id, clozeRange, clozeText),
                     makeOcclusion: (id) => this.openDeckPicker([id], {
@@ -2520,7 +2520,7 @@ export default class LvCardsPlugin extends Plugin {
                     }
                     if (invalidIds.length > 0) {
                         const reason = this.i18n.flashcardNeedsAnswer || "选中的块尚未设置问题或挖空，无法加入卡包";
-                        showMessage(reason, 3000, "error");
+                        this.showNotice(reason, 3000, "error");
                         throw new Error(reason);
                     }
                     const dupes = await checkDuplicateCards(blockIDs);
@@ -2539,7 +2539,7 @@ export default class LvCardsPlugin extends Plugin {
                             await Promise.all(blockIDs.map(id => this.rememberSourceFingerprint(id)));
                         } catch (error) {
                             const errText = formatRiffCardEntryError(error, this.i18n);
-                            showMessage(errText, 3000, "error");
+                            this.showNotice(errText, 3000, "error");
                             throw new Error(errText);
                         }
                         notifyBatchCardCreation(this.i18n.deckAdded.replace("${n}", String(blockIDs.length)));
@@ -2569,7 +2569,7 @@ export default class LvCardsPlugin extends Plugin {
             }
         }
         if (!useRange || !useText) {
-            showMessage("未划选挖空文本，正在为您打开免侵入属性问答制卡", 2500, "info");
+            this.showNotice("未划选挖空文本，正在为您打开免侵入属性问答制卡", 2500, "info");
             setTimeout(() => {
                 void this.openCardQuestionDialog(blockID);
             }, 80);
@@ -2585,7 +2585,7 @@ export default class LvCardsPlugin extends Plugin {
             ok = false;
         }
         if (!ok) {
-            showMessage(this.i18n.clozeFail, 2500, "error");
+            this.showNotice(this.i18n.clozeFail, 2500, "error");
             return;
         }
         this.openDeckPicker([blockID]);
@@ -2640,7 +2640,7 @@ export default class LvCardsPlugin extends Plugin {
                 void this.openCardQuestionDialog(blockID);
             }, 60);
         } else {
-            showMessage(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中，正在为您打开快速制卡", 2500, "info");
+            this.showNotice(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中，正在为您打开快速制卡", 2500, "info");
             void this.openQuickCard();
         }
     }
@@ -2688,7 +2688,7 @@ export default class LvCardsPlugin extends Plugin {
             blockID = focusBlock?.getAttribute("data-node-id") || "";
         }
         if (!blockID) {
-            showMessage(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要操作的笔记块中", 2500, "info");
+            this.showNotice(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要操作的笔记块中", 2500, "info");
             return;
         }
 
@@ -2729,7 +2729,7 @@ export default class LvCardsPlugin extends Plugin {
                 || "";
         }
         if (!targetId) {
-            showMessage(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中", 2500, "info");
+            this.showNotice(this.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中", 2500, "info");
             return;
         }
 
@@ -2737,7 +2737,7 @@ export default class LvCardsPlugin extends Plugin {
 
         try {
             // 立即给出操作反馈，杜绝“无反应”体感
-            showMessage(this.i18n.cardQuestionOpening ?? "正在打开免侵入属性问答设置…", 800, "info");
+            this.showNotice(this.i18n.cardQuestionOpening ?? "正在打开免侵入属性问答设置…", 800, "info");
 
             // 2. 同步极速提取本地 DOM 摘要与属性（0ms 零延迟）
             let previewText = "";
@@ -2814,7 +2814,7 @@ export default class LvCardsPlugin extends Plugin {
                     onSave: async (payload: { question: string; answer?: string; targetDeckID?: string }) => {
                         const newQ = payload.question.trim();
                         if (!newQ) {
-                            showMessage("提问内容不能为空", 2000, "info");
+                            this.showNotice("提问内容不能为空", 2000, "info");
                             return;
                         }
                         const newA = (payload.answer ?? "").trim();
@@ -2838,7 +2838,7 @@ export default class LvCardsPlugin extends Plugin {
                                 lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
                                 // 用户显式选定卡包时入组失败必须回执：只报"属性已保存"会让用户误以为卡片已可复习
                                 if (explicitPick) {
-                                    showMessage(formatRiffCardEntryError(deckErr, this.i18n, deckErr?.message || "入组失败"), 3500, "error");
+                                    this.showNotice(formatRiffCardEntryError(deckErr, this.i18n, deckErr?.message || "入组失败"), 3500, "error");
                                 }
                             }
                         } else if (!isAlreadyCard) {
@@ -2869,7 +2869,7 @@ export default class LvCardsPlugin extends Plugin {
                         try {
                             document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA } }));
                         } catch { /* ignore */ }
-                        showMessage(newA
+                        this.showNotice(newA
                             ? (this.i18n.cardQaSavedBoth ?? "闪卡问题与自定义答案已保存至块属性")
                             : (this.i18n.cardQuestionSaved ?? "闪卡问题已保存至块属性"), 2000, "info");
                     },
@@ -2887,7 +2887,7 @@ export default class LvCardsPlugin extends Plugin {
                         try {
                             document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: "", answer: "" } }));
                         } catch { /* ignore */ }
-                        showMessage(this.i18n.cardQuestionCleared ?? "已清空闪卡问题并移出卡包", 2000, "info");
+                        this.showNotice(this.i18n.cardQuestionCleared ?? "已清空闪卡问题并移出卡包", 2000, "info");
                     },
                     onClose: () => dialogHandle?.close(),
                 },
@@ -2911,7 +2911,7 @@ export default class LvCardsPlugin extends Plugin {
 
         } catch (err: any) {
             lvLog("error", `[attr-qa] openCardQuestionDialog failed: ${err?.message || String(err)}`);
-            showMessage(err?.message || "打开设置失败", 3000, "error");
+            this.showNotice(err?.message || "打开设置失败", 3000, "error");
         }
     }
 
@@ -2921,7 +2921,7 @@ export default class LvCardsPlugin extends Plugin {
         svelteDialog(buildOcclusionEditorDialogArgs(this.i18n, OcclusionEditor, blockID, async () => {
             await addRiffCards(deckID, [blockID]);
             await this.rememberSourceFingerprint(blockID);
-            showMessage((this.i18n as any).occlusion.occlusionSaved, 2000, "info");
+            this.showNotice((this.i18n as any).occlusion.occlusionSaved, 2000, "info");
         }));
     }
 
@@ -2933,12 +2933,12 @@ export default class LvCardsPlugin extends Plugin {
                 (mutator) => this.cardRelationsMutations(mutator),
             );
             if (!result.hadCards) {
-                showMessage(this.i18n.deckNotCard, 2000, "info");
+                this.showNotice(this.i18n.deckNotCard, 2000, "info");
                 return;
             }
-            showMessage(this.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");
+            this.showNotice(this.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");
         } catch (e: any) {
-            showMessage(formatRiffCardEntryError(e, this.i18n, e?.message ?? String(e)), 3000, "error");
+            this.showNotice(formatRiffCardEntryError(e, this.i18n, e?.message ?? String(e)), 3000, "error");
         }
     }
 
@@ -2962,9 +2962,9 @@ export default class LvCardsPlugin extends Plugin {
                 recentLogDump: lvLogDump(),
             });
             await navigator.clipboard.writeText(text);
-            showMessage(this.i18n.diagCopied, 2000, "info");
+            this.showNotice(this.i18n.diagCopied, 2000, "info");
         } catch {
-            showMessage(this.i18n.diagFail, 3000, "error");
+            this.showNotice(this.i18n.diagFail, 3000, "error");
         }
     }
 
@@ -2982,7 +2982,7 @@ export default class LvCardsPlugin extends Plugin {
         if (this.hadPersistFail) {
             this.hadPersistFail = false;
             // AQ-4：恢复可观测——失败后首次成功写入给用户确认
-            try { showMessage(this.i18n.settingsSaved, 1500, "info"); } catch { /* 旁路 */ }
+            try { this.showNotice(this.i18n.settingsSaved, 1500, "info"); } catch { /* 旁路 */ }
         }
     }
 
@@ -3019,7 +3019,7 @@ export default class LvCardsPlugin extends Plugin {
         if (!docID) {
             throw new Error(this.i18n.quickCardFail);
         }
-        showMessage(this.i18n.examReportWritten, 2000, "info");
+        this.showNotice(this.i18n.examReportWritten, 2000, "info");
         // AR-5：成功打开复盘文档
         this.openSiYuanTarget(docID);
     }
@@ -3051,9 +3051,9 @@ export default class LvCardsPlugin extends Plugin {
         const md = await this.buildExamReportMd(plan);
         try {
             await navigator.clipboard.writeText(md);
-            showMessage(this.i18n.examReportCopied, 2500, "info");
+            this.showNotice(this.i18n.examReportCopied, 2500, "info");
         } catch {
-            showMessage(this.i18n.diagFail ?? "复制到剪贴板失败", 3000, "error");
+            this.showNotice(this.i18n.diagFail ?? "复制到剪贴板失败", 3000, "error");
         }
     }
 
@@ -3069,14 +3069,14 @@ export default class LvCardsPlugin extends Plugin {
         try {
             const nb = await this.targetNotebook();
             if (!nb) {
-                showMessage(this.i18n.onboardingNoNotebook, 2500, "error");
+                this.showNotice(this.i18n.onboardingNoNotebook, 2500, "error");
                 return;
             }
             const { helpMarkdown } = await loadHubServices();
             const lang = (window.siyuan as any)?.languages?.lang ?? "zh_CN";
             const docID = await createDocWithMd(nb.id, "小驴闪卡/使用帮助", helpMarkdown(lang));
             if (!docID) {
-                showMessage(this.i18n.quickCardFail, 2500, "error");
+                this.showNotice(this.i18n.quickCardFail, 2500, "error");
                 return;
             }
             this.openSiYuanTarget(docID);
@@ -3095,17 +3095,17 @@ export default class LvCardsPlugin extends Plugin {
         try {
             const nb = await this.targetNotebook();
             if (!nb) {
-                showMessage(this.i18n.onboardingNoNotebook, 2500, "error");
+                this.showNotice(this.i18n.onboardingNoNotebook, 2500, "error");
                 return;
             }
             const res = await createFullSampleWorkspace(nb.id, this.i18n);
             const msg = res.alreadyExisted
                 ? ((this.i18n as any).sampleExists ?? this.i18n.sampleDone.replace("${n}", "0"))
                 : this.i18n.sampleDone.replace("${n}", res.createdCount);
-            showMessage(msg, 2500, "info");
+            this.showNotice(msg, 2500, "info");
             this.openSiYuanTarget(res.docID);
         } catch (e: any) {
-            showMessage(e?.message ?? String(e), 3000, "error");
+            this.showNotice(e?.message ?? String(e), 3000, "error");
         } finally {
             this.sampleWsBusy = false;
         }
@@ -3115,7 +3115,7 @@ export default class LvCardsPlugin extends Plugin {
     public async openOrCreateDynamicBoardDoc(): Promise<string> {
         const nb = await this.targetNotebook();
         if (!nb) {
-            showMessage(this.i18n.onboardingNoNotebook, 2500, "error");
+            this.showNotice(this.i18n.onboardingNoNotebook, 2500, "error");
             throw new Error(this.i18n.onboardingNoNotebook);
         }
         const docPath = DYNAMIC_BOARD_DOC_PATH;
@@ -3125,11 +3125,11 @@ export default class LvCardsPlugin extends Plugin {
             docID = await createDocWithMd(nb.id, docPath, md);
         }
         if (!docID) {
-            showMessage(this.i18n.quickCardFail, 2500, "error");
+            this.showNotice(this.i18n.quickCardFail, 2500, "error");
             throw new Error(this.i18n.quickCardFail);
         }
         this.openSiYuanTarget(docID);
-        showMessage((this.i18n as any).dynamicBoardOpened ?? "已打开《闪卡动态看板与错题本》", 2500, "info");
+        this.showNotice((this.i18n as any).dynamicBoardOpened ?? "已打开《闪卡动态看板与错题本》", 2500, "info");
         return docID;
     }
 
@@ -3177,7 +3177,7 @@ export default class LvCardsPlugin extends Plugin {
             mutateKnowledgeObjects: (mutator) => this.knowledgeObjectsMutations(mutator),
         });
         await this.rememberSourceFingerprint(created.blockID, created.docID, markdown);
-        showMessage(options?.inPlace ? (this.i18n.quickCardDocInPlaceDone ?? "已在当前笔记就地制卡并加入卡组") : this.i18n.quickCardDone, 2000, "info");
+        this.showNotice(options?.inPlace ? (this.i18n.quickCardDocInPlaceDone ?? "已在当前笔记就地制卡并加入卡组") : this.i18n.quickCardDone, 2000, "info");
         return created;
     }
 
@@ -3309,7 +3309,7 @@ export default class LvCardsPlugin extends Plugin {
     /** 标记符制卡（M2·FR4）：活动文档 → 选卡组 → 扫描 `术语:: 定义` 与「？」结尾块 → 勾选入组 */
     private openMarkerCards() {
         if (!this.settings.markerEnabled) {
-            showMessage(this.i18n.markerDisabled, 2500, "info");
+            this.showNotice(this.i18n.markerDisabled, 2500, "info");
             return;
         }
         const editors: any[] = (getAllEditor() as any) ?? [];
@@ -3318,7 +3318,7 @@ export default class LvCardsPlugin extends Plugin {
             editors[editors.length - 1];
         const rootID: string = active?.protyle?.block?.rootID ?? "";
         if (!rootID) {
-            showMessage(this.i18n.markerNoDoc, 2500, "error");
+            this.showNotice(this.i18n.markerNoDoc, 2500, "error");
             return;
         }
         this.openDeckPicker([], {
@@ -3332,7 +3332,7 @@ export default class LvCardsPlugin extends Plugin {
         const rows = await sqlQuery(`SELECT id, markdown FROM blocks WHERE root_id='${safe}' AND type IN ('p','h') ORDER BY sort, id`);
         const { items } = extractMarkerCardItems(rows);
         if (items.length === 0) {
-            showMessage(this.i18n.markerNone, 2500, "info");
+            this.showNotice(this.i18n.markerNone, 2500, "info");
             return;
         }
         const MarkerCards = await loadMarkerCards();
@@ -3561,7 +3561,7 @@ export default class LvCardsPlugin extends Plugin {
         const detail = error instanceof Error ? error.message : String(error);
         lvLog("error", `[dialog] ${kind} open failed: ${detail}`);
         const prefix = this.i18n.chunkLoadFailedDetail ?? "加载失败";
-        showMessage(`${prefix}\n${detail}`, 4000, "error");
+        this.showNotice(`${prefix}\n${detail}`, 4000, "error");
     }
 
     /** AI 制卡向导（M2·FR6-10）：生成回调 + 批次记录落库；initialSource 用于 leech 改写预填 */
@@ -3762,7 +3762,7 @@ export default class LvCardsPlugin extends Plugin {
                                         fallbackNotified = true;
                                         // BU-28：呈现实际降级路径 + 费用提示（不做静默 fallback）
                                         const deg = (this.i18n as any).aiDegrad;
-                                        showMessage(`${deg.usedFallback}（${deg.mayCost}）`, 3000, "info");
+                                        this.showNotice(`${deg.usedFallback}（${deg.mayCost}）`, 3000, "info");
                                     }
                                 },
                             },
@@ -3860,7 +3860,7 @@ export default class LvCardsPlugin extends Plugin {
                         }
                         // BU-24：预算预警（80% 阈值，到顶前提醒；超限已在下一轮请求前置阻断）
                         if (budgetState(this.costLedger, { enabled: this.settings.aiCostBudgetEnabled, monthlyTokenCap: this.settings.aiCostMonthlyCap }).warn) {
-                            showMessage((this.i18n as any).aiCost?.warn ?? "AI cost budget warning", 3000, "info");
+                            this.showNotice((this.i18n as any).aiCost?.warn ?? "AI cost budget warning", 3000, "info");
                         }
                         // BU-15：生成环境快照随结果返回（mode/modelId/templateHash；不含 key），向导记入版本链
                         return {
@@ -4305,7 +4305,7 @@ export default class LvCardsPlugin extends Plugin {
         // M8·FR1：目标跨越庆祝；M11·FR1：生态事件广播
         const target = this.settings.dailyReviewTarget;
         if (target > 0 && prevCount < target && (this.revlog.days[today]?.review ?? 0) >= target && !this.inQuietHours()) {
-            showMessage(this.i18n.dailyTargetReached, 3000, "info");
+            this.showNotice(this.i18n.dailyTargetReached, 3000, "info");
         }
         try {
             (this.eventBus as any).emit(LV_EVENTS.reviewed, reviewedEvent({
@@ -4784,10 +4784,10 @@ export default class LvCardsPlugin extends Plugin {
         const state = this.presentationPrivacyController.getState();
         if (state.enabled) {
             this.presentationPrivacyController.exit();
-            showMessage(this.i18n.presentationPrivacyTipExited ?? "已退出演示模式", 2500, "info");
+            this.showNotice(this.i18n.presentationPrivacyTipExited ?? "已退出演示模式", 2500, "info");
         } else {
             this.presentationPrivacyController.enter("screen-sharing");
-            showMessage(this.i18n.presentationPrivacyTipActive ?? "私密演示模式已启用", 3500, "info");
+            this.showNotice(this.i18n.presentationPrivacyTipActive ?? "私密演示模式已启用", 3500, "info");
         }
     }
 
@@ -4815,7 +4815,7 @@ export default class LvCardsPlugin extends Plugin {
 
         const stat = this.revlog.days[todayDate()];
         if (stat && this.settings.dailyReviewTarget > 0 && stat.review >= this.settings.dailyReviewTarget) {
-            showMessage(this.i18n.dailyTargetReached, 3000, "info");
+            this.showNotice(this.i18n.dailyTargetReached, 3000, "info");
         }
     }
 
@@ -4871,7 +4871,7 @@ export default class LvCardsPlugin extends Plugin {
                             this.setupBadgeTimer();
                             throw e;
                         }
-                        showMessage(this.i18n.settingsSaved, 2000, "info");
+                        this.showNotice(this.i18n.settingsSaved, 2000, "info");
                         onSaved?.();
                     },
                     exportRevlog: () => this.exportRevlog(),
@@ -4960,7 +4960,7 @@ export default class LvCardsPlugin extends Plugin {
                         if (ids.length === 0) return;
                         try {
                             await this.suspendTodayMutations.unsuspend(ids);
-                            showMessage(this.i18n.settingsSaved, 2000, "info");
+                            this.showNotice(this.i18n.settingsSaved, 2000, "info");
                         } catch {
                             this.toastStorageFail();
                         }
@@ -5165,7 +5165,7 @@ export default class LvCardsPlugin extends Plugin {
         // 内存态与磁盘对齐（重载走与 onload 同一装配路径）
         await this.applyLoadedStores(await this.readAllStores());
         this.refreshDueBadge();
-        showMessage(dict.restoreDone ?? "restored", 2500, "info");
+        this.showNotice(dict.restoreDone ?? "restored", 2500, "info");
         lvLog("info", "[backup] restored");
     }
 
@@ -5180,7 +5180,7 @@ export default class LvCardsPlugin extends Plugin {
             throw new Error(this.i18n.quickCardFail);
         }
         // AR-5：成功回显路径并打开文档（失败由调用方 catch 展示，报告可重试）
-        showMessage((this.i18n as any).dashboard?.reportWritten ?? docID, 2500, "info");
+        this.showNotice((this.i18n as any).dashboard?.reportWritten ?? docID, 2500, "info");
         this.openSiYuanTarget(docID);
     }
 
