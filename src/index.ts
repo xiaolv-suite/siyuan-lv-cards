@@ -4,8 +4,8 @@ import "./styles/motion-gates.css";
 // DL2 阶段0：生态外观偏好自举（data-lv-* 全局属性 + 偏好广播订阅）
 import "./libs/lv-ui-prefs";
 
-import { Plugin, getAllEditor, openTab, openMobileFileById, getAllTabs, type subMenu, type TProtyleAction } from "siyuan";
-import { showMessage, lvNotify, lvTicker, withDocLock, notifyDailyReviewReminder, notifyBatchCardCreation, lvBackup, lvLaunchpad, lvOmnisearch, lvAutomation, lvBlockAssistant, type LvSearchResultItem } from "./libs/notice";
+import { Plugin, getAllEditor, type subMenu } from "siyuan";
+import { showMessage, lvNotify, lvTicker, notifyDailyReviewReminder, notifyBatchCardCreation, lvBackup, lvLaunchpad, lvOmnisearch, lvAutomation, lvBlockAssistant, type LvSearchResultItem } from "./libs/notice";
 import { openBlockTypeMorphPicker, morphBlockTypeTo } from "./libs/lv-notice-kit";
 import * as siyuanNamespace from "siyuan";
 
@@ -410,6 +410,7 @@ export default class LvCardsPlugin extends Plugin {
         pluginName: "siyuan-lv-cards",
         loadData: (key) => this.loadData(key),
         saveData: (key, data) => this.persist.save(key, data),
+        saveOnce: (key, opId, data) => this.persist.saveOnce(key, opId, data),
         applyTier1Stores: (loaded) => this.applyTier1Stores(loaded),
         applyTier2Stores: (loaded) => this.applyTier2Stores(loaded),
         reloadLocalStoresBounded: (keys) => this.reloadLocalStoresBounded(keys),
@@ -430,6 +431,65 @@ export default class LvCardsPlugin extends Plugin {
 
     public readonly disposerRegistry: DisposerRegistry = createDisposerRegistry();
 
+    constructor(options?: any) {
+        super(options);
+        this.initLifecycleDisposers();
+    }
+
+    private initLifecycleDisposers(): void {
+        this.disposerRegistry.register(() => {
+            const palette = this.paletteState;
+            this.paletteState = undefined;
+            palette?.close?.();
+        });
+        this.disposerRegistry.register(() => {
+            if (this.mobileReviewDialog) {
+                try { this.mobileReviewDialog.close(); } catch { /* ignore */ }
+                this.mobileReviewDialog = null;
+            }
+        });
+        this.disposerRegistry.register(() => {
+            if (this.mobileHubDialog) {
+                try { this.mobileHubDialog.close(); } catch { /* ignore */ }
+                this.mobileHubDialog = null;
+            }
+        });
+        this.disposerRegistry.register(() => {
+            this.topbarController?.destroy();
+            this.topbarController = null;
+        });
+        this.disposerRegistry.register(() => {
+            if (this.docSyncTimer) {
+                clearTimeout(this.docSyncTimer);
+                this.docSyncTimer = null;
+            }
+            if (this.onboardingTimer) {
+                clearTimeout(this.onboardingTimer);
+                this.onboardingTimer = null;
+            }
+            if (this.reloadTimer) {
+                clearTimeout(this.reloadTimer);
+                this.reloadTimer = null;
+            }
+            if (this.badgeTimer) {
+                clearInterval(this.badgeTimer);
+                this.badgeTimer = null;
+            }
+            if (this.badgeTimerUnsub) {
+                this.badgeTimerUnsub();
+                this.badgeTimerUnsub = null;
+            }
+        });
+        this.disposerRegistry.register(() => this.storageCoordinator?.cancelTier2Schedule());
+        this.disposerRegistry.register(() => {
+            if (typeof document !== "undefined") {
+                document.body.removeAttribute("data-lv-card-badge");
+            }
+        });
+        this.disposerRegistry.register(() => closeBlockActionMenu());
+        this.disposerRegistry.register(() => this.unbindExamPlansSync());
+    }
+
     public get pluginContext(): IPluginContext {
         return createPluginContext({
             name: this.name,
@@ -438,7 +498,7 @@ export default class LvCardsPlugin extends Plugin {
             hostBridge: this.hostBridge,
             storage: {
                 loadData: (key: string) => this.loadData(key),
-                saveData: (key: string, data: unknown) => this.persist.save(key, data),
+                saveData: (key: string, data: unknown) => this.storageCoordinator.save(key, data),
                 ensureTier2Loaded: () => this.storageCoordinator.ensureTier2Loaded(),
                 dumpData: () => this.storageCoordinator.dumpData(),
                 restoreData: (data: Record<string, unknown>) => this.storageCoordinator.restoreData(data),
@@ -450,6 +510,10 @@ export default class LvCardsPlugin extends Plugin {
             getSettings: () => this.settings,
             saveSettingsNow: () => this.saveSettingsNow(),
         });
+    }
+
+    public showNotice(message: string, timeout = 2500, icon?: "info" | "error"): void {
+        this.hostBridge.showNotice(message, timeout, icon);
     }
 
     private settings: LvCardsSettings = defaultSettings();
@@ -605,12 +669,12 @@ export default class LvCardsPlugin extends Plugin {
     private sourceHealthMutations = createSnapshotMutationQueue<SourceHealthData>(
         () => this.sourceHealth,
         current => cloneStore(current),
-        next => this.persist.save(SOURCE_HEALTH_DATA, next),
+        next => this.storageCoordinator.save(SOURCE_HEALTH_DATA, next),
         next => { this.sourceHealth = next; },
     );
     private suspendTodayMutations = createSuspendTodayMutations(
         () => this.suspendToday,
-        data => this.persist.save(SUSPEND_TODAY_DATA, data),
+        data => this.storageCoordinator.save(SUSPEND_TODAY_DATA, data),
         data => { this.suspendToday = data; },
     );
     private knowledgeObjectsMutations = createSnapshotMutationQueue<KnowledgeObjectsData>(
@@ -622,13 +686,13 @@ export default class LvCardsPlugin extends Plugin {
                 instances: object.instances.map(instance => ({ ...instance })),
             })),
         }),
-        next => this.persist.save(KNOWLEDGE_OBJECTS_DATA, next),
+        next => this.storageCoordinator.save(KNOWLEDGE_OBJECTS_DATA, next),
         next => { this.knowledgeObjects = next; },
     );
     private cardRelationsMutations = createSnapshotMutationQueue<CardRelationsData>(
         () => this.cardRelations,
         current => ({ version: 1, relations: current.relations.map(relation => ({ ...relation })) }),
-        next => this.persist.save(CARD_RELATIONS_DATA, next),
+        next => this.storageCoordinator.save(CARD_RELATIONS_DATA, next),
         next => { this.cardRelations = next; },
     );
     private contentLifecyclesMutations = createSnapshotMutationQueue<ContentLifecyclesData>(
@@ -640,7 +704,7 @@ export default class LvCardsPlugin extends Plugin {
                 history: item.history.map(entry => ({ ...entry })),
             })),
         }),
-        next => this.persist.save(CONTENT_LIFECYCLES_DATA, next),
+        next => this.storageCoordinator.save(CONTENT_LIFECYCLES_DATA, next),
         next => { this.contentLifecycles = next; },
     );
     private lastPersistToast = 0;
@@ -683,7 +747,7 @@ export default class LvCardsPlugin extends Plugin {
         this.setupBadgeTimer();
         const version = ++this.settingsMutationVersion;
         const next = normalizeSettings(cloneStore(this.settings));
-        const done = this.persist.save(SETTINGS_DATA, next);
+        const done = this.storageCoordinator.save(SETTINGS_DATA, next);
         // AT-10：设置变更广播——复习面板据此重启超时计时（立即生效），其余项下一卡自然生效
         done.then(() => {
             this.persistedSettingsSnapshot = next;
@@ -714,7 +778,7 @@ export default class LvCardsPlugin extends Plugin {
         const version = ++this.sessionMutationVersion;
         this.sessionState = { date: "", reviewedIDs: [], skippedIDs: [], counters: { new: 0, review: 0, forget: 0, skip: 0 } };
         const next = this.sessionState;
-        void this.persist.save(SESSION_STATE_DATA, next).then(() => {
+        void this.storageCoordinator.save(SESSION_STATE_DATA, next).then(() => {
             this.persistedSessionStateSnapshot = cloneStore(next);
         }).catch(() => {
             if (version === this.sessionMutationVersion) {
@@ -781,7 +845,7 @@ export default class LvCardsPlugin extends Plugin {
             if (content.trim() && versionsOf(this.contentVersions, blockID).length === 0) {
                 const nextVersions = appendVersion(this.contentVersions, blockID, content, Date.now(), "editor");
                 this.contentVersions = nextVersions;
-                void this.persist.save(CONTENT_VERSIONS_DATA, nextVersions).catch(() => {});
+                void this.storageCoordinator.save(CONTENT_VERSIONS_DATA, nextVersions).catch(() => {});
             }
         } catch (error) {
             lvLog("warn", `[source-health] fingerprint save failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -885,7 +949,7 @@ export default class LvCardsPlugin extends Plugin {
                 previews: this.maintenanceRepairPreviews,
                 getJournal: () => this.repairJournal,
                 setJournal: journal => { this.repairJournal = journal; },
-                saveJournal: journal => this.persist.save(MAINTENANCE_REPAIR_JOURNAL_DATA, journal),
+                saveJournal: journal => (this.storageCoordinator ? this.storageCoordinator.save(MAINTENANCE_REPAIR_JOURNAL_DATA, journal) : this.persist.save(MAINTENANCE_REPAIR_JOURNAL_DATA, journal)),
                 querySources: sqlQuery,
                 hasValidOcclusion: (blockID, markdown) => this.hasValidOcclusionCard(blockID, markdown),
                 saveMarkdown: (blockID, markdown, recovery) => this.saveBlockContentVersion(blockID, markdown, recovery),
@@ -931,7 +995,7 @@ export default class LvCardsPlugin extends Plugin {
             }
             await updateBlock("markdown", md, blockID);
             const next = appendVersion(baseVersions, blockID, md, Date.now(), "editor");
-            await this.persist.save(CONTENT_VERSIONS_DATA, next);
+            await (this.storageCoordinator ? this.storageCoordinator.save(CONTENT_VERSIONS_DATA, next) : this.persist.save(CONTENT_VERSIONS_DATA, next));
             // Compatibility marker for the chunk contract: plugin.contentVersions = appendVersion(plugin.contentVersions, md, ...); plugin.persist.save(CONTENT_VERSIONS_DATA, plugin.contentVersions)
             this.contentVersions = next;
             if (this.sourceHealth?.entries?.some(e => e.fingerprint.blockID === blockID) && typeof this.sourceHealthMutations === "function") {
@@ -960,7 +1024,7 @@ export default class LvCardsPlugin extends Plugin {
         await this.ensureTier2Loaded();
         const operation = this.contentVersionQueue.then(async () => {
             const next = acceptVersion(this.contentVersions, blockID, at);
-            await this.persist.save(CONTENT_VERSIONS_DATA, next);
+            await (this.storageCoordinator ? this.storageCoordinator.save(CONTENT_VERSIONS_DATA, next) : this.persist.save(CONTENT_VERSIONS_DATA, next));
             // Compatibility marker: plugin.contentVersions = acceptVersion(plugin.contentVersions, at); plugin.persist.save(CONTENT_VERSIONS_DATA, plugin.contentVersions)
             this.contentVersions = next;
         });
@@ -1530,7 +1594,7 @@ export default class LvCardsPlugin extends Plugin {
         }
         this.perf.setCold(!this.settings.onboarded); // AT-6：首轮未完成引导=冷启动
         if (rollDateIfNeeded(this.suspendToday)) {
-            await this.persist.save(SUSPEND_TODAY_DATA, this.suspendToday);
+            await this.storageCoordinator.save(SUSPEND_TODAY_DATA, this.suspendToday);
         }
         // T-周报（docs/41 P1）：上周已结束且未写过周报 → 自动写入「小驴闪卡/学习周报」文档
         // 旁路增强：失败只记日志（周报可下周随本周一起补，幂等键不推进）；默认关闭，设置开启
@@ -1758,7 +1822,7 @@ export default class LvCardsPlugin extends Plugin {
         this.disposerRegistry.register(lvTicker.onDateCross("siyuan-lv-cards", async (todayKey: string) => {
             lvLog("info", `[lvTicker] date crossed to ${todayKey}, recalculating due pool`);
             if (rollDateIfNeeded(this.suspendToday)) {
-                await this.persist.save(SUSPEND_TODAY_DATA, this.suspendToday);
+                await this.storageCoordinator.save(SUSPEND_TODAY_DATA, this.suspendToday);
             }
             invalidateDueCache();
             this.refreshDueBadge();
@@ -2191,49 +2255,8 @@ export default class LvCardsPlugin extends Plugin {
         const unloadStart = Date.now();
         this.isUnloading = true;
         this.storageCoordinator.incrementLoadGeneration();
-        this.storageCoordinator.cancelTier2Schedule();
-        if (typeof document !== "undefined") {
-            document.body.removeAttribute("data-lv-card-badge");
-        }
 
-        // 关闭可能残留的块操作中心菜单与全屏宿主弹窗
-        closeBlockActionMenu();
-        if (this.mobileReviewDialog) {
-            try { this.mobileReviewDialog.close(); } catch { /* 已销毁 */ }
-            this.mobileReviewDialog = null;
-        }
-        if (this.mobileHubDialog) {
-            try { this.mobileHubDialog.close(); } catch { /* 已销毁 */ }
-            this.mobileHubDialog = null;
-        }
-        const palette = this.paletteState;
-        this.paletteState = undefined;
-        palette?.close?.();
-        this.unbindExamPlansSync();
-        this.topbarController?.destroy();
-
-        if (this.docSyncTimer) {
-            clearTimeout(this.docSyncTimer);
-            this.docSyncTimer = null;
-        }
-        if (this.onboardingTimer) {
-            clearTimeout(this.onboardingTimer);
-            this.onboardingTimer = null;
-        }
-        if (this.reloadTimer) {
-            clearTimeout(this.reloadTimer);
-            this.reloadTimer = null;
-        }
-        if (this.badgeTimer) {
-            clearInterval(this.badgeTimer);
-            this.badgeTimer = null;
-        }
-        if (this.badgeTimerUnsub) {
-            this.badgeTimerUnsub();
-            this.badgeTimerUnsub = null;
-        }
-
-        // 统一资源治理中枢：一键逆序释放所有登记的 Cleaner、Bridge、Listeners
+        // 统一资源治理中枢：一键逆序释放全量纳管的 Cleaners, Timers, Listeners, Dialogs, Topbar, ExamSync
         this.disposerRegistry.dispose();
 
         // 统管冲刷：基于 allSettled 循环排空慢链与失败链
@@ -3332,7 +3355,7 @@ export default class LvCardsPlugin extends Plugin {
                         throw new Error(this.i18n.quickCardFail);
                     }
                     const qaIds: string[] = [];
-                    await withDocLock(docID, async () => {
+                    await this.hostBridge.withDocLock(docID, async () => {
                         for (const it of picked.filter(p => p.kind === "qa")) {
                             // 单块问答：附带指向标记原块的反链引用与块属性
                             const rawQa = serializeQaCard(it.front, it.back);
@@ -3428,7 +3451,7 @@ export default class LvCardsPlugin extends Plugin {
     private examPlansMutation = createSnapshotMutationQueue<ExamPlansData>(
         () => this.examPlans,
         current => ({ version: 1, plans: current.plans.map(plan => ({ ...plan })) }),
-        next => this.persist.save(EXAM_PLANS_DATA, next),
+        next => this.storageCoordinator.save(EXAM_PLANS_DATA, next),
         next => { this.examPlans = next; },
     );
 
@@ -3516,11 +3539,11 @@ export default class LvCardsPlugin extends Plugin {
         if (!docOrBlockId) return;
         this.closeMobileReviewDialog();
         this.closeMobileHubDialog();
-        if (this.isMobileHost() && typeof openMobileFileById === "function") {
-            openMobileFileById(this.app, docOrBlockId, ["cb-get-focus", "cb-get-hl"] as TProtyleAction[]);
+        if (this.isMobileHost()) {
+            this.hostBridge.openMobileFile(this.app, docOrBlockId, ["cb-get-focus", "cb-get-hl"]);
             return;
         }
-        openTab({ app: this.app, doc: zoomIn ? { id: docOrBlockId, zoomIn: true } : { id: docOrBlockId } });
+        void this.hostBridge.openTab({ app: this.app, doc: zoomIn ? { id: docOrBlockId, zoomIn: true } : { id: docOrBlockId } });
     }
 
     /** BI-3：入口返回点导航（doc:<文档ID> / hub:<Hub 页签>） */
@@ -3794,7 +3817,7 @@ export default class LvCardsPlugin extends Plugin {
                         }
                         const batchesSnapshot = cloneStore(this.aiBatches);
                         try {
-                            await this.persist.save(AI_BATCHES_DATA, batchesSnapshot);
+                            await this.storageCoordinator.save(AI_BATCHES_DATA, batchesSnapshot);
                             if (batchesVersion === this.aiBatchesMutationVersion) {
                                 this.persistedAIBatchesSnapshot = cloneStore(batchesSnapshot);
                             }
@@ -3825,7 +3848,7 @@ export default class LvCardsPlugin extends Plugin {
                         this.costLedger = nextCostLedger;
                         const costSnapshot = cloneStore(nextCostLedger);
                         try {
-                            await this.persist.save(AI_COST_LEDGER_DATA, costSnapshot);
+                            await this.storageCoordinator.save(AI_COST_LEDGER_DATA, costSnapshot);
                             if (costVersion === this.costLedgerMutationVersion) {
                                 this.persistedCostLedgerSnapshot = cloneStore(costSnapshot);
                             }
@@ -3857,7 +3880,7 @@ export default class LvCardsPlugin extends Plugin {
                         this.upsertAIJob(job);
                         const failedJobSnapshot = cloneStore(this.aiJobs);
                         const failedJobVersion = this.aiJobsMutationVersion;
-                        await this.persist.save(AI_JOBS_DATA, failedJobSnapshot).then(() => {
+                        await this.storageCoordinator.save(AI_JOBS_DATA, failedJobSnapshot).then(() => {
                             if (failedJobVersion === this.aiJobsMutationVersion) {
                                 this.persistedAIJobsSnapshot = cloneStore(failedJobSnapshot);
                             }
@@ -3885,10 +3908,10 @@ export default class LvCardsPlugin extends Plugin {
                     const next = addDenyRule(this.aiDenyList, kind, id, Date.now());
                     const version = ++this.aiDenyMutationVersion;
                     this.aiDenyList = next;
-                    void this.persist.save(AI_DENY_LIST_DATA, next).then(() => {
+                    void this.storageCoordinator.save(AI_DENY_LIST_DATA, next).then(() => {
                         this.persistedAIDenyListSnapshot = cloneStore(next);
                         lvLog("info", `[ai-deny] +${kind}:${id}`);
-                        showMessage((this.i18n as any).aiWizard.deniedToast, 3000, "info");
+                        this.showNotice((this.i18n as any).aiWizard.deniedToast, 3000, "info");
                     }).catch(() => {
                         if (version === this.aiDenyMutationVersion) {
                             this.aiDenyList = cloneStore(this.persistedAIDenyListSnapshot ?? previous);
@@ -3999,7 +4022,7 @@ export default class LvCardsPlugin extends Plugin {
             await this.persistAIJobsOnce(`${job.id}:commit-start:${deckID}`);
         }
         const blockIDs: string[] = [];
-        await withDocLock(docID, async () => {
+        await this.hostBridge.withDocLock(docID, async () => {
             for (const card of cards) {
                 // 断点恢复只处理 pending 候选；已创建候选保留原 blockID，
                 // 避免重试/双击在内核中生成重复卡片。
@@ -4106,7 +4129,7 @@ export default class LvCardsPlugin extends Plugin {
         const version = this.aiJobsMutationVersion;
         const next = cloneStore(this.aiJobs);
         try {
-            await this.persist.save(AI_JOBS_DATA, next);
+            await this.storageCoordinator.save(AI_JOBS_DATA, next);
             this.persistedAIJobsSnapshot = cloneStore(next);
         } catch (error) {
             if (version === this.aiJobsMutationVersion) {
@@ -4123,7 +4146,7 @@ export default class LvCardsPlugin extends Plugin {
         const next = cloneStore(this.aiJobs);
         const version = this.aiJobsMutationVersion;
         try {
-            await this.persist.saveOnce(AI_JOBS_DATA, operationId, next);
+            await this.storageCoordinator.saveOnce(AI_JOBS_DATA, operationId, next);
             this.persistedAIJobsSnapshot = cloneStore(next);
         } catch (error) {
             if (version === this.aiJobsMutationVersion && this.persistedAIJobsSnapshot) {
@@ -4333,7 +4356,7 @@ export default class LvCardsPlugin extends Plugin {
         // 只有在写入期间没有产生新评分时才恢复快照，避免覆盖更新的运行态。
         const version = this.revlogMutationVersion;
         const next = cloneStore(this.revlog);
-        this.persist.save(REVLOG_DATA, next).then(() => {
+        this.storageCoordinator.save(REVLOG_DATA, next).then(() => {
             this.persistedRevlogSnapshot = next;
         }).catch(() => {
             if (version === this.revlogMutationVersion) {
@@ -4346,12 +4369,12 @@ export default class LvCardsPlugin extends Plugin {
     /** BK-1/BK-2：知识对象/关系图的落盘入口（未来 UI 修改后调用；persist 队列承担重试与失败记录） */
     async saveKnowledgeObjects() {
         await this.ensureTier2Loaded();
-        return this.persist.save(KNOWLEDGE_OBJECTS_DATA, cloneStore(this.knowledgeObjects)).catch(() => { /* onFail 已记录 */ });
+        return this.storageCoordinator.save(KNOWLEDGE_OBJECTS_DATA, cloneStore(this.knowledgeObjects)).catch(() => { /* onFail 已记录 */ });
     }
 
     async saveCardRelations() {
         await this.ensureTier2Loaded();
-        return this.persist.save(CARD_RELATIONS_DATA, cloneStore(this.cardRelations)).catch(() => { /* onFail 已记录 */ });
+        return this.storageCoordinator.save(CARD_RELATIONS_DATA, cloneStore(this.cardRelations)).catch(() => { /* onFail 已记录 */ });
     }
 
     /** BJ-4：遗忘卡错误原因标注（旁路增强；同步写入思源块属性 custom-lv-error-reason） */
@@ -4361,7 +4384,7 @@ export default class LvCardsPlugin extends Plugin {
             const version = ++this.errorTagMutationVersion;
             const next = cloneStore(this.errorTags);
             void this.ensureTier2Loaded().then(() => {
-                return this.persist.save(ERROR_TAGS_DATA, next);
+                return this.storageCoordinator.save(ERROR_TAGS_DATA, next);
             }).then(() => {
                 this.persistedErrorTagsSnapshot = cloneStore(next);
             }).catch(() => {
@@ -4379,7 +4402,7 @@ export default class LvCardsPlugin extends Plugin {
     async saveInbox() {
         await this.ensureTier2Loaded();
         const next = cloneStore(this.inbox);
-        return this.persist.save(INBOX_DATA, next).then(() => {
+        return this.storageCoordinator.save(INBOX_DATA, next).then(() => {
             this.persistedInboxSnapshot = cloneStore(next);
         }).catch(() => { /* onFail 已记录 */ });
     }
@@ -4396,7 +4419,7 @@ export default class LvCardsPlugin extends Plugin {
         const version = ++this.inboxMutationVersion;
         this.notifyInboxChanged();
         const next = cloneStore(this.inbox);
-        void this.persist.save(INBOX_DATA, next).then(() => {
+        void this.storageCoordinator.save(INBOX_DATA, next).then(() => {
             this.persistedInboxSnapshot = cloneStore(next);
         }).catch(() => {
             if (version === this.inboxMutationVersion) {
@@ -4476,23 +4499,23 @@ export default class LvCardsPlugin extends Plugin {
     /** BI-1/BI-3/BI-5：学习旅程三存储的落盘入口（未来 UI 修改后调用；persist 队列承担重试与失败记录） */
     async saveLearningGoals() {
         await this.ensureTier2Loaded();
-        return this.persist.save(LEARNING_GOALS_DATA, cloneStore(this.learningGoals)).catch(() => { /* onFail 已记录 */ });
+        return this.storageCoordinator.save(LEARNING_GOALS_DATA, cloneStore(this.learningGoals)).catch(() => { /* onFail 已记录 */ });
     }
 
     async saveEntryContexts() {
         await this.ensureTier2Loaded();
-        return this.persist.save(ENTRY_CONTEXTS_DATA, cloneStore(this.entryContexts)).catch(() => { /* onFail 已记录 */ });
+        return this.storageCoordinator.save(ENTRY_CONTEXTS_DATA, cloneStore(this.entryContexts)).catch(() => { /* onFail 已记录 */ });
     }
 
     async saveContentLifecycles() {
         await this.ensureTier2Loaded();
-        return this.persist.save(CONTENT_LIFECYCLES_DATA, cloneStore(this.contentLifecycles)).catch(() => { /* onFail 已记录 */ });
+        return this.storageCoordinator.save(CONTENT_LIFECYCLES_DATA, cloneStore(this.contentLifecycles)).catch(() => { /* onFail 已记录 */ });
     }
 
     /** BU-31：紧急停用状态落盘 */
     async saveKillSwitch() {
         await this.ensureTier2Loaded();
-        return this.persist.save(AI_KILL_SWITCH_DATA, cloneStore(this.killSwitch)).catch(() => { /* onFail 已记录 */ });
+        return this.storageCoordinator.save(AI_KILL_SWITCH_DATA, cloneStore(this.killSwitch)).catch(() => { /* onFail 已记录 */ });
     }
 
     /** AI 安全开关采用“新快照先落盘、成功后发布”的原子写入口。 */
@@ -4503,7 +4526,7 @@ export default class LvCardsPlugin extends Plugin {
             const next = normalizeKillSwitch(cloneStore(this.killSwitch));
             mutate(next);
             try {
-                await this.persist.save(AI_KILL_SWITCH_DATA, next);
+                await this.storageCoordinator.save(AI_KILL_SWITCH_DATA, next);
                 this.killSwitch = next;
                 return this.killSwitch;
             } catch (error) {
@@ -4532,7 +4555,7 @@ export default class LvCardsPlugin extends Plugin {
             this.aiJobs.jobs = result.jobs;
             const version = this.aiJobsMutationVersion;
             const next = cloneStore(this.aiJobs);
-            this.persist.save(AI_JOBS_DATA, next).then(() => {
+            this.storageCoordinator.save(AI_JOBS_DATA, next).then(() => {
                 this.persistedAIJobsSnapshot = cloneStore(next);
             }).catch(() => {
                 if (version === this.aiJobsMutationVersion && this.persistedAIJobsSnapshot) {
@@ -4553,7 +4576,7 @@ export default class LvCardsPlugin extends Plugin {
                 criteriaHistory: goal.criteriaHistory?.map(item => ({ ...item })),
             })),
         }),
-        next => this.persist.save(LEARNING_GOALS_DATA, next),
+        next => this.storageCoordinator.save(LEARNING_GOALS_DATA, next),
         next => { this.learningGoals = next; },
     );
 
@@ -4727,16 +4750,8 @@ export default class LvCardsPlugin extends Plugin {
         // T13 去重（docs/40 UX 待办收敛）：中心/复习为单实例工作面——已存在同型页签时激活复用，
         // 不再新开（连点顶栏/命令面板反复入不再堆重复页签）；带 data 的定点打开（scope/cram/子页）
         // 对中心走 lv-switch-tab 事件切换子页，对复习保持新开（有意进入特定状态）。
-        const safeGetAllTabs = typeof getAllTabs === "function" ? getAllTabs : (tabId: string) => {
-            try {
-                const opened = (this as any).getOpenedTab?.();
-                if (Array.isArray(opened)) {
-                    return opened.filter((t: any) => t.tab?.id === tabId || t.model?.type === tabId || t.id === tabId);
-                }
-            } catch { /* ignore */ }
-            return [];
-        };
-        const existing = safeGetAllTabs(`${this.name}${canonicalType}`)[0];
+        const openedTabs = this.hostBridge.getAllTabs();
+        const existing = openedTabs.find((t: any) => t?.tab?.id === `${this.name}${canonicalType}` || t?.model?.type === `${this.name}${canonicalType}` || t?.id === `${this.name}${canonicalType}`);
         if (existing) {
             existing.headElement?.click?.();
             if (isDashboard) {
@@ -4754,12 +4769,12 @@ export default class LvCardsPlugin extends Plugin {
             }
             return;
         }
-        openTab({
+        void this.hostBridge.openTab({
             app: this.app,
             custom: {
                 id: `${this.name}${canonicalType}`,
                 icon: "iconLvCards",
-                title: isReview ? this.i18n.menuReview : this.i18n.menuDashboard,
+                title: isReview ? (this.i18n?.menuReview ?? "复习") : (this.i18n?.menuDashboard ?? "闪卡中心"),
                 data,
             },
         });
@@ -4879,7 +4894,7 @@ export default class LvCardsPlugin extends Plugin {
                             const previous = this.obLedger;
                             const next = normalizeObLedger(entries);
                             try {
-                                await this.persist.save(OB_LEDGER_DATA, next);
+                                await this.storageCoordinator.save(OB_LEDGER_DATA, next);
                                 this.obLedger = next;
                             } catch (e) {
                                 this.obLedger = previous;
@@ -4894,7 +4909,7 @@ export default class LvCardsPlugin extends Plugin {
                             const previous = this.ankiLedger;
                             const next = normalizeLedger(entries);
                             try {
-                                await this.persist.save(ANKI_LEDGER_DATA, next);
+                                await this.storageCoordinator.save(ANKI_LEDGER_DATA, next);
                                 this.ankiLedger = next;
                             } catch (e) {
                                 this.ankiLedger = previous;
@@ -4989,7 +5004,7 @@ export default class LvCardsPlugin extends Plugin {
                         const version = ++this.revlogMutationVersion;
                         this.revlog = next;
                         this.refreshDueBadge();
-                        await this.persist.save(REVLOG_DATA, cloneStore(next)).then(() => {
+                        await this.storageCoordinator.save(REVLOG_DATA, cloneStore(next)).then(() => {
                             if (version === this.revlogMutationVersion) this.persistedRevlogSnapshot = cloneStore(next);
                         }).catch(error => {
                             if (version === this.revlogMutationVersion) {
@@ -5013,7 +5028,7 @@ export default class LvCardsPlugin extends Plugin {
                         const version = ++this.revlogMutationVersion;
                         this.revlog = next;
                         this.refreshDueBadge();
-                        await this.persist.save(REVLOG_DATA, cloneStore(next)).then(() => {
+                        await this.storageCoordinator.save(REVLOG_DATA, cloneStore(next)).then(() => {
                             if (version === this.revlogMutationVersion) this.persistedRevlogSnapshot = cloneStore(next);
                         }).catch(error => {
                             if (version === this.revlogMutationVersion) {
@@ -5061,9 +5076,9 @@ export default class LvCardsPlugin extends Plugin {
         this.revlog = next;
         this.refreshDueBadge();
         try {
-            await this.persist.save(REVLOG_DATA, next);
+            await this.storageCoordinator.save(REVLOG_DATA, next);
             if (version === this.revlogMutationVersion) this.persistedRevlogSnapshot = next;
-            showMessage(this.i18n.settingsSaved, 2000, "info");
+            this.showNotice(this.i18n.settingsSaved, 2000, "info");
         } catch {
             if (version === this.revlogMutationVersion) {
                 this.revlog = cloneStore(this.persistedRevlogSnapshot ?? previous);
@@ -5087,9 +5102,9 @@ export default class LvCardsPlugin extends Plugin {
         const version = ++this.costLedgerMutationVersion;
         this.costLedger = next;
         try {
-            await this.persist.save(AI_COST_LEDGER_DATA, next);
+            await this.storageCoordinator.save(AI_COST_LEDGER_DATA, next);
             if (version === this.costLedgerMutationVersion) this.persistedCostLedgerSnapshot = next;
-            showMessage(this.i18n.settingsSaved, 2000, "info");
+            this.showNotice(this.i18n.settingsSaved, 2000, "info");
         } catch {
             if (version === this.costLedgerMutationVersion) {
                 this.costLedger = cloneStore(this.persistedCostLedgerSnapshot ?? previous);
@@ -5144,7 +5159,7 @@ export default class LvCardsPlugin extends Plugin {
         await applyRestoreTransaction({
             restoreFiles: preview.files,
             currentFiles: current,
-            saveFile: (key, data) => this.persist.save(key, cloneStore(data)),
+            saveFile: (key, data) => this.storageCoordinator.save(key, cloneStore(data)),
             logError: (msg) => lvLog("error", msg),
         });
         // 内存态与磁盘对齐（重载走与 onload 同一装配路径）

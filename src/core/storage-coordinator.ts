@@ -36,6 +36,7 @@ export interface StorageCoordinatorOptions {
     pluginName?: string;
     loadData: (key: string) => Promise<unknown>;
     saveData: (key: string, data: unknown) => Promise<void>;
+    saveOnce?: (key: string, operationId: string, data: unknown) => Promise<void>;
     applyTier1Stores?: (loaded: Record<string, unknown>) => Promise<void> | void;
     applyTier2Stores?: (loaded: Record<string, unknown>) => Promise<void> | void;
     reloadLocalStoresBounded?: (keys: string[]) => Promise<void>;
@@ -221,6 +222,30 @@ export class StorageCoordinator {
             .finally(() => {
                 if (this.saveChains.get(key) === currentSave) {
                     this.saveChains.delete(key);
+                }
+            });
+
+        return currentSave;
+    }
+
+    public save(key: string, data: unknown): Promise<void> {
+        return this.queueSave(key, data);
+    }
+
+    public saveOnce(key: string, operationId: string, data: unknown): Promise<void> {
+        const opKey = `${key}:${operationId}`;
+        const prev = this.saveChains.get(opKey) || Promise.resolve();
+        const currentSave = prev.then(
+            () => (this.options.saveOnce ? this.options.saveOnce(key, operationId, data) : this.options.saveData(key, data)),
+            () => (this.options.saveOnce ? this.options.saveOnce(key, operationId, data) : this.options.saveData(key, data)),
+        );
+
+        this.saveChains.set(opKey, currentSave);
+        currentSave
+            .catch(() => {})
+            .finally(() => {
+                if (this.saveChains.get(opKey) === currentSave) {
+                    this.saveChains.delete(opKey);
                 }
             });
 

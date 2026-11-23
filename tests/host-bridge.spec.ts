@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { createHostBridge, HostBridge } from "../src/api/host-bridge";
 import { createPluginContext } from "../src/core/plugin-context";
 import { defaultSettings } from "../src/core/settings";
+import LvCardsPlugin from "../src/index";
 
 describe("S1: HostBridge 与 IPluginContext 窄契约测试", () => {
     describe("HostBridge 基础能力与生命周期", () => {
@@ -156,6 +157,49 @@ describe("S1: HostBridge 与 IPluginContext 窄契约测试", () => {
             expect(ctx.getSettings()).toBe(settings);
             await ctx.saveSettingsNow();
             expect(savedSettings).toBe(true);
+        });
+    });
+
+    describe("生产主入口 LvCardsPlugin 直调收口至 hostBridge 验证", () => {
+        it("showNotice 经由 hostBridge 发送并递增计数", () => {
+            const plugin = new LvCardsPlugin({
+                app: {} as any,
+                id: "siyuan-lv-cards",
+                name: "siyuan-lv-cards",
+                i18n: { storageWriteFail: "写入失败" },
+            } as any);
+
+            const initialCount = plugin.hostBridge.callCounts.showNotice;
+            plugin.showNotice("测试通知");
+            expect(plugin.hostBridge.callCounts.showNotice).toBe(initialCount + 1);
+        });
+
+        it("openSiYuanTarget 经由 hostBridge.openTab 路由", () => {
+            const plugin = new LvCardsPlugin({
+                app: {} as any,
+                id: "siyuan-lv-cards",
+                name: "siyuan-lv-cards",
+                i18n: {},
+            } as any);
+
+            const initialOpenTab = plugin.hostBridge.callCounts.openTab;
+            plugin.openSiYuanTarget("block-target-123");
+            expect(plugin.hostBridge.callCounts.openTab).toBe(initialOpenTab + 1);
+        });
+
+        it("openTabOf 经由 hostBridge.getAllTabs 与 openTab 路由", () => {
+            const plugin = new LvCardsPlugin({
+                app: {} as any,
+                id: "siyuan-lv-cards",
+                name: "siyuan-lv-cards",
+            } as any);
+            plugin.i18n = { menuDashboard: "闪卡中心", menuReview: "复习" };
+
+            const initialGetAll = plugin.hostBridge.callCounts.getAllTabs;
+            const initialOpenTab = plugin.hostBridge.callCounts.openTab;
+            plugin.openTabOf("dashboard");
+            expect(plugin.hostBridge.callCounts.getAllTabs).toBe(initialGetAll + 1);
+            expect(plugin.hostBridge.callCounts.openTab).toBe(initialOpenTab + 1);
         });
     });
 });

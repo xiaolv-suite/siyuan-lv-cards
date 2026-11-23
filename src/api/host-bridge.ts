@@ -1,9 +1,15 @@
 /**
  * 宿主与生态网桥中枢（HostBridge）
- * 集中管理选区提取、文档路径解析、多端环境识别、内核 HTTP 调用与生态事件转发。
+ * 集中管理选区提取、文档路径解析、多端环境识别、内核 HTTP 调用、页签/移动文件打开与生态事件转发。
  * 严禁反向依赖上层业务或插件主入口，具备 100% 无 DOM/SSR/单测降级容错。
  */
-import { fetchSyncPost, showMessage } from "siyuan";
+import {
+    fetchSyncPost,
+    showMessage,
+    openTab as siyuanOpenTab,
+    getAllTabs as siyuanGetAllTabs,
+    openMobileFileById as siyuanOpenMobileFileById,
+} from "siyuan";
 import { requestKernelData, type KernelRequestOptions } from "@/libs/kernel-request";
 import { withDocLock } from "@/libs/notice";
 import { isMobileFrontend } from "@/libs/lv-notice-kit";
@@ -30,6 +36,7 @@ export interface IHostBridgeOptions {
     getActiveTab?: () => any | null;
     openTab?: (options: any) => Promise<any>;
     closeTab?: (tabId: string) => Promise<boolean>;
+    openMobileFile?: (app: any, docId: string, actions?: any[]) => void;
 }
 
 export interface IHostBridge {
@@ -44,6 +51,7 @@ export interface IHostBridge {
     getActiveTab(): any | null;
     openTab(options: any): Promise<any>;
     closeTab(tabId: string): Promise<boolean>;
+    openMobileFile(app: any, docId: string, actions?: any[]): void;
     getSelectionInfo(): SelectionInfo;
     getSelectionText(): string;
     parseDocPath(path: string | null | undefined): DocPathInfo;
@@ -65,6 +73,7 @@ export class HostBridge implements IHostBridge {
         getActiveTab: 0,
         openTab: 0,
         closeTab: 0,
+        openMobileFile: 0,
         getSelectionInfo: 0,
         getSelectionText: 0,
         parseDocPath: 0,
@@ -173,6 +182,13 @@ export class HostBridge implements IHostBridge {
         if (this.options.getAllTabs) {
             return this.options.getAllTabs();
         }
+        try {
+            if (typeof siyuanGetAllTabs === "function") {
+                return siyuanGetAllTabs() || [];
+            }
+        } catch {
+            // fallback
+        }
         return [];
     }
 
@@ -189,6 +205,13 @@ export class HostBridge implements IHostBridge {
         if (this.options.openTab) {
             return await this.options.openTab(tabOptions);
         }
+        try {
+            if (typeof siyuanOpenTab === "function") {
+                return siyuanOpenTab(tabOptions);
+            }
+        } catch {
+            // fallback
+        }
         return null;
     }
 
@@ -204,6 +227,21 @@ export class HostBridge implements IHostBridge {
             return true;
         }
         return false;
+    }
+
+    public openMobileFile(app: any, docId: string, actions: any[] = ["cb-get-focus", "cb-get-hl"]): void {
+        this.callCounts.openMobileFile++;
+        if (this.options.openMobileFile) {
+            this.options.openMobileFile(app, docId, actions);
+            return;
+        }
+        try {
+            if (typeof siyuanOpenMobileFileById === "function") {
+                siyuanOpenMobileFileById(app, docId, actions);
+            }
+        } catch {
+            // fallback
+        }
     }
 
     public getSelectionInfo(): SelectionInfo {

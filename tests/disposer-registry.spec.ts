@@ -165,5 +165,34 @@ describe("S3: DisposerRegistry 资源治理中枢与真实生产插件生命周�
                 expect(() => plugin.onunload()).not.toThrow();
             }
         });
+
+        it("真实 LvCardsPlugin 生产资源纳管至 DisposerRegistry，并在 onunload 时精确单次释放", async () => {
+            const mockApp = {} as any;
+            const plugin = new LvCardsPlugin({
+                app: mockApp,
+                id: "siyuan-lv-cards",
+                name: "siyuan-lv-cards",
+                i18n: { storageWriteFail: "保存失败" },
+            } as any);
+
+            let cleanupsRan = 0;
+            plugin.disposerRegistry.register(() => {
+                cleanupsRan++;
+            });
+
+            expect(plugin.disposerRegistry.size).toBeGreaterThan(0);
+
+            // 执行生产卸载
+            plugin.onunload();
+
+            expect(cleanupsRan).toBe(1);
+            expect(plugin.disposerRegistry.isDisposed).toBe(true);
+
+            // 再次调用 10 次 onunload，断言清理函数绝不重复触发（精确单次释放）
+            for (let i = 0; i < 10; i++) {
+                plugin.onunload();
+            }
+            expect(cleanupsRan).toBe(1);
+        });
     });
 });

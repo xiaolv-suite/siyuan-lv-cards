@@ -221,4 +221,31 @@ describe("S2: 23 槽持久化存储中枢 (StorageCoordinator)", () => {
             await expect(coordinator.flush()).rejects.toThrow("Flush failed to drain within 50 rounds");
         });
     });
+
+    describe("4. 生产写入完全收拢至 StorageCoordinator 验证", () => {
+        it("通过 storageCoordinator.save 统一纳管所有 23 槽位的写链", async () => {
+            const savedSlots: string[] = [];
+            const coordinator = createStorageCoordinator({
+                loadData: async () => ({}),
+                saveData: async (key) => {
+                    savedSlots.push(key);
+                },
+                getIsUnloading: () => false,
+            });
+
+            // 验证 Tier 1 + Tier 2 全部槽位均可经 save 写入并被 flush 排空
+            for (const key of ALL_STORE_KEYS) {
+                void coordinator.save(key, { slot: key });
+            }
+
+            expect(coordinator.hasPendingWrites()).toBe(true);
+            await coordinator.flush();
+            expect(coordinator.hasPendingWrites()).toBe(false);
+
+            expect(savedSlots.length).toBe(23);
+            for (const key of ALL_STORE_KEYS) {
+                expect(savedSlots).toContain(key);
+            }
+        });
+    });
 });
