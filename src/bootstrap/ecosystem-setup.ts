@@ -541,4 +541,3 @@ export function buildPluginTopbarMenuProps(plugin: any): TopbarMenuConfig {
         },
     };
 }
-

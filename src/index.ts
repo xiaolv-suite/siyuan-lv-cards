@@ -3,7 +3,7 @@ import { Plugin, type subMenu } from "siyuan";
 import {
     SETTINGS_DATA, SUSPEND_TODAY_DATA, KNOWLEDGE_OBJECTS_DATA, CARD_RELATIONS_DATA,
     INBOX_DATA, LEARNING_GOALS_DATA, ENTRY_CONTEXTS_DATA, SESSION_STATE_DATA, CONTENT_LIFECYCLES_DATA,
-    SOURCE_HEALTH_DATA, AI_KILL_SWITCH_DATA, TIER1_STORE_KEYS, TIER2_STORE_KEYS, ALL_STORE_KEYS,
+    SOURCE_HEALTH_DATA, AI_KILL_SWITCH_DATA, AI_JOBS_DATA, TIER1_STORE_KEYS, TIER2_STORE_KEYS, ALL_STORE_KEYS,
 } from "@/bootstrap/storage-keys";
 import { TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars";
 import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback } from "@/bootstrap/chunk-loaders";
@@ -26,6 +26,7 @@ import { type MaintenanceRepairJournal } from "@/core/maintenance-repair"; impor
 import { type SessionState } from "@/core/session-state"; import { type CostLedgerData, emptyCostLedger } from "@/core/ai-cost-ledger";
 import { type DenyListData, emptyDenyList } from "@/core/ai-source-deny"; import { type LedgerEntry, type ObLedgerEntry } from "@/core/import-ledgers";
 import { exportAiCostLedger } from "@/features/data-export-manager"; import { createDisposerRegistry, type DisposerRegistry } from "@/core/disposer-registry";
+import { createPersist, type PersistQueue } from "@/libs/persist";
 import { createHostBridge, type HostBridge } from "@/api/host-bridge"; import { createStorageCoordinator, type StorageCoordinator } from "@/core/storage-coordinator";
 import { createPluginContext, type IPluginContext } from "@/core/plugin-context"; import { createAICardService, type AICardService } from "@/core/ai-card-service";
 import { createMaintenanceService, type MaintenanceService } from "@/core/maintenance-service"; import { createReviewCoordinator, type ReviewCoordinator } from "@/core/review-coordinator";
@@ -47,9 +48,26 @@ export default class LvCardsPlugin extends Plugin {
 
     public readonly hostBridge: HostBridge = createHostBridge({ pluginName: "siyuan-lv-cards" });
 
+    private hadPersistFail = false; private lastPersistToast = 0;
+    private trackSave(file: string) {
+        this.storageLastWrite[file] = Date.now();
+        if (this.hadPersistFail) { this.hadPersistFail = false; try { this.showNotice(String(this.i18n.settingsSaved ?? "设置已保存"), 1500, "info"); } catch {} }
+    }
+    private notifyPersistFail(error?: any) {
+        if (this.isUnloading) return;
+        const msg = String(error?.message || error?.msg || "");
+        if (error?.code === 410 || msg.includes("lifecycle has ended") || msg.includes("Plugin lifecycle")) { lvLog("info", `persist ignored on unloaded plugin: ${msg || "lifecycle ended"}`); return; }
+        this.hadPersistFail = true; const now = Date.now(); if (now - this.lastPersistToast < 30000) return;
+        this.lastPersistToast = now; this.showStorageFail();
+    }
+    public readonly persist: PersistQueue = createPersist((k, d) => this.saveData(k, d), {
+        attempts: 3, retryDelayMs: 600, onOk: k => this.trackSave(k),
+        onFail: (k, err) => { lvLog("error", `persist ${k} failed: ${err.message}`); this.notifyPersistFail(err); },
+    });
+
     public readonly storageCoordinator: StorageCoordinator = createStorageCoordinator({
-        pluginName: "siyuan-lv-cards", loadData: (k) => this.loadData(k), saveData: (k, d) => this.saveData(k, d),
-        saveOnce: (k, id, d) => (this.persist as any).saveOnce?.(k, id, d) ?? this.saveData(k, d),
+        pluginName: "siyuan-lv-cards", loadData: (k) => this.loadData(k),
+        saveData: (k, d) => this.persist.save(k, d), saveOnce: (k, id, d) => this.persist.saveOnce(k, id, d),
         applyTier1Stores: (l) => this.applyTier1Stores(l), applyTier2Stores: (l) => this.applyTier2Stores(l),
         reloadLocalStoresBounded: (k) => this.reloadLocalStoresBounded(k), getIsUnloading: () => this.isUnloading,
         triggerRevlogSave: () => { if (this.saveRevlogTimer) this.flushRevlogSave(); },
@@ -128,7 +146,6 @@ export default class LvCardsPlugin extends Plugin {
     public isUnloading = false; public lastDue = 0; public reloadTimer: ReturnType<typeof setTimeout> | null = null;
     public reloadInFlight = false; public reloadQueued = false; public storageLastWrite: Record<string, number> = {};
 
-    public persist = { save: (k: string, d: any) => this.storageCoordinator.save(k, d), waitAll: () => this.storageCoordinator.flush() };
     public sourceHealthMutations = createSnapshotMutationQueue<SourceHealthData>(() => this.sourceHealth, current => cloneStore(current), next => this.storageCoordinator.save(SOURCE_HEALTH_DATA, next), next => { this.sourceHealth = next; });
     public suspendTodayMutations = createSuspendTodayMutations(() => this.suspendToday, data => this.storageCoordinator.save(SUSPEND_TODAY_DATA, data), data => { this.suspendToday = data; });
     public knowledgeObjectsMutations = createSnapshotMutationQueue<KnowledgeObjectsData>(() => this.knowledgeObjects, current => cloneStore(current), next => this.storageCoordinator.save(KNOWLEDGE_OBJECTS_DATA, next), next => { this.knowledgeObjects = next; });
@@ -204,13 +221,21 @@ export default class LvCardsPlugin extends Plugin {
         safePerfMeasure("siyuan-lv-cards-startup-total", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-layoutready-end");
     }
 
-    public onunload(): void {
+    public async onunload(): Promise<void> {
+        const unloadStart = Date.now();
         this.isUnloading = true;
+        this.storageCoordinator.incrementLoadGeneration();
         this.cancelTier2Schedule();
         if (this.editorQaService) { this.editorQaService.dispose(); this.editorQaService = undefined; }
-        if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; void this.saveSettingsNow(); }
+        if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
         this.sessionService.flushRevlogSave();
         this.disposerRegistry.dispose();
+        try {
+            await this.storageCoordinator.flush();
+            lvLog("info", "[unload] storage flush done: " + (Date.now() - unloadStart) + "ms");
+        } catch (err) {
+            lvLog("warn", `[unload] storage flush failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
     }
 
     public async uninstall(): Promise<void> { this.onunload(); }
@@ -289,8 +314,20 @@ export default class LvCardsPlugin extends Plugin {
         await this.ensureTier2Loaded(); exportAiCostLedger(this.costLedger, localDate(Date.now()));
     }
     private async restoreBackupFromFile(text: string) { await this.ensureTier2Loaded(); return this.sessionService.restoreBackupFromFile(text); }
-    private async persistAIJobs(previous: AIJobsData): Promise<void> { await this.ensureTier2Loaded(); return this.aiCardService.persistAIJobs(previous); }
-    private async persistAIJobsOnce(operationId: string): Promise<void> { await this.ensureTier2Loaded(); return this.aiCardService.persistAIJobsOnce(operationId); }
+    private async persistAIJobs(previous: AIJobsData): Promise<void> {
+        await this.ensureTier2Loaded();
+        const next = cloneStore(this.aiJobs);
+        try {
+            await this.storageCoordinator.save(AI_JOBS_DATA, next);
+        } catch (err) {
+            this.aiJobs = cloneStore(previous);
+            throw err;
+        }
+    }
+    private async persistAIJobsOnce(operationId: string): Promise<void> {
+        await this.ensureTier2Loaded();
+        return this.storageCoordinator.saveOnce(AI_JOBS_DATA, operationId, cloneStore(this.aiJobs));
+    }
 
     // 8 UI Entrance Guards
     private openTabOf(type: string, data?: Record<string, unknown>) {
