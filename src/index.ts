@@ -23,6 +23,8 @@ import { createStorageCoordinator, StorageCoordinator } from "./core/storage-coo
 import { createDisposerRegistry, DisposerRegistry } from "./core/disposer-registry";
 import { createAICardService, AICardService } from "./core/ai-card-service";
 import { createMaintenanceService, MaintenanceService } from "./core/maintenance-service";
+import { createReviewCoordinator, ReviewCoordinator } from "./core/review-coordinator";
+import { createDeckExamSyncService, DeckExamSyncService } from "./core/deck-exam-sync-service";
 import { type AIBatchesData } from "./core/ai-batches";
 import { defaultSettings, normalizeSettings, type LvCardsSettings } from "./core/settings";
 import { PERSONA_PRESETS } from "./core/personas";
@@ -52,7 +54,7 @@ import { emptyCardRelations, type CardRelationsData } from "./core/card-relation
 import { emptyErrorTags, normalizeErrorTags, tagError, type ErrorTagsData, type ErrorReason } from "./core/error-reasons";
 import { addInboxItem, emptyInbox, normalizeInbox, removeInboxItem, type InboxData } from "./core/inbox";
 import { emptyGoals, type LearningGoalsData, type LearningGoal } from "./core/learning-goal";
-import { emptyEntryContexts, upsertContext, type EntryContextData, type EntryKind } from "./core/entry-context";
+import { emptyEntryContexts, type EntryContextData, type EntryKind } from "./core/entry-context";
 import { ensureLifecycle, emptyLifecycles, transition, type ContentLifecyclesData, type ContentState } from "./core/content-lifecycle";
 import { appendBlock, createDocWithMd, getNotebooks, getBlockAttrs, exportMdContent, sqlQuery, kernelVersion, updateBlock, probeAssetRefs, setBlockAttrs, findDocIDByHPath, flushTransaction } from "./api/siyuan";
 import { buildStarredAttrs, buildLeechAttrs, buildErrorReasonAttrs, extractCardQuestionAttr, extractCardAnswerAttr, buildAttrQaAttrs, buildAttrQaClearAttrs } from "./core/block-attributes";
@@ -78,12 +80,10 @@ import { parseRevlogCsv } from "./core/revlog-csv";
 import { type SessionState } from "./core/session-state";
 import { type ExamPlan, type ExamPlansData } from "./core/exam";
 import {
-    EXAM_PLANS_CHANGED_EVENT,
     EXAM_PLANS_PUBLISH_RPC,
     createExamPlansChangedNotice,
     isKernelPluginRunning,
     persistThenNotify,
-    shouldReloadExamPlans,
 } from "./core/exam-plan-sync";
 import { registerPluginCommands } from "./bootstrap/commands";
 import { appendPluginTopbarMenuItems } from "./bootstrap/topbar-menu";
@@ -165,7 +165,6 @@ import {
 } from "./core/ai-wizard-service";
 import { computeStorageStats, probeAnkiConnection } from "./core/storage-diagnostics";
 import {
-    buildReviewScopeKey,
     parseReturnPoint,
 } from "./core/palette-navigation";
 // 重组件对话框懒加载（AN 体积评审）：打开时才拉取对应 chunk
@@ -433,6 +432,8 @@ export default class LvCardsPlugin extends Plugin {
         targetNotebook: () => this.targetNotebook(),
         rememberSourceFingerprint: (blockID, docID, md) => this.rememberSourceFingerprint(blockID, docID, md),
         eventBus: this.eventBus,
+        persistJobs: (previous) => this.persistAIJobs(previous),
+        persistJobsOnce: (opId) => this.persistAIJobsOnce(opId),
     });
 
     public readonly maintenanceService: MaintenanceService = createMaintenanceService({
@@ -448,6 +449,21 @@ export default class LvCardsPlugin extends Plugin {
         hasValidOcclusionCard: (blockID, md) => this.hasValidOcclusionCard(blockID, md),
         loadHubServices,
         getI18n: () => this.i18n,
+        saveMarkdown: (blockID, md, recovery) => this.saveBlockContentVersion(blockID, md, recovery),
+    });
+
+    public readonly reviewCoordinator: ReviewCoordinator = createReviewCoordinator({
+        getEntryContexts: () => this.entryContexts,
+        setEntryContexts: (val) => { this.entryContexts = val; },
+        saveEntryContexts: () => this.saveEntryContexts(),
+        openReviewTab: (opts) => this.openTabOf(TAB_REVIEW, opts),
+    });
+
+    public readonly deckExamSyncService: DeckExamSyncService = createDeckExamSyncService({
+        getKernel: () => this.kernel,
+        getEventBus: () => this.eventBus,
+        getSourceID: () => this.examPlansSourceID,
+        reloadExamPlans: (files) => this.reloadLocalStoresBounded(files),
     });
 
     constructor(options?: any) {
@@ -597,7 +613,6 @@ export default class LvCardsPlugin extends Plugin {
     private examPlans: ExamPlansData = { version: 1, plans: [] };
     private readonly examPlansSourceID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     private examPlansSequence = 0;
-    private examKernelWasRunning = false;
     public cachedExamLinkage: { name: string; days: number; source: string } | null = null;
 
     public async refreshExamLinkage(): Promise<{ name: string; days: number; source: string } | null> {
@@ -932,6 +947,7 @@ export default class LvCardsPlugin extends Plugin {
 
     /** 维护页批量修复：重新读取来源后生成预览，避免使用扫描页的陈旧快照。 */
     async previewMaintenanceRepair(proposals: BatchRepairProposal[]): Promise<BatchRepairPreview> {
+        await this.getMaintenanceRepairController();
         return this.maintenanceService.preview(proposals);
     }
 
@@ -945,12 +961,12 @@ export default class LvCardsPlugin extends Plugin {
         return this.maintenanceService.rollback();
     }
 
-    public async getMaintenanceRepairController() {
+    private async getMaintenanceRepairController() {
         await this.ensureTier2Loaded();
         return this.maintenanceService.getController();
     }
 
-    public async saveBlockContentVersion(blockID: string, md: string, recovery?: RepairSnapshotWrite): Promise<boolean | string> {
+    private async saveBlockContentVersion(blockID: string, md: string, recovery?: RepairSnapshotWrite): Promise<boolean | string> {
         await this.ensureTier2Loaded?.();
         if (this.maintenanceService) {
             return this.maintenanceService.saveBlockContentVersion(blockID, md, recovery);
@@ -1037,52 +1053,12 @@ export default class LvCardsPlugin extends Plugin {
         }, 2000);
     }
 
-    private onExamPlansChanged = (notice: unknown) => {
-        if (shouldReloadExamPlans(notice, this.examPlansSourceID)) {
-            void this.reloadLocalStoresBounded([EXAM_PLANS_DATA]);
-        }
-    };
-
-    private onKernelPluginStateChange = () => {
-        try {
-            if (!this.kernel?.state) return;
-            const running = isKernelPluginRunning(this.kernel.state.code);
-            const becameReady = running && !this.examKernelWasRunning;
-            this.examKernelWasRunning = running;
-            if (becameReady) {
-                // Kernel RPC notifications are transient. Re-read persisted stores after reconnect
-                // so changes made while this frontend was disconnected are not lost.
-                void this.reloadLocalStoresBounded([EXAM_PLANS_DATA]);
-            }
-        } catch {
-            /* 保护移动端或内核不可用环境免于崩溃 */
-        }
-    };
-
     private bindExamPlansSync() {
-        try {
-            if (!this.kernel?.rpc) return;
-            this.kernel.rpc.bind(EXAM_PLANS_CHANGED_EVENT, this.onExamPlansChanged);
-            this.eventBus.on("kernel-plugin-state-change", this.onKernelPluginStateChange);
-            this.examKernelWasRunning = isKernelPluginRunning(this.kernel.state?.code);
-            if (this.examKernelWasRunning) {
-                void this.reloadLocalStoresBounded([EXAM_PLANS_DATA]);
-            }
-        } catch {
-            /* 移动端无 kernel 实例静默让路 */
-        }
+        this.deckExamSyncService.bind();
     }
 
     private unbindExamPlansSync() {
-        try {
-            if (this.kernel?.rpc) {
-                this.kernel.rpc.unbind(EXAM_PLANS_CHANGED_EVENT, this.onExamPlansChanged);
-            }
-            this.eventBus.off("kernel-plugin-state-change", this.onKernelPluginStateChange);
-            this.examKernelWasRunning = false;
-        } catch {
-            /* ignore */
-        }
+        this.deckExamSyncService.unbind();
     }
 
     private async reloadLocalStoresBounded(files: string[] = []) {
@@ -3460,33 +3436,11 @@ export default class LvCardsPlugin extends Plugin {
     }
 
     openReviewScope(scopeKindOrKey: string, scopeIdOrCram?: string | boolean, cram = false, entrySourceID = "") {
-        let scope = scopeKindOrKey;
-        let isCram = cram;
-        if (typeof scopeIdOrCram === "boolean") {
-            isCram = scopeIdOrCram;
-        } else if (typeof scopeIdOrCram === "string" && scopeIdOrCram) {
-            scope = buildReviewScopeKey(scopeKindOrKey as any, scopeIdOrCram);
-        }
-        // BI-3：考试报告入口（来源=试卷计划，返回点=Hub 考试页签）
-        this.openReviewWithEntry(scope, isCram, entrySourceID
-            ? { entryKind: "report", sourceID: entrySourceID, returnPoint: "hub:exam" }
-            : undefined);
+        this.reviewCoordinator.openReviewScope(scopeKindOrKey, scopeIdOrCram, cram, entrySourceID);
     }
 
-    /** BI-3：记录入口上下文并带 entry 打开复习页签（取消/重开不丢——落盘 + 7 天 TTL） */
     private openReviewWithEntry(scope: string, cram: boolean, entry?: { entryKind: EntryKind; sourceID: string; returnPoint: string }) {
-        if (entry && entry.sourceID) {
-            upsertContext(this.entryContexts, {
-                entryKind: entry.entryKind,
-                sourceID: entry.sourceID,
-                scopeKey: scope,
-                goalID: "",
-                returnPoint: entry.returnPoint,
-                createdAt: Date.now(),
-            });
-            this.saveEntryContexts();
-        }
-        this.openTabOf(TAB_REVIEW, { scope, cram, entry });
+        this.reviewCoordinator.openReviewWithEntry(scope, cram, entry);
     }
 
     closeMobileHubDialog(): void {
@@ -3730,14 +3684,14 @@ export default class LvCardsPlugin extends Plugin {
     }
 
     /** 持久化作业快照；失败时恢复调用前的完整作业列表，避免恢复页读到假成功。 */
-    public async persistAIJobs(previous: AIJobsData): Promise<void> {
+    private async persistAIJobs(previous: AIJobsData): Promise<void> {
         await this.ensureTier2Loaded();
         return this.aiCardService.persistAIJobs(previous);
     }
 
     /** Persist one idempotent job checkpoint and advance the rollback baseline only
      * after the write has actually succeeded. */
-    public async persistAIJobsOnce(operationId: string): Promise<void> {
+    private async persistAIJobsOnce(operationId: string): Promise<void> {
         await this.ensureTier2Loaded();
         return this.aiCardService.persistAIJobsOnce(operationId);
     }

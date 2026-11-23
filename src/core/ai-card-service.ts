@@ -93,6 +93,8 @@ export interface AICardServiceOptions {
     targetNotebook: () => Promise<{ id: string; name: string } | null>;
     rememberSourceFingerprint: (blockID: string, docID?: string, md?: string) => Promise<void>;
     eventBus?: any;
+    persistJobs?: (previous: AIJobsData) => Promise<void>;
+    persistJobsOnce?: (operationId: string) => Promise<void>;
 }
 
 export class AICardService {
@@ -215,6 +217,9 @@ export class AICardService {
     }
 
     public async persistAIJobs(previous: AIJobsData): Promise<void> {
+        if (this.options.persistJobs) {
+            return this.options.persistJobs(previous);
+        }
         const version = this.aiJobsMutationVersion;
         const next = cloneStore(this.options.getAIJobs());
         try {
@@ -229,6 +234,9 @@ export class AICardService {
     }
 
     public async persistAIJobsOnce(operationId: string): Promise<void> {
+        if (this.options.persistJobsOnce) {
+            return this.options.persistJobsOnce(operationId);
+        }
         const next = cloneStore(this.options.getAIJobs());
         const version = this.aiJobsMutationVersion;
         try {

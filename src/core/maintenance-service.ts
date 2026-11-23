@@ -41,6 +41,7 @@ export interface MaintenanceServiceOptions {
     hasValidOcclusionCard: (blockID: string, md: string) => Promise<boolean>;
     loadHubServices: () => Promise<{ createMaintenanceRepairController: typeof createMaintenanceRepairController }>;
     getI18n: () => Record<string, any>;
+    saveMarkdown?: (blockID: string, md: string, recovery?: RepairSnapshotWrite) => Promise<boolean | string>;
 }
 
 export class MaintenanceService {
@@ -65,7 +66,7 @@ export class MaintenanceService {
                 saveJournal: (journal) => this.options.saveJournal(MAINTENANCE_REPAIR_JOURNAL_DATA, journal),
                 querySources: sqlQuery,
                 hasValidOcclusion: (blockID, markdown) => this.options.hasValidOcclusionCard(blockID, markdown),
-                saveMarkdown: (blockID, markdown, recovery) => this.saveBlockContentVersion(blockID, markdown, recovery),
+                saveMarkdown: (blockID, markdown, recovery) => (this.options.saveMarkdown ? this.options.saveMarkdown(blockID, markdown, recovery) : this.saveBlockContentVersion(blockID, markdown, recovery)),
                 logError: (message) => lvLog("error", message),
             }),
         ).catch((error) => {
