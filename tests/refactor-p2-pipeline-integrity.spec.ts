@@ -77,6 +77,34 @@ describe("P2 管道完整性与持久化架构回归防御（S9 终局审查）"
             await expect(plugin.aiCardService.persistAIJobs(previous)).rejects.toThrow("Disk full");
             expect(plugin.aiJobs.jobs.some(j => j.id === "fail-job")).toBe(false);
         });
+
+        it("成功 checkpoint(saveOnce) 后，下次写失败准确回滚至 checkpoint 快照而非更旧状态", async () => {
+            plugin.storageCoordinator.setTier2Ready(true);
+            const savedData: Record<string, any> = {};
+            plugin.saveData = vi.fn(async (key: string, data: any) => {
+                savedData[key] = JSON.parse(JSON.stringify(data));
+            });
+
+            // 1. 建立初始状态并执行一次成功的 checkpoint 写入
+            const job1 = createJob("job-checkpoint-ok", { type: "doc", label: "成功检查点", excerpt: "段落" }, { count: 1, language: "zh", type: "qa" });
+            job1.status = "drafting";
+            plugin.aiJobs.jobs.push(job1);
+
+            await plugin.aiCardService.persistAIJobsOnce("checkpoint-step-1");
+            expect(plugin.aiJobs.jobs.some(j => j.id === "job-checkpoint-ok")).toBe(true);
+
+            // 2. 状态继续推进，添加新任务并模拟下一次普通写入遭遇磁盘故障
+            const job2 = createJob("job-crash", { type: "doc", label: "崩溃任务", excerpt: "段落2" }, { count: 1, language: "zh", type: "qa" });
+            plugin.aiJobs.jobs.push(job2);
+            plugin.saveData = vi.fn().mockRejectedValue(new Error("Disk write error"));
+
+            const beforeCrashSnapshot = { version: 1, jobs: [] };
+            await expect(plugin.aiCardService.persistAIJobs(beforeCrashSnapshot as any)).rejects.toThrow("Disk write error");
+
+            // 3. 验证回滚：回滚目标应为已确认的 checkpoint 快照（保留 job1），而不是更旧的空状态，且未保留未落盘的 job2
+            expect(plugin.aiJobs.jobs.some(j => j.id === "job-checkpoint-ok")).toBe(true);
+            expect(plugin.aiJobs.jobs.some(j => j.id === "job-crash")).toBe(false);
+        });
     });
 
     describe("2. createPersist 唯一持久化队列机制验证", () => {
