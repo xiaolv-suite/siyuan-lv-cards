@@ -53,7 +53,7 @@ export class StorageCoordinator {
     private tier2Ready = false;
     private tier2LoadingPromise: Promise<void> | undefined;
     private tier2ScheduledTimer: ReturnType<typeof setTimeout> | undefined;
-    private tier2IdleId: number | undefined;
+    public tier2IdleId: any = undefined;
     private tier2LoadGeneration = 0;
 
     /** 在途写操作链条字典，按 key 串行聚合 */

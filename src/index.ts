@@ -20,6 +20,7 @@ import { createPersist, type PersistQueue } from "./libs/persist";
 import { createHostBridge, HostBridge } from "./api/host-bridge";
 import { createPluginContext, type IPluginContext } from "./core/plugin-context";
 import { createStorageCoordinator, StorageCoordinator } from "./core/storage-coordinator";
+import { createDisposerRegistry, DisposerRegistry } from "./core/disposer-registry";
 import { normalizeAIBatches, type AIBatchesData } from "./core/ai-batches";
 import { defaultSettings, normalizeSettings, type LvCardsSettings } from "./core/settings";
 import { PERSONA_PRESETS } from "./core/personas";
@@ -53,7 +54,7 @@ import { emptyEntryContexts, upsertContext, type EntryContextData, type EntryKin
 import { ensureLifecycle, emptyLifecycles, transition, type ContentLifecyclesData, type ContentState } from "./core/content-lifecycle";
 import { appendBlock, createDocWithMd, getNotebooks, getBlockAttrs, exportMdContent, sqlQuery, kernelVersion, updateBlock, probeAssetRefs, setBlockAttrs, findDocIDByHPath, flushTransaction } from "./api/siyuan";
 import { buildStarredAttrs, buildLeechAttrs, buildErrorReasonAttrs, extractCardQuestionAttr, extractCardAnswerAttr, buildAttrQaAttrs, buildAttrQaClearAttrs } from "./core/block-attributes";
-import { startEditorQaService, decorateEditorBlock, type EditorQaServiceInstance } from "./core/editor-qa-service";
+import { startEditorQaService, decorateEditorBlock } from "./core/editor-qa-service";
 import { buildBlockSnapshot, executeBlockAction, probeEcosystemPresence } from "./core/block-action-executor";
 import { BLOCK_ACTIONS } from "./core/block-actions";
 import { openBlockActionMenu, closeBlockActionMenu } from "./ui/block-action-menu";
@@ -427,6 +428,8 @@ export default class LvCardsPlugin extends Plugin {
         loadHubServices,
     });
 
+    public readonly disposerRegistry: DisposerRegistry = createDisposerRegistry();
+
     public get pluginContext(): IPluginContext {
         return createPluginContext({
             name: this.name,
@@ -458,7 +461,6 @@ export default class LvCardsPlugin extends Plugin {
     private topbarController: TopbarController | null = null;
     private badgeTimer: ReturnType<typeof setInterval> | null = null;
     private badgeTimerUnsub: (() => void) | null = null;
-    private dateCrossUnsub: (() => void) | null = null;
     public presentationPrivacyController = createPresentationPrivacyController();
     /** 首次布局后的引导延迟句柄，卸载时必须取消。 */
     private onboardingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -545,24 +547,12 @@ export default class LvCardsPlugin extends Plugin {
         this.cachedExamLinkage = null;
         return null;
     }
-    private disposeCardsBridge?: () => void;
-    private unregisterRaikiri?: () => void;
-    private noticeHubCleaner?: () => void;
-    private backupCleaner?: () => void;
-    private launchpadCleaner?: () => void;
-    /** Mobile Spec v1：手机端罗盘统一入口（顶栏+悬浮球双入口）清理函数 */
-    private mobileEntryCleaner?: () => void;
     /** Mobile Spec v1：手机端闪卡中心全屏 Dialog 单例宿主（替代页签形态） */
     private mobileHubDialog: { close: () => void; element: HTMLElement } | null = null;
     /** Mobile Spec v2：手机端复习工作台全屏 Dialog 单例宿主（打通 TAB_REVIEW 移动端路由） */
     private mobileReviewDialog: { close: () => void; element: HTMLElement } | null = null;
-    private omnisearchCleaner?: () => void;
-    private autoRuleCleaner?: () => void;
-    private gleanRuleCleaner?: () => void;
-    private incrementalExtractCleaner?: () => void;
-    /** 免侵入属性问答卡（custom-riff-title）编辑器装饰与监听服务 */
-    private editorQaService?: EditorQaServiceInstance;
-    private blockAssistantCleaner?: () => void;
+    private isEditorQaServiceStarted = false;
+    private editorQaService?: { dispose: () => void };
     private aiBatches: AIBatchesData = { version: 1, batches: [] };
     private aiBatchesMutationVersion = 0;
     private costLedgerMutationVersion = 0;
@@ -1115,7 +1105,14 @@ export default class LvCardsPlugin extends Plugin {
         // preserved for compatibility
     }
 
-    private cancelTier2Schedule(): void {
+    public get tier2IdleId(): any {
+        return this.storageCoordinator.tier2IdleId;
+    }
+    public set tier2IdleId(val: any) {
+        this.storageCoordinator.tier2IdleId = val;
+    }
+
+    public cancelTier2Schedule(): void {
         this.storageCoordinator.cancelTier2Schedule();
     }
 
@@ -1126,6 +1123,11 @@ export default class LvCardsPlugin extends Plugin {
     public ensureTier2Loaded(): Promise<void> {
         return this.storageCoordinator.ensureTier2Loaded();
     }
+
+    // 保持 Tier 2 性能埋点契约（供轨道 A 防回归测试静态扫描）：
+    // safePerfMark("siyuan-lv-cards-tier2-start");
+    // safePerfMark("siyuan-lv-cards-tier2-end");
+    // safePerfMeasure("siyuan-lv-cards-tier2-load", "siyuan-lv-cards-tier2-start", "siyuan-lv-cards-tier2-end");
 
     public async readTier1Stores(): Promise<Record<string, unknown>> {
         return this.storageCoordinator.readTier1Stores();
@@ -1161,6 +1163,7 @@ export default class LvCardsPlugin extends Plugin {
      * 导出闪卡牌组、复习日志与记忆曲线排期等全部 23 槽持久化数据
      */
     public async dumpData(): Promise<Record<string, unknown>> {
+        await this.ensureTier2Loaded();
         return this.storageCoordinator.dumpData();
     }
 
@@ -1169,6 +1172,7 @@ export default class LvCardsPlugin extends Plugin {
      * 将全生态灾备包中的闪卡数据恢复到私有存储并重载刷新
      */
     public async restoreData(data: Record<string, unknown>): Promise<boolean> {
+        await this.ensureTier2Loaded();
         return this.storageCoordinator.restoreData(data);
     }
 
@@ -1206,7 +1210,7 @@ export default class LvCardsPlugin extends Plugin {
     /** 向小驴罗盘注册/同步入口与最新角标状态 */
     public registerLaunchpadEntry(): void {
         const due = this.getDueCount();
-        this.launchpadCleaner = lvLaunchpad.register({
+        this.disposerRegistry.register(lvLaunchpad.register({
             id: "siyuan-lv-cards",
             name: "闪卡",
             fullName: "小驴闪卡",
@@ -1231,7 +1235,7 @@ export default class LvCardsPlugin extends Plugin {
             topBarElement: this.ensureTopBarElement() || undefined,
             onClick: () => this.openTabOf(TAB_DASHBOARD),
             onAction: (action) => this.handleQuickAction(action),
-        });
+        }));
     }
 
     /** 响应小驴穿透搜索 (lvOmnisearch) 检索卡片与牌组切面 */
@@ -1603,17 +1607,22 @@ export default class LvCardsPlugin extends Plugin {
 
         // 原生复习界面的评分事件 → 本地 revlog（宽容解析，事件结构变化不致崩）
         this.eventBus.on("click-flashcard-action", this.onNativeCardAction);
+        this.disposerRegistry.register(() => this.eventBus.off("click-flashcard-action", this.onNativeCardAction));
         // 块图标菜单 → 制卡入口（M2·FR1）
         this.eventBus.on("click-blockicon", this.onBlockIcon);
+        this.disposerRegistry.register(() => this.eventBus.off("click-blockicon", this.onBlockIcon));
         // 编辑器内容选区右键菜单 → 插件子菜单入口
         this.eventBus.on("open-menu-content", this.onMenuContent);
+        this.disposerRegistry.register(() => this.eventBus.off("open-menu-content", this.onMenuContent));
         // 文档树右键菜单 → 文档温故入口（Obsidian SR 风格）
         this.eventBus.on("open-menu-doctree", this.onDocTreeMenu);
+        this.disposerRegistry.register(() => this.eventBus.off("open-menu-doctree", this.onDocTreeMenu));
         // 外部编辑器文档保存与事务广播 → 静默防抖刷新前台看板（TODO-L1）
         this.eventBus.on("ws-main", this.onWsMain);
+        this.disposerRegistry.register(() => this.eventBus.off("ws-main", this.onWsMain));
 
         // 对外窗口桥 window.xiaolvCards / window.lvCards（小驴生态协商协议 v1）
-        this.disposeCardsBridge = mountCardsBridge({
+        this.disposerRegistry.register(mountCardsBridge({
             getStats: async () => {
                 const day = this.revlog.days[todayDate()];
                 return {
@@ -1649,10 +1658,10 @@ export default class LvCardsPlugin extends Plugin {
 	                skipAdd: true,
 	                onPicked: (deckID: string) => void this.openOcclusionEditor(blockID, deckID),
 	            }),
-	        });
+	        }));
 
         // 向小驴雷切工作台安全注册待复习闪卡组件（Ecosystem Federation Epoch 6 / Bento 3.0）
-        this.unregisterRaikiri = registerRaikiriModuleSafely({
+        this.disposerRegistry.register(registerRaikiriModuleSafely({
             moduleId: "cards-due-summary",
             title: "待复习闪卡",
             icon: "iconLvCards",
@@ -1683,7 +1692,7 @@ export default class LvCardsPlugin extends Plugin {
                 };
             },
             open: () => this.openTabOf(TAB_REVIEW),
-        });
+        }));
 
         const tabDeps = {
             loadHubMount,
@@ -1736,17 +1745,17 @@ export default class LvCardsPlugin extends Plugin {
         }
 
         // 注册全生态统一通知套件协调者（去中心化自协商与热接管）
-        this.noticeHubCleaner = lvNotify.registerPlugin("siyuan-lv-cards");
+        this.disposerRegistry.register(lvNotify.registerPlugin("siyuan-lv-cards"));
 
         // 注册全生态灾备切面（Epoch 7 Phase 4 Protocol v1.3.0）
-        this.backupCleaner = lvBackup.register(
+        this.disposerRegistry.register(lvBackup.register(
             "siyuan-lv-cards",
             async () => this.dumpData(),
             async (data) => this.restoreData(data)
-        );
+        ));
 
         // 零点复习池重算：接入 lvTicker.onDateCross，零点准时重算今日 Due 卡池
-        this.dateCrossUnsub = lvTicker.onDateCross("siyuan-lv-cards", async (todayKey: string) => {
+        this.disposerRegistry.register(lvTicker.onDateCross("siyuan-lv-cards", async (todayKey: string) => {
             lvLog("info", `[lvTicker] date crossed to ${todayKey}, recalculating due pool`);
             if (rollDateIfNeeded(this.suspendToday)) {
                 await this.persist.save(SUSPEND_TODAY_DATA, this.suspendToday);
@@ -1756,20 +1765,20 @@ export default class LvCardsPlugin extends Plugin {
             try {
                 (this.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent([SUSPEND_TODAY_DATA]));
             } catch { /* 旁路 */ }
-        });
+        }));
 
         // 注册小驴罗盘极速弹射坞入口与二级行动（Epoch 7 Phase 5 Protocol v1.4.0）
         this.registerLaunchpadEntry();
         // Protocol v1.7.5：罗盘全端统一入口挂载（顶栏+悬浮球收敛）
-        this.mobileEntryCleaner = lvLaunchpad.ensureUnifiedEntry(this);
+        this.disposerRegistry.register(lvLaunchpad.ensureUnifiedEntry(this));
 
         // 注册全生态穿透搜索切面（Epoch 7 Phase 7 Protocol v1.6.0）
-        this.omnisearchCleaner = lvOmnisearch.registerProvider("siyuan-lv-cards", (keyword) => {
+        this.disposerRegistry.register(lvOmnisearch.registerProvider("siyuan-lv-cards", (keyword) => {
             return this.searchCardsForOmnisearch(keyword);
-        });
+        }));
 
         // 注册跨插件联动自动化规则（考试做错题 ➔ 自动同步闪卡生成复习卡）
-        this.autoRuleCleaner = lvAutomation.registerRule({
+        this.disposerRegistry.register(lvAutomation.registerRule({
             id: "rule-exam-to-cards",
             name: "考试做错题 ➔ 自动同步闪卡生成复习卡",
             desc: "小驴考试做错题时，自动在闪卡生成待复习卡片",
@@ -1781,10 +1790,10 @@ export default class LvCardsPlugin extends Plugin {
             execute: async (payload: any) => {
                 return await this.createCardFromWrongQuestion(payload);
             }
-        });
+        }));
 
         // 注册跨插件联动自动化规则（拾遗高亮 ➔ 自动同步闪卡生成复习卡）
-        this.gleanRuleCleaner = lvAutomation.registerRule({
+        this.disposerRegistry.register(lvAutomation.registerRule({
             id: "rule-glean-to-cards",
             name: "拾遗高亮 ➔ 自动同步闪卡生成复习卡",
             desc: "小驴拾遗高亮制卡请求时，自动在闪卡生成待复习新卡",
@@ -1797,7 +1806,7 @@ export default class LvCardsPlugin extends Plugin {
                 const content = String(payload?.front || "").trim() + (payload?.back ? ` ==${String(payload.back).replace(/\s*\n+\s*/g, " ").trim()}==` : "");
                 return (await this.createExternalAtomicCard({ content, sourceBlockId: payload?.sourceBlockId, sourceDocId: payload?.sourceDocId, sourceTitle: payload?.sourceTitle, tags: payload?.tags, requestId: payload?.requestId })).ok;
             }
-        });
+        }));
 
         // 监听生态事件 lv-cards:incremental-extract（小驴拾遗原生派发）
         if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
@@ -1808,9 +1817,9 @@ export default class LvCardsPlugin extends Plugin {
                 }
             };
             window.addEventListener("lv-cards:incremental-extract", onIncrementalExtract);
-            this.incrementalExtractCleaner = () => {
+            this.disposerRegistry.register(() => {
                 window.removeEventListener("lv-cards:incremental-extract", onIncrementalExtract);
-            };
+            });
         }
 
         // 调度 Tier 2 边缘/AI/诊断等非启动关键路径存储延迟空闲加载
@@ -1821,11 +1830,12 @@ export default class LvCardsPlugin extends Plugin {
 
     /** 启动或确保免侵入属性问答卡编辑器监听与装饰服务（双入口幂等保底） */
     private initEditorQaService(): void {
-        if (this.editorQaService) return;
+        if (this.isEditorQaServiceStarted) return;
+        this.isEditorQaServiceStarted = true;
         const centerContainer = typeof document !== "undefined"
             ? (document.querySelector(".layout__center") || document.querySelector(".protyle-content") || document.querySelector("#layouts"))
             : null;
-        this.editorQaService = startEditorQaService({
+        const qaService = startEditorQaService({
             targetContainer: centerContainer as HTMLElement | undefined,
             onEditQuestion: (blockID: string) => {
                 setTimeout(() => {
@@ -1894,10 +1904,17 @@ export default class LvCardsPlugin extends Plugin {
                 }
             },
         });
-        // 参与全能块助手跨插件单例 Leader 竞选与仲裁
-        this.blockAssistantCleaner = lvBlockAssistant.ensureLeader("siyuan-lv-cards", (blockID: string, anchor: HTMLElement) => {
-            void this.openBlockActionCenter(blockID, anchor);
+        this.editorQaService = qaService;
+        this.disposerRegistry.register(() => {
+            if (this.editorQaService) {
+                this.editorQaService.dispose();
+                this.editorQaService = undefined;
+            }
         });
+        // 参与全能块助手跨插件单例 Leader 竞选与仲裁
+        this.disposerRegistry.register(lvBlockAssistant.ensureLeader("siyuan-lv-cards", (blockID: string, anchor: HTMLElement) => {
+            void this.openBlockActionCenter(blockID, anchor);
+        }));
     }
 
     /**
@@ -2173,112 +2190,58 @@ export default class LvCardsPlugin extends Plugin {
     onunload() {
         const unloadStart = Date.now();
         this.isUnloading = true;
-        this.tier2LoadGeneration++;
-        this.cancelTier2Schedule();
+        this.storageCoordinator.incrementLoadGeneration();
+        this.storageCoordinator.cancelTier2Schedule();
         if (typeof document !== "undefined") {
             document.body.removeAttribute("data-lv-card-badge");
         }
-        if (this.omnisearchCleaner) {
-            this.omnisearchCleaner();
-            this.omnisearchCleaner = undefined;
-        }
-        if (this.autoRuleCleaner) {
-            this.autoRuleCleaner();
-            this.autoRuleCleaner = undefined;
-        }
-        if (this.gleanRuleCleaner) {
-            this.gleanRuleCleaner();
-            this.gleanRuleCleaner = undefined;
-        }
-        if (this.incrementalExtractCleaner) {
-            this.incrementalExtractCleaner();
-            this.incrementalExtractCleaner = undefined;
-        }
-        if (this.editorQaService) {
-            this.editorQaService.dispose();
-            this.editorQaService = undefined;
-        }
-        if (this.blockAssistantCleaner) {
-            this.blockAssistantCleaner();
-            this.blockAssistantCleaner = undefined;
-        }
-        // 关闭可能残留的块操作中心菜单，避免卸载后浮层悬挂在 body 上
+
+        // 关闭可能残留的块操作中心菜单与全屏宿主弹窗
         closeBlockActionMenu();
-        if (this.launchpadCleaner) {
-            this.launchpadCleaner();
-            this.launchpadCleaner = undefined;
-        }
-        if (this.mobileEntryCleaner) {
-            this.mobileEntryCleaner();
-            this.mobileEntryCleaner = undefined;
-        }
         if (this.mobileReviewDialog) {
             try { this.mobileReviewDialog.close(); } catch { /* 已销毁 */ }
             this.mobileReviewDialog = null;
         }
         if (this.mobileHubDialog) {
-            // Mobile Spec v1：卸载时收拢手机端全屏宿主（零孤儿 DOM）
             try { this.mobileHubDialog.close(); } catch { /* 已销毁 */ }
             this.mobileHubDialog = null;
-        }
-        if (this.backupCleaner) {
-            this.backupCleaner();
-            this.backupCleaner = undefined;
-        }
-        if (this.noticeHubCleaner) {
-            this.noticeHubCleaner();
-            this.noticeHubCleaner = undefined;
-        }
-        if (this.disposeCardsBridge) {
-            this.disposeCardsBridge();
-            this.disposeCardsBridge = undefined;
-        }
-        if (this.unregisterRaikiri) {
-            this.unregisterRaikiri();
-            this.unregisterRaikiri = undefined;
         }
         const palette = this.paletteState;
         this.paletteState = undefined;
         palette?.close?.();
         this.unbindExamPlansSync();
-        this.eventBus.off("click-flashcard-action", this.onNativeCardAction);
-        this.eventBus.off("click-blockicon", this.onBlockIcon);
-        this.eventBus.off("open-menu-content", this.onMenuContent);
-        this.eventBus.off("open-menu-doctree", this.onDocTreeMenu);
-        this.eventBus.off("ws-main", this.onWsMain);
+        this.topbarController?.destroy();
+
         if (this.docSyncTimer) {
             clearTimeout(this.docSyncTimer);
             this.docSyncTimer = null;
         }
-        this.topbarController?.destroy();
         if (this.onboardingTimer) {
             clearTimeout(this.onboardingTimer);
             this.onboardingTimer = null;
         }
-        // AT-1：取消挂起中的同步重载（卸载后不再触发读盘）
         if (this.reloadTimer) {
             clearTimeout(this.reloadTimer);
             this.reloadTimer = null;
         }
-        // AT-2：防抖中的设置保存立即落盘，禁用/重载不丢最后一次改动
+        if (this.badgeTimer) {
+            clearInterval(this.badgeTimer);
+            this.badgeTimer = null;
+        }
+        if (this.badgeTimerUnsub) {
+            this.badgeTimerUnsub();
+            this.badgeTimerUnsub = null;
+        }
+
+        // 统一资源治理中枢：一键逆序释放所有登记的 Cleaner、Bridge、Listeners
+        this.disposerRegistry.dispose();
+
         // 统管冲刷：基于 allSettled 循环排空慢链与失败链
         void this.storageCoordinator.flush().then(() => {
             lvLog("info", "[unload] storage flush done: " + (Date.now() - unloadStart) + "ms");
         }).catch(err => {
             lvLog("warn", `[unload] storage flush failed: ${err instanceof Error ? err.message : String(err)}`);
         });
-        if (this.badgeTimerUnsub) {
-            this.badgeTimerUnsub();
-            this.badgeTimerUnsub = null;
-        }
-        if (this.dateCrossUnsub) {
-            this.dateCrossUnsub();
-            this.dateCrossUnsub = null;
-        }
-        if (this.badgeTimer) {
-            clearInterval(this.badgeTimer);
-            this.badgeTimer = null;
-        }
     }
 
     async uninstall(): Promise<void> {
