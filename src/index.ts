@@ -11,7 +11,7 @@ import * as siyuanNamespace from "siyuan";
 
 import { invalidateChunk, loadChunk, type ChunkMount } from "./libs/chunk-loader";
 import { setDialogMounter } from "./libs/dialog";
-import { svelteDialog, simpleDialog, confirmDialogBool, bindMobileVisualViewport } from "./libs/dialog";
+import { svelteDialog, confirmDialogBool, bindMobileVisualViewport } from "./libs/dialog";
 
 // AT-17：UI chunk（独立 IIFE 自带 svelte）经全局取 siyuan 模块——shell 在此注入单一事实源
 (window as unknown as { __lvSiyuan: unknown }).__lvSiyuan = siyuanNamespace;
@@ -25,6 +25,7 @@ import { createAICardService, AICardService } from "./core/ai-card-service";
 import { createMaintenanceService, MaintenanceService } from "./core/maintenance-service";
 import { createReviewCoordinator, ReviewCoordinator } from "./core/review-coordinator";
 import { createDeckExamSyncService, DeckExamSyncService } from "./core/deck-exam-sync-service";
+import { createMobileDialogController, MobileDialogController } from "./bootstrap/mobile-dialog-controller";
 import { type AIBatchesData } from "./core/ai-batches";
 import { defaultSettings, normalizeSettings, type LvCardsSettings } from "./core/settings";
 import { PERSONA_PRESETS } from "./core/personas";
@@ -104,11 +105,8 @@ import { TopbarController } from "./bootstrap/topbar-controller";
 import {
     registerDashboardTab,
     registerReviewTab,
-    buildHubMountProps,
-    buildReviewMountProps,
     TAB_DASHBOARD,
     TAB_REVIEW,
-    type TabDeps,
 } from "./bootstrap/tab-registrars";
 import {
     buildRepairDrillDialogArgs,
@@ -466,6 +464,19 @@ export default class LvCardsPlugin extends Plugin {
         reloadExamPlans: (files) => this.reloadLocalStoresBounded(files),
     });
 
+    public readonly mobileDialogController: MobileDialogController = createMobileDialogController({
+        plugin: this,
+        getDeps: () => ({
+            loadHubMount,
+            loadReviewMount,
+            mountChunkFallback,
+            loadHubServices,
+        }),
+        getI18n: () => this.i18n,
+        ensureTier2Loaded: () => this.ensureTier2Loaded(),
+        reportDialogOpenFailure: (title, err) => this.reportDialogOpenFailure(title, err),
+    });
+
     constructor(options?: any) {
         super(options);
         this.initLifecycleDisposers();
@@ -477,18 +488,7 @@ export default class LvCardsPlugin extends Plugin {
             this.paletteState = undefined;
             palette?.close?.();
         });
-        this.disposerRegistry.register(() => {
-            if (this.mobileReviewDialog) {
-                try { this.mobileReviewDialog.close(); } catch { /* ignore */ }
-                this.mobileReviewDialog = null;
-            }
-        });
-        this.disposerRegistry.register(() => {
-            if (this.mobileHubDialog) {
-                try { this.mobileHubDialog.close(); } catch { /* ignore */ }
-                this.mobileHubDialog = null;
-            }
-        });
+        this.disposerRegistry.register(() => this.mobileDialogController.closeAll());
         this.disposerRegistry.register(() => {
             this.topbarController?.destroy();
             this.topbarController = null;
@@ -641,10 +641,19 @@ export default class LvCardsPlugin extends Plugin {
         this.cachedExamLinkage = null;
         return null;
     }
-    /** Mobile Spec v1：手机端闪卡中心全屏 Dialog 单例宿主（替代页签形态） */
-    private mobileHubDialog: { close: () => void; element: HTMLElement } | null = null;
-    /** Mobile Spec v2：手机端复习工作台全屏 Dialog 单例宿主（打通 TAB_REVIEW 移动端路由） */
-    private mobileReviewDialog: { close: () => void; element: HTMLElement } | null = null;
+    public get mobileHubDialog() {
+        return this.mobileDialogController.hubDialog;
+    }
+    public set mobileHubDialog(val: any) {
+        if (!val) this.mobileDialogController.closeHub();
+    }
+
+    public get mobileReviewDialog() {
+        return this.mobileDialogController.reviewDialog;
+    }
+    public set mobileReviewDialog(val: any) {
+        if (!val) this.mobileDialogController.closeReview();
+    }
     private isEditorQaServiceStarted = false;
     private editorQaService?: { dispose: () => void };
     private aiBatches: AIBatchesData = { version: 1, batches: [] };
@@ -3444,17 +3453,11 @@ export default class LvCardsPlugin extends Plugin {
     }
 
     closeMobileHubDialog(): void {
-        if (this.mobileHubDialog) {
-            try { this.mobileHubDialog.close(); } catch { /* 已销毁 */ }
-            this.mobileHubDialog = null;
-        }
+        this.mobileDialogController.closeHub();
     }
 
     closeMobileReviewDialog(): void {
-        if (this.mobileReviewDialog) {
-            try { this.mobileReviewDialog.close(); } catch { /* 已销毁 */ }
-            this.mobileReviewDialog = null;
-        }
+        this.mobileDialogController.closeReview();
     }
 
     public openSiYuanTarget(docOrBlockId: string, zoomIn = false): void {
@@ -4116,110 +4119,17 @@ export default class LvCardsPlugin extends Plugin {
     }
 
     /** Mobile Spec v1/v2：手机端闪卡中心宿主——全屏 Dialog，复用页签同源装配属性（buildHubMountProps 防双份漂移） */
+    /** Mobile Spec v1/v2：手机端闪卡中心宿主——全屏 Dialog，复用页签同源装配属性（buildHubMountProps 防双份漂移） */
     private async openHubMobileDialog(data?: Record<string, unknown>) {
         void this.ensureTier2Loaded().catch((err) => {
             lvLog("warn", `[storage] ensureTier2Loaded on openHubMobileDialog failed: ${err instanceof Error ? err.message : String(err)}`);
         });
-        this.closeMobileReviewDialog();
-        if (this.mobileHubDialog && this.mobileHubDialog.element.isConnected) {
-            // 单例去重：仅切换子页（与桌面页签 lv-switch-tab 契约一致）
-            if (data?.tab) {
-                this.mobileHubDialog.element
-                    .querySelector(".lv-hub")
-                    ?.dispatchEvent(new CustomEvent("lv-switch-tab", {
-                        detail: { tab: String(data.tab), focusBlockID: data?.focusBlockID },
-                    }));
-            }
-            return;
-        }
-        this.mobileHubDialog = null;
-        try {
-            const deps: TabDeps = { loadHubMount, loadReviewMount, mountChunkFallback, loadHubServices };
-            const mnt = await loadHubMount();
-            const container = document.createElement("div");
-            container.className = "lv-hub-mobile-host";
-            container.setAttribute("data-prevent-swipe", "true");
-            let unbindVv: (() => void) | null = null;
-            const handle = mnt(container, buildHubMountProps(this as any, deps, data, {
-                onCloseMobile: () => {
-                    this.mobileHubDialog?.close();
-                },
-            }));
-            const { dialog, close } = simpleDialog({
-                title: this.i18n.menuDashboard ?? "闪卡中心",
-                ele: container,
-                width: "100vw",
-                height: "100dvh",
-                callback: () => {
-                    unbindVv?.();
-                    unbindVv = null;
-                    this.mobileHubDialog = null;
-                    handle.destroy();
-                },
-            });
-            dialog.element.classList.add("lv-hub-mobile-dialog");
-            dialog.element.setAttribute("data-prevent-swipe", "true");
-            dialog.element.querySelector(".b3-dialog")?.classList.add("lv-hub-mobile-dialog");
-            dialog.element.querySelector(".b3-dialog")?.setAttribute("data-prevent-swipe", "true");
-            unbindVv = bindMobileVisualViewport(dialog.element);
-            this.mobileHubDialog = { close, element: dialog.element };
-        } catch (e) {
-            this.mobileHubDialog = null;
-            this.reportDialogOpenFailure(this.i18n.menuDashboard ?? "闪卡中心", e);
-        }
+        return this.mobileDialogController.openHub(data);
     }
 
     /** Mobile Spec v2：手机端复习工作台全屏 Dialog 宿主（复用 buildReviewMountProps 同源装配，支持与闪卡中心双向流转） */
     private async openReviewMobileDialog(data?: Record<string, unknown>) {
-        if (this.mobileReviewDialog && this.mobileReviewDialog.element.isConnected) {
-            const reviewEl = this.mobileReviewDialog.element.querySelector(".lv-review");
-            if (reviewEl) {
-                const detailPayload = { ...(data ?? {}), cram: Boolean(data?.cram) };
-                reviewEl.dispatchEvent(new CustomEvent("lv-switch-scope", { detail: detailPayload }));
-                reviewEl.dispatchEvent(new CustomEvent("lv-switch-review", { detail: detailPayload }));
-            }
-            return;
-        }
-        this.mobileReviewDialog = null;
-        try {
-            const mnt = await loadReviewMount();
-            const container = document.createElement("div");
-            container.className = "lv-hub-mobile-host lv-review-mobile-host";
-            container.setAttribute("data-prevent-swipe", "true");
-            let unbindVv: (() => void) | null = null;
-            const handle = mnt(container, buildReviewMountProps(this as any, data, {
-                onOpenDashboard: (tab?: string) => {
-                    const prevReview = this.mobileReviewDialog;
-                    this.mobileReviewDialog = null;
-                    prevReview?.close();
-                    void this.openHubMobileDialog(tab ? { tab } : undefined);
-                },
-                onClose: () => {
-                    this.mobileReviewDialog?.close();
-                },
-            }));
-            const { dialog, close } = simpleDialog({
-                title: this.i18n.menuReview ?? "闪卡复习",
-                ele: container,
-                width: "100vw",
-                height: "100dvh",
-                callback: () => {
-                    unbindVv?.();
-                    unbindVv = null;
-                    this.mobileReviewDialog = null;
-                    handle.destroy();
-                },
-            });
-            dialog.element.classList.add("lv-hub-mobile-dialog", "lv-review-mobile-dialog");
-            dialog.element.setAttribute("data-prevent-swipe", "true");
-            dialog.element.querySelector(".b3-dialog")?.classList.add("lv-hub-mobile-dialog", "lv-review-mobile-dialog");
-            dialog.element.querySelector(".b3-dialog")?.setAttribute("data-prevent-swipe", "true");
-            unbindVv = bindMobileVisualViewport(dialog.element);
-            this.mobileReviewDialog = { close, element: dialog.element };
-        } catch (e) {
-            this.mobileReviewDialog = null;
-            this.reportDialogOpenFailure(this.i18n.menuReview ?? "闪卡复习", e);
-        }
+        return this.mobileDialogController.openReview(data);
     }
 
     private openTabOf(type: string, data?: Record<string, unknown>) {
