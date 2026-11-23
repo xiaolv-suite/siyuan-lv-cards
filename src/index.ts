@@ -17,6 +17,8 @@ import { svelteDialog, simpleDialog, confirmDialogBool, bindMobileVisualViewport
 (window as unknown as { __lvSiyuan: unknown }).__lvSiyuan = siyuanNamespace;
 import { lvLog, lvLogDump } from "./libs/log";
 import { createPersist, type PersistQueue } from "./libs/persist";
+import { createHostBridge, HostBridge } from "./api/host-bridge";
+import { createPluginContext, type IPluginContext } from "./core/plugin-context";
 import { normalizeAIBatches, type AIBatchesData } from "./core/ai-batches";
 import { defaultSettings, normalizeSettings, type LvCardsSettings } from "./core/settings";
 import { PERSONA_PRESETS } from "./core/personas";
@@ -402,6 +404,40 @@ const noop = () => {};
 export default class LvCardsPlugin extends Plugin {
     declare i18n: Record<string, any>;
 
+    public readonly hostBridge: HostBridge = createHostBridge({
+        pluginName: "siyuan-lv-cards",
+    });
+
+    public get pluginContext(): IPluginContext {
+        return createPluginContext({
+            name: this.name,
+            displayName: (this as any).displayName ?? "小驴闪卡",
+            i18n: this.i18n,
+            hostBridge: this.hostBridge,
+            storage: {
+                loadData: (key: string) => this.loadData(key),
+                saveData: (key: string, data: unknown) => this.saveData(key, data),
+                ensureTier2Loaded: () => this.ensureTier2Loaded(),
+                dumpData: () => this.dumpData(),
+                restoreData: (data: Record<string, unknown>) => this.restoreData(data),
+                flush: async () => {
+                    if (this.saveRevlogTimer) this.flushRevlogSave();
+                    if (this.settingsSaveTimer) {
+                        clearTimeout(this.settingsSaveTimer);
+                        this.settingsSaveTimer = null;
+                        await this.saveSettingsNow();
+                    }
+                    await this.persist.waitAll(3000);
+                },
+                get isTier2Ready() { return (this as any).tier2Ready; },
+            },
+            eventBus: this.eventBus,
+            getIsUnloading: () => this.isUnloading,
+            getSettings: () => this.settings,
+            saveSettingsNow: () => this.saveSettingsNow(),
+        });
+    }
+
     private settings: LvCardsSettings = defaultSettings();
     private revlog: RevlogData = emptyRevlog();
     private saveRevlogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -627,7 +663,7 @@ export default class LvCardsPlugin extends Plugin {
         } catch { /* i18n 未就绪时仅留日志 */ }
     }
     private showStorageFail() {
-        showMessage(this.i18n.storageWriteFail, 6000, "error");
+        this.hostBridge.showNotice(this.i18n.storageWriteFail, 6000, "error");
     }
     private toastStorageFail(): never {
         this.showStorageFail();
