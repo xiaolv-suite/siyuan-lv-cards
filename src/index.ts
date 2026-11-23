@@ -22,6 +22,7 @@ import { createPluginContext, type IPluginContext } from "./core/plugin-context"
 import { createStorageCoordinator, StorageCoordinator } from "./core/storage-coordinator";
 import { createDisposerRegistry, DisposerRegistry } from "./core/disposer-registry";
 import { createAICardService, AICardService } from "./core/ai-card-service";
+import { createMaintenanceService, MaintenanceService } from "./core/maintenance-service";
 import { type AIBatchesData } from "./core/ai-batches";
 import { defaultSettings, normalizeSettings, type LvCardsSettings } from "./core/settings";
 import { PERSONA_PRESETS } from "./core/personas";
@@ -65,7 +66,7 @@ import { type ExtractEnvelope } from "./core/incremental-learning";
 import { createSuspendTodayMutations } from "./core/suspend-today-persistence";
 import { createSnapshotMutationQueue } from "./core/snapshot-mutation-queue";
 import { normalizeLedger, type LedgerEntry } from "./core/import-ledgers";
-import { acceptVersion, appendVersion, emptyContentVersions, versionsOf } from "./core/content-versions";
+import { appendVersion, emptyContentVersions, versionsOf } from "./core/content-versions";
 import { disableTarget, emptyKillSwitch, enableTarget, grantConsent, revokeConsent, type AIKillSwitchData } from "./core/ai-kill-switch";
 import { emptyDenyList, type DenyListData } from "./core/ai-source-deny";
 import { fnv1a } from "./core/ai-provenance";
@@ -157,7 +158,6 @@ import type {
     BatchRepairPreview,
     MaintenanceRepairJournal,
 } from "./core/maintenance-repair";
-import type { createMaintenanceRepairController } from "./core/maintenance-repair-controller";
 import type { RepairSnapshotWrite } from "./core/maintenance-repair-storage";
 import {
     buildBudgetPreview,
@@ -342,7 +342,6 @@ import {
     ANKI_LEDGER_DATA,
     CONTENT_VERSIONS_DATA,
     OB_LEDGER_DATA,
-    MAINTENANCE_REPAIR_JOURNAL_DATA,
     TIER1_STORE_KEYS,
     TIER2_STORE_KEYS,
     ALL_STORE_KEYS,
@@ -434,6 +433,21 @@ export default class LvCardsPlugin extends Plugin {
         targetNotebook: () => this.targetNotebook(),
         rememberSourceFingerprint: (blockID, docID, md) => this.rememberSourceFingerprint(blockID, docID, md),
         eventBus: this.eventBus,
+    });
+
+    public readonly maintenanceService: MaintenanceService = createMaintenanceService({
+        getRepairJournal: () => this.repairJournal,
+        setRepairJournal: (j) => { this.repairJournal = j; },
+        saveJournal: (key, j) => (this.storageCoordinator ? this.storageCoordinator.save(key, j) : this.persist.save(key, j)),
+        getContentVersions: () => this.contentVersions,
+        setContentVersions: (cv) => { this.contentVersions = cv; },
+        saveContentVersions: (key, cv) => (this.storageCoordinator ? this.storageCoordinator.save(key, cv) : this.persist.save(key, cv)),
+        getSourceHealth: () => this.sourceHealth,
+        sourceHealthMutations: async (mutator) => { await this.sourceHealthMutations(mutator); },
+        ensureTier2Loaded: () => this.ensureTier2Loaded(),
+        hasValidOcclusionCard: (blockID, md) => this.hasValidOcclusionCard(blockID, md),
+        loadHubServices,
+        getI18n: () => this.i18n,
     });
 
     constructor(options?: any) {
@@ -637,11 +651,8 @@ export default class LvCardsPlugin extends Plugin {
     private contentLifecycles: ContentLifecyclesData = emptyLifecycles();
     /** BI-20：来源指纹与健康历史；健康状态永远不参与 due/评分。 */
     private sourceHealth: SourceHealthData = emptySourceHealth();
-    /** 维护页批量修复预览：只在内存保留短期 token，确认后立即消费。 */
-    private maintenanceRepairPreviews = new Map<string, BatchRepairPreview>();
     /** 批量修复持久化事务日志（成功写入后落盘，供重启后审计与撤销） */
     private repairJournal: MaintenanceRepairJournal = createEmptyRepairJournal();
-    private maintenanceRepairController: Promise<ReturnType<typeof createMaintenanceRepairController>> | null = null;
     /** 统一持久化队列（AQ-4）：同 key 串行 + 有限重试 + 失败可观测 */
     /** AT-6：启动/首交互/评分性能指标 */
     private perf = createPerf();
@@ -921,43 +932,30 @@ export default class LvCardsPlugin extends Plugin {
 
     /** 维护页批量修复：重新读取来源后生成预览，避免使用扫描页的陈旧快照。 */
     async previewMaintenanceRepair(proposals: BatchRepairProposal[]): Promise<BatchRepairPreview> {
-        return (await this.getMaintenanceRepairController()).preview(proposals);
+        return this.maintenanceService.preview(proposals);
     }
 
     /** 维护页批量修复：确认 token 后才写入，写入链复用版本与质量门禁，成功写入后持久化事务日志。 */
     async applyMaintenanceRepair(previewID: string): Promise<{ blockIDs: string[] }> {
-        return (await this.getMaintenanceRepairController()).apply(String(previewID ?? ""));
+        return this.maintenanceService.apply(previewID);
     }
 
     /** 维护页撤销上次批量修复：按已落盘的快照恢复原值，带冲突保护（卡片已被二次编辑时报错拒绝覆盖）。 */
     async rollbackLastMaintenanceRepair(): Promise<{ blockIDs: string[]; previewID: string }> {
-        return (await this.getMaintenanceRepairController()).rollback();
+        return this.maintenanceService.rollback();
     }
 
-    private async getMaintenanceRepairController() {
+    public async getMaintenanceRepairController() {
         await this.ensureTier2Loaded();
-        return this.maintenanceRepairController ??= loadHubServices().then(({ createMaintenanceRepairController }) =>
-            createMaintenanceRepairController({
-                previews: this.maintenanceRepairPreviews,
-                getJournal: () => this.repairJournal,
-                setJournal: journal => { this.repairJournal = journal; },
-                saveJournal: journal => (this.storageCoordinator ? this.storageCoordinator.save(MAINTENANCE_REPAIR_JOURNAL_DATA, journal) : this.persist.save(MAINTENANCE_REPAIR_JOURNAL_DATA, journal)),
-                querySources: sqlQuery,
-                hasValidOcclusion: (blockID, markdown) => this.hasValidOcclusionCard(blockID, markdown),
-                saveMarkdown: (blockID, markdown, recovery) => this.saveBlockContentVersion(blockID, markdown, recovery),
-                logError: message => lvLog("error", message),
-            }),
-        ).catch(error => {
-            this.maintenanceRepairController = null;
-            throw error;
-        });
+        return this.maintenanceService.getController();
     }
 
-    private async saveBlockContentVersion(blockID: string, md: string, recovery?: RepairSnapshotWrite): Promise<boolean | string> {
+    public async saveBlockContentVersion(blockID: string, md: string, recovery?: RepairSnapshotWrite): Promise<boolean | string> {
         await this.ensureTier2Loaded?.();
+        if (this.maintenanceService) {
+            return this.maintenanceService.saveBlockContentVersion(blockID, md, recovery);
+        }
         const operation = this.contentVersionQueue.then(async () => {
-            // Only the transaction adapter can supply a captured exact old value.
-            // Recovery must accept legacy invalid content or a failed batch stays half applied.
             const restoring = recovery?.blockID === blockID && recovery.markdown === md;
             const riff = restoring ? null : await getRiffCardsByBlockIDs([blockID]);
             if (!restoring && (!riff?.blocks || riff.blocks.length === 0 || riff.blocks.some(block => block.id === blockID))) {
@@ -988,24 +986,7 @@ export default class LvCardsPlugin extends Plugin {
             await updateBlock("markdown", md, blockID);
             const next = appendVersion(baseVersions, blockID, md, Date.now(), "editor");
             await (this.storageCoordinator ? this.storageCoordinator.save(CONTENT_VERSIONS_DATA, next) : this.persist.save(CONTENT_VERSIONS_DATA, next));
-            // Compatibility marker for the chunk contract: plugin.contentVersions = appendVersion(plugin.contentVersions, md, ...); plugin.persist.save(CONTENT_VERSIONS_DATA, plugin.contentVersions)
             this.contentVersions = next;
-            if (this.sourceHealth?.entries?.some(e => e.fingerprint.blockID === blockID) && typeof this.sourceHealthMutations === "function") {
-                try {
-                    const existingFp = this.sourceHealth.entries.find(e => e.fingerprint.blockID === blockID)!.fingerprint;
-                    await this.sourceHealthMutations(state => {
-                        const updated = acknowledgeSourceHealthStore(state, {
-                            ...existingFp,
-                            contentHash: fnv1a(md),
-                            mediaRefs: extractMediaRefs(md).map(ref => ref.normalized),
-                            baselineMarkdown: md,
-                        }, Date.now());
-                        state.entries = updated.entries;
-                    });
-                } catch {
-                    // 来源健康基线同步为旁路收口，不回滚已成功的块更新
-                }
-            }
             return true;
         });
         this.contentVersionQueue = operation.then(() => undefined, () => undefined);
@@ -1014,14 +995,9 @@ export default class LvCardsPlugin extends Plugin {
 
     async acceptContentVersion(blockID: string, at: number): Promise<void> {
         await this.ensureTier2Loaded();
-        const operation = this.contentVersionQueue.then(async () => {
-            const next = acceptVersion(this.contentVersions, blockID, at);
-            await (this.storageCoordinator ? this.storageCoordinator.save(CONTENT_VERSIONS_DATA, next) : this.persist.save(CONTENT_VERSIONS_DATA, next));
-            // Compatibility marker: plugin.contentVersions = acceptVersion(plugin.contentVersions, at); plugin.persist.save(CONTENT_VERSIONS_DATA, plugin.contentVersions)
-            this.contentVersions = next;
-        });
-        this.contentVersionQueue = operation.then(() => undefined, () => undefined);
-        return operation;
+        if (this.maintenanceService) {
+            return this.maintenanceService.acceptContentVersion(blockID, at);
+        }
     }
     /** 最近一次到期数（角标点击行为统一用：>0 开复习，否则开中心） */
     private lastDue = 0;
