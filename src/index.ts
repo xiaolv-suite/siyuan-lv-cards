@@ -19,6 +19,7 @@ import { lvLog, lvLogDump } from "./libs/log";
 import { createPersist, type PersistQueue } from "./libs/persist";
 import { createHostBridge, HostBridge } from "./api/host-bridge";
 import { createPluginContext, type IPluginContext } from "./core/plugin-context";
+import { createStorageCoordinator, StorageCoordinator } from "./core/storage-coordinator";
 import { normalizeAIBatches, type AIBatchesData } from "./core/ai-batches";
 import { defaultSettings, normalizeSettings, type LvCardsSettings } from "./core/settings";
 import { PERSONA_PRESETS } from "./core/personas";
@@ -37,9 +38,8 @@ import { detectFlashcardV2, type MigrationStatus } from "./api/flashcardV2";
 import { getRiffCardsByBlockIDs, getRiffDecks, createRiffDeck, type RiffDeck } from "./api/riff";
 // AT-4：addRiffCards 取经 due-shared 的包装版（建卡成功即失效共享 due 缓存），badge/提醒走共享缓存
 import { addRiffCards, cachedDueCount, dueCache, formatRiffCardEntryError, invalidateDueCache } from "./api/due-shared";
-import { withExternalIntakeLock } from "./libs/external-intake-lock";
 import { readPluginJsonFile, writePluginJsonFile } from "./api/plugin-json-file";
-import { createExternalCardIntake, INTAKE_JOURNAL, assertSafeIntakeRestore, type IntakeInput } from "./core/external-card-intake";
+import { createExternalCardIntake, INTAKE_JOURNAL, type IntakeInput } from "./core/external-card-intake";
 import { mountCardsBridge, dispatchCardReviewedEvent } from "./api/external-bridge";
 import { registerRaikiriModuleSafely } from "./libs/ecosystem-bridge-kit";
 import { createPerf } from "./libs/perf";
@@ -119,10 +119,7 @@ import {
     buildOcclusionEditorDialogArgs,
 } from "./bootstrap/dialog-openers";
 import {
-    readAllPluginStores,
     applyAllPluginStores,
-    readTier1PluginStores,
-    readTier2PluginStores,
     applyTier1PluginStores,
     applyTier2PluginStores,
 } from "./bootstrap/storage-loader";
@@ -408,6 +405,28 @@ export default class LvCardsPlugin extends Plugin {
         pluginName: "siyuan-lv-cards",
     });
 
+    public readonly storageCoordinator: StorageCoordinator = createStorageCoordinator({
+        pluginName: "siyuan-lv-cards",
+        loadData: (key) => this.loadData(key),
+        saveData: (key, data) => this.persist.save(key, data),
+        applyTier1Stores: (loaded) => this.applyTier1Stores(loaded),
+        applyTier2Stores: (loaded) => this.applyTier2Stores(loaded),
+        reloadLocalStoresBounded: (keys) => this.reloadLocalStoresBounded(keys),
+        getIsUnloading: () => this.isUnloading,
+        triggerRevlogSave: () => {
+            if (this.saveRevlogTimer) this.flushRevlogSave();
+        },
+        triggerSettingsSave: async () => {
+            if (this.settingsSaveTimer) {
+                clearTimeout(this.settingsSaveTimer);
+                this.settingsSaveTimer = null;
+                await this.saveSettingsNow();
+            }
+        },
+        hasPendingTimers: () => Boolean(this.saveRevlogTimer || this.settingsSaveTimer),
+        loadHubServices,
+    });
+
     public get pluginContext(): IPluginContext {
         return createPluginContext({
             name: this.name,
@@ -416,20 +435,12 @@ export default class LvCardsPlugin extends Plugin {
             hostBridge: this.hostBridge,
             storage: {
                 loadData: (key: string) => this.loadData(key),
-                saveData: (key: string, data: unknown) => this.saveData(key, data),
-                ensureTier2Loaded: () => this.ensureTier2Loaded(),
-                dumpData: () => this.dumpData(),
-                restoreData: (data: Record<string, unknown>) => this.restoreData(data),
-                flush: async () => {
-                    if (this.saveRevlogTimer) this.flushRevlogSave();
-                    if (this.settingsSaveTimer) {
-                        clearTimeout(this.settingsSaveTimer);
-                        this.settingsSaveTimer = null;
-                        await this.saveSettingsNow();
-                    }
-                    await this.persist.waitAll(3000);
-                },
-                get isTier2Ready() { return (this as any).tier2Ready; },
+                saveData: (key: string, data: unknown) => this.persist.save(key, data),
+                ensureTier2Loaded: () => this.storageCoordinator.ensureTier2Loaded(),
+                dumpData: () => this.storageCoordinator.dumpData(),
+                restoreData: (data: Record<string, unknown>) => this.storageCoordinator.restoreData(data),
+                flush: () => this.storageCoordinator.flush(),
+                get isTier2Ready() { return this.storageCoordinator.isTier2Ready; },
             },
             eventBus: this.eventBus,
             getIsUnloading: () => this.isUnloading,
@@ -1091,108 +1102,41 @@ export default class LvCardsPlugin extends Plugin {
         }
     }
 
-    private tier2Ready = false;
-    private tier2LoadingPromise: Promise<void> | undefined;
-    private tier2ScheduledTimer: any = undefined;
-    private tier2IdleId: any = undefined;
-    private tier2LoadGeneration = 0;
+    public get tier2Ready(): boolean {
+        return this.storageCoordinator.isTier2Ready;
+    }
+    public set tier2Ready(val: boolean) {
+        this.storageCoordinator.setTier2Ready(val);
+    }
+    public get tier2LoadGeneration(): number {
+        return this.storageCoordinator.getLoadGeneration();
+    }
+    public set tier2LoadGeneration(_val: number) {
+        // preserved for compatibility
+    }
 
     private cancelTier2Schedule(): void {
-        if (this.tier2ScheduledTimer !== undefined) {
-            clearTimeout(this.tier2ScheduledTimer);
-            this.tier2ScheduledTimer = undefined;
-        }
-        if (this.tier2IdleId !== undefined) {
-            if (typeof window !== "undefined" && typeof (window as any).cancelIdleCallback === "function") {
-                try {
-                    (window as any).cancelIdleCallback(this.tier2IdleId);
-                } catch { /* ignore */ }
-            }
-            this.tier2IdleId = undefined;
-        }
+        this.storageCoordinator.cancelTier2Schedule();
     }
 
     private scheduleTier2Load(): void {
-        if (this.tier2Ready || this.tier2LoadingPromise || this.isUnloading) return;
-        this.cancelTier2Schedule();
-        const trigger = () => {
-            this.tier2ScheduledTimer = undefined;
-            this.tier2IdleId = undefined;
-            if (this.isUnloading || this.tier2Ready) return;
-            void this.ensureTier2Loaded().catch((err) => {
-                lvLog("warn", `[storage] Background Tier 2 load failed, retryable on-demand: ${err instanceof Error ? err.message : String(err)}`);
-            });
-        };
-
-        // 两级延迟调度：先通过 setTimeout 静默期（1500ms）避开首屏渲染与启动高并发期，再转 requestIdleCallback 在浏览器空闲时刻执行
-        this.tier2ScheduledTimer = setTimeout(() => {
-            this.tier2ScheduledTimer = undefined;
-            if (this.isUnloading || this.tier2Ready) return;
-            if (typeof window !== "undefined" && typeof (window as any).requestIdleCallback === "function") {
-                try {
-                    this.tier2IdleId = (window as any).requestIdleCallback(() => trigger(), { timeout: 2000 });
-                    return;
-                } catch { /* ignore and fallback */ }
-            }
-            this.tier2ScheduledTimer = setTimeout(trigger, 120);
-        }, 1500);
+        this.storageCoordinator.scheduleTier2Load();
     }
 
     public ensureTier2Loaded(): Promise<void> {
-        if (this.tier2Ready) return Promise.resolve();
-        if (this.tier2LoadingPromise) return this.tier2LoadingPromise;
-        this.cancelTier2Schedule();
-        this.tier2LoadingPromise = (async () => {
-            try {
-                await this.loadTier2Storage();
-            } finally {
-                this.tier2LoadingPromise = undefined;
-            }
-        })();
-        return this.tier2LoadingPromise;
+        return this.storageCoordinator.ensureTier2Loaded();
     }
 
-    private async loadTier2Storage(): Promise<void> {
-        if (this.isUnloading) return;
-        if (typeof this.loadData !== "function") {
-            this.tier2Ready = true;
-            return;
-        }
-        const currentGen = ++this.tier2LoadGeneration;
-        safePerfMark("siyuan-lv-cards-tier2-start");
-        try {
-            const loaded = await this.readTier2Stores();
-            if (this.isUnloading || currentGen !== this.tier2LoadGeneration) {
-                return;
-            }
-            await this.applyTier2Stores(loaded);
-            if (this.isUnloading || currentGen !== this.tier2LoadGeneration) {
-                return;
-            }
-            this.tier2Ready = true;
-            safePerfMark("siyuan-lv-cards-tier2-end");
-            safePerfMeasure("siyuan-lv-cards-tier2-load", "siyuan-lv-cards-tier2-start", "siyuan-lv-cards-tier2-end");
-        } catch (err) {
-            this.tier2Ready = false;
-            lvLog("error", `[storage] Tier 2 load failed: ${err instanceof Error ? err.message : String(err)}`);
-            throw err;
-        }
-    }
-
-    private async readTier1Stores(): Promise<Record<string, unknown>> {
-        return readTier1PluginStores((key) => this.loadData(key));
+    public async readTier1Stores(): Promise<Record<string, unknown>> {
+        return this.storageCoordinator.readTier1Stores();
     }
 
     private async applyTier1Stores(loaded: Record<string, unknown>) {
         await applyTier1PluginStores(this, loaded);
     }
 
-    private async readTier2Stores(): Promise<Record<string, unknown>> {
-        return readTier2PluginStores((key) =>
-            key === INTAKE_JOURNAL
-                ? readPluginJsonFile(this.name, key).catch(() => null)
-                : this.loadData(key)
-        );
+    public async readTier2Stores(): Promise<Record<string, unknown>> {
+        return this.storageCoordinator.readTier2Stores();
     }
 
     private async applyTier2Stores(loaded: Record<string, unknown>) {
@@ -1201,8 +1145,8 @@ export default class LvCardsPlugin extends Plugin {
         });
     }
 
-    private async readAllStores(): Promise<Record<string, unknown>> {
-        return readAllPluginStores((key) => key === INTAKE_JOURNAL ? readPluginJsonFile(this.name, key) : this.loadData(key), LvCardsPlugin.STORE_KEYS);
+    public async readAllStores(): Promise<Record<string, unknown>> {
+        return this.storageCoordinator.readAllStores();
     }
 
     private async applyLoadedStores(loaded: Record<string, unknown>) {
@@ -1217,29 +1161,7 @@ export default class LvCardsPlugin extends Plugin {
      * 导出闪卡牌组、复习日志与记忆曲线排期等全部 23 槽持久化数据
      */
     public async dumpData(): Promise<Record<string, unknown>> {
-        await this.ensureTier2Loaded();
-        return withExternalIntakeLock(() => this.dumpDataLocked());
-    }
-
-    private async dumpDataLocked(): Promise<Record<string, unknown>> {
-        await this.ensureTier2Loaded();
-        if (this.saveRevlogTimer) {
-            this.flushRevlogSave();
-        }
-        if (this.settingsSaveTimer) {
-            clearTimeout(this.settingsSaveTimer);
-            this.settingsSaveTimer = null;
-            await this.saveSettingsNow();
-        }
-        await this.persist.waitAll(3000);
-        const stores = await this.readAllStores();
-        return {
-            v: 1,
-            plugin: "siyuan-lv-cards",
-            timestamp: Date.now(),
-            exportedAt: new Date().toISOString(),
-            stores,
-        };
+        return this.storageCoordinator.dumpData();
     }
 
     /**
@@ -1247,40 +1169,7 @@ export default class LvCardsPlugin extends Plugin {
      * 将全生态灾备包中的闪卡数据恢复到私有存储并重载刷新
      */
     public async restoreData(data: Record<string, unknown>): Promise<boolean> {
-        await this.ensureTier2Loaded();
-        return withExternalIntakeLock(() => this.restoreDataLocked(data));
-    }
-
-    private async restoreDataLocked(data: Record<string, unknown>): Promise<boolean> {
-        await this.ensureTier2Loaded();
-        if (!data || typeof data !== "object") return false;
-        const restoreFiles = { ...(data.stores && typeof data.stores === "object" ? data.stores : data) } as Record<string, unknown>;
-        try {
-            const currentFiles = await this.readAllStores();
-            if (Object.prototype.hasOwnProperty.call(restoreFiles, INTAKE_JOURNAL)) {
-                assertSafeIntakeRestore(currentFiles[INTAKE_JOURNAL], restoreFiles[INTAKE_JOURNAL]);
-                restoreFiles[INTAKE_JOURNAL] ??= { v: 1, entries: [] };
-            }
-            await applyRestoreTransaction({
-                restoreFiles,
-                currentFiles,
-                saveFile: (key, val) => key === INTAKE_JOURNAL ? writePluginJsonFile(this.name, key, val ?? { v: 1, entries: [] }) : this.saveData(key, val),
-                rollbackFailedKey: true,
-                logError: (msg) => lvLog("error", msg),
-            });
-            if (Object.prototype.hasOwnProperty.call(restoreFiles, INTAKE_JOURNAL)) {
-                const readback = await readPluginJsonFile(this.name, INTAKE_JOURNAL);
-                if (JSON.stringify(readback) !== JSON.stringify(restoreFiles[INTAKE_JOURNAL])) {
-                    await writePluginJsonFile(this.name, INTAKE_JOURNAL, currentFiles[INTAKE_JOURNAL] ?? { v: 1, entries: [] });
-                    throw new Error("Restored intake journal readback failed");
-                }
-            }
-            await this.reloadLocalStoresBounded(Object.keys(restoreFiles));
-            return true;
-        } catch (e) {
-            lvLog("error", `[lvBackup] restore failed: ${e instanceof Error ? e.message : String(e)}`);
-            return false;
-        }
+        return this.storageCoordinator.restoreData(data);
     }
 
     /** 获取当前今日到期卡片数 */
@@ -2372,18 +2261,11 @@ export default class LvCardsPlugin extends Plugin {
             this.reloadTimer = null;
         }
         // AT-2：防抖中的设置保存立即落盘，禁用/重载不丢最后一次改动
-        if (this.settingsSaveTimer) {
-            clearTimeout(this.settingsSaveTimer);
-            this.settingsSaveTimer = null;
-            this.saveSettingsNow();
-        }
-        this.flushRevlogSave();
-        // AQ-4：卸载前尽力等在途写入落盘（Petal dispose 预算约 5s，上限 3s 不阻塞卸载）
-        void this.persist.waitAll(3000).then(ok => {
-            if (!ok) {
-                lvLog("warn", "unload: writes not settled");
-            }
-            lvLog("info", "[unload] done: " + (Date.now() - unloadStart) + "ms");
+        // 统管冲刷：基于 allSettled 循环排空慢链与失败链
+        void this.storageCoordinator.flush().then(() => {
+            lvLog("info", "[unload] storage flush done: " + (Date.now() - unloadStart) + "ms");
+        }).catch(err => {
+            lvLog("warn", `[unload] storage flush failed: ${err instanceof Error ? err.message : String(err)}`);
         });
         if (this.badgeTimerUnsub) {
             this.badgeTimerUnsub();
