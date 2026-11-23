@@ -21,14 +21,15 @@ import { createHostBridge, HostBridge } from "./api/host-bridge";
 import { createPluginContext, type IPluginContext } from "./core/plugin-context";
 import { createStorageCoordinator, StorageCoordinator } from "./core/storage-coordinator";
 import { createDisposerRegistry, DisposerRegistry } from "./core/disposer-registry";
-import { normalizeAIBatches, type AIBatchesData } from "./core/ai-batches";
+import { createAICardService, AICardService } from "./core/ai-card-service";
+import { type AIBatchesData } from "./core/ai-batches";
 import { defaultSettings, normalizeSettings, type LvCardsSettings } from "./core/settings";
 import { PERSONA_PRESETS } from "./core/personas";
 import { normalizeNativeCardAction, NativeEventDeduper } from "./core/native-events";
 import type { PaletteCommand } from "./core/palette";
 import {
-    normalizeAIJobs, emptyAIJobs, createJob, transitionJob, pruneJobs,
-    type AIJobsData, type AIJob,
+    emptyAIJobs,
+    type AIJobsData,
 } from "./core/ai-jobs";
 import {
     appendRevlog, rollbackLastRevlogEntry, calcStreak, emptyRevlog, localDate, normalizeRevlog, mergeRevlog,
@@ -44,7 +45,7 @@ import { createExternalCardIntake, INTAKE_JOURNAL, type IntakeInput } from "./co
 import { mountCardsBridge, dispatchCardReviewedEvent } from "./api/external-bridge";
 import { registerRaikiriModuleSafely } from "./libs/ecosystem-bridge-kit";
 import { createPerf } from "./libs/perf";
-import { cardsCreatedEvent, gatewayChangedEvent, LV_EVENTS, reviewedEvent, settingsChangedEvent, storesChangedEvent, streakChangedEvent } from "./libs/events";
+import { gatewayChangedEvent, LV_EVENTS, reviewedEvent, settingsChangedEvent, storesChangedEvent, streakChangedEvent } from "./libs/events";
 import { emptyKnowledgeObjects, type KnowledgeObjectsData } from "./core/knowledge-objects";
 import { emptyCardRelations, type CardRelationsData } from "./core/card-relations";
 import { emptyErrorTags, normalizeErrorTags, tagError, type ErrorTagsData, type ErrorReason } from "./core/error-reasons";
@@ -59,22 +60,17 @@ import { buildBlockSnapshot, executeBlockAction, probeEcosystemPresence } from "
 import { BLOCK_ACTIONS } from "./core/block-actions";
 import { openBlockActionMenu, closeBlockActionMenu } from "./ui/block-action-menu";
 import { buildDynamicBoardMarkdown, DYNAMIC_BOARD_DOC_PATH } from "./core/dynamic-notebook";
-import { aiChat, estimateTokens, parseCards, isAICanceled } from "./api/ai";
 import { rollDateIfNeeded, type SuspendTodayData } from "./core/suspend-today";
 import { type ExtractEnvelope } from "./core/incremental-learning";
 import { createSuspendTodayMutations } from "./core/suspend-today-persistence";
 import { createSnapshotMutationQueue } from "./core/snapshot-mutation-queue";
 import { normalizeLedger, type LedgerEntry } from "./core/import-ledgers";
 import { acceptVersion, appendVersion, emptyContentVersions, versionsOf } from "./core/content-versions";
-import { assembleGeneratePrompt } from "./core/ai-pipeline";
-import { checkEligibility } from "./core/ai-eligibility";
-import { disableTarget, emptyKillSwitch, enableTarget, grantConsent, killSwitchBlock, normalizeKillSwitch, revokeConsent, type AIKillSwitchData } from "./core/ai-kill-switch";
-import { addDenyRule, emptyDenyList, isDenied, normalizeDenyList, type DenyListData } from "./core/ai-source-deny";
-import { evaluateRefusal } from "./core/ai-refusal";
+import { disableTarget, emptyKillSwitch, enableTarget, grantConsent, revokeConsent, type AIKillSwitchData } from "./core/ai-kill-switch";
+import { emptyDenyList, type DenyListData } from "./core/ai-source-deny";
 import { fnv1a } from "./core/ai-provenance";
-import { isSelectableModel, estimateCallCostUsd } from "./core/ai-model-registry";
-import { budgetState, emptyCostLedger, normalizeCostLedger, recordEntry, type CostLedgerData } from "./core/ai-cost-ledger";
-import { MODEL_PRICE_SNAPSHOT } from "./core/ai-model-registry";
+import { isSelectableModel } from "./core/ai-model-registry";
+import { budgetState, emptyCostLedger, type CostLedgerData } from "./core/ai-cost-ledger";
 import { previewRestore } from "./core/backup";
 import { normalizeObLedger, type ObLedgerEntry } from "./core/import-ledgers";
 import { parseRevlogCsv } from "./core/revlog-csv";
@@ -137,19 +133,12 @@ import {
     exportAllBackupBundle,
 } from "./features/data-export-manager";
 import {
-    findUnfinishedAIJob,
-    getRecoverableJobSummaries,
-    prepareReviewableJob,
-    cancelAllActiveJobs,
-} from "./core/ai-job-recovery";
-import {
     checkDuplicateCards,
     removeCardsFromDeckFlow,
     executeQuickCardCreation,
     extractMarkerCardItems,
 } from "./core/card-operations";
 import { hasImageContent, serializeQaCard } from "./core/flashcard-quality";
-import { findAiCardGateIssues } from "./core/ai-card-gate";
 import { validateCardEntry } from "./core/card-entry-gate";
 import { parseOcclusion } from "./core/occlusion";
 import { extractMediaRefs } from "./core/media-refs";
@@ -173,8 +162,6 @@ import type { RepairSnapshotWrite } from "./core/maintenance-repair-storage";
 import {
     buildBudgetPreview,
     queryNotebookMaterialText,
-    buildAiCardMarker,
-    buildAiCardBlockMarkdown,
 } from "./core/ai-wizard-service";
 import { computeStorageStats, probeAnkiConnection } from "./core/storage-diagnostics";
 import {
@@ -342,8 +329,6 @@ import {
     REVLOG_DATA,
     SUSPEND_TODAY_DATA,
     EXAM_PLANS_DATA,
-    AI_BATCHES_DATA,
-    AI_JOBS_DATA,
     KNOWLEDGE_OBJECTS_DATA,
     CARD_RELATIONS_DATA,
     ERROR_TAGS_DATA,
@@ -356,8 +341,6 @@ import {
     AI_KILL_SWITCH_DATA,
     ANKI_LEDGER_DATA,
     CONTENT_VERSIONS_DATA,
-    AI_DENY_LIST_DATA,
-    AI_COST_LEDGER_DATA,
     OB_LEDGER_DATA,
     MAINTENANCE_REPAIR_JOURNAL_DATA,
     TIER1_STORE_KEYS,
@@ -430,6 +413,28 @@ export default class LvCardsPlugin extends Plugin {
     });
 
     public readonly disposerRegistry: DisposerRegistry = createDisposerRegistry();
+
+    public readonly aiCardService: AICardService = createAICardService({
+        getSettings: () => this.settings,
+        getI18n: () => this.i18n,
+        getKillSwitch: () => this.killSwitch,
+        setKillSwitch: (val) => { this.killSwitch = val; },
+        getCostLedger: () => this.costLedger,
+        setCostLedger: (val) => { this.costLedger = val; },
+        getAIDenyList: () => this.aiDenyList,
+        setAIDenyList: (val) => { this.aiDenyList = val; },
+        getAIBatches: () => this.aiBatches,
+        setAIBatches: (val) => { this.aiBatches = val; },
+        getAIJobs: () => this.aiJobs,
+        setAIJobs: (val) => { this.aiJobs = val; },
+        saveSlot: (key, data) => this.storageCoordinator.save(key, data),
+        saveSlotOnce: (key, opId, data) => this.storageCoordinator.saveOnce(key, opId, data),
+        showNotice: (msg, timeout, icon) => this.showNotice(msg, timeout, icon),
+        withDocLock: (docId, action) => this.hostBridge.withDocLock(docId, action),
+        targetNotebook: () => this.targetNotebook(),
+        rememberSourceFingerprint: (blockID, docID, md) => this.rememberSourceFingerprint(blockID, docID, md),
+        eventBus: this.eventBus,
+    });
 
     constructor(options?: any) {
         super(options);
@@ -538,10 +543,6 @@ export default class LvCardsPlugin extends Plugin {
     /** Last store snapshot known to be on disk; optimistic writes roll back to this value. */
     persistedSessionStateSnapshot: SessionState | null = null;
     private persistedInboxSnapshot: InboxData | null = null;
-    private persistedAIBatchesSnapshot: AIBatchesData | null = null;
-    private persistedCostLedgerSnapshot: CostLedgerData | null = null;
-    private persistedAIJobsSnapshot: AIJobsData | null = null;
-    private persistedAIDenyListSnapshot: DenyListData | null = null;
     private revlogMutationVersion = 0;
     /** Last revlog snapshot confirmed by persistence; failed overlapping writes
      * must never roll back to another unconfirmed optimistic snapshot. */
@@ -618,17 +619,8 @@ export default class LvCardsPlugin extends Plugin {
     private isEditorQaServiceStarted = false;
     private editorQaService?: { dispose: () => void };
     private aiBatches: AIBatchesData = { version: 1, batches: [] };
-    private aiBatchesMutationVersion = 0;
-    private costLedgerMutationVersion = 0;
-    private aiDenyMutationVersion = 0;
-    /** Serialize kill-switch updates so concurrent clicks each build from the
-     * latest committed snapshot rather than overwriting a sibling update. */
-    private killSwitchMutationQueue: Promise<void> = Promise.resolve();
     /** AI 批次作业（ADR-7 第 2 步）：断点续传的状态载体 */
     private aiJobs: AIJobsData = emptyAIJobs();
-    private aiJobsMutationVersion = 0;
-    /** AI 提交幂等锁：同一作业的重复点击共享一个提交 Promise。 */
-    private aiCommitFlights = new Map<string, Promise<void>>();
     /** BK-1：知识对象与卡实例（派生关系/单变体停用） */
     private knowledgeObjects: KnowledgeObjectsData = emptyKnowledgeObjects();
     /** BK-2：卡片关系图（纯元数据，不产生第二调度器） */
@@ -3680,216 +3672,12 @@ export default class LvCardsPlugin extends Plugin {
                     this.openSiYuanTarget(docId);
                 },
                 // AQ-14：signal 随调用传入——向导关闭/换源/重生取消后，晚到响应不写回、不触发 fallback
-                // ADR-7 第 3 步：生成阶段入账作业生命周期（drafting→generating→reviewing / failed/canceled）
-                generate: async (source: string, cfg: { count: number; language: string; type: "qa" | "cloze" }, opts?: { signal?: AbortSignal; provenance?: { notebookIds?: string[]; docIds?: string[] } }) => {
-                    // BU-24（v0.196.0）：月度 token 预算——超限在组装 prompt 前阻断（fallback 不会启动，绝不偷换端点）
-                    const budget = budgetState(this.costLedger, {
-                        enabled: this.settings.aiCostBudgetEnabled,
-                        monthlyTokenCap: this.settings.aiCostMonthlyCap,
-                    });
-                    // BW-9（v0.190.0）：来源级禁止外发——来源 provenance 任一命中 deny 规则即阻断（组装 prompt 前）
-                    const prov = opts?.provenance;
-                    const denyHit = [
-                        ...(prov?.docIds ?? []).map(docId => ({ docId })),
-                        ...(prov?.notebookIds ?? []).map(notebookId => ({ notebookId })),
-                    ].map(p => isDenied(this.aiDenyList, p)).some(v => v.denied);
-                    // BU-33（v0.172.0）：组装 prompt 前的前置检查（阻断+给手工/本地替代；不把环境失败归因模型质量）
-                    const elig = checkEligibility({
-                        hasMaterial: source.trim().length > 0,
-                        // siyuan 模式由内核网关管理视为已配置；custom 模式需端点+密钥
-                        aiConfigured: this.settings.aiMode === "siyuan" || Boolean(this.settings.aiEndpoint && this.settings.aiKey),
-                        online: typeof navigator !== "undefined" ? navigator.onLine : undefined,
-                        // BW-9：deny 规则 = eligibility sensitive 事实源（BL-5 deny 名单的落地形态）
-                        sensitive: denyHit,
-                        // BU-24：月度预算超限 = eligibility costExceeded 事实源（BU-33 预留位落地）
-                        costExceeded: budget.exceeded,
-                    });
-                    if (!elig.ok) {
-                        const e = (this.i18n as any).aiElig;
-                        const b = elig.block!;
-                        throw new Error(`${e[b.reason]} ${e.alt[b.reason]}`);
-                    }
-                    // BU-31（v0.173.0）：紧急停用/撤销同意前置（总闸优先；provider/model/task 目标粒度）
-                    const killReason = killSwitchBlock(this.killSwitch, [...this.aiProviderTargets(), "task:cards-generate"]);
-                    if (killReason) {
-                        const e = (this.i18n as any).aiKill;
-                        throw new Error(killReason === "consent-revoked" ? e.consentRevoked : e.targetDisabled);
-                    }
-                    // BU-35（v0.171.0）：提示组装收编流水线单一入口（模板解析/围栏/隔离条款/预算/审计）
-                    const assembled = assembleGeneratePrompt({
-                        task: "cards-generate",
-                        customTemplate: this.settings.aiPromptTemplate,
-                        defaultSystem: this.i18n.aiSystemPrompt,
-                        userTemplate: this.i18n.aiUserPrompt,
-                        source,
-                        cfg,
-                        typeClozeHint: this.i18n.aiTypeClozeHint,
-                        typeQaHint: this.i18n.aiTypeQaHint,
-                        guardClause: (this.i18n as any).aiInjectionGuard,
-                        untrustedLabel: (this.i18n as any).aiUntrustedLabel,
-                        // BU-18：custom 模式按登记模型收紧预算（siyuan 模式模型由内核管理，不判）
-                        modelId: this.settings.aiMode === "custom" ? this.settings.aiModel : "",
-                    });
-                    const { system, user } = assembled;
-                    // AuditSink（lvLog）：仅非敏感字段（task/模板来源/token 数/写入目标）
-                    lvLog("info", "[ai-pipeline] " + assembled.audit.modelId);
-                    if (assembled.needsBatching) {
-                        throw new Error(this.i18n.aiTooLong);
-                    }
-                    const jobId = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-                    let job = createJob(jobId, { type: this.settings.aiMode, label: source.slice(0, 50), excerpt: source.slice(0, 200) }, cfg);
-                    job = transitionJob(job, { type: "GENERATE_START" }).job;
-                    const beforeJobStart = normalizeAIJobs(cloneStore(this.aiJobs));
-                    this.upsertAIJob(job);
-                    await this.persistAIJobs(beforeJobStart);
-                    let fallbackNotified = false;
-                    try {
-                        const raw = await aiChat(
-                            {
-                                mode: this.settings.aiMode,
-                                endpoint: this.settings.aiEndpoint,
-                                apiKey: this.settings.aiKey,
-                                model: this.settings.aiModel,
-                                fallbackEndpoint: this.settings.aiFallbackEndpoint || undefined,
-                                fallbackApiKey: this.settings.aiFallbackKey || undefined,
-                                fallbackModel: this.settings.aiFallbackModel || undefined,
-                            },
-                            system, user,
-                            {
-                                signal: opts?.signal,
-                                onProvider: p => {
-                                    if (p === "fallback" && !fallbackNotified) {
-                                        fallbackNotified = true;
-                                        // BU-28：呈现实际降级路径 + 费用提示（不做静默 fallback）
-                                        const deg = (this.i18n as any).aiDegrad;
-                                        this.showNotice(`${deg.usedFallback}（${deg.mayCost}）`, 3000, "info");
-                                    }
-                                },
-                            },
-                        );
-                        // BU-11：非 JSON 输出（典型=模型拒答文本）不得透传原始 SyntaxError——
-                        // 与空响应同走「格式失败」拒答呈现（审计 F-6：拒答文本曾泄漏 JSON 异常）
-                        let parsed: ReturnType<typeof parseCards>;
-                        let parseFailedDetail = "";
-                        try {
-                            parsed = parseCards(raw).slice(0, cfg.count);
-                        } catch {
-                            parsed = [];
-                            parseFailedDetail = raw.slice(0, 60);
-                        }
-                        if (parsed.length === 0) {
-                            // BU-11：空响应/不可解析按「格式失败」拒答呈现（可读原因 + 有序下一步，不偷偷重试/换端点）
-                            const refusal = evaluateRefusal({ "format-failure": parseFailedDetail || "empty" });
-                            const dict = (this.i18n as any).aiRefusal;
-                            const parts = [
-                                dict?.kind?.[refusal.kind] ?? (this.i18n as any).aiWizard?.emptyResult ?? "AI returned no cards",
-                                ...refusal.nextKeys.map(k => dict?.next?.[k.replace("aiRefusal.next.", "")]).filter(Boolean),
-                            ];
-                            throw new Error(parts.join("；"));
-                        }
-                        job = transitionJob(job, {
-                            type: "GENERATE_OK",
-                            candidates: parsed.map(c => ({ q: c.q, a: c.a, d: c.d, keep: true, status: "pending" as const })),
-                        }).job;
-                        const beforeJobReady = normalizeAIJobs(cloneStore(this.aiJobs));
-                        this.upsertAIJob(job);
-                        await this.persistAIJobs(beforeJobReady);
-                        // 批次元数据（质量反哺数据源，P2 消费）；tokens 供消耗历史（299）
-                        // BU-19：批次 pin——生成环境快照落盘（modelId/templateHash/来源 hash，均指纹不含密钥与原文）
-                        const previousBatches = normalizeAIBatches(cloneStore(this.aiBatches));
-                        const batchesVersion = ++this.aiBatchesMutationVersion;
-                        this.aiBatches.batches.push({
-                            id: `ai-${Date.now().toString(36)}`,
-                            date: todayDate(),
-                            deckID: "",
-                            blockIDs: [],
-                            tokens: estimateTokens(system) + estimateTokens(user) + estimateTokens(raw),
-                            pin: {
-                                mode: this.settings.aiMode,
-                                modelId: assembled.audit.modelId,
-                                templateHash: fnv1a(system),
-                                sourceHash: fnv1a(source),
-                                pinnedAt: Date.now(),
-                            },
-                        });
-                        if (this.aiBatches.batches.length > 200) {
-                            this.aiBatches.batches = this.aiBatches.batches.slice(-200);
-                        }
-                        const batchesSnapshot = cloneStore(this.aiBatches);
-                        try {
-                            await this.storageCoordinator.save(AI_BATCHES_DATA, batchesSnapshot);
-                            if (batchesVersion === this.aiBatchesMutationVersion) {
-                                this.persistedAIBatchesSnapshot = cloneStore(batchesSnapshot);
-                            }
-                        } catch {
-                            if (batchesVersion === this.aiBatchesMutationVersion) {
-                                this.aiBatches = cloneStore(this.persistedAIBatchesSnapshot ?? previousBatches);
-                            }
-                            this.showStorageFail();
-                        }
-                        // BU-25（v0.196.0）：用量入账（估算显式标记；价格未知=null 不编数字；不含 key 与原文）
-                        const tokensIn = estimateTokens(system) + estimateTokens(user);
-                        const tokensOut = estimateTokens(raw);
-                        const previousCostLedger = normalizeCostLedger(cloneStore(this.costLedger));
-                        const costVersion = ++this.costLedgerMutationVersion;
-                        const nextCostLedger = recordEntry(this.costLedger, {
-                            at: Date.now(),
-                            task: "cards-generate",
-                            mode: this.settings.aiMode,
-                            modelId: assembled.audit.modelId,
-                            tokens: tokensIn + tokensOut,
-                            est: true,
-                            costUsd: assembled.audit.modelId
-                                ? estimateCallCostUsd(assembled.audit.modelId, tokensIn, tokensOut)
-                                : null,
-                            algorithm: "chars/4",
-                            priceVersion: MODEL_PRICE_SNAPSHOT,
-                        });
-                        this.costLedger = nextCostLedger;
-                        const costSnapshot = cloneStore(nextCostLedger);
-                        try {
-                            await this.storageCoordinator.save(AI_COST_LEDGER_DATA, costSnapshot);
-                            if (costVersion === this.costLedgerMutationVersion) {
-                                this.persistedCostLedgerSnapshot = cloneStore(costSnapshot);
-                            }
-                        } catch {
-                            if (costVersion === this.costLedgerMutationVersion) {
-                                this.costLedger = cloneStore(this.persistedCostLedgerSnapshot ?? previousCostLedger);
-                            }
-                            this.showStorageFail();
-                        }
-                        // BU-24：预算预警（80% 阈值，到顶前提醒；超限已在下一轮请求前置阻断）
-                        if (budgetState(this.costLedger, { enabled: this.settings.aiCostBudgetEnabled, monthlyTokenCap: this.settings.aiCostMonthlyCap }).warn) {
-                            this.showNotice((this.i18n as any).aiCost?.warn ?? "AI cost budget warning", 3000, "info");
-                        }
-                        // BU-15：生成环境快照随结果返回（mode/modelId/templateHash；不含 key），向导记入版本链
-                        return {
-                            cards: parsed,
-                            jobId,
-                            gen: {
-                                mode: this.settings.aiMode,
-                                modelId: assembled.audit.modelId,
-                                templateHash: fnv1a(system),
-                            },
-                        };
-                    } catch (e) {
-                        // 取消与失败都落账：取消记 CANCEL，失败记 GENERATE_FAIL——重开向导可续传
-                        job = transitionJob(job, isAICanceled(e)
-                            ? { type: "CANCEL" }
-                            : { type: "GENERATE_FAIL", error: e instanceof Error ? e.message : String(e) }).job;
-                        this.upsertAIJob(job);
-                        const failedJobSnapshot = cloneStore(this.aiJobs);
-                        const failedJobVersion = this.aiJobsMutationVersion;
-                        await this.storageCoordinator.save(AI_JOBS_DATA, failedJobSnapshot).then(() => {
-                            if (failedJobVersion === this.aiJobsMutationVersion) {
-                                this.persistedAIJobsSnapshot = cloneStore(failedJobSnapshot);
-                            }
-                        }).catch(() => { /* onFail 已记录 */ });
-                        throw e;
-                    }
+                // ADR-7 第 3 步：生成阶段入账作业生命周期（通过 AICardService 统一编排）
+                generate: (source: string, cfg: { count: number; language: string; type: "qa" | "cloze" }, opts?: { signal?: AbortSignal; provenance?: { notebookIds?: string[]; docIds?: string[] } }) => {
+                    return this.aiCardService.generate(source, cfg, opts);
                 },
                 onCreate: async (cards: { q: string; a: string; origIndex: number }[], deckID: string, deckName: string, jobId: string, sourceMeta?: { docId?: string; label?: string }) => {
-                    const r = await this.createAICards(cards, deckID, deckName, jobId, sourceMeta);
+                    const r = await this.aiCardService.createAICards(cards, deckID, deckName, jobId, sourceMeta);
                     // BI-4：收件箱制卡成功回调（清收件箱 + 记内容生命周期，失败不影响制卡结果）
                     if (onCreated) {
                         try {
@@ -3899,25 +3687,12 @@ export default class LvCardsPlugin extends Plugin {
                     return r;
                 },
                 // ADR-7 恢复入口：上次导入中断的续传/放弃
-                getUnfinishedJob: () => this.getUnfinishedAIJob(),
+                getUnfinishedJob: () => this.aiCardService.getUnfinishedAIJob(),
                 // BW-9：来源级禁止外发——载入前拦截 + 来源条目一键登记（规则落 ai-deny-list.json）
                 isSourceDenied: (kind: "doc" | "notebook", id: string) =>
-                    isDenied(this.aiDenyList, kind === "doc" ? { docId: id } : { notebookId: id }).denied,
+                    this.aiCardService.isSourceDenied(kind, id),
                 onDenySource: (kind: "doc" | "notebook", id: string) => {
-                    const previous = normalizeDenyList(cloneStore(this.aiDenyList));
-                    const next = addDenyRule(this.aiDenyList, kind, id, Date.now());
-                    const version = ++this.aiDenyMutationVersion;
-                    this.aiDenyList = next;
-                    void this.storageCoordinator.save(AI_DENY_LIST_DATA, next).then(() => {
-                        this.persistedAIDenyListSnapshot = cloneStore(next);
-                        lvLog("info", `[ai-deny] +${kind}:${id}`);
-                        this.showNotice((this.i18n as any).aiWizard.deniedToast, 3000, "info");
-                    }).catch(() => {
-                        if (version === this.aiDenyMutationVersion) {
-                            this.aiDenyList = cloneStore(this.persistedAIDenyListSnapshot ?? previous);
-                        }
-                        this.showStorageFail();
-                    });
+                    this.aiCardService.onDenySource(kind, id);
                 },
                 // BU-8：自定义敏感词（逗号分隔，仅本地）
                 sensitiveTerms: this.settings.aiSensitiveTerms,
@@ -3974,211 +3749,35 @@ export default class LvCardsPlugin extends Plugin {
     }
 
     /** ADR-7 第 3 步：逐卡提交 + 断点记录——每卡 appendBlock+入组成功即持久化，中断续传只处理 pending */
-    private async createAICards(cards: { q: string; a: string; origIndex: number }[], deckID: string, _deckName: string, jobId: string, sourceMeta?: { docId?: string; label?: string }) {
-        const operationID = jobId || `cards:${deckID}:${cards.map(card => card.origIndex).join(",")}`;
-        const existing = this.aiCommitFlights.get(operationID);
-        if (existing) return existing;
-        const operation = this.createAICardsOnce(cards, deckID, _deckName, jobId, sourceMeta);
-        this.aiCommitFlights.set(operationID, operation);
-        operation.finally(() => {
-            if (this.aiCommitFlights.get(operationID) === operation) this.aiCommitFlights.delete(operationID);
-        }).catch(() => { /* 原始 Promise 负责把错误交给调用方 */ });
-        return operation;
-    }
-
-    private async createAICardsOnce(cards: { q: string; a: string; origIndex: number }[], deckID: string, _deckName: string, jobId: string, sourceMeta?: { docId?: string; label?: string }) {
-        const qualityIssues = findAiCardGateIssues(cards);
-        if (qualityIssues.some(issues => issues.length > 0)) {
-            throw new Error((this.i18n as any).aiWizard.qualityBlocked);
-        }
-        try {
-            for (const card of cards) serializeQaCard(card.q, card.a);
-        } catch {
-            throw new Error((this.i18n as any).aiWizard.invalidDraft);
-        }
-        const nb = await this.targetNotebook();
-        if (!nb) {
-            throw new Error(this.i18n.onboardingNoNotebook);
-        }
-        let job: AIJob | undefined = jobId ? this.aiJobs.jobs.find(j => j.id === jobId) : undefined;
-        const date = todayDate();
-        let docID = job?.targetDocID;
-        if (!docID) {
-            docID = (await createDocWithMd(nb.id, `/小驴闪卡/AI 制卡/${date}`, "")) ?? undefined;
-            if (!docID) {
-                throw new Error(this.i18n.quickCardFail);
-            }
-            // 稍作缓冲，确保新文档元数据在 SQLite 与内存中完全就绪
-            await new Promise(r => setTimeout(r, 120));
-        }
-        if (job) {
-            if (job.targetDocID !== docID) {
-                job = { ...job, targetDocID: docID };
-                this.upsertAIJob(job);
-                await this.persistAIJobsOnce(`${job.id}:doc:${docID}`);
-            }
-            job = transitionJob(job, { type: "COMMIT_START", deckID }).job;
-            this.upsertAIJob(job);
-            await this.persistAIJobsOnce(`${job.id}:commit-start:${deckID}`);
-        }
-        const blockIDs: string[] = [];
-        await this.hostBridge.withDocLock(docID, async () => {
-            for (const card of cards) {
-                // 断点恢复只处理 pending 候选；已创建候选保留原 blockID，
-                // 避免重试/双击在内核中生成重复卡片。
-                const candidate = job?.candidates[card.origIndex];
-                if (candidate?.status === "created" && candidate.blockID) {
-                    blockIDs.push(candidate.blockID);
-                    await this.rememberSourceFingerprint(candidate.blockID, docID);
-                    continue;
-                }
-                // 写入前先按作业+候选稳定标记查找。若内核写成功后进程在记账前崩溃，
-                // 重试会复用原块而不是再造一张重复卡；标记是 HTML 注释，不会出现在卡面。
-                const marker = buildAiCardMarker(job?.id, card.origIndex);
-                let blockID = "";
-                if (marker) {
-                    try {
-                        const escapedDoc = docID.replace(/'/g, "''");
-                        const escapedMarker = marker.replace(/'/g, "''");
-                        const rows = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND markdown LIKE '%${escapedMarker}%' LIMIT 1`);
-                        blockID = String(rows[0]?.id ?? "");
-                    } catch {
-                        // 查询不可用时仍允许继续写入；成功后候选状态会阻止同一进程内重复。
-                    }
-                }
-                let cardMarkdown = buildAiCardBlockMarkdown(card.q, card.a, marker);
-                if (sourceMeta?.docId) {
-                    const cleanLabel = (sourceMeta.label || "原笔记").replace(/["\n\r]/g, " ").trim();
-                    cardMarkdown += `\n\n> 来源：(( ${sourceMeta.docId} "${cleanLabel}" ))`;
-                }
-                if (!blockID) {
-                    let ids = await appendBlock("markdown", cardMarkdown, docID);
-                    blockID = ids[0] ?? "";
-                    // 断链自愈：若复用的 job.targetDocID 已被用户在思源文档树中删除，自动重建目标文档并重试写入
-                    if (!blockID && job?.targetDocID) {
-                        const recreatedDocID = (await createDocWithMd(nb.id, `/小驴闪卡/AI 制卡/${date}`, "")) ?? "";
-                        if (recreatedDocID) {
-                            docID = recreatedDocID;
-                            job = { ...job, targetDocID: docID };
-                            this.upsertAIJob(job);
-                            await new Promise(r => setTimeout(r, 120));
-                            ids = await appendBlock("markdown", cardMarkdown, docID);
-                            blockID = ids[0] ?? "";
-                        }
-                    }
-                }
-                if (!blockID) throw new Error(this.i18n.quickCardFail);
-                blockIDs.push(blockID);
-                if (sourceMeta?.docId) {
-                    void setBlockAttrs(blockID, {
-                        "custom-lv-source-doc": sourceMeta.docId,
-                    }).catch(() => {});
-                }
-                // 微小缓冲，避免连续高频写锁造成内核 SQLite 元数据未就绪
-                await new Promise(r => setTimeout(r, 60));
-                // ADR-7：逐卡入组成功即记账（单卡批），origIndex 指向作业 candidates 原位（✕ 移除后仍正确）
-                await addRiffCards(deckID, [blockID]);
-                await this.rememberSourceFingerprint(blockID, docID, cardMarkdown);
-                if (job) {
-                    const r = transitionJob(job, { type: "CARD_CREATED", index: card.origIndex, blockID });
-                    if (r.ok) {
-                        job = r.job;
-                        this.upsertAIJob(job);
-                        await this.persistAIJobsOnce(`${job.id}:card:${card.origIndex}:${blockID}`);
-                    }
-                }
-            }
-        });
-        // 未勾选/被移除的候选记 CARD_SKIPPED，使 COMMIT_DONE 可通过（保留勾选但未导入的语义留痕）
-        if (job) {
-            for (let idx = 0; idx < job.candidates.length; idx++) {
-                if (job.candidates[idx].status === "pending") {
-                    const r = transitionJob(job, { type: "CARD_SKIPPED", index: idx });
-                    if (r.ok) { job = r.job; }
-                }
-            }
-            this.upsertAIJob(job);
-            await this.persistAIJobsOnce(`${job.id}:skipped`);
-            const done = transitionJob(job, { type: "COMMIT_DONE" });
-            if (done.ok) {
-                job = done.job;
-                this.upsertAIJob(job);
-                await this.persistAIJobsOnce(`${job.id}:done`);
-            }
-        }
-        // docs/14 §8：cards-created 事件从「预留」转正（ADR-7 落地后有了确定 payload）
-        // AT-4：新卡即时到期，共享 due 缓存同步失效
-        invalidateDueCache();
-        try {
-            (this.eventBus as any).emit(LV_EVENTS.cardsCreated, cardsCreatedEvent({
-                deckID, count: blockIDs.length, blockIDs,
-            }));
-        } catch { /* 事件旁路 */ }
-        notifyBatchCardCreation(this.i18n.deckAdded.replace("${n}", String(blockIDs.length)));
-    }
-
-    /** Replace one job snapshot in-place; duplicated IDs make recovery read stale state. */
-    private upsertAIJob(job: AIJob) {
-        this.aiJobsMutationVersion += 1;
-        this.aiJobs.jobs = pruneJobs([...this.aiJobs.jobs.filter(existing => existing.id !== job.id), job]);
+    public createAICards(cards: { q: string; a: string; origIndex: number }[], deckID: string, deckName: string, jobId: string, sourceMeta?: { docId?: string; label?: string }) {
+        return this.aiCardService.createAICards(cards, deckID, deckName, jobId, sourceMeta);
     }
 
     /** 持久化作业快照；失败时恢复调用前的完整作业列表，避免恢复页读到假成功。 */
-    private async persistAIJobs(previous: AIJobsData): Promise<void> {
+    public async persistAIJobs(previous: AIJobsData): Promise<void> {
         await this.ensureTier2Loaded();
-        const version = this.aiJobsMutationVersion;
-        const next = cloneStore(this.aiJobs);
-        try {
-            await this.storageCoordinator.save(AI_JOBS_DATA, next);
-            this.persistedAIJobsSnapshot = cloneStore(next);
-        } catch (error) {
-            if (version === this.aiJobsMutationVersion) {
-                this.aiJobs = cloneStore(this.persistedAIJobsSnapshot ?? previous);
-            }
-            throw error;
-        }
+        return this.aiCardService.persistAIJobs(previous);
     }
 
     /** Persist one idempotent job checkpoint and advance the rollback baseline only
      * after the write has actually succeeded. */
-    private async persistAIJobsOnce(operationId: string): Promise<void> {
+    public async persistAIJobsOnce(operationId: string): Promise<void> {
         await this.ensureTier2Loaded();
-        const next = cloneStore(this.aiJobs);
-        const version = this.aiJobsMutationVersion;
-        try {
-            await this.storageCoordinator.saveOnce(AI_JOBS_DATA, operationId, next);
-            this.persistedAIJobsSnapshot = cloneStore(next);
-        } catch (error) {
-            if (version === this.aiJobsMutationVersion && this.persistedAIJobsSnapshot) {
-                this.aiJobs = cloneStore(this.persistedAIJobsSnapshot);
-            }
-            throw error;
-        }
+        return this.aiCardService.persistAIJobsOnce(operationId);
     }
 
     /** ADR-7：只提示写入阶段的未完成作业，恢复页负责安全核对或审核恢复。 */
-    private getUnfinishedAIJob(): { id: string; done: number; total: number; failed: { index: number; q: string; error: string }[] } | null {
-        return findUnfinishedAIJob(this.aiJobs.jobs);
+    public getUnfinishedAIJob() {
+        return this.aiCardService.getUnfinishedAIJob();
     }
 
-    private async getReviewableAIJob(jobId: string) {
-        const job = this.aiJobs.jobs.find(item => item.id === jobId);
-        if (!job) return null;
-        const prepared = prepareReviewableJob(job, this.i18n.unknown);
-        if (!prepared) return null;
-        if (prepared.resumed) {
-            this.upsertAIJob(prepared.job);
-            await this.persistAIJobs(this.persistedAIJobsSnapshot ?? this.aiJobs);
-        }
-        return prepared.view;
+    public async getReviewableAIJob(jobId: string) {
+        return this.aiCardService.getReviewableAIJob(jobId);
     }
 
     /** Summary only; raw candidate text stays in the AI wizard. */
-    getRecoverableAIJobs(): {
-        id: string; status: string; pending: number; failed: number; created: number; source: string;
-        canReview: boolean; needsWriteCheck: boolean; deckID: string;
-    }[] {
-        return getRecoverableJobSummaries(this.aiJobs.jobs, this.i18n.unknown);
+    getRecoverableAIJobs() {
+        return this.aiCardService.getRecoverableAIJobs();
     }
 
     /** 原生事件幂等去重（AQ-5）：eventId / cardID+1s 时间窗 */
@@ -4521,49 +4120,18 @@ export default class LvCardsPlugin extends Plugin {
     /** AI 安全开关采用“新快照先落盘、成功后发布”的原子写入口。 */
     private async mutateKillSwitch(mutate: (next: AIKillSwitchData) => void): Promise<AIKillSwitchData> {
         await this.ensureTier2Loaded();
-        const operation = this.killSwitchMutationQueue.then(async () => {
-            const previous = cloneStore(this.killSwitch);
-            const next = normalizeKillSwitch(cloneStore(this.killSwitch));
-            mutate(next);
-            try {
-                await this.storageCoordinator.save(AI_KILL_SWITCH_DATA, next);
-                this.killSwitch = next;
-                return this.killSwitch;
-            } catch (error) {
-                // Persist-first means the live state has not changed yet; keep
-                // the last committed value even when a prior caller mutated it.
-                this.killSwitch = previous;
-                throw error;
-            }
-        });
-        this.killSwitchMutationQueue = operation.then(() => undefined, () => undefined);
-        return operation;
+        return this.aiCardService.mutateKillSwitch(mutate);
     }
 
     /** BU-31：当前 provider/model 目标键（紧急停用粒度） */
     private aiProviderTargets(): string[] {
-        const targets = [`provider:${this.settings.aiMode}:${this.settings.aiMode === "custom" ? this.settings.aiEndpoint : "siyuan"}`];
-        if (this.settings.aiModel) targets.push(`model:${this.settings.aiModel}`);
-        return targets;
+        return this.aiCardService.aiProviderTargets();
     }
 
     /** BU-31：清理待发队列（活动态作业 → canceled；验收「清理待发队列」） */
     private async cancelPendingAiJobs(): Promise<number> {
         await this.ensureTier2Loaded();
-        const result = cancelAllActiveJobs(this.aiJobs.jobs);
-        if (result.modified) {
-            this.aiJobs.jobs = result.jobs;
-            const version = this.aiJobsMutationVersion;
-            const next = cloneStore(this.aiJobs);
-            this.storageCoordinator.save(AI_JOBS_DATA, next).then(() => {
-                this.persistedAIJobsSnapshot = cloneStore(next);
-            }).catch(() => {
-                if (version === this.aiJobsMutationVersion && this.persistedAIJobsSnapshot) {
-                    this.aiJobs = cloneStore(this.persistedAIJobsSnapshot);
-                }
-            });
-        }
-        return result.canceledCount;
+        return this.aiCardService.cancelPendingAiJobs();
     }
 
     private learningGoalsMutation = createSnapshotMutationQueue<LearningGoalsData>(
@@ -5097,20 +4665,7 @@ export default class LvCardsPlugin extends Plugin {
     /** BU-25：清空 AI 用量账本（预算随之归零重计） */
     private async clearCostLedger(): Promise<void> {
         await this.ensureTier2Loaded();
-        const previous = cloneStore(this.persistedCostLedgerSnapshot ?? this.costLedger);
-        const next = emptyCostLedger();
-        const version = ++this.costLedgerMutationVersion;
-        this.costLedger = next;
-        try {
-            await this.storageCoordinator.save(AI_COST_LEDGER_DATA, next);
-            if (version === this.costLedgerMutationVersion) this.persistedCostLedgerSnapshot = next;
-            this.showNotice(this.i18n.settingsSaved, 2000, "info");
-        } catch {
-            if (version === this.costLedgerMutationVersion) {
-                this.costLedger = cloneStore(this.persistedCostLedgerSnapshot ?? previous);
-            }
-            this.toastStorageFail();
-        }
+        return this.aiCardService.clearCostLedger();
     }
 
     /** 备份与恢复中心：导出全部私有存储为单文件 bundle（manifest 含校验和；含用户内容，用户自管） */
