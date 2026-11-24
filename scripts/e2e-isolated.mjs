@@ -85,8 +85,19 @@ function check(name, ok, detail = "") {
 }
 
 async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
-    const { examDeckId = "", hasExamPlugin = false, scratchDeckId = "", scratchDocId = "", browserProfileDir = "", registerBrowserPid = null } = walkthroughOpts;
-    console.log("\n🌐 [Playwright] 加载 Playwright 并启动 Chromium...");
+    const {
+        examDeckId = "",
+        hasExamPlugin = false,
+        scratchDeckId = "",
+        scratchDocId = "",
+        browserProfileDir = "",
+        chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        markBrowserLaunchStarted = null,
+        markBrowserUnverified = null,
+        markBrowserCloseError = null,
+        registerBrowserPid = null,
+    } = walkthroughOpts;
+    console.log("\n🌐 [Playwright] 加载 Playwright 并启动受管 Chrome...");
     const pwCandidates = [
         "D:/思源插件/小驴打卡/node_modules/playwright/index.mjs",
         "D:/思源插件/小驴常用/node_modules/playwright/index.mjs",
@@ -97,40 +108,43 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         check("Playwright 环境探测", false, "未在生态仓库找到 Playwright 模块");
         return;
     }
+    if (!browserProfileDir) {
+        throw new Error("[SANDBOX-BROWSER-UNVERIFIED] Missing sandbox browserProfileDir");
+    }
+    if (!chromePath || !fs.existsSync(chromePath)) {
+        throw new Error(`[SANDBOX-BROWSER-UNVERIFIED] Managed Chrome executable missing: ${chromePath}`);
+    }
     const { chromium } = await import(pathToFileURL(pwPath).href);
 
     const ARTIFACT_DIR = path.resolve("output", "e2e-isolated");
     fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
-    let browser = null;
     let ctx = null;
     try {
-        if (browserProfileDir) {
-            ctx = await chromium.launchPersistentContext(browserProfileDir, {
-                channel: "chrome",
-                headless: true,
-                viewport: { width: 1440, height: 900 },
-                locale: "zh-CN",
-            }).catch(() => chromium.launchPersistentContext(browserProfileDir, {
-                headless: true,
-                viewport: { width: 1440, height: 900 },
-                locale: "zh-CN",
-            }));
-            if (typeof registerBrowserPid === "function") {
-                for (const pid of findChromePidsForProfile(browserProfileDir)) {
-                    registerBrowserPid(pid);
-                }
-            }
-        } else {
-            browser = await chromium.launch({
-                channel: "chrome",
-                headless: true,
-            }).catch(() => chromium.launch({ headless: true }));
+        // 启动尝试开始即标记，后续若 PID 枚举/身份登记/关窗任一不可核验，runner 必须保留沙箱目录
+        markBrowserLaunchStarted?.();
+        ctx = await chromium.launchPersistentContext(browserProfileDir, {
+            executablePath: chromePath,
+            headless: true,
+            viewport: { width: 1440, height: 900 },
+            locale: "zh-CN",
+        });
 
-            ctx = await browser.newContext({
-                viewport: { width: 1440, height: 900 },
-                locale: "zh-CN",
-            });
+        let pids = [];
+        try {
+            pids = findChromePidsForProfile(browserProfileDir, { chromePath });
+        } catch (err) {
+            markBrowserUnverified?.(err instanceof Error ? err.message : String(err));
+            throw err;
+        }
+        if (pids.length === 0) {
+            markBrowserUnverified?.("browser_pid_not_found_after_launch");
+            throw new Error(`[SANDBOX-BROWSER-UNVERIFIED] No chrome.exe PID matched --user-data-dir=${browserProfileDir}`);
+        }
+        if (typeof registerBrowserPid === "function") {
+            for (const pid of pids) {
+                registerBrowserPid(pid);
+            }
         }
 
         const pageErrors = [];
@@ -202,14 +216,39 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         check("罗盘磁贴真点触发并挂载闪卡中心 (Chunk 1: hub.js/css)", (await page.locator('.lv-r54-shell, .lv-hub, [data-type="lv-cards-dashboard"]').count()) >= 1);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, "01-launchpad-opened-hub.png") });
 
-        // 验证 Hub 内部工作区结构渲染（专属导航标签与主体卡片结构，排他性验证）
+        // 不点击任何导航：无参数首开闪卡工作台直接落地「卡组」主列表视图
+        await page.locator(".lv-deck-manager").first().waitFor({ state: "visible", timeout: 10000 });
+        const firstOpenValid = await page.evaluate(() => {
+            const tabs = document.querySelectorAll(".lv-r54-sidebar [role='tab'], .lv-hub .lv-tabs [role='tab']");
+            const dm = document.querySelector(".lv-deck-manager");
+            const activeSub = document.querySelector(".lv-hub-subnav-active")?.textContent?.trim() || "";
+            const activePrimary = document.querySelector(".lv-r54-sidebar [aria-selected='true']")?.textContent?.trim() || "";
+            return {
+                tabCount: tabs.length,
+                hasDeckManager: Boolean(dm),
+                activeSub,
+                activePrimary,
+            };
+        });
+        check(
+            "无参首开工作台直接落地「卡组」主列表视图（不点击导航）",
+            firstOpenValid.tabCount >= 5
+                && firstOpenValid.hasDeckManager
+                && firstOpenValid.activeSub.includes("卡组管理")
+                && firstOpenValid.activePrimary.includes("卡组"),
+            JSON.stringify(firstOpenValid),
+        );
+
+        // 显式点击「今日」验证总览工作区仍完整可用
+        await page.locator(".lv-r54-sidebar [role='tab']", { hasText: "今日" }).first().click();
+        await page.locator(".lv-pagehead, .lv-pagehead-title").first().waitFor({ state: "visible", timeout: 10000 });
         const hubContentValid = await page.evaluate(() => {
             const tabs = document.querySelectorAll(".lv-r54-sidebar [role='tab'], .lv-hub .lv-tabs [role='tab']");
             const head = document.querySelector(".lv-pagehead, .lv-pagehead-title");
             const hero = document.querySelector(".lv-hero, .lv-btn-primary, .lv-today-stats");
             return Boolean(tabs.length >= 5 && head && hero);
         });
-        check("闪卡中心总览工作区结构渲染正常 (五大标签/标题/核心面板均就绪)", hubContentValid);
+        check("显式「今日」总览工作区结构渲染正常 (五大标签/标题/核心面板均就绪)", hubContentValid);
 
         // 实测 Chunk 2: dialogs.js / dialogs.css (快速制卡 / 专属选择器，禁复用 .lv-r54-shell)
         console.log("📍 [Chunk 2: dialogs] 呼出快速制卡并验证组件挂载与制卡链路...");
@@ -887,11 +926,13 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         check("桌面运行期 console.error 为 0", consoleErrors.length === 0, consoleErrors.join(" | ") || "clean");
 
     } finally {
-        if (ctx && !browser) {
-            try { await ctx.close(); } catch {}
-        }
-        if (browser) {
-            try { await browser.close(); } catch {}
+        if (ctx) {
+            try {
+                await ctx.close();
+            } catch (closeErr) {
+                markBrowserCloseError?.(closeErr);
+                throw closeErr;
+            }
         }
     }
 }
@@ -955,7 +996,7 @@ async function main() {
             }
             fs.writeFileSync(petalsPath, JSON.stringify(petalEntries, null, "\t"));
         },
-    }, async ({ run, kernel, shared, hostBefore, registerBrowserPid }) => {
+    }, async ({ run, kernel, shared, hostBefore, markBrowserLaunchStarted, markBrowserUnverified, markBrowserCloseError, registerBrowserPid }) => {
         const ws = run.wsDir;
         const base = run.baseURL;
         check("内核启动（Wave 0-B 共享五维沙箱隔离无头）", Boolean(kernel && kernel.pid), `port=${run.port} pid=${kernel?.pid}`);
@@ -1144,6 +1185,10 @@ async function main() {
                 scratchDeckId,
                 scratchDocId,
                 browserProfileDir: run.browserProfileDir,
+                chromePath: shared.CHROME_PATH,
+                markBrowserLaunchStarted,
+                markBrowserUnverified,
+                markBrowserCloseError,
                 registerBrowserPid,
             });
         }

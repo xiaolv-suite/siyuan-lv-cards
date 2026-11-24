@@ -31,7 +31,7 @@ export function openPluginTab(plugin: TabOpenerHost, type: string, data?: Record
     if (existing) {
         existing.headElement?.click?.();
         if (isDashboard) {
-            const targetTab = (typeof data?.tab === "string" && data.tab) ? data.tab : "overview";
+            const targetTab = (typeof data?.tab === "string" && data.tab) ? data.tab : "decks";
             existing.panelElement
                 ?.querySelector(".lv-hub")
                 ?.dispatchEvent(new CustomEvent("lv-switch-tab", { detail: { tab: targetTab, focusBlockID: data?.focusBlockID } }));

@@ -158,6 +158,64 @@ describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
         }));
     });
 
+    it("双面对照型取消勾选「启用正反双向复习」后保存为 false，重开回填保持未勾选", async () => {
+        const { buildAttrQaSubtypeAttrs, extractAttrQaBidi } = await import("../src/core/block-attributes");
+        const onSave = vi.fn().mockResolvedValue(undefined);
+        const view1 = render(QuestionAttrDialog, {
+            blockID: "b-dual-off",
+            initialQuestion: "idempotent",
+            initialAnswer: "幂等的",
+            initialSubtype: "dual",
+            initialBidi: true,
+            isAlreadyCard: true,
+            previewText: "幂等的",
+            t: {},
+            aiSettings: {},
+            onSave,
+            onClear: vi.fn(),
+            onClose: vi.fn(),
+        });
+
+        const bidiCheckbox = screen.getByRole("checkbox", { name: /启用正反双向复习/ }) as HTMLInputElement;
+        expect(bidiCheckbox.checked).toBe(true);
+        await fireEvent.click(bidiCheckbox);
+        expect(bidiCheckbox.checked).toBe(false);
+
+        await fireEvent.click(screen.getByText("保存闪卡问题"));
+        expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+            subtype: "dual",
+            bidi: false,
+        }));
+
+        const savedPatch = buildAttrQaSubtypeAttrs({
+            subtype: "dual",
+            question: "idempotent",
+            answer: "幂等的",
+            bidi: false,
+        });
+        expect(savedPatch["custom-lv-bidi"]).toBe("false");
+        expect(extractAttrQaBidi(savedPatch as Record<string, string>)).toBe(false);
+        view1.unmount();
+
+        // 重开属性弹窗：传入由属性提取的 initialBidi=false，勾选框保持未选中
+        render(QuestionAttrDialog, {
+            blockID: "b-dual-off",
+            initialQuestion: "idempotent",
+            initialAnswer: "幂等的",
+            initialSubtype: "dual",
+            initialBidi: extractAttrQaBidi(savedPatch as Record<string, string>),
+            isAlreadyCard: true,
+            previewText: "幂等的",
+            t: {},
+            aiSettings: {},
+            onSave: vi.fn(),
+            onClear: vi.fn(),
+            onClose: vi.fn(),
+        });
+        const reopenedCheckbox = screen.getByRole("checkbox", { name: /启用正反双向复习/ }) as HTMLInputElement;
+        expect(reopenedCheckbox.checked).toBe(false);
+    });
+
     it("initialAnswer 正确回填，恢复正文答案按钮清空输入", async () => {
         const onSave = vi.fn().mockResolvedValue(undefined);
         const onClear = vi.fn();

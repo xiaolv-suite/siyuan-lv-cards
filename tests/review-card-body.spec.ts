@@ -208,4 +208,23 @@ describe("ReviewCardBody 卡面正文渲染与题型呈现组件", () => {
         await fireEvent.click(getByTestId("attr-qa-dual-toggle"));
         expect(onToggleReversed).toHaveBeenCalledTimes(1);
     });
+
+    it("双面对照关闭双向开关（custom-lv-bidi=\"false\"）时，复习面严禁显示反向切换按钮", () => {
+        const onToggleReversed = vi.fn();
+        const { queryByTestId, getByText } = render(ReviewCardBody, {
+            props: {
+                currentCardID: "c-dual-no-bidi",
+                cardHtml: "<p>idempotent definition</p>",
+                customRiffTitle: "idempotent",
+                customRiffAnswer: "幂等的",
+                cardAttrs: { "custom-lv-attr-subtype": "dual", "custom-lv-bidi": "false" },
+                showAnswer: false,
+                reversedRecall: false,
+                onToggleReversed,
+                t: mockT,
+            },
+        });
+        expect(getByText("idempotent")).toBeTruthy();
+        expect(queryByTestId("attr-qa-dual-toggle")).toBeNull();
+    });
 });

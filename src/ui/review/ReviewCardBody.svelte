@@ -100,6 +100,9 @@
     const attrQaSubtype = $derived(
         isQaCard ? (resolveAttrQaSubtype(cardAttrs, cardHtml, customRiffTitle, customRiffAnswer) ?? "recite") : null
     );
+    const attrBidiEnabled = $derived(
+        attrQaSubtype === "dual" && String(cardAttrs?.["custom-lv-bidi"] ?? "").trim().toLowerCase() !== "false"
+    );
     const attrHint = $derived(String(cardAttrs?.["custom-lv-hint"] || "").trim());
     let hintExpanded = $state(false);
     $effect(() => {
@@ -301,7 +304,7 @@
                 {@html displayHtml}
             </div>
 
-            {#if isQaCard && ((attrQaSubtype === "recite" && attrHint && !showAnswer) || (attrQaSubtype === "dual" && onToggleReversed))}
+            {#if isQaCard && ((attrQaSubtype === "recite" && attrHint && !showAnswer) || (attrBidiEnabled && onToggleReversed))}
                 <div class="lv-qa-attr-controls" data-prevent-swipe="true">
                     {#if attrQaSubtype === "recite" && attrHint && !showAnswer}
                         <button
@@ -315,7 +318,7 @@
                             <span>{hintExpanded ? "收起提示" : "展开关键词提示"}</span>
                         </button>
                     {/if}
-                    {#if attrQaSubtype === "dual" && onToggleReversed}
+                    {#if attrBidiEnabled && onToggleReversed}
                         <button
                             type="button"
                             class="b3-button b3-button--small b3-button--outline lv-btn-tool"

@@ -124,4 +124,24 @@ describe("hub navigation boundaries", () => {
         expect(learnSubnav.textContent).not.toContain(i18n.hubTabRecovery);
         view2.unmount();
     });
+
+    it("无参数首开工作台直接落地「卡组」主列表视图，且保留显式 overview/today 深链", async () => {
+        const host = context();
+        const defaultProps = { ...host.props };
+        delete defaultProps.initialTab;
+
+        // 1. 不点击任何导航：无参首开直接呈现 DeckManager（卡组管理）
+        const defaultView = render(Hub, defaultProps);
+        expect(await screen.findByRole("region", { name: i18n.deckManagerTitle })).toBeTruthy();
+        defaultView.unmount();
+
+        // 2. 显式 overview / today 深链仍直接落地「今日」总览
+        const overviewView = render(Hub, { ...host.props, initialTab: "overview" });
+        expect(overviewView.container.querySelector(".lv-pagehead, .lv-first-use")).toBeTruthy();
+        overviewView.unmount();
+
+        const todayView = render(Hub, { ...host.props, initialTab: "today" });
+        expect(todayView.container.querySelector(".lv-pagehead, .lv-first-use")).toBeTruthy();
+        todayView.unmount();
+    });
 });

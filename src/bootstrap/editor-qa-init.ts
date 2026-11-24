@@ -17,6 +17,7 @@ import {
     extractCardAnswerAttr,
     extractAttrQaSubtype,
     extractAttrQaHint,
+    extractAttrQaBidi,
     buildAttrQaSubtypeAttrs,
     buildAttrQaClearAttrs,
     type AttrQaSubtype,
@@ -260,6 +261,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         const currentA = extractCardAnswerAttr(domAttrs);
         const currentSubtype = extractAttrQaSubtype(domAttrs);
         const currentHint = extractAttrQaHint(domAttrs);
+        const currentBidi = currentSubtype === "dual" ? extractAttrQaBidi(domAttrs) : true;
         const currentDecks = String(domAttrs["custom-riff-decks"] || "").trim();
         const isAlreadyCard = Boolean(currentDecks);
 
@@ -277,6 +279,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 initialAnswer: currentA,
                 initialSubtype: currentSubtype,
                 initialHint: currentHint,
+                initialBidi: currentBidi,
                 isAlreadyCard,
                 previewText,
                 decks: initialDecks,

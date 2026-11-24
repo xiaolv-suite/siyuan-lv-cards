@@ -261,7 +261,7 @@ export function defaultSettings(): LvCardsSettings {
         ankiClientUrl: "http://127.0.0.1:8765",
         ankiClientKey: "",
         cardMaxWidth: 880,
-        lastHubTab: "overview",
+        lastHubTab: "decks",
         lastReviewScope: "all",
         lastQuickCardDeck: "",
         lastManagerView: "",

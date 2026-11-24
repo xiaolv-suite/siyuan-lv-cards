@@ -15,6 +15,8 @@
         initialSubtype?: AttrQaSubtype | null;
         /** 背诵自测型关键词提示（custom-lv-hint） */
         initialHint?: string;
+        /** 双面对照型双向复习开关（custom-lv-bidi） */
+        initialBidi?: boolean;
         isAlreadyCard?: boolean;
         previewText?: string;
         decks?: RiffDeck[];
@@ -36,6 +38,7 @@
         initialAnswer = "",
         initialSubtype = null,
         initialHint = "",
+        initialBidi = true,
         isAlreadyCard = false,
         previewText = "",
         decks: initialDecks = [],
@@ -56,7 +59,8 @@
     let question = $state("");
     let answer = $state("");
     let hint = $state("");
-    let bidiEnabled = $state(true);
+    // svelte-ignore state_referenced_locally
+    let bidiEnabled = $state(initialBidi ?? true);
     let currentDecks = $state<RiffDeck[]>([]);
     let selectedDeckID = $state("");
 
@@ -100,6 +104,7 @@
         question = initialQuestion;
         answer = initialAnswer;
         hint = initialHint;
+        bidiEnabled = initialBidi ?? true;
         if (initialSubtype) subtype = initialSubtype;
         if (safeDecks.length > 0 && !selectedDeckID) {
             selectedDeckID = safeDecks[0].id;

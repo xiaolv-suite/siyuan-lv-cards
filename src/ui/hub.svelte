@@ -27,7 +27,7 @@
     };
 
     let {
-        i18n, dashboardBase, managerCtx, exam, inbox, goals, maintenance, recovery, uiMode = "advanced", initialTab = "overview", initialBlockID = "", onTabChange, onCloseMobile,
+        i18n, dashboardBase, managerCtx, exam, inbox, goals, maintenance, recovery, uiMode = "advanced", initialTab = "decks", initialBlockID = "", onTabChange, onCloseMobile,
         openWizard, openDrill, openChallenge, openPairing, openQuickCard, loadWizardView, loadQuickCardView, openSettings, openPalette, getSettingsHealth,
     }: {
         i18n: any;
@@ -170,11 +170,12 @@
         // 旧入口「goals」仍保留兼容，但落到完整学习页的目标与计划分面。
         if (id === "goals") return "learning";
         if (knownIds.has(id) && (id === "overview" || id === "manage" || id === "marketplace" || id === "authoring" || id === "goals" || id === "inbox" || id === "exam" || id === "decks" || id === "maintenance" || id === "recovery")) return id;
+        if (id === "today") return "overview";
         if (id === "library") return "decks";
         if (id === "marketplace") return "marketplace";
         if (id === "studio") return "authoring";
         if (id === "learning") return "learning";
-        return "overview";
+        return "decks";
     }
     // svelte-ignore state_referenced_locally
     let active = $state(initialRoute(initialTab));

@@ -3,9 +3,11 @@
  *
  * 严格复用 D:\思源插件\scripts\e2e\shared\hermetic-sandbox.mjs 全部安全不变量，
  * 并在退出/中断路径中强制执行 fail-closed 清理门控：
- * 1. 仅允许自起并验证归属的沙箱（拒绝 --base/--token/SIYUAN_BASE_URL/SIYUAN_TOKEN 与未核验 instance.json 附着）；
+ * 1. 仅允许自起并验证归属的沙箱（拒绝 --base/--token/SIYUAN_BASE_URL/SIYUAN_TOKEN 与任意外部附着）；
  * 2. 冲突端口零连接、零 HTTP、零强杀；
- * 3. 清理归属/释放不确定（probeError、身份跳过、进程未消失、端口未释放、浏览器未释放）时严格保留沙箱目录与 .xiaolv-sandbox.json。
+ * 3. 浏览器严禁回退至不受共享守卫识别的 Playwright Chromium；
+ * 4. 启动尝试已开始但浏览器 PID 枚举失败/匹配 0 个/身份登记失败/关窗失败，或内核/端口释放不确定时，
+ *    严格置 browsersCleared/kernelCleared = false 并保留沙箱目录与 .xiaolv-sandbox.json 供 doctor 恢复。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -62,32 +64,52 @@ export async function pickAvailableSandboxPort(shared) {
     throw new Error("[SANDBOX-PORT] 无法在 32000–32999 分配空闲隔离端口");
 }
 
-export function findChromePidsForProfile(browserProfileDir) {
-    if (!browserProfileDir || process.platform !== "win32") return [];
+/**
+ * 枚举与沙箱 profile 匹配的受管 chrome.exe PID（fail-closed：枚举失败直接抛错，绝不静默返回 []）
+ */
+export function findChromePidsForProfile(
+    browserProfileDir,
+    {
+        chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        execSyncFn = execFileSync,
+    } = {},
+) {
+    if (!browserProfileDir) {
+        throw new Error("[SANDBOX-BROWSER-PROBE-FAILED] Missing browserProfileDir");
+    }
+    const normTarget = path.resolve(browserProfileDir).toLowerCase().replace(/\\/g, "/");
+    const normChrome = path.resolve(chromePath).toLowerCase().replace(/\\/g, "/");
+    const cmd = `Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; exe = [string]$_.ExecutablePath; cmd = [string]$_.CommandLine } } | ConvertTo-Json -Compress`;
+    let out = "";
     try {
-        const normTarget = path.resolve(browserProfileDir).toLowerCase().replace(/\\/g, "/");
-        const cmd = `Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; cmd = [string]$_.CommandLine } } | ConvertTo-Json -Compress`;
-        const out = execFileSync("pwsh", ["-NoProfile", "-Command", cmd], {
+        out = execSyncFn("pwsh", ["-NoProfile", "-Command", cmd], {
             encoding: "utf8",
             windowsHide: true,
             stdio: ["ignore", "pipe", "pipe"],
         }).trim();
-        if (!out) return [];
-        const parsed = JSON.parse(out);
-        const list = Array.isArray(parsed) ? parsed : [parsed];
-        const pids = [];
-        for (const item of list) {
-            const rawCmd = String(item?.cmd || "");
-            const m = rawCmd.match(/(?:^|\s)--user-data-dir=(?:"([^"]+)"|(\S+))/i);
-            const actualProfile = m ? path.resolve(m[1] || m[2] || "").toLowerCase().replace(/\\/g, "/") : "";
-            if (actualProfile && actualProfile === normTarget && Number.isInteger(item?.pid) && item.pid > 0) {
-                pids.push(item.pid);
-            }
-        }
-        return pids;
-    } catch {
-        return [];
+    } catch (err) {
+        throw new Error(`[SANDBOX-BROWSER-PROBE-FAILED] Cannot enumerate chrome.exe processes: ${err instanceof Error ? err.message : String(err)}`);
     }
+    if (!out) return [];
+    let parsed;
+    try {
+        parsed = JSON.parse(out);
+    } catch (err) {
+        throw new Error(`[SANDBOX-BROWSER-PROBE-FAILED] Invalid JSON from chrome process probe: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    const pids = [];
+    for (const item of list) {
+        const actualExe = item?.exe ? path.resolve(String(item.exe)).toLowerCase().replace(/\\/g, "/") : "";
+        if (!actualExe || actualExe !== normChrome) continue;
+        const rawCmd = String(item?.cmd || "");
+        const m = rawCmd.match(/(?:^|\s)--user-data-dir=(?:"([^"]+)"|(\S+))/i);
+        const actualProfile = m ? path.resolve(m[1] || m[2] || "").toLowerCase().replace(/\\/g, "/") : "";
+        if (actualProfile && actualProfile === normTarget && Number.isInteger(item?.pid) && item.pid > 0) {
+            pids.push(item.pid);
+        }
+    }
+    return pids;
 }
 
 export async function runInVerifiedHermeticSandbox({
@@ -115,6 +137,9 @@ export async function runInVerifiedHermeticSandbox({
     let kernel = null;
     let bodyThrew = false;
     const browserEntries = [];
+    let browserLaunchStarted = false;
+    let browserUnverifiedReason = null;
+    let browserCloseError = null;
     const cleanupErrors = [];
     let dirDeleted = false;
 
@@ -167,16 +192,38 @@ export async function runInVerifiedHermeticSandbox({
             },
         });
 
+        const markBrowserLaunchStarted = () => {
+            browserLaunchStarted = true;
+        };
+
+        const markBrowserUnverified = (reason) => {
+            browserUnverifiedReason = String(reason || "browser_unverified");
+        };
+
+        const markBrowserCloseError = (err) => {
+            browserCloseError = err instanceof Error ? err.message : String(err || "browser_close_failed");
+        };
+
         const registerBrowserPid = (p) => {
-            if (!Number.isInteger(p) || p < 1) return;
+            if (!Number.isInteger(p) || p < 1) {
+                browserUnverifiedReason = `invalid_browser_pid:${String(p)}`;
+                throw new Error(`[SANDBOX-BROWSER-UNVERIFIED] ${browserUnverifiedReason}`);
+            }
+            let proc = null;
             try {
-                const proc = shared.inspectProcessIdentity(p);
-                if (shared.verifyBrowserProcessOwnership(proc, run, proc?.creationTimeMs).owned) {
-                    if (!browserEntries.some((b) => b.pid === p)) {
-                        browserEntries.push({ pid: p, createdAtMs: proc.creationTimeMs });
-                    }
-                }
-            } catch {}
+                proc = shared.inspectProcessIdentity(p);
+            } catch (err) {
+                browserUnverifiedReason = `browser_inspect_failed:${err instanceof Error ? err.message : String(err)}`;
+                throw err;
+            }
+            const own = shared.verifyBrowserProcessOwnership(proc, run, proc?.creationTimeMs);
+            if (!own.owned) {
+                browserUnverifiedReason = `browser_ownership_failed:${own.reason}`;
+                throw new Error(`[SANDBOX-BROWSER-UNVERIFIED] ${browserUnverifiedReason}`);
+            }
+            if (!browserEntries.some((b) => b.pid === p)) {
+                browserEntries.push({ pid: p, createdAtMs: proc.creationTimeMs });
+            }
         };
 
         const result = await fn({
@@ -184,6 +231,9 @@ export async function runInVerifiedHermeticSandbox({
             kernel,
             shared,
             hostBefore,
+            markBrowserLaunchStarted,
+            markBrowserUnverified,
+            markBrowserCloseError,
             registerBrowserPid,
         });
 
@@ -208,11 +258,39 @@ export async function runInVerifiedHermeticSandbox({
         let browsersCleared = false;
         try {
             const browserResults = await shared.cleanupVerifiedBrowserPids(browserEntries, run, { releaseWaitMs });
-            browsersCleared = browserResults.every((r) => r.released === true);
-            if (!browsersCleared) {
+            const allReleased = browserResults.every((r) => r.released === true);
+            if (!allReleased) {
                 const stuck = browserResults.filter((r) => !r.released);
                 cleanupErrors.push(
                     new Error(`[SANDBOX-CLEANUP-UNVERIFIED] Browser cleanup incomplete: ${JSON.stringify(stuck)}`),
+                );
+            }
+            if (browserLaunchStarted) {
+                if (browserEntries.length === 0) {
+                    cleanupErrors.push(
+                        new Error(`[SANDBOX-CLEANUP-UNVERIFIED] Browser launch started but 0 verified PIDs registered (${browserUnverifiedReason || "unverified"})`),
+                    );
+                } else if (browserUnverifiedReason) {
+                    cleanupErrors.push(
+                        new Error(`[SANDBOX-CLEANUP-UNVERIFIED] Browser verification failed: ${browserUnverifiedReason}`),
+                    );
+                } else if (browserCloseError) {
+                    cleanupErrors.push(
+                        new Error(`[SANDBOX-CLEANUP-UNVERIFIED] Browser context close failed: ${browserCloseError}`),
+                    );
+                }
+                browsersCleared = Boolean(
+                    browserEntries.length > 0
+                    && !browserUnverifiedReason
+                    && !browserCloseError
+                    && allReleased,
+                );
+            } else {
+                browsersCleared = Boolean(
+                    browserEntries.length === 0
+                    && !browserUnverifiedReason
+                    && !browserCloseError
+                    && allReleased,
                 );
             }
         } catch (e) {
@@ -299,7 +377,7 @@ export async function runInVerifiedHermeticSandbox({
             );
         }
 
-        // Fail-Closed：仅当浏览器句柄全部释放、内核已确认消失、端口空闲且身份核验通过时才删目录；
+        // Fail-Closed：仅当浏览器句柄全部核验释放、内核已确认消失、端口空闲且身份核验通过时才删目录；
         // 否则严格保留沙箱目录与 .xiaolv-sandbox.json 供 doctor 安全排查恢复！
         if (browsersCleared && kernelCleared) {
             try {

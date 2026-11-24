@@ -94,6 +94,18 @@ export function extractAttrQaHint(attrs?: Record<string, string> | null): string
 }
 
 /**
+ * 提取双面对照型的双向复习开关（custom-lv-bidi）：
+ * 显式 "false" 返回 false；"true" 或双面对照默认未设则返回 true；非双面返回 false。
+ */
+export function extractAttrQaBidi(attrs?: Record<string, string> | null): boolean {
+    if (!attrs) return false;
+    const raw = String(attrs[ATTR_LV_BIDI] || "").trim().toLowerCase();
+    if (raw === "false") return false;
+    if (raw === "true") return true;
+    return extractAttrQaSubtype(attrs) === "dual";
+}
+
+/**
  * 构建免侵入问答闪卡的问题属性补丁（保存至 custom-riff-title，清空时设为空字符串）
  * 严格清洗换行符为单个空格，杜绝损坏思源 IAL 语法结构导致思源无法更换块模式/块类型
  */
@@ -165,7 +177,7 @@ export function buildAttrQaSubtypeAttrs(input: {
             [ATTR_LV_ANSWER]: a || null,
             [ATTR_RIFF_ANSWER]: a || null,
             [ATTR_LV_HINT]: hint || null,
-            [ATTR_LV_BIDI]: input.bidi === false ? null : "true",
+            [ATTR_LV_BIDI]: input.bidi === false ? "false" : "true",
         };
     }
     // recite

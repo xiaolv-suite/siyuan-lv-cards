@@ -97,7 +97,7 @@ export function buildHubMountProps(
     const delegates = getHostDelegates(plugin);
     return {
         i18n: plugin.i18n,
-        initialTab: (data?.tab as string) || "overview",
+        initialTab: (data?.tab as string) || "decks",
         initialBlockID: typeof data?.focusBlockID === "string" ? data.focusBlockID : "",
         onCloseMobile: hooks?.onCloseMobile,
         uiMode: plugin.settings.uiMode,

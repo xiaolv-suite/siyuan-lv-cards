@@ -99,6 +99,12 @@ describe("tab-registrars 页签装配器与生命周期解耦", () => {
         const props = buildHubMountProps(dummyPlugin as any, dummyDeps as any, { tab: "manage" }, { onCloseMobile }) as any;
         expect(props.initialTab).toBe("manage");
         expect(props.onCloseMobile).toBe(onCloseMobile);
+
+        const defaultProps = buildHubMountProps(dummyPlugin as any, dummyDeps as any, undefined) as any;
+        expect(defaultProps.initialTab).toBe("decks");
+
+        const overviewProps = buildHubMountProps(dummyPlugin as any, dummyDeps as any, { tab: "overview" }) as any;
+        expect(overviewProps.initialTab).toBe("overview");
     });
 
     it("bindMobileVisualViewport 同步 --lv-vv-h 与软键盘状态并在销毁时完整解绑", () => {

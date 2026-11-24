@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     assertSelfStartedSandboxOnly,
+    findChromePidsForProfile,
     runInVerifiedHermeticSandbox,
 } from "../scripts/lib/hermetic-sandbox-runner.mjs";
 
@@ -195,5 +196,121 @@ describe("e2e-isolated Wave 0-B 沙箱守卫与 fail-closed 清理负例", () =>
         expect(out.result).toBe(42);
         expect(safeDelete).toHaveBeenCalledTimes(1);
         expect(fs.existsSync(run.runDir)).toBe(false);
+    });
+
+    it("e2e-isolated.mjs 禁止回退未受管 Playwright Chromium 且不吞 ctx.close() 异常", () => {
+        const src = fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/e2e-isolated.mjs"), "utf8");
+        expect(src).toContain("executablePath: chromePath");
+        expect(src).not.toContain("chromium.launch({");
+        expect(src).toContain("markBrowserCloseError");
+        expect(src).toContain("throw closeErr");
+    });
+
+    it("负例：浏览器 PID 枚举失败抛错，且启动后匹配 0 个 PID 时保留沙箱目录（绝不把 every([]) 当作已释放）", async () => {
+        // 1. 枚举命令失败必须 fail-closed 抛错，不可返回 []
+        expect(() => findChromePidsForProfile("C:\\tmp\\profile-x", {
+            execSyncFn: () => { throw new Error("CIM probe unavailable"); },
+        })).toThrow(/SANDBOX-BROWSER-PROBE-FAILED/);
+
+        // 2. 启动尝试已开始但 0 个 PID 登记 -> 严禁删目录
+        const run = makeFakeRun(32461);
+        const safeDelete = vi.fn();
+        const shared = {
+            assertValidPort: vi.fn(),
+            getListeningPids: vi.fn(() => new Set()),
+            captureHostConfigHashes: vi.fn(() => ({ workspaceJson: "h1", portJson: "h2" })),
+            assertHostUnchanged: vi.fn(() => ({ ok: true })),
+            createSandboxRun: vi.fn(() => run),
+            startIsolatedKernel: vi.fn(async ({ onSpawn }) => {
+                const info = { child: null, pid: 55501, port: 32461, expectedMarker: { kernelPid: 55501 } };
+                onSpawn?.(info);
+                return info;
+            }),
+            cleanupVerifiedBrowserPids: vi.fn(async () => []),
+            stopIsolatedKernel: vi.fn(async () => ({ httpExitSent: true, probeError: null })),
+            inspectProcessIdentity: vi.fn(() => null),
+            waitForPortFree: vi.fn(async () => true),
+            safeDeleteSandboxRun: safeDelete,
+            emergencyCleanupSandbox: vi.fn(),
+        };
+
+        await expect(
+            runInVerifiedHermeticSandbox({ port: 32461, shared, registerSignals: false, releaseWaitMs: 50 }, async ({ markBrowserLaunchStarted, markBrowserUnverified }) => {
+                markBrowserLaunchStarted();
+                markBrowserUnverified("browser_pid_not_found_after_launch");
+                throw new Error("browser launch unverified");
+            }),
+        ).rejects.toThrow(/browser launch unverified/);
+
+        expect(safeDelete).not.toHaveBeenCalled();
+        expect(fs.existsSync(run.runDir)).toBe(true);
+        expect(fs.existsSync(path.join(run.runDir, ".xiaolv-sandbox.json"))).toBe(true);
+    });
+
+    it("负例：浏览器身份登记失败或关窗失败时严格保留沙箱目录与 marker", async () => {
+        // Case A: registerBrowserPid 身份核验失败
+        const runA = makeFakeRun(32462);
+        const safeDeleteA = vi.fn();
+        const sharedA = {
+            assertValidPort: vi.fn(),
+            getListeningPids: vi.fn(() => new Set()),
+            captureHostConfigHashes: vi.fn(() => ({ workspaceJson: "h1", portJson: "h2" })),
+            assertHostUnchanged: vi.fn(() => ({ ok: true })),
+            createSandboxRun: vi.fn(() => runA),
+            startIsolatedKernel: vi.fn(async ({ onSpawn }) => {
+                const info = { child: null, pid: 55502, port: 32462, expectedMarker: { kernelPid: 55502 } };
+                onSpawn?.(info);
+                return info;
+            }),
+            cleanupVerifiedBrowserPids: vi.fn(async () => []),
+            stopIsolatedKernel: vi.fn(async () => ({ httpExitSent: true, probeError: null })),
+            inspectProcessIdentity: vi.fn((pid) => {
+                if (pid === 77777) return { pid: 77777, name: "chrome.exe", creationTimeMs: 1000 };
+                return null;
+            }),
+            verifyBrowserProcessOwnership: vi.fn(() => ({ owned: false, reason: "browser_user_data_dir_mismatch" })),
+            waitForPortFree: vi.fn(async () => true),
+            safeDeleteSandboxRun: safeDeleteA,
+            emergencyCleanupSandbox: vi.fn(),
+        };
+
+        await expect(
+            runInVerifiedHermeticSandbox({ port: 32462, shared: sharedA, registerSignals: false, releaseWaitMs: 50 }, async ({ markBrowserLaunchStarted, registerBrowserPid }) => {
+                markBrowserLaunchStarted();
+                registerBrowserPid(77777);
+            }),
+        ).rejects.toThrow(/SANDBOX-BROWSER-UNVERIFIED/);
+        expect(safeDeleteA).not.toHaveBeenCalled();
+        expect(fs.existsSync(runA.runDir)).toBe(true);
+
+        // Case B: 浏览器关窗失败 (markBrowserCloseError)
+        const runB = makeFakeRun(32463);
+        const safeDeleteB = vi.fn();
+        const sharedB = {
+            ...sharedA,
+            createSandboxRun: vi.fn(() => runB),
+            startIsolatedKernel: vi.fn(async ({ onSpawn }) => {
+                const info = { child: null, pid: 55503, port: 32463, expectedMarker: { kernelPid: 55503 } };
+                onSpawn?.(info);
+                return info;
+            }),
+            inspectProcessIdentity: vi.fn((pid) => {
+                if (pid === 88888) return { pid: 88888, name: "chrome.exe", creationTimeMs: 1000 };
+                return null;
+            }),
+            verifyBrowserProcessOwnership: vi.fn(() => ({ owned: true, reason: "verified" })),
+            cleanupVerifiedBrowserPids: vi.fn(async () => [{ pid: 88888, released: true }]),
+            safeDeleteSandboxRun: safeDeleteB,
+        };
+
+        await expect(
+            runInVerifiedHermeticSandbox({ port: 32463, shared: sharedB, registerSignals: false, releaseWaitMs: 50 }, async ({ markBrowserLaunchStarted, registerBrowserPid, markBrowserCloseError }) => {
+                markBrowserLaunchStarted();
+                registerBrowserPid(88888);
+                markBrowserCloseError(new Error("Target page, context or browser has been closed"));
+            }),
+        ).rejects.toThrow(/Browser context close failed/);
+        expect(safeDeleteB).not.toHaveBeenCalled();
+        expect(fs.existsSync(runB.runDir)).toBe(true);
     });
 });
