@@ -227,4 +227,66 @@ describe("ReviewCardBody 卡面正文渲染与题型呈现组件", () => {
         expect(getByText("idempotent")).toBeTruthy();
         expect(queryByTestId("attr-qa-dual-toggle")).toBeNull();
     });
+
+    it("显式 recite 与 dual 携带无效答案属性（custom-riff-answer=???）时回退有效正文，dual 反向不把 ??? 当题干", () => {
+        // 1. recite 正向：主答案展示有效正文「重复执行产生相同结果」，绝不展示 ???
+        const reciteView = render(ReviewCardBody, {
+            props: {
+                currentCardID: "c-recite-invalid-attr",
+                cardHtml: "<p>重复执行产生相同结果</p>",
+                customRiffTitle: "何谓幂等性？",
+                customRiffAnswer: "???",
+                cardAttrs: {
+                    "custom-lv-attr-subtype": "recite",
+                    "custom-riff-title": "何谓幂等性？",
+                    "custom-riff-answer": "???",
+                },
+                showAnswer: true,
+                t: mockT,
+            },
+        });
+        expect(reciteView.getByText("重复执行产生相同结果")).toBeTruthy();
+        expect(reciteView.queryByText("???")).toBeNull();
+        reciteView.unmount();
+
+        // 2. dual 正向与反向：均以有效正文作为释义/反向题干，绝不把 ??? 当题干或主答案
+        const dualView = render(ReviewCardBody, {
+            props: {
+                currentCardID: "c-dual-invalid-attr",
+                cardHtml: "<p>重复执行产生相同结果</p>",
+                customRiffTitle: "何谓幂等性？",
+                customRiffAnswer: "???",
+                cardAttrs: {
+                    "custom-lv-attr-subtype": "dual",
+                    "custom-riff-title": "何谓幂等性？",
+                    "custom-riff-answer": "???",
+                    "custom-lv-bidi": "true",
+                },
+                showAnswer: true,
+                reversedRecall: false,
+                t: mockT,
+            },
+        });
+        expect(dualView.getByText("重复执行产生相同结果")).toBeTruthy();
+        expect(dualView.queryByText("???")).toBeNull();
+
+        dualView.rerender({
+            currentCardID: "c-dual-invalid-attr",
+            cardHtml: "<p>重复执行产生相同结果</p>",
+            customRiffTitle: "何谓幂等性？",
+            customRiffAnswer: "???",
+            cardAttrs: {
+                "custom-lv-attr-subtype": "dual",
+                "custom-riff-title": "何谓幂等性？",
+                "custom-riff-answer": "???",
+                "custom-lv-bidi": "true",
+            },
+            showAnswer: false,
+            reversedRecall: true,
+            t: mockT,
+        });
+        expect(dualView.getByText("重复执行产生相同结果")).toBeTruthy();
+        expect(dualView.queryByText("???")).toBeNull();
+        expect(dualView.queryByText("何谓幂等性？")).toBeNull();
+    });
 });

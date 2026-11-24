@@ -56,24 +56,21 @@ export function extractCardQuestionAttr(attrs?: Record<string, string> | null): 
  * - 其它/存量：custom-riff-answer > custom-lv-answer > custom-card-answer > custom-flashcard-answer
  * （为空时回退使用笔记正文）
  */
-export function extractCardAnswerAttr(attrs?: Record<string, string> | null): string {
+export function extractCardAnswerAttr(
+    attrs?: Record<string, string> | null,
+    isValid: (val: string) => boolean = (v) => Boolean(v.trim()),
+): string {
     if (!attrs) return "";
-    if (String(attrs[ATTR_LV_ATTR_SUBTYPE] || "").trim() === "direct") {
-        return String(
-            attrs[ATTR_LV_ANSWER]
-            || attrs[ATTR_CARD_ANSWER]
-            || attrs[ATTR_RIFF_ANSWER]
-            || attrs["custom-flashcard-answer"]
-            || ""
-        ).trim();
+    const keys = String(attrs[ATTR_LV_ATTR_SUBTYPE] || "").trim() === "direct"
+        ? [ATTR_LV_ANSWER, ATTR_CARD_ANSWER, ATTR_RIFF_ANSWER, "custom-flashcard-answer"]
+        : [ATTR_RIFF_ANSWER, ATTR_LV_ANSWER, ATTR_CARD_ANSWER, "custom-flashcard-answer"];
+    for (const k of keys) {
+        const v = String(attrs[k] || "").trim();
+        if (v && isValid(v)) {
+            return v;
+        }
     }
-    return String(
-        attrs[ATTR_RIFF_ANSWER]
-        || attrs[ATTR_LV_ANSWER]
-        || attrs[ATTR_CARD_ANSWER]
-        || attrs["custom-flashcard-answer"]
-        || ""
-    ).trim();
+    return "";
 }
 
 /**

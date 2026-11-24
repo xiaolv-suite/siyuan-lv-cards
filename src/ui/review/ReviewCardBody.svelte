@@ -1,6 +1,7 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
     import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, stripAnswerAttrsFromHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
+    import { isMeaningfulCardAnswerAttr } from "@/core/flashcard-quality";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
     import { isSequenceCard, parseSequenceCard, revealAllSequence, type SequenceCardModel } from "@/core/sequence-card";
@@ -122,9 +123,14 @@
         return html.replace(/<div class="protyle-attr[\s\S]*?<\/div>/gi, "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
     }
 
-    /** 属性问答卡答案面：按 direct / recite / dual 3 子型精确呈现 */
+    const effectiveCustomAnswer = $derived.by(() => {
+        const trimmed = (customRiffAnswer ?? "").trim();
+        return trimmed && isMeaningfulCardAnswerAttr(trimmed) ? trimmed : "";
+    });
+
+    /** 属性问答卡答案面：按 direct / recite / dual 3 子型精确呈现（无效属性绝不覆盖有效正文） */
     const attrQaAnswerHtml = $derived.by(() => {
-        const customA = (customRiffAnswer ?? "").trim();
+        const customA = effectiveCustomAnswer;
         if (attrQaSubtype === "direct" || (!customRiffTitle && customA)) {
             if (reversedRecall) {
                 return renderAttrQaAnswerFace(
@@ -170,7 +176,7 @@
 
     /** 属性问答卡问题面：支持直接问答、背诵自测与双面对照 */
     const attrQaQuestionHtml = $derived.by(() => {
-        const customA = (customRiffAnswer ?? "").trim();
+        const customA = effectiveCustomAnswer;
         if (attrQaSubtype === "direct" || (!customRiffTitle && customA)) {
             if (reversedRecall) {
                 return renderAttrQaQuestionFace(customA, { subtype: "direct", reversed: true });

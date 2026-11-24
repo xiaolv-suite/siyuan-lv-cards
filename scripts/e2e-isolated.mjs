@@ -122,12 +122,14 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
     let ctx = null;
     try {
         // 启动尝试开始即标记，后续若 PID 枚举/身份登记/关窗任一不可核验，runner 必须保留沙箱目录
+        // 使用 Playwright 原生 serviceWorkers: "block" 阻断思源桌面/移动共用同源 scope:"/" 引发的 reg.update() 未捕获拒绝竞态（不屏蔽任何运行期错误监听）
         markBrowserLaunchStarted?.();
         ctx = await chromium.launchPersistentContext(browserProfileDir, {
             executablePath: chromePath,
             headless: true,
             viewport: { width: 1440, height: 900 },
             locale: "zh-CN",
+            serviceWorkers: "block",
         });
 
         let pids = [];

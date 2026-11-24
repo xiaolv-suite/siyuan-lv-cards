@@ -493,6 +493,21 @@ describe("统一卡面渲染管线（renderUnifiedCardFace & formatMarkdownToSaf
             expect(front).not.toContain("???");
         });
 
+        it("显式 recite / dual 带无效 custom-riff-answer=??? 时，parseCardAttrsMetadata 忽略无效属性且不覆盖有效正文", () => {
+            for (const sub of ["recite", "dual"] as const) {
+                const attrs = {
+                    "custom-lv-attr-subtype": sub,
+                    "custom-riff-title": "何谓幂等性？",
+                    "custom-riff-answer": "???",
+                };
+                const meta = parseCardAttrsMetadata(attrs, "重复执行产生相同结果", "重复执行产生相同结果", 0, () => null);
+                expect(meta.customRiffAnswer).toBe("");
+                expect(meta.customAnswer).toBe("");
+                expect(meta.isCustomPluginAnswer).toBe(false);
+                expect(meta.expectedText).toBe("重复执行产生相同结果");
+            }
+        });
+
         it("双面对照型：支持正反双向 renderUnifiedCardFace", () => {
             const normal = renderUnifiedCardFace({
                 markdown: "短暂的；朝生暮死的",

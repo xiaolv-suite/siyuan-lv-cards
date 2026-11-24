@@ -4,10 +4,10 @@
  * 这是卡型边界，不负责判断事实是否正确，也不替代 AI 评分卡：它只回答
  * “这块内容是否能在问题态安全呈现，并且有可揭示的答案/遮挡数据”。
  */
-import { hasQuestionContent, hasQuestionMediaContent, validateFlashcardMarkdown, hasMeaningfulPrompt, hasMarkedAnswer } from "./flashcard-quality";
+import { hasQuestionContent, hasQuestionMediaContent, validateFlashcardMarkdown, hasMeaningfulPrompt, hasMarkedAnswer, extractValidCardAnswerAttr, isMeaningfulCardAnswerAttr } from "./flashcard-quality";
 import { parseOcclusion } from "./occlusion";
 import { hasDelimitedQa } from "./delimited-qa";
-import { ATTR_LV_ATTR_SUBTYPE, extractCardAnswerAttr, extractCardQuestionAttr } from "./block-attributes";
+import { ATTR_LV_ATTR_SUBTYPE, extractCardQuestionAttr } from "./block-attributes";
 
 export type CardEntryKind = "markdown" | "image-occlusion" | "memo-qa" | "free-recall" | "attribute-qa" | "qa";
 export type CardEntryIssue =
@@ -56,8 +56,11 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
     // - 未标子型存量旧卡：保持向后兼容（有题干属性走传统属性问答，无题干有答案属性走 direct）。
     const explicitSubtype = String(attrs[ATTR_LV_ATTR_SUBTYPE] || "").trim();
     const customQ = extractCardQuestionAttr(attrs);
-    const customAttrA = extractCardAnswerAttr(attrs);
-    const customA = String(customAttrA || attrs["custom-exam-answer"] || "").trim();
+    const customAttrA = extractValidCardAnswerAttr(attrs);
+    const examFallbackA = isMeaningfulCardAnswerAttr(String(attrs["custom-exam-answer"] || ""))
+        ? String(attrs["custom-exam-answer"] || "").trim()
+        : "";
+    const customA = String(customAttrA || examFallbackA).trim();
 
     if (explicitSubtype === "direct") {
         if ((hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))

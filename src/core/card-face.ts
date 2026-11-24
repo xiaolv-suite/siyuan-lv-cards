@@ -8,7 +8,8 @@
  */
 
 import { parseDelimitedQa, maskDelimitedQaInHtml } from "./delimited-qa";
-import { extractCardAnswerAttr, extractCardQuestionAttr, type AttrQaSubtype } from "./block-attributes";
+import { extractCardQuestionAttr, type AttrQaSubtype } from "./block-attributes";
+import { extractValidCardAnswerAttr, isMeaningfulCardAnswerAttr } from "./flashcard-quality";
 import {
     isSuperBlockHtml,
     maskSuperBlockForQuestion,
@@ -165,6 +166,7 @@ export function isAttrQaCard(
 ): boolean {
     let q = String(customQuestion ?? "").trim();
     let a = String(customAnswer ?? "").trim();
+    if (a && !isMeaningfulCardAnswerAttr(a)) a = "";
     const raw = String(html ?? "");
     if (!q && raw) {
         q = extractAttrFromRawHtml(raw, "custom-riff-title")
@@ -173,15 +175,16 @@ export function isAttrQaCard(
     }
     if (!a && raw) {
         const sub = String(extractAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
-        a = sub === "direct"
-            ? (extractAttrFromRawHtml(raw, "custom-lv-answer")
-                || extractAttrFromRawHtml(raw, "custom-card-answer")
-                || extractAttrFromRawHtml(raw, "custom-riff-answer")
-                || extractAttrFromRawHtml(raw, "custom-flashcard-answer"))
-            : (extractAttrFromRawHtml(raw, "custom-riff-answer")
-                || extractAttrFromRawHtml(raw, "custom-lv-answer")
-                || extractAttrFromRawHtml(raw, "custom-card-answer")
-                || extractAttrFromRawHtml(raw, "custom-flashcard-answer"));
+        const candidateKeys = sub === "direct"
+            ? ["custom-lv-answer", "custom-card-answer", "custom-riff-answer", "custom-flashcard-answer"]
+            : ["custom-riff-answer", "custom-lv-answer", "custom-card-answer", "custom-flashcard-answer"];
+        for (const k of candidateKeys) {
+            const v = extractAttrFromRawHtml(raw, k);
+            if (v && isMeaningfulCardAnswerAttr(v)) {
+                a = v;
+                break;
+            }
+        }
     }
     if (!q && !a) return false;
     if (isSuperBlockHtml(raw)) return false;
@@ -338,17 +341,19 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
             || extractAttrFromRawHtml(html, "custom-card-title");
     }
     let a = String(customAnswer ?? "").trim();
+    if (a && !isMeaningfulCardAnswerAttr(a)) a = "";
     if (!a && html) {
         const sub = String(extractAttrFromRawHtml(html, "custom-lv-attr-subtype") || "").trim();
-        a = sub === "direct"
-            ? (extractAttrFromRawHtml(html, "custom-lv-answer")
-                || extractAttrFromRawHtml(html, "custom-card-answer")
-                || extractAttrFromRawHtml(html, "custom-riff-answer")
-                || extractAttrFromRawHtml(html, "custom-flashcard-answer"))
-            : (extractAttrFromRawHtml(html, "custom-riff-answer")
-                || extractAttrFromRawHtml(html, "custom-lv-answer")
-                || extractAttrFromRawHtml(html, "custom-card-answer")
-                || extractAttrFromRawHtml(html, "custom-flashcard-answer"));
+        const candidateKeys = sub === "direct"
+            ? ["custom-lv-answer", "custom-card-answer", "custom-riff-answer", "custom-flashcard-answer"]
+            : ["custom-riff-answer", "custom-lv-answer", "custom-card-answer", "custom-flashcard-answer"];
+        for (const k of candidateKeys) {
+            const v = extractAttrFromRawHtml(html, k);
+            if (v && isMeaningfulCardAnswerAttr(v)) {
+                a = v;
+                break;
+            }
+        }
     }
 
     // 0.5 凡通过块属性设定了题干或答案的免侵入零标记属性问答卡（无挖空标记）：
@@ -744,9 +749,12 @@ export function parseCardAttrsMetadata<TOccl = any>(
     parseOcclusionFn: (attrs: Record<string, string>) => TOccl | null
 ): CardAttrsMetadata<TOccl> {
     const occlusion = parseOcclusionFn(attrs);
+    const examFallbackA = isMeaningfulCardAnswerAttr(String(attrs["custom-exam-answer"] || ""))
+        ? String(attrs["custom-exam-answer"] || "").trim()
+        : "";
     const customAnswer = String(
-        extractCardAnswerAttr(attrs) ||
-        attrs["custom-exam-answer"] ||
+        extractValidCardAnswerAttr(attrs) ||
+        examFallbackA ||
         ""
     ).trim();
     const memo = String(attrs.memo || attrs["custom-card-memo"] || attrs["custom-memo"] || attrs["custom-exam-analysis"] || "").trim();

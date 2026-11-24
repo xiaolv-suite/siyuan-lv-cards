@@ -132,6 +132,19 @@ export function parseSuperBlockMarkdown(markdown: string): { question: string; a
     return { question: blocks[0], answers: blocks.slice(1) };
 }
 
+export function isMeaningfulCardAnswerAttr(value: string): boolean {
+    const trimmed = String(value ?? "").trim();
+    return Boolean(trimmed) && (hasMeaningfulPrompt(trimmed) || hasImageContent(trimmed));
+}
+
+/**
+ * 门禁与复习共用的有效答案属性提取器：
+ * 忽略纯标点占位（如 ??? / ... / &nbsp;），保证无效属性绝不覆盖有效正文。
+ */
+export function extractValidCardAnswerAttr(attrs?: Record<string, string> | null): string {
+    return extractCardAnswerAttr(attrs, isMeaningfulCardAnswerAttr);
+}
+
 export function validateFlashcardMarkdown(
     markdown: string,
     attrs?: Record<string, string>,
@@ -140,9 +153,13 @@ export function validateFlashcardMarkdown(
     const a = attrs ?? {};
     const explicitSubtype = String(a[ATTR_LV_ATTR_SUBTYPE] || "").trim();
     const customQ = extractCardQuestionAttr(a);
-    const customAttrA = extractCardAnswerAttr(a);
-    const customA = String(customAttrA || a["custom-exam-answer"] || "").trim();
-    if (!text && !customA) return "empty-card";
+    const customAttrA = extractValidCardAnswerAttr(a);
+    const examFallbackA = isMeaningfulCardAnswerAttr(String(a["custom-exam-answer"] || ""))
+        ? String(a["custom-exam-answer"] || "").trim()
+        : "";
+    const customA = String(customAttrA || examFallbackA).trim();
+    const hasRawAttrA = Boolean(extractCardAnswerAttr(a) || String(a["custom-exam-answer"] || "").trim());
+    if (!text && !hasRawAttrA) return "empty-card";
 
     // 1. 免侵入零标记属性问答 3 子型（与 card-entry-gate 共用显式子型与同一答案字段优先级）
     if (explicitSubtype === "direct") {

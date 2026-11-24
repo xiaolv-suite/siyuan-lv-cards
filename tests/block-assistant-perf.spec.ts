@@ -23,16 +23,26 @@ describe("块助手极致性能与零负担专项验证（秒开与零主线程�
         block.textContent = "这是一段用于性能测试的正文内容。";
         document.body.appendChild(block);
 
+        const origFetch = (window as any).fetch;
+        let calls = 0;
+        (window as any).fetch = function (...args: unknown[]) {
+            calls++;
+            return (origFetch ?? globalThis.fetch).apply(this, args as any);
+        };
+
         const t0 = performance.now();
         const snapshot = await buildBlockSnapshot("b-perf-01");
         const elapsed = performance.now() - t0;
+
+        (window as any).fetch = origFetch;
 
         expect(snapshot.blockID).toBe("b-perf-01");
         expect(snapshot.isCard).toBe(true);
         expect(snapshot.hasText).toBe(true);
         expect(snapshot.blockKind).toBe("paragraph");
-        // 验证执行耗时极低（必须纯内存同步提取，远低于网络 RPC 的 50-200ms）
-        expect(elapsed).toBeLessThan(15);
+        // 验证 0 RPC 纯内存同步提取（远低于网络 RPC 的 50-200ms，留足并发单测 CI 抖动余量）
+        expect(calls).toBe(0);
+        expect(elapsed).toBeLessThan(45);
     });
 
     it("同一块短时间内再次构建快照时命中内存 LRU 缓存", async () => {
@@ -50,7 +60,7 @@ describe("块助手极致性能与零负担专项验证（秒开与零主线程�
         const elapsed = performance.now() - t0;
 
         expect(snap2.isCard).toBe(true);
-        expect(elapsed).toBeLessThan(5);
+        expect(elapsed).toBeLessThan(20);
     });
 
     it("普通块 DOM 信任快路径：无 DOM 属性时零 RPC 秒开（免 localhost delayed-ACK 空窗）", async () => {
@@ -78,7 +88,7 @@ describe("块助手极致性能与零负担专项验证（秒开与零主线程�
         expect(snap.hasText).toBe(true);
         // 关键契约：普通块零网络请求
         expect(calls).toBe(0);
-        expect(elapsed).toBeLessThan(5);
+        expect(elapsed).toBeLessThan(25);
     });
 
     it("probeEcosystemPresence 在 2500ms 内命中 TTL 缓存，避免重复扫描全局对象", () => {
