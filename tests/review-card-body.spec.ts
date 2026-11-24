@@ -289,4 +289,75 @@ describe("ReviewCardBody 卡面正文渲染与题型呈现组件", () => {
         expect(dualView.queryByText("???")).toBeNull();
         expect(dualView.queryByText("何谓幂等性？")).toBeNull();
     });
+
+    it.each(["", "???"])("双面对照纯图片释义正文（属性 %j）在正向、反向题面及揭晓态均完整保留图片且剥离装饰/属性泄题", async (customAnswer) => {
+        const { validateCardEntry } = await import("@/core/card-entry-gate");
+        const { validateFlashcardMarkdown } = await import("@/core/flashcard-quality");
+        const { parseCardAttrsMetadata } = await import("@/core/card-face");
+
+        const markdown = "![](assets/definition.png)";
+        const cardHtml = '<div class="p" custom-riff-title="Choose the concept" custom-riff-answer="???"><div class="protyle-action"></div><div contenteditable="true"><span data-type="img"><img src="assets/definition.png" alt=""></span></div><div class="protyle-attr">&#8203;</div></div>';
+        const attrs = {
+            "custom-lv-attr-subtype": "dual",
+            "custom-lv-bidi": "true",
+            "custom-riff-title": "Choose the concept",
+            "custom-riff-answer": customAnswer,
+        };
+
+        expect(validateCardEntry({ blockID: "image-dual", markdown, attrs })).toMatchObject({ ok: true, kind: "attribute-qa" });
+        expect(validateFlashcardMarkdown(markdown, attrs)).toBeNull();
+        const meta = parseCardAttrsMetadata(attrs, "", "", 0, () => null);
+        expect(meta.customRiffAnswer).toBe("");
+
+        // 1. 正向揭晓答案：主答案区呈现图片
+        const forward = render(ReviewCardBody, {
+            props: {
+                currentCardID: "image-dual",
+                cardHtml,
+                cardAttrs: attrs,
+                customRiffTitle: meta.customRiffTitle,
+                customRiffAnswer: meta.customRiffAnswer,
+                reversedRecall: false,
+                showAnswer: true,
+                t: mockT,
+            },
+        });
+        expect(forward.getByTestId("review-card-content").querySelector(".lv-card-a-body img")?.getAttribute("src")).toBe("assets/definition.png");
+        forward.unmount();
+
+        // 2. 反向问题态：题干区完整呈现图片，且剥离 protyle 装饰与 custom-riff-title 防泄题
+        const reversedQ = render(ReviewCardBody, {
+            props: {
+                currentCardID: "image-dual",
+                cardHtml,
+                cardAttrs: attrs,
+                customRiffTitle: meta.customRiffTitle,
+                customRiffAnswer: meta.customRiffAnswer,
+                reversedRecall: true,
+                showAnswer: false,
+                t: mockT,
+            },
+        });
+        const questionEl = reversedQ.getByTestId("review-card-content").querySelector(".lv-qa-attr-title");
+        expect(questionEl?.textContent?.trim()).toBe("");
+        expect(questionEl?.querySelector("img")?.getAttribute("src")).toBe("assets/definition.png");
+        expect(questionEl?.querySelector(".protyle-attr, .protyle-action")).toBeNull();
+        expect(questionEl?.querySelector("[custom-riff-title]")).toBeNull();
+        expect(reversedQ.queryByText("Choose the concept")).toBeNull();
+
+        // 3. 反向揭晓态：上方题干仍完整保留图片，下方揭晓原概念标题
+        reversedQ.rerender({
+            currentCardID: "image-dual",
+            cardHtml,
+            cardAttrs: attrs,
+            customRiffTitle: meta.customRiffTitle,
+            customRiffAnswer: meta.customRiffAnswer,
+            reversedRecall: true,
+            showAnswer: true,
+            t: mockT,
+        });
+        const revealedEl = reversedQ.getByTestId("review-card-content");
+        expect(revealedEl.querySelector(".lv-qa-attr-title img")?.getAttribute("src")).toBe("assets/definition.png");
+        expect(revealedEl.querySelector(".lv-card-a-body")?.textContent).toContain("Choose the concept");
+    });
 });

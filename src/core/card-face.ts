@@ -317,6 +317,35 @@ export function stripAnswerAttrsFromHtml(html: string): string {
 }
 
 /**
+ * 清理块正文 HTML 供反向/题面富文本渲染：
+ * 保留图片、公式、代码等合法富文本内容，同时剥离编辑器装饰（.protyle-attr / .protyle-action /
+ * .protyle-gutters / .lv-card-badge-pill）与所有可能泄题的 custom-* 闪卡属性。
+ */
+export function sanitizeBlockBodyHtmlForFace(html: string): string {
+    const raw = String(html ?? "");
+    if (!raw) return "";
+    const stripAttrs = (el: Element) => {
+        for (const attr of Array.from(el.attributes)) {
+            if (attr.name.startsWith("custom-")) {
+                el.removeAttribute(attr.name);
+            }
+        }
+    };
+    if (typeof document !== "undefined") {
+        const template = document.createElement("template");
+        template.innerHTML = raw;
+        template.content
+            .querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill")
+            .forEach((el) => el.remove());
+        template.content.querySelectorAll("*").forEach(stripAttrs);
+        return template.innerHTML.replace(/\u00a0/g, " ").trim();
+    }
+    return stripAnswerAttrsFromHtml(raw)
+        .replace(/\s+(?:custom-riff-title|custom-lv-question|custom-card-title|custom-lv-attr-subtype|custom-lv-bidi|custom-riff-decks)=(?:"[^"]*"|'[^']*')/gi, "")
+        .trim();
+}
+
+/**
  * Create a display-only question-side copy: marked answers remain the same
  * approximate width, while their text/media are absent from selection and the
  * accessibility tree. Keep the original HTML for answer reveal and scoring.

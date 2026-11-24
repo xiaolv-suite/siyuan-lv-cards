@@ -1,6 +1,6 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, stripAnswerAttrsFromHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
+    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, stripAnswerAttrsFromHtml, sanitizeBlockBodyHtmlForFace, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
     import { isMeaningfulCardAnswerAttr } from "@/core/flashcard-quality";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
@@ -111,18 +111,6 @@
         hintExpanded = false;
     });
 
-    function stripHtmlTags(html: string): string {
-        if (!html) return "";
-        if (typeof document !== "undefined") {
-            const template = document.createElement("template");
-            template.innerHTML = html;
-            template.content.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach(el => el.remove());
-            const contentEl = template.content.querySelector('[contenteditable="true"]') || template.content;
-            return (contentEl.textContent ?? "").replace(/\u00a0/g, " ").trim();
-        }
-        return html.replace(/<div class="protyle-attr[\s\S]*?<\/div>/gi, "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
-    }
-
     const effectiveCustomAnswer = $derived.by(() => {
         const trimmed = (customRiffAnswer ?? "").trim();
         return trimmed && isMeaningfulCardAnswerAttr(trimmed) ? trimmed : "";
@@ -152,15 +140,16 @@
             );
         }
         if (reversedRecall) {
-            // 翻转作答：题面为正文/自定义答案，背面为题干概念
-            const prompt = customA || stripHtmlTags(cardHtml);
+            // 翻转作答：题面为自定义答案或受控富文本正文（保留图片/公式等富内容，剥离属性与编辑器装饰），背面为题干概念
+            const hasCustom = Boolean(customA);
+            const prompt = hasCustom ? customA : sanitizeBlockBodyHtmlForFace(cardHtml);
             return renderAttrQaAnswerFace(
                 formatMarkdownToSafeHtml(customRiffTitle),
                 prompt,
                 t?.reviewAttrAnswerOriginalPrompt ?? "题干 / 概念名称",
                 "",
                 "",
-                { subtype: attrQaSubtype, reversed: true },
+                { subtype: attrQaSubtype, questionIsHtml: !hasCustom, reversed: true },
             );
         }
         if (!customA) return renderAttrQaAnswerFace(cardHtml, customRiffTitle, undefined, "", "", { subtype: attrQaSubtype });
@@ -184,7 +173,11 @@
             return renderAttrQaQuestionFace(stripAnswerAttrsFromHtml(cardHtml), { subtype: "direct", questionIsHtml: true });
         }
         if (reversedRecall) {
-            return renderAttrQaQuestionFace(customA || stripHtmlTags(cardHtml), { subtype: attrQaSubtype, reversed: true });
+            const hasCustom = Boolean(customA);
+            return renderAttrQaQuestionFace(
+                hasCustom ? customA : sanitizeBlockBodyHtmlForFace(cardHtml),
+                { subtype: attrQaSubtype, questionIsHtml: !hasCustom, reversed: true },
+            );
         }
         return renderAttrQaQuestionFace(customRiffTitle, { subtype: attrQaSubtype });
     });
