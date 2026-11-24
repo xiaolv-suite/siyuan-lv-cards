@@ -2,7 +2,7 @@
  * 维护修复与来源健康降级兜底器（Maintenance Fallback）
  */
 
-import { getBlockAttrs, updateBlock, sqlQuery, setBlockAttrs } from "@/api/siyuan";
+import { getBlockAttrs, updateBlock, sqlQuery, setBlockAttrs, probeAssetRefs } from "@/api/siyuan";
 import { getRiffCardsByBlockIDs } from "@/api/riff";
 import { validateCardEntry } from "@/core/card-entry-gate";
 import { appendVersion, versionsOf } from "@/core/content-versions";
@@ -10,6 +10,15 @@ import { CONTENT_VERSIONS_DATA, ERROR_TAGS_DATA } from "@/bootstrap/storage-keys
 import { tagError, normalizeErrorTags, type ErrorReason } from "@/core/error-reasons";
 import { buildErrorReasonAttrs } from "@/core/block-attributes";
 import { localDate } from "@/core/revlog";
+import { lvLog } from "@/libs/log";
+import { fnv1a } from "@/core/ai-provenance";
+import { extractMediaRefs } from "@/core/media-refs";
+import { type SourceCurrentFacts } from "@/core/source-health";
+import {
+    acknowledgeSourceHealth as acknowledgeSourceHealthStore,
+    reconcileSourceHealth,
+    sourceBaselineMarkdown,
+} from "@/core/source-health-store";
 
 function cloneStore<T>(v: T): T { return JSON.parse(JSON.stringify(v)); }
 
@@ -87,4 +96,70 @@ export function getPluginRevlogBlockIndex(plugin: any): { reviewedSet: Set<strin
     }
     plugin.cachedRevlogVersion = plugin.revlogMutationVersion; plugin.cachedReviewedBlockIDs = reviewedSet; plugin.cachedLapsesMap = lapsesMap;
     return { reviewedSet, lapsesMap };
+}
+
+export async function reconcilePluginSourceHealthForScan(
+    plugin: any,
+    cards: Array<{ blockID: string; md: string; baselineMarkdown?: string; rootID?: string; exists?: boolean; mediaRefs?: string[]; mediaBroken?: string[]; mediaUnknown?: string[]; sourceHealthIssues?: { kind: string; detail: string }[] }>,
+): Promise<void> {
+    const mediaByCard = new Map(cards.map((card) => {
+        const present: Record<string, boolean> = {};
+        for (const ref of card.mediaRefs ?? []) {
+            if ((card.mediaBroken ?? []).includes(ref)) present[ref] = false;
+            else if (!(card.mediaUnknown ?? []).includes(ref)) present[ref] = true;
+        }
+        return [card.blockID, present] as const;
+    }));
+    try {
+        await plugin.sourceHealthMutations((next: any) => {
+            for (const card of cards) {
+                const vers = versionsOf(plugin.contentVersions, card.blockID);
+                const baselineMd = sourceBaselineMarkdown(next, card.blockID) ?? vers[vers.length - 1]?.md;
+                const current: SourceCurrentFacts | null = card.exists === false ? null : {
+                    rootID: String(card.rootID ?? ""),
+                    contentHash: fnv1a(card.md),
+                    mediaPresent: mediaByCard.get(card.blockID) ?? {},
+                };
+                const result = reconcileSourceHealth(next, card.blockID, current);
+                next.entries = result.data.entries;
+                card.sourceHealthIssues = result.issues.map((issue) => ({ kind: issue.kind, detail: issue.detail }));
+                if (baselineMd && baselineMd !== card.md) {
+                    card.baselineMarkdown = baselineMd;
+                }
+            }
+        });
+    } catch (error) {
+        lvLog("warn", `[source-health] scan reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+
+export async function acknowledgePluginSourceHealth(plugin: any, blockID: string): Promise<void> {
+    const safe = String(blockID ?? "").replace(/'/g, "''");
+    if (!safe) throw new Error("来源块 ID 为空，无法更新来源基线");
+    const rows = await sqlQuery(`SELECT markdown, root_id FROM blocks WHERE id='${safe}' LIMIT 1`);
+    const row = rows[0];
+    if (!row) throw new Error("来源块不存在，无法更新来源基线");
+    const markdown = String(row.markdown ?? "");
+    const mediaRefs = extractMediaRefs(markdown).map((ref) => ref.normalized);
+    const mediaPresent: Record<string, boolean> = {};
+    if (mediaRefs.length > 0) {
+        const probe = await probeAssetRefs(mediaRefs);
+        const missing = new Set(probe.missing);
+        const unknown = new Set(probe.unknown.filter((ref) => ref.toLowerCase().startsWith("assets/")));
+        for (const ref of mediaRefs) {
+            if (missing.has(ref)) mediaPresent[ref] = false;
+            else if (!unknown.has(ref)) mediaPresent[ref] = true;
+        }
+    }
+    const fingerprint = {
+        blockID: String(blockID),
+        rootID: String(row.root_id ?? ""),
+        contentHash: fnv1a(markdown),
+        mediaRefs,
+        ...(markdown ? { baselineMarkdown: markdown } : {}),
+    };
+    await plugin.sourceHealthMutations((next: any) => {
+        const updated = acknowledgeSourceHealthStore(next, fingerprint, Date.now(), { mediaPresent });
+        next.entries = updated.entries;
+    });
 }

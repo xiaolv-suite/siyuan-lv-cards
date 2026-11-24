@@ -7,7 +7,7 @@ import {
     INBOX_DATA, LEARNING_GOALS_DATA, ENTRY_CONTEXTS_DATA, SESSION_STATE_DATA, CONTENT_LIFECYCLES_DATA,
     SOURCE_HEALTH_DATA, AI_KILL_SWITCH_DATA, TIER1_STORE_KEYS, TIER2_STORE_KEYS, ALL_STORE_KEYS,
 } from "@/bootstrap/storage-keys";
-import { TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars";
+import { TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars"; import type { TabHostPlugin } from "@/bootstrap/tab-host";
 import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback } from "@/bootstrap/chunk-loaders";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
 import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
@@ -15,7 +15,7 @@ import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, op
 import { createBadgeReminderService, type BadgeReminderService } from "@/bootstrap/badge-reminder-service"; import { createSessionLifecycleService, type SessionLifecycleService } from "@/bootstrap/session-lifecycle";
 import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAction, receiveCardsExtract, createCardsExternalAtomicCard, setupPluginMenusAndCommands, buildPluginTopbarMenuProps } from "@/bootstrap/ecosystem-setup";
 import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { TopbarController } from "@/bootstrap/topbar-controller"; import { appendPluginTopbarMenuItems } from "@/bootstrap/topbar-menu";
-import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex } from "@/bootstrap/maintenance-fallback";
+import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex, reconcilePluginSourceHealthForScan, acknowledgePluginSourceHealth } from "@/bootstrap/maintenance-fallback";
 import { defaultSettings, normalizeSettings, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
 import { type SuspendTodayData } from "@/core/suspend-today"; import { type ExamPlansData } from "@/core/exam";
 import { type AIKillSwitchData, emptyKillSwitch } from "@/core/ai-kill-switch"; import { type KnowledgeObjectsData, emptyKnowledgeObjects } from "@/core/knowledge-objects";
@@ -45,7 +45,7 @@ function safePerfMark(name: string): void { if (typeof performance !== "undefine
 function safePerfMeasure(name: string, startMark: string, endMark: string): void { if (typeof performance !== "undefined" && typeof performance.measure === "function") { try { performance.measure(name, startMark, endMark); } catch {} } }
 function cloneStore<T>(v: T): T { return JSON.parse(JSON.stringify(v)); }
 
-export default class LvCardsPlugin extends Plugin {
+export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public static readonly TIER1_KEYS = TIER1_STORE_KEYS; public static readonly TIER2_KEYS = TIER2_STORE_KEYS;
     public static readonly STORE_KEYS = ALL_STORE_KEYS; public static readonly TOPBAR_ICON_ID = TopbarController.TOPBAR_ICON_ID;
 
@@ -278,13 +278,13 @@ export default class LvCardsPlugin extends Plugin {
         await this.ensureTier2Loaded(); return rememberPluginSourceFingerprint(this, blockID, rootID, markdown);
     }
     async reconcileSourceHealthForScan(cards: any[]): Promise<void> {
-        await this.ensureTier2Loaded(); cards.forEach(c => { if (c) c.sourceHealthIssues = []; });
+        await this.ensureTier2Loaded(); return reconcilePluginSourceHealthForScan(this, cards);
     }
     async acknowledgeSourceHealth(blockID: string): Promise<void> {
-        await this.ensureTier2Loaded(); if (!blockID) throw new Error("来源块 ID 为空");
+        await this.ensureTier2Loaded(); return acknowledgePluginSourceHealth(this, blockID);
     }
     private async getMaintenanceRepairController() { await this.ensureTier2Loaded(); return this.maintenanceService.getController(); }
-    private async saveBlockContentVersion(blockID: string, markdown: string, recovery?: any): Promise<boolean | string> {
+    public async saveBlockContentVersion(blockID: string, markdown: string, recovery?: any): Promise<boolean | string> {
         await this.ensureTier2Loaded?.();
         if (this.maintenanceService) return this.maintenanceService.saveBlockContentVersion(blockID, markdown, recovery);
         return doFallbackSaveBlockContentVersion(this, blockID, markdown, recovery);
@@ -305,7 +305,7 @@ export default class LvCardsPlugin extends Plugin {
     }
 
     // 8 UI Entrance Guards
-    private openTabOf(type: string, data?: Record<string, unknown>) {
+    public openTabOf(type: string, data?: Record<string, unknown>) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openTabOf failed: ${err}`); });
         return openPluginTab(this, type, data);
     }
@@ -333,10 +333,11 @@ export default class LvCardsPlugin extends Plugin {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openOnboarding failed: ${err}`); });
         return openPluginOnboarding(this);
     }
-    public async openHubMobileDialog(tab?: string) {
+    public async openHubMobileDialog(tab?: string | Record<string, unknown>) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openHubMobileDialog failed: ${err}`); });
         return this.mobileDialogController.openHubMobileDialog(tab);
     }
+    public openReviewMobileDialog(data?: Record<string, unknown>) { return this.mobileDialogController.openReviewMobileDialog(data); }
 
     // Forwarders and Business Delegations
     public fallbackSaveBlockContentVersion(blockID: string, markdown: string) {
@@ -345,8 +346,8 @@ export default class LvCardsPlugin extends Plugin {
     }
     public getDueCount(): number { return this.lastDue || (this.topbarController?.getLastDue() ?? 0); }
     public openReviewTab(options?: Record<string, unknown>): void { this.openTabOf(TAB_REVIEW, options); }
-    public openReviewScope(kind: string, scope?: string) { this.openTabOf(TAB_REVIEW, { kind, scope }); }
-    public openReviewWithEntry(scope: string, cram: boolean, entry?: { entryKind: EntryKind; sourceID: string; returnPoint: string }) { this.openTabOf(TAB_REVIEW, { scope, cram, entry }); }
+    public openReviewScope(scopeKindOrKey: string, scopeIdOrCram?: string | boolean, cram = false, planId = "") { this.reviewCoordinator.openReviewScope(scopeKindOrKey, scopeIdOrCram, cram, planId); }
+    public openReviewWithEntry(scope: string, cram: boolean, entry?: { entryKind: EntryKind; sourceID: string; returnPoint: string }) { this.reviewCoordinator.openReviewWithEntry(scope, cram, entry); }
     public handleQuickAction(action: string): void { handleCardsQuickAction(this, action); } public registerLaunchpadEntry(): void { registerCardsLaunchpad(this); }
     public ensureTopBarElement(): HTMLElement | null { return this.topbarController?.getElement() || null; }
     public refreshDueBadge(): void { this.topbarController?.refreshDueBadge(localDate(Date.now())); this.lastDue = this.topbarController?.getLastDue() ?? 0; }

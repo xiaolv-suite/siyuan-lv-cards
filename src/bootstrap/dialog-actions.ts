@@ -65,6 +65,7 @@ import {
     loadSettingsPanel,
     loadPaletteView,
     loadAIWizard,
+    loadAIWizardEmbedded,
     loadMarkerCards,
     loadChallengeMode,
     loadPairingGame,
@@ -76,11 +77,13 @@ import {
     ANKI_LEDGER_DATA,
     REVLOG_DATA,
 } from "@/bootstrap/storage-keys";
-import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-registrars";
+import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
 import type { PaletteCommand } from "@/core/palette";
 import type { ExamPlan } from "@/core/exam";
 
 const noop = () => {};
+const sampleBusyHosts = new WeakSet<object>();
+const sampleWsBusyHosts = new WeakSet<object>();
 
 function cloneStore<T>(value: T): T {
     return JSON.parse(JSON.stringify(value));
@@ -378,12 +381,12 @@ export async function openPluginOnboarding(plugin: any): Promise<void> {
 }
 
 export async function createSampleCards(plugin: any, nbId: string): Promise<string | null> {
-    if (plugin.sampleBusy) return null;
-    plugin.sampleBusy = true;
+    if (sampleBusyHosts.has(plugin)) return null;
+    sampleBusyHosts.add(plugin);
     try {
         return await createOnboardingSampleCards(nbId, plugin.i18n);
     } finally {
-        plugin.sampleBusy = false;
+        sampleBusyHosts.delete(plugin);
     }
 }
 
@@ -643,18 +646,31 @@ export async function loadNotebookMaterial(nbId: string): Promise<string> {
     return queryNotebookMaterialText(nbId, (sql) => sqlQuery(sql));
 }
 
-export async function createAIWizardView(plugin: any, initialSource = "", onCreated?: () => void, recoveryJobId?: string) {
-    const Component = await loadAIWizard();
+export async function createAIWizardView(
+    plugin: any,
+    initialSource = "",
+    onCreated?: () => void,
+    initialSources: { label: string; content: string; docId?: string; nbId?: string; inboxId?: string }[] = [],
+    onImportComplete?: (ids: string[]) => void,
+    recoveryJobId?: string,
+    embedded = false,
+) {
+    const view: { Component: any; mount?: (comp: any, target: HTMLElement, props: Record<string, any>) => { destroy(): void } } = embedded
+        ? await loadAIWizardEmbedded()
+        : { Component: await loadAIWizard() };
+    const Component = view.Component;
     const recoveryJob = recoveryJobId ? await plugin.aiCardService.getReviewableAIJob(recoveryJobId) : null;
     if (recoveryJobId && !recoveryJob) {
         throw new Error((plugin.i18n as any).recoveryCenter?.aiReviewUnavailable ?? "This AI review can no longer be restored safely.");
     }
     return {
         Component,
+        ...(view.mount ? { mount: view.mount } : {}),
         props: {
             i18n: plugin.i18n,
             initialSource,
-            onImportComplete: onCreated,
+            initialSources,
+            onImportComplete: onImportComplete ?? onCreated,
             recoveryJob,
             loadCurrentDoc: () => loadCurrentDoc(),
             loadNotebookMaterial: (nbId: string) => loadNotebookMaterial(nbId),
@@ -830,8 +846,8 @@ export async function openPluginHelpDoc(plugin: any): Promise<void> {
 }
 
 export async function createSampleWorkspace(plugin: any): Promise<void> {
-    if (plugin.sampleWsBusy) return;
-    plugin.sampleWsBusy = true;
+    if (sampleWsBusyHosts.has(plugin)) return;
+    sampleWsBusyHosts.add(plugin);
     try {
         const nb = await plugin.targetNotebook();
         if (!nb) {
@@ -847,7 +863,7 @@ export async function createSampleWorkspace(plugin: any): Promise<void> {
     } catch (e: any) {
         plugin.showNotice(e?.message ?? String(e), 3000, "error");
     } finally {
-        plugin.sampleWsBusy = false;
+        sampleWsBusyHosts.delete(plugin);
     }
 }
 
@@ -874,12 +890,7 @@ export async function openOrCreateDynamicBoardDoc(plugin: any): Promise<string> 
     return docID;
 }
 
-export async function writeExamReportDoc(plugin: any, plan: ExamPlan): Promise<void> {
-    const nb = await plugin.targetNotebook();
-    if (!nb) {
-        plugin.showNotice(plugin.i18n.onboardingNoNotebook, 2500, "error");
-        throw new Error(plugin.i18n.onboardingNoNotebook);
-    }
+export async function buildExamReportMarkdown(plugin: any, plan: ExamPlan): Promise<string> {
     const { renderExamReportMarkdown } = await loadHubServices();
     let inScope: ((e: { deckID?: string; blockID?: string }) => boolean) | undefined;
     if (plan.scopeKind === "deck") {
@@ -889,16 +900,47 @@ export async function writeExamReportDoc(plugin: any, plan: ExamPlan): Promise<v
         const ids = await queryNotebookBlockIDs(plan.scopeId, [...new Set(window.map((e: any) => e.blockID).filter(Boolean))] as string[], (sql) => sqlQuery(sql));
         inScope = e => ids.has(e.blockID ?? "");
     }
-    const md = renderExamReportMarkdown({
+    return renderExamReportMarkdown({
         plan,
         entries: plugin.revlog.entries,
         inScopeFilter: inScope,
     });
+}
 
+export async function generateExamReport(plugin: any, plan: ExamPlan): Promise<void> {
+    const md = await buildExamReportMarkdown(plugin, plan);
+    try {
+        await navigator.clipboard.writeText(md);
+        plugin.showNotice(plugin.i18n.examReportCopied, 2500, "info");
+    } catch {
+        plugin.showNotice(plugin.i18n.diagFail ?? "复制到剪贴板失败", 3000, "error");
+    }
+}
+
+export async function writeExamReportDoc(plugin: any, plan: ExamPlan): Promise<void> {
+    const nb = await plugin.targetNotebook();
+    if (!nb) {
+        plugin.showNotice(plugin.i18n.onboardingNoNotebook, 2500, "error");
+        throw new Error(plugin.i18n.onboardingNoNotebook);
+    }
+    const md = await buildExamReportMarkdown(plugin, plan);
     const date = todayDate();
     const docID = await createDocWithMd(nb.id, `/小驴闪卡/考试复盘/${plan.name}-${date}`, md);
     if (!docID) throw new Error(plugin.i18n.quickCardFail);
     plugin.showNotice(plugin.i18n.examReportWritten, 2000, "info");
+    plugin.openSiYuanTarget(docID);
+}
+
+export async function writeReportDoc(plugin: any, md: string): Promise<void> {
+    const nb = await plugin.targetNotebook();
+    if (!nb) {
+        throw new Error(plugin.i18n.onboardingNoNotebook);
+    }
+    const docID = await createDocWithMd(nb.id, `小驴闪卡/学习报告/${todayDate()}`, md);
+    if (!docID) {
+        throw new Error(plugin.i18n.quickCardFail);
+    }
+    plugin.showNotice((plugin.i18n as any).dashboard?.reportWritten ?? docID, 2500, "info");
     plugin.openSiYuanTarget(docID);
 }
 

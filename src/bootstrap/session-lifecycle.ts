@@ -9,7 +9,7 @@ import { setBlockAttrs } from "@/api/siyuan";
 import { buildLeechAttrs } from "@/core/block-attributes";
 import { invalidateDueCache } from "@/api/due-shared";
 import { dispatchCardReviewedEvent } from "@/api/external-bridge";
-import { normalizeNativeCardAction } from "@/core/native-events";
+import { normalizeNativeCardAction, NativeEventDeduper } from "@/core/native-events";
 import { LV_EVENTS, reviewedEvent, streakChangedEvent, storesChangedEvent } from "@/libs/events";
 import { previewRestore } from "@/core/backup";
 import { confirmDialogBool } from "@/libs/dialog";
@@ -24,6 +24,7 @@ const todayDate = () => localDate(Date.now());
 
 export class SessionLifecycleService {
     private readonly plugin: any;
+    private readonly nativeDeduper = new NativeEventDeduper();
 
     constructor(plugin: any) {
         this.plugin = plugin;
@@ -93,7 +94,7 @@ export class SessionLifecycleService {
                 lvLog("warn", "[native] dropped");
                 return;
             }
-            if (this.plugin.nativeDeduper?.seen((event?.detail as any)?.eid, normalized.cardID, normalized.ts)) {
+            if (this.nativeDeduper.seen((event?.detail as any)?.eid, normalized.cardID, normalized.ts)) {
                 lvLog("info", "[native] deduped");
                 return;
             }

@@ -88,7 +88,7 @@ test("=== 1. 轨道 A 启动减负静态与架构守门测试 ===", () => {
         { name: "reconcileSourceHealthForScan", pattern: /async reconcileSourceHealthForScan\([\s\S]*?\): Promise<void>\s*\{\s*await this\.ensureTier2Loaded\(\);/ },
         { name: "acknowledgeSourceHealth", pattern: /async acknowledgeSourceHealth\(blockID: string\): Promise<void>\s*\{\s*await this\.ensureTier2Loaded\(\);/ },
         { name: "getMaintenanceRepairController", pattern: /private async getMaintenanceRepairController\(\)\s*\{\s*await this\.ensureTier2Loaded\(\);/ },
-        { name: "saveBlockContentVersion", pattern: /private async saveBlockContentVersion\([\s\S]*?\): Promise<boolean \| string>\s*\{\s*await this\.ensureTier2Loaded/ },
+        { name: "saveBlockContentVersion", pattern: /(?:private|public) async saveBlockContentVersion\([\s\S]*?\): Promise<boolean \| string>\s*\{\s*await this\.ensureTier2Loaded/ },
         { name: "acceptContentVersion", pattern: /async acceptContentVersion\([\s\S]*?\): Promise<void>\s*\{\s*await this\.ensureTier2Loaded\(\);/ },
         { name: "clearCostLedger", pattern: /private async clearCostLedger\(\): Promise<void>\s*\{\s*await this\.ensureTier2Loaded\(\);/ },
         { name: "exportCostLedger", pattern: /private async exportCostLedger\(\): Promise<void>\s*\{\s*await this\.ensureTier2Loaded\(\);/ },

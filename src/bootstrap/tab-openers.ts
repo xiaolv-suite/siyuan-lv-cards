@@ -3,9 +3,10 @@
  * 统管桌面端多页签防重入复用激活、单实例工作面切换与移动端全屏弹窗分流。
  */
 
-import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-registrars";
+import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
+import type { TabOpenerHost } from "@/bootstrap/tab-host";
 
-export function openPluginTab(plugin: any, type: string, data?: Record<string, unknown>): void {
+export function openPluginTab(plugin: TabOpenerHost, type: string, data?: Record<string, unknown>): void {
     const isDashboard = type === TAB_DASHBOARD || type === "dashboard";
     const isReview = type === TAB_REVIEW || type === "review";
     const canonicalType = isDashboard ? TAB_DASHBOARD : (isReview ? TAB_REVIEW : type);
@@ -16,13 +17,13 @@ export function openPluginTab(plugin: any, type: string, data?: Record<string, u
             return;
         }
         if (isReview) {
-            void plugin.openReviewMobileDialog(data);
+            void plugin.mobileDialogController.openReviewMobileDialog(data);
             return;
         }
     }
 
     const openedTabs = plugin.hostBridge.getAllTabs();
-    const existing = openedTabs.find((t: any) =>
+    const existing = openedTabs.find((t: { tab?: { id?: string }; model?: { type?: string }; id?: string; headElement?: HTMLElement; panelElement?: HTMLElement }) =>
         t?.tab?.id === `${plugin.name}${canonicalType}` ||
         t?.model?.type === `${plugin.name}${canonicalType}` ||
         t?.id === `${plugin.name}${canonicalType}`
