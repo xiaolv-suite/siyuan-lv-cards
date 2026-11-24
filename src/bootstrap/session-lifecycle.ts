@@ -198,15 +198,50 @@ export class SessionLifecycleService {
         });
     }
 
+    public handleDataChanged(files?: unknown): void {
+        if (this.plugin.isUnloading) return;
+        try {
+            if (files === "sync" || files === "overwrite") {
+                this.scheduleReloadLocalStores([]);
+                return;
+            }
+            const raw = Array.isArray(files) ? files : (files as any)?.files;
+            if (!Array.isArray(raw) || raw.length === 0) return;
+
+            const related = raw.filter((f): f is string => {
+                if (typeof f !== "string") return false;
+                const norm = f.replace(/\\/g, "/").toLowerCase();
+                return norm.includes("/storage/petal/siyuan-lv-cards/") || norm.includes("storage/petal/siyuan-lv-cards/");
+            });
+            if (related.length === 0) return;
+
+            const now = Date.now();
+            const lastWrites = this.plugin.storageLastWrite ?? {};
+            const allEchoes = related.every((f) => {
+                const name = f.split(/[\\/]/).pop();
+                return name ? now - (lastWrites[name] ?? 0) < 3000 : false;
+            });
+            if (allEchoes) return;
+
+            this.scheduleReloadLocalStores(related);
+        } catch {
+            // 协议差异不容阻断宿主
+        }
+    }
+
     public scheduleReloadLocalStores(files: string[]): void {
+        if (this.plugin.isUnloading) return;
         if (this.plugin.reloadTimer) clearTimeout(this.plugin.reloadTimer);
         this.plugin.reloadTimer = setTimeout(() => {
             this.plugin.reloadTimer = null;
-            void this.reloadLocalStoresBounded(files);
+            if (!this.plugin.isUnloading) {
+                void this.reloadLocalStoresBounded(files);
+            }
         }, 2000);
     }
 
     public async reloadLocalStoresBounded(files: string[] = []): Promise<void> {
+        if (this.plugin.isUnloading) return;
         if (this.plugin.reloadInFlight) {
             this.plugin.reloadQueued = true;
             return;
@@ -222,7 +257,10 @@ export class SessionLifecycleService {
                 await this.plugin.saveSettingsNow();
             }
             await this.plugin.persist.waitAll(3000);
-            await this.plugin.applyLoadedStores(await this.plugin.readAllStores());
+            if (this.plugin.isUnloading) return;
+            const loaded = await this.plugin.readAllStores();
+            if (this.plugin.isUnloading) return;
+            await this.plugin.applyLoadedStores(loaded);
             invalidateDueCache();
             this.plugin.refreshDueBadge();
             try {
@@ -233,9 +271,11 @@ export class SessionLifecycleService {
             lvLog("error", `[sync] reload failed: ${e instanceof Error ? e.message : String(e)}`);
         } finally {
             this.plugin.reloadInFlight = false;
-            if (this.plugin.reloadQueued) {
+            if (this.plugin.reloadQueued && !this.plugin.isUnloading) {
                 this.plugin.reloadQueued = false;
                 void this.reloadLocalStoresBounded(files);
+            } else {
+                this.plugin.reloadQueued = false;
             }
         }
     }

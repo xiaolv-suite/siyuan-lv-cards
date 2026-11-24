@@ -63,6 +63,7 @@ export function registerDashboardTab(plugin: TabRegistrarHost, deps: TabDeps): v
         type: TAB_DASHBOARD,
         init() {
             const div = document.createElement("div");
+            div.className = "lv-cards-root";
             div.style.height = "100%";
             let handle: { destroy(): void } | null = null;
             let hubDisposed = false;
@@ -756,6 +757,7 @@ export function registerReviewTab(plugin: TabRegistrarHost, deps: TabDeps): void
         type: TAB_REVIEW,
         init() {
             const div = document.createElement("div");
+            div.className = "lv-cards-root";
             div.style.height = "100%";
             this.element.appendChild(div);
             let isDisposed = false;

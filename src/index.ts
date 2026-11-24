@@ -209,7 +209,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         this.cancelTier2Schedule();
         if (this.editorQaService) { this.editorQaService.dispose(); this.editorQaService = undefined; }
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
-        this.sessionService.flushRevlogSave();
+        if (this.saveRevlogTimer) { this.sessionService.flushRevlogSave(); }
         this.disposerRegistry.dispose();
         try {
             await this.storageCoordinator.flush();
@@ -219,6 +219,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         }
     }
 
+    public onDataChanged(files?: unknown): void { this.sessionService.handleDataChanged(files); }
     public async uninstall(): Promise<void> { this.onunload(); }
 
     public get tier2Ready(): boolean { return this.storageCoordinator.isTier2Ready; }

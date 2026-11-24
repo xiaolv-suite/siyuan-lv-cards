@@ -121,7 +121,7 @@ export class MobileDialogController {
         try {
             const mnt = await deps.loadHubMount();
             const container = document.createElement("div");
-            container.className = "lv-hub-mobile-host";
+            container.className = "lv-cards-root lv-hub-mobile-host";
             container.setAttribute("data-prevent-swipe", "true");
 
             let unbindVv: (() => void) | null = null;
@@ -178,7 +178,7 @@ export class MobileDialogController {
         try {
             const mnt = await deps.loadReviewMount();
             const container = document.createElement("div");
-            container.className = "lv-hub-mobile-host lv-review-mobile-host";
+            container.className = "lv-cards-root lv-hub-mobile-host lv-review-mobile-host";
             container.setAttribute("data-prevent-swipe", "true");
 
             let unbindVv: (() => void) | null = null;

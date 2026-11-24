@@ -205,8 +205,8 @@ export const simpleDialog = (args: {
     if (contentEl) {
         contentEl.appendChild(args.ele);
     }
-    dialog.element.classList.add("lv-dialog");
-    dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog");
+    dialog.element.classList.add("lv-dialog", "lv-cards-dialog");
+    dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog", "lv-cards-dialog");
 
     const outerClose = dialog.element.querySelector<HTMLElement | SVGElement>(".b3-dialog__container > .b3-dialog__close");
     if (outerClose && outerClose.style) {
@@ -368,8 +368,8 @@ export const svelteDialog = (args: {
     }
     dialogHandle = dialog;
     // 样式作用域（R52）：插件对话框挂 lv-dialog，供 index.scss 做按钮语义中性化与滚动条
-    dialog.element.classList.add("lv-dialog");
-    dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog");
+    dialog.element.classList.add("lv-dialog", "lv-cards-dialog");
+    dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog", "lv-cards-dialog");
     if (args.panel) {
         dialog.element.classList.add("lv-dialog--panel");
         dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog--panel");

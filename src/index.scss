@@ -4,7 +4,11 @@
 // 阴影用 black 透明梯度（中性，双主题通用）。
 // =============================================================
 
-:root {
+// 令牌作用域严格收敛到小驴闪卡自身宿主容器，绝不污染全局 :root，
+// 防止与同装的小驴考试等生态插件的同名 --lv-* 变量发生跨仓碰撞与重排闪烁。
+$lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv-cards-dialog-content, .lv-hub-mobile-dialog, .lv-review-mobile-dialog, .lv-bam, .lv-card-badge-pill, .lv-cards-tooltip, .lv-peek-body, .lv-settings, .lv-quickcard, .lv-deckpicker, .lv-chal, .lv-marker, .lv-occed, .lv-onboarding, .lv-pair, .lv-deck-manager, .lv-ko, .lv-relations, .lv-marketplace-studio, .lv-misconception-panel, .lv-r54-workbench, .lv-doc-canvas-wrapper, .lv-aiwiz, .lv-page)";
+
+#{$lv-cards-scope} {
     // 颜色语义层：R54 唯一规范基线调色板（浅色质感纸面工作台，全量派生自语义令牌）
     --lv-brand: rgb(94, 89, 203); /* 经典长春花紫 / 品牌操作主色 (HSL 243°, 54%, 58%) */
     --lv-brand-hover: rgb(80, 74, 189);
@@ -228,11 +232,8 @@
     --lv-z-popover: 1002;
 }
 
-:root[data-theme-mode="dark"],
-body[data-theme-mode="dark"],
-[data-theme-mode="dark"],
-.theme--dark,
-.body--dark {
+:is(:root[data-theme-mode="dark"], body[data-theme-mode="dark"], [data-theme-mode="dark"], .theme--dark, .body--dark) #{$lv-cards-scope},
+#{$lv-cards-scope}:is([data-theme-mode="dark"], .theme--dark, .body--dark) {
     --lv-brand: rgb(181, 175, 255); /* 柔和长春花紫 */
     --lv-brand-hover: rgb(195, 190, 255);
     --lv-brand-soft: rgb(52, 48, 70);
@@ -289,7 +290,7 @@ body[data-theme-mode="dark"],
 }
 
 @media (prefers-reduced-motion: reduce) {
-    :root {
+    #{$lv-cards-scope} {
         --lv-dur-1: 0ms;
         --lv-dur-2: 0ms;
         --lv-dur-3: 0ms;
@@ -1594,9 +1595,7 @@ pre,
 }
 
 @media (max-width: 680px) {
-    :root,
-    .lv-cards-root,
-    .lv-hub {
+    #{$lv-cards-scope} {
         --lv-type-display-size: 18px;
         --lv-type-display-hero: 22px;
         --lv-type-metric-size: 18px;
@@ -1614,7 +1613,7 @@ pre,
         min-height: 38px !important;
         min-width: 38px !important;
     }
-    :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .b3-text-field, .b3-select) {
+    #{$lv-cards-scope} :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .b3-text-field, .b3-select) {
         font-size: 16px !important;
     }
 }
@@ -2103,7 +2102,7 @@ pre,
 // 补全系统变量映射、轮廓与焦点可见性（box-shadow 在高对比度模式下被系统剔除）
 // =============================================================
 @media (forced-colors: active) {
-    :root {
+    #{$lv-cards-scope} {
         --lv-color-brand: Highlight;
         --lv-color-on-brand: HighlightText;
         --lv-color-text: CanvasText;

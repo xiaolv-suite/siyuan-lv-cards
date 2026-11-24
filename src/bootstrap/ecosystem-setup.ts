@@ -227,9 +227,18 @@ export function handleCardsQuickAction(plugin: any, action: string): void {
     }
 }
 
+const registeredLaunchpadPlugins = new WeakSet<object>();
+
 export function registerCardsLaunchpad(plugin: any): void {
     const due = plugin.getDueCount();
-    plugin.disposerRegistry.register(lvLaunchpad.register({
+    const badge = due > 0 ? `${due} 待复习` : undefined;
+    const topBarElement = plugin.ensureTopBarElement() || undefined;
+    if (registeredLaunchpadPlugins.has(plugin)) {
+        lvLaunchpad.updateItem("siyuan-lv-cards", { badge, topBarElement });
+        return;
+    }
+    registeredLaunchpadPlugins.add(plugin);
+    const unreg = lvLaunchpad.register({
         id: "siyuan-lv-cards",
         name: "闪卡",
         fullName: "小驴闪卡",
@@ -237,7 +246,7 @@ export function registerCardsLaunchpad(plugin: any): void {
         color: "#f43f5e",
         desc: "间隔复习 · 记忆曲线",
         digit: 6,
-        badge: due > 0 ? `${due} 待复习` : undefined,
+        badge,
         badgeType: "error",
         badgeProvider: () => {
             const n = plugin.getDueCount();
@@ -249,10 +258,14 @@ export function registerCardsLaunchpad(plugin: any): void {
             "水蛭卡预警",
             "管理牌组与卡包",
         ],
-        topBarElement: plugin.ensureTopBarElement() || undefined,
+        topBarElement,
         onClick: () => plugin.openTabOf(TAB_DASHBOARD),
         onAction: (action: string) => handleCardsQuickAction(plugin, action),
-    }));
+    });
+    plugin.disposerRegistry.register(() => {
+        registeredLaunchpadPlugins.delete(plugin);
+        unreg();
+    });
 }
 
 export async function searchCardsForOmnisearch(plugin: any, keyword: string): Promise<LvSearchResultItem[]> {

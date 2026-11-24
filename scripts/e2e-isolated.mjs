@@ -39,6 +39,11 @@ const RESOURCES = pickExistingPath([
 ], process.env.SIYUAN_RESOURCES);
 
 const DIST = path.resolve("dist");
+const EXAM_DIST = pickExistingPath([
+    path.resolve("..", "小驴考试", "dist"),
+    "D:/思源插件/小驴考试/dist",
+], process.env.SIYUAN_EXAM_DIST);
+const EXAM_PLUGIN_ID = "siyuan-exam";
 const PLUGIN_ID = "siyuan-lv-cards";
 const SCRATCH_NB = `siyuan-lv-cards-smoke-${Date.now()}`;
 const ISOLATED_META = "D:/siyuan-isolated-lv-cards/instance.json";
@@ -111,7 +116,8 @@ function check(name, ok, detail = "") {
     if (!ok) process.exitCode = 1;
 }
 
-async function runBrowserWalkthrough(webUrl, api, base) {
+async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
+    const { examDeckId = "", hasExamPlugin = false } = walkthroughOpts;
     console.log("\n🌐 [Playwright] 加载 Playwright 并启动 Chromium...");
     const pwCandidates = [
         "D:/思源插件/小驴打卡/node_modules/playwright/index.mjs",
@@ -174,12 +180,13 @@ async function runBrowserWalkthrough(webUrl, api, base) {
 
         // 等待插件就绪
         await waitUntil(async () => {
-            return page.evaluate(() => {
-                const hasPlugin = Boolean(window.__lvCardsPlugin || window.xiaolvCards || window.lvCards);
-                const hasInApp = Boolean(window.siyuan?.ws?.app?.plugins?.some(x => x.name === "siyuan-lv-cards"));
-                return hasPlugin || hasInApp;
-            });
-        }, "等待 siyuan-lv-cards 插件激活", 30000);
+            return page.evaluate((needExam) => {
+                const hasCards = Boolean(window.__lvCardsPlugin || window.xiaolvCards || window.lvCards)
+                    || Boolean(window.siyuan?.ws?.app?.plugins?.some(x => x.name === "siyuan-lv-cards"));
+                const hasExam = !needExam || Boolean(window.siyuan?.ws?.app?.plugins?.some(x => x.name === "siyuan-exam"));
+                return hasCards && hasExam;
+            }, hasExamPlugin);
+        }, hasExamPlugin ? "等待 siyuan-lv-cards 与 siyuan-exam 双插件激活" : "等待 siyuan-lv-cards 插件激活", 30000);
 
         // -------------------------------------------------------------
         // Step 1: 桌面0态纯 Playwright 真点罗盘与「闪卡」磁贴开 Hub，实测 3 大 chunk
@@ -257,6 +264,234 @@ async function runBrowserWalkthrough(webUrl, api, base) {
         });
         check("复习工作台挂载并呈现 (Chunk 3: review.js/css，独立 .lv-review 容器)", reviewValid);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, "03-review-panel.png") });
+
+        // -------------------------------------------------------------
+        // Step 1.5: 双插件同装同屏（小驴闪卡 + 小驴考试）连答多题防闪烁与样式隔离断言
+        // -------------------------------------------------------------
+        if (hasExamPlugin && examDeckId) {
+            console.log("🔬 [Step 1.5] 双插件同屏：小驴考试 + 小驴闪卡复习连答多题，监测 head 样式风暴与跨插件尺寸/颜色...");
+            await page.evaluate(async (did) => {
+                const exam = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-exam");
+                const cards = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                // 先在当前主区打开小驴考试
+                exam?.openPractice?.();
+                // 关闭已打开的复习页签，再通过 position: "right" 同屏分栏打开闪卡复习页
+                const openedTabs = cards?.hostBridge?.getAllTabs?.() ?? [];
+                for (const t of openedTabs) {
+                    const tid = t?.tab?.id || t?.model?.type || t?.id || "";
+                    if (String(tid).includes("lv-cards-review")) {
+                        try { t?.parent?.removeTab?.(t.id); } catch {}
+                    }
+                }
+                const sy = window.__lvSiyuan;
+                if (sy?.openTab && cards?.app) {
+                    await sy.openTab({
+                        app: cards.app,
+                        position: "right",
+                        custom: {
+                            id: `${cards.name}lv-cards-review`,
+                            icon: "iconLvCards",
+                            title: "复习",
+                            data: { scope: `deck:${did}`, cram: false },
+                        },
+                    });
+                } else {
+                    cards?.openReviewScope?.("deck", did);
+                }
+            }, examDeckId);
+
+            await page.locator(".lv-exam-tab").first().waitFor({ state: "visible", timeout: 15000 });
+            await page.locator(".lv-review .lv-card-content").first().waitFor({ state: "visible", timeout: 15000 });
+            await page.evaluate(() => {
+                const cards = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                cards?.markOnboarded?.();
+                document.querySelectorAll(".b3-dialog--open, .lv-cards-dialog").forEach((d) => {
+                    if (d.querySelector(".lv-onboarding")) d.remove();
+                });
+            });
+            await sleep(800);
+
+            // 验证 LvCardsPlugin 已覆盖 onDataChanged（杜绝思源误判重载）并安装 head/exam/review 实时监控器
+            const hookCheck = await page.evaluate(() => {
+                const cards = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                const proto = cards ? Object.getPrototypeOf(cards) : null;
+                const parentProto = proto ? Object.getPrototypeOf(proto) : null;
+                const overridesOnDataChanged = Boolean(
+                    cards &&
+                    typeof cards.onDataChanged === "function" &&
+                    parentProto &&
+                    cards.onDataChanged !== parentProto.onDataChanged
+                );
+
+                window.__styleStormEvents = [];
+                window.__examSamples = [];
+                window.__reviewSamples = [];
+
+                const watchIds = new Set([
+                    "pluginsStylesiyuan-lv-cards",
+                    "pluginsStylesiyuan-exam",
+                    "themeDefaultStyle",
+                    "lv-chunk-css-review",
+                    "lv-chunk-css-hub",
+                    "lv-chunk-css-dialogs",
+                ]);
+                if (window.__e2eHeadObs) { try { window.__e2eHeadObs.disconnect(); } catch {} }
+                window.__e2eHeadObs = new MutationObserver((muts) => {
+                    for (const m of muts) {
+                        for (const node of [...m.removedNodes, ...m.addedNodes]) {
+                            const id = node?.id || "";
+                            if (watchIds.has(id) || id.startsWith("pluginsStyle")) {
+                                window.__styleStormEvents.push({
+                                    type: m.removedNodes.includes(node) ? "removed" : "added",
+                                    id,
+                                    tag: node.nodeName,
+                                });
+                            }
+                        }
+                    }
+                });
+                window.__e2eHeadObs.observe(document.head, { childList: true });
+
+                const sampleNow = (label) => {
+                    const examTab = document.querySelector(".lv-exam-tab");
+                    const examBtn = examTab?.querySelector(".lv-btn--primary, .lv-btn, button");
+                    const examRect = examTab?.getBoundingClientRect();
+                    const examBtnRect = examBtn?.getBoundingClientRect();
+                    const examCs = examTab ? getComputedStyle(examTab) : null;
+                    const examBtnCs = examBtn ? getComputedStyle(examBtn) : null;
+                    window.__examSamples.push({
+                        label,
+                        present: Boolean(examTab),
+                        tabW: Math.round(examRect?.width || 0),
+                        tabH: Math.round(examRect?.height || 0),
+                        btnW: Math.round(examBtnRect?.width || 0),
+                        btnH: Math.round(examBtnRect?.height || 0),
+                        lvSpace4: examCs?.getPropertyValue("--lv-space-4").trim() || "",
+                        lvBrand: examCs?.getPropertyValue("--lv-brand").trim() || "",
+                        btnBg: examBtnCs?.backgroundColor || "",
+                        btnColor: examBtnCs?.color || "",
+                    });
+
+                    const rev = document.querySelector(".lv-review");
+                    const wideBtn = rev?.querySelector(".lv-btn-wide");
+                    const rateBtn = rev?.querySelector(".lv-btn-rate");
+                    const actionBtn = wideBtn || rateBtn;
+                    const toolBtn = rev?.querySelector(".lv-tool-btn");
+                    const prog = rev?.querySelector(".lv-progress");
+                    const card = rev?.querySelector(".lv-card");
+                    const revCs = rev ? getComputedStyle(rev) : null;
+                    const actionCs = actionBtn ? getComputedStyle(actionBtn) : null;
+                    const toolCs = toolBtn ? getComputedStyle(toolBtn) : null;
+                    const progCs = prog ? getComputedStyle(prog) : null;
+                    const progRect = prog?.getBoundingClientRect();
+                    window.__reviewSamples.push({
+                        label,
+                        hasPluginStyle: Boolean(document.getElementById("pluginsStylesiyuan-lv-cards")),
+                        fontFamily: revCs?.fontFamily || "",
+                        progressText: prog?.textContent?.trim() || "",
+                        cardText: card?.querySelector(".lv-card-content")?.textContent?.trim()?.slice(0, 40) || "",
+                        actionKind: wideBtn ? "wide" : (rateBtn ? "rate" : "none"),
+                        actionBg: actionCs?.backgroundColor || "",
+                        actionRadius: actionCs?.borderRadius || "",
+                        toolRadius: toolCs?.borderRadius || "",
+                        progBg: progCs?.backgroundColor || "",
+                        progRadius: progCs?.borderRadius || "",
+                        progH: Math.round(progRect?.height || 0),
+                    });
+                };
+
+                window.__sampleCoExist = sampleNow;
+                sampleNow("baseline");
+                return { overridesOnDataChanged };
+            });
+            check("LvCardsPlugin 已覆写 onDataChanged（阻止思源数据变更误重载）", hookCheck.overridesOnDataChanged);
+
+            // 模拟宿主触发 onDataChanged("sync")（云同步回调）
+            await page.evaluate(() => {
+                const cards = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                cards?.onDataChanged?.("sync");
+                window.__sampleCoExist?.("after-sync-hook");
+            });
+
+            // 连续作答多题进入下一题（题 1 单选题点击选项 -> 评分进入题 2 -> 题 2 翻面/作答 -> 评分进入题 3）
+            for (let qIdx = 1; qIdx <= 2; qIdx++) {
+                const choiceOpt = page.locator(".lv-review .lv-interactive-choice-card, .lv-review .lv-choice-opt").first();
+                if (await choiceOpt.count() > 0) {
+                    await choiceOpt.click();
+                    await sleep(250);
+                } else {
+                    const revealBtn = page.locator(".lv-review .lv-btn-wide").first();
+                    if (await revealBtn.count() > 0) {
+                        await revealBtn.click();
+                        await sleep(200);
+                    }
+                }
+                await page.evaluate((n) => window.__sampleCoExist?.(`q${n}-answered`), qIdx);
+
+                const rateBtn = page.locator(".lv-review .lv-b3").first();
+                if (await rateBtn.count() > 0) {
+                    await rateBtn.click();
+                }
+                // 采样过渡帧与稳态帧
+                for (let f = 0; f < 5; f++) {
+                    await sleep(180);
+                    await page.evaluate((args) => window.__sampleCoExist?.(`q${args.n}-next-f${args.f}`), { n: qIdx, f });
+                }
+            }
+            await sleep(1600);
+            await page.evaluate(() => window.__sampleCoExist?.("settled"));
+            await page.screenshot({ path: path.join(ARTIFACT_DIR, "03b-dual-exam-and-review.png") });
+
+            const coReport = await page.evaluate(() => {
+                if (window.__e2eHeadObs) { try { window.__e2eHeadObs.disconnect(); } catch {} }
+                return {
+                    storm: window.__styleStormEvents || [],
+                    examSamples: window.__examSamples || [],
+                    reviewSamples: window.__reviewSamples || [],
+                };
+            });
+
+            check(
+                "双插件同screen连答切题期间 document.head 样式表零异常卸载/重注风暴",
+                coReport.storm.length === 0,
+                `storm=${JSON.stringify(coReport.storm)}`,
+            );
+
+            const revValid = coReport.reviewSamples.length >= 6 && coReport.reviewSamples.every((s) => {
+                const bareSerif = /^(?:"?SimSun"?|"?宋体"?|"?Times New Roman"?|serif)$/i.test((s.fontFamily || "").trim());
+                const actionOk = s.actionKind === "none"
+                    ? true
+                    : (s.actionBg !== "rgba(0, 0, 0, 0)" && s.actionRadius !== "0px");
+                const toolOk = !s.toolRadius || s.toolRadius !== "0px";
+                const progOk = !s.progH || (s.progH >= 12 && s.progRadius === "999px" && s.progBg !== "rgba(0, 0, 0, 0)");
+                return s.hasPluginStyle && !bareSerif && actionOk && toolOk && progOk;
+            });
+            const progressedAcrossCards = new Set(coReport.reviewSamples.map(s => s.progressText).filter(Boolean)).size >= 2;
+            check(
+                "复习页切题全程 computed font-family 非裸宋体且按钮/徽章计算样式完整保留",
+                revValid && progressedAcrossCards,
+                `progressed=${progressedAcrossCards}, samples=${JSON.stringify(coReport.reviewSamples.slice(0, 3))}`,
+            );
+
+            const baseExam = coReport.examSamples[0];
+            const examInvariant = Boolean(baseExam?.present && baseExam.tabW > 100 && baseExam.tabH > 100)
+                && coReport.examSamples.every((s) =>
+                    s.present &&
+                    Math.abs(s.tabW - baseExam.tabW) <= 1 &&
+                    Math.abs(s.tabH - baseExam.tabH) <= 1 &&
+                    Math.abs(s.btnW - baseExam.btnW) <= 1 &&
+                    Math.abs(s.btnH - baseExam.btnH) <= 1 &&
+                    s.lvSpace4 === baseExam.lvSpace4 &&
+                    s.lvBrand === baseExam.lvBrand &&
+                    s.btnBg === baseExam.btnBg &&
+                    s.btnColor === baseExam.btnColor
+                );
+            check(
+                "同屏小驴考试区域尺寸与颜色 0 闪烁 0 丢失（跨插件零变量污染）",
+                examInvariant,
+                `base=${JSON.stringify(baseExam)}, last=${JSON.stringify(coReport.examSamples.at(-1))}`,
+            );
+        }
 
         // -------------------------------------------------------------
         // Step 2: 390×844 原生 /stage/build/mobile/ 可见与精确匹配
@@ -447,10 +682,16 @@ async function main() {
         fs.mkdirSync(path.dirname(pluginTarget), { recursive: true });
         fs.cpSync(DIST, pluginTarget, { recursive: true });
 
+        const hasExamDist = Boolean(EXAM_DIST && fs.existsSync(path.join(EXAM_DIST, "index.js")));
+        if (hasExamDist) {
+            const examTarget = path.join(ws, "data", "plugins", EXAM_PLUGIN_ID);
+            fs.cpSync(EXAM_DIST, examTarget, { recursive: true });
+        }
+
         // 预设 petals.json
         const petalsPath = path.join(ws, "data", "storage", "petal", "petals.json");
         fs.mkdirSync(path.dirname(petalsPath), { recursive: true });
-        fs.writeFileSync(petalsPath, JSON.stringify([
+        const petalEntries = [
             {
                 name: PLUGIN_ID,
                 displayName: "小驴闪卡",
@@ -465,7 +706,24 @@ async function main() {
                 i18n: null,
                 kernel: { js: "", existed: true, incompatible: false },
             },
-        ], null, "\t"));
+        ];
+        if (hasExamDist) {
+            petalEntries.push({
+                name: EXAM_PLUGIN_ID,
+                displayName: "小驴考试",
+                version: "1.0.0",
+                enabled: true,
+                incompatible: false,
+                disabledInPublish: true,
+                userDisabledInPublish: false,
+                disallowInstall: false,
+                js: "",
+                css: "",
+                i18n: null,
+                kernel: { js: "", existed: true, incompatible: false },
+            });
+        }
+        fs.writeFileSync(petalsPath, JSON.stringify(petalEntries, null, "\t"));
 
         const out = fs.openSync(path.join(ws, "kernel.log"), "a");
         kproc = spawn(KERNEL, ["--workspace", ws, "serve", "--wd", RESOURCES, "--port", String(port)], {
@@ -520,6 +778,7 @@ async function main() {
     // Petal 插件启用（desktop 与 mobile 双端）
     let enabledDesktop = false;
     let enabledMobile = false;
+    let hasExamPlugin = false;
     // 设置集市信任与双端启用
     try {
         await api("/api/setting/setBazaar", { trust: true });
@@ -527,12 +786,18 @@ async function main() {
         enabledDesktop = r1.code === 0;
         const r2 = await api("/api/petal/setPetalEnabled", { frontend: "mobile", packageName: PLUGIN_ID, enabled: true });
         enabledMobile = r2.code === 0;
+        if (EXAM_DIST && fs.existsSync(path.join(EXAM_DIST, "index.js"))) {
+            const re1 = await api("/api/petal/setPetalEnabled", { frontend: "desktop", packageName: EXAM_PLUGIN_ID, enabled: true });
+            const re2 = await api("/api/petal/setPetalEnabled", { frontend: "mobile", packageName: EXAM_PLUGIN_ID, enabled: true });
+            hasExamPlugin = re1.code === 0 && re2.code === 0;
+        }
     } catch {}
-    check("Petal 插件双端启用（setPetalEnabled）", enabledDesktop && enabledMobile, `desktop=${enabledDesktop}, mobile=${enabledMobile}`);
+    check("Petal 插件双端启用（setPetalEnabled）", enabledDesktop && enabledMobile, `desktop=${enabledDesktop}, mobile=${enabledMobile}, exam=${hasExamPlugin}`);
 
     // 内核 Riff 闭环、文档联动块属性镜像断言
     let scratchNbId = "";
     let scratchDeckId = "";
+    let examDeckId = "";
     const nb = await api("/api/notebook/createNotebook", { name: SCRATCH_NB });
     check("创建测试笔记本", nb.code === 0, SCRATCH_NB);
 
@@ -613,16 +878,58 @@ async function main() {
                     }
                 }
             }
+
+            // 4. 创建关联小驴考试题库的练习闪卡卡组（单选选项题 + 数值填空挖空题 + 第二道选择题）
+            if (hasExamPlugin) {
+                const examDoc = await api("/api/filetree/createDocWithMd", {
+                    notebook: scratchNbId,
+                    path: "/05-小驴闪卡/快速制卡",
+                    markdown: [
+                        "【单选示例】上月销量为 80 件，本月为 100 件，环比增长率是多少？\nA. 20%\nB. 25%\nC. 80%\nD. 125% ==B==",
+                        "",
+                        "【数值填空示例】一段路程为 100 米，走完用了 20 秒，平均速度为多少米/秒？ ==5 m/s==",
+                        "",
+                        "【单选示例2】信息安全中的「最小权限原则」指什么？\nA. 所有人都拥有管理员权限\nB. 只授予完成任务所需的权限\nC. 定期修改文件名\nD. 把密码公开给同事 ==B==",
+                    ].join("\n"),
+                });
+                const examDocId = typeof examDoc.data === "string" ? examDoc.data : examDoc.data?.id;
+                if (examDocId) {
+                    await sleep(600);
+                    await api("/api/sqlite/flushTransaction", {});
+                    const children = await api("/api/block/getChildBlocks", { id: examDocId });
+                    const cardBlockIDs = (children.data || []).map((b) => b.id).filter(Boolean);
+                    if (cardBlockIDs[0]) {
+                        await api("/api/attr/setBlockAttrs", {
+                            id: cardBlockIDs[0],
+                            attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" },
+                        });
+                    }
+                    if (cardBlockIDs[2]) {
+                        await api("/api/attr/setBlockAttrs", {
+                            id: cardBlockIDs[2],
+                            attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" },
+                        });
+                    }
+                    const eDeck = await api("/api/riff/createRiffDeck", { name: "小驴考试/【示例】基础学习题库" });
+                    examDeckId = eDeck.data?.id ?? eDeck.data?.deck?.id ?? "";
+                    if (examDeckId && cardBlockIDs.length > 0) {
+                        await api("/api/riff/addRiffCards", { deckID: examDeckId, blockIDs: cardBlockIDs });
+                    }
+                }
+            }
         }
     }
 
     // 运行真实 Playwright 浏览器走查
     if (!NO_BROWSER) {
         const targetUrl = `${base}/stage/build/desktop/`;
-        await runBrowserWalkthrough(targetUrl, api, base);
+        await runBrowserWalkthrough(targetUrl, api, base, { examDeckId, hasExamPlugin });
     }
 
     // 清理临时测试笔记本与卡组
+    if (examDeckId) {
+        try { await api("/api/riff/removeRiffDeck", { deck: examDeckId }); } catch {}
+    }
     if (scratchDeckId) {
         try { await api("/api/riff/removeRiffDeck", { deck: scratchDeckId }); } catch {}
     }
