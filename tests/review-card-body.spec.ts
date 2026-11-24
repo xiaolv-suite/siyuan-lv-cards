@@ -343,9 +343,10 @@ describe("ReviewCardBody 卡面正文渲染与题型呈现组件", () => {
         expect(questionEl?.querySelector("img")?.getAttribute("src")).toBe("assets/definition.png");
         expect(questionEl?.querySelector(".protyle-attr, .protyle-action")).toBeNull();
         expect(questionEl?.querySelector("[custom-riff-title]")).toBeNull();
+        expect(questionEl?.querySelector("[contenteditable]")).toBeNull();
         expect(reversedQ.queryByText("Choose the concept")).toBeNull();
 
-        // 3. 反向揭晓态：上方题干仍完整保留图片，下方揭晓原概念标题
+        // 3. 反向揭晓态：上方题干仍完整保留图片且只读无 contenteditable，下方揭晓原概念标题
         reversedQ.rerender({
             currentCardID: "image-dual",
             cardHtml,
@@ -358,6 +359,7 @@ describe("ReviewCardBody 卡面正文渲染与题型呈现组件", () => {
         });
         const revealedEl = reversedQ.getByTestId("review-card-content");
         expect(revealedEl.querySelector(".lv-qa-attr-title img")?.getAttribute("src")).toBe("assets/definition.png");
+        expect(revealedEl.querySelector(".lv-qa-attr-title [contenteditable]")).toBeNull();
         expect(revealedEl.querySelector(".lv-card-a-body")?.textContent).toContain("Choose the concept");
     });
 });

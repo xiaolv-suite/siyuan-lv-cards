@@ -900,4 +900,55 @@ describe("review async action guards", () => {
 
         view.unmount();
     });
+
+    it("双面对照反向回退含 contenteditable 正文时剥离可编辑属性，点击反向题干后按 Space 仍可揭晓答案", async () => {
+        const dualBodyFallback = { cardID: "card-dual-ce", blockID: "block-dual-ce", deckID: "deck-a", state: 0, reps: 0, lapses: 0 };
+        const dualAttrs = {
+            "custom-riff-title": "Idempotency",
+            "custom-riff-answer": "???",
+            "custom-lv-attr-subtype": "dual",
+            "custom-lv-bidi": "true",
+        };
+        getRiffDueCards.mockResolvedValue({ cards: [dualBodyFallback], unreviewedCount: 1 });
+        getBlockDOM.mockResolvedValue('<div class="p" custom-riff-title="Idempotency"><div contenteditable="true" spellcheck="false">Repeating yields same result</div><div class="protyle-attr">&#8203;</div></div>');
+        getBlockAttrs.mockResolvedValue(dualAttrs);
+        sqlQuery.mockImplementation(async (stmt: string) => {
+            if (stmt.includes("hpath")) return [{ hpath: "/notebook/chapter/doc" }];
+            if (stmt.includes("markdown FROM blocks")) {
+                return [{
+                    id: "block-dual-ce",
+                    markdown: "Repeating yields same result",
+                    ial: '{: custom-riff-title="Idempotency" custom-riff-answer="???" custom-lv-attr-subtype="dual" custom-lv-bidi="true"}',
+                }];
+            }
+            return [];
+        });
+
+        const view = render(Review, { ctx: ctx() });
+        await screen.findByText("Idempotency");
+
+        // 切换到反向复习（题面回退到带 contenteditable="true" 的正文）
+        await fireEvent.click(screen.getByTestId("attr-qa-dual-toggle"));
+        const promptTitle = await waitFor(() => {
+            const el = view.container.querySelector(".lv-qa-attr-title") as HTMLElement | null;
+            expect(el?.textContent).toContain("Repeating yields same result");
+            return el!;
+        });
+
+        // 反向题面必须为只读（零 contenteditable）
+        expect(promptTitle.querySelector("[contenteditable]")).toBeNull();
+        const promptBodyChild = promptTitle.querySelector(".p > div") as HTMLElement | null;
+        expect(promptBodyChild).toBeTruthy();
+        expect(promptBodyChild?.isContentEditable).toBe(false);
+
+        // 点击反向题干使其区域获焦，再按 Space 必须顺利揭晓原概念答案
+        await fireEvent.click(promptBodyChild!);
+        await fireEvent.keyDown(promptBodyChild!, { key: " ", code: "Space" });
+
+        await waitFor(() => {
+            expect(view.container.querySelector(".lv-card-a-body")?.textContent).toContain("Idempotency");
+        });
+        expect(view.container.querySelector(".lv-qa-attr-title [contenteditable]")).toBeNull();
+        view.unmount();
+    });
 });

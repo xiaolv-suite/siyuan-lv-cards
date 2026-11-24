@@ -356,6 +356,30 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             await embeddedQc.locator('textarea[aria-label="答案"]').fill("E2E双面释义例句");
             await submitAndVerify("属性问答·双面对照型", /已制卡/);
 
+            // 2d) 真实内核块：双面对照取正文作释义（仅留无效 custom-riff-answer=???），验证反向正文只读且点题干后 Space 可揭晓
+            let dualFallbackBlockId = "";
+            if (scratchDocId) {
+                const dfAppend = await api("/api/block/appendBlock", {
+                    dataType: "markdown",
+                    data: "E2E双面正文回退释义",
+                    parentID: scratchDocId,
+                });
+                dualFallbackBlockId = dfAppend?.data?.[0]?.doOperations?.[0]?.id || "";
+                if (dualFallbackBlockId) {
+                    await api("/api/attr/setBlockAttrs", {
+                        id: dualFallbackBlockId,
+                        attrs: {
+                            "custom-lv-attr-subtype": "dual",
+                            "custom-lv-bidi": "true",
+                            "custom-riff-title": "E2E双面正文回退概念",
+                            "custom-riff-answer": "???",
+                        },
+                    });
+                    await api("/api/sqlite/flushTransaction", {});
+                    await api("/api/riff/addRiffCards", { deckID: scratchDeckId, blockIDs: [dualFallbackBlockId] });
+                }
+            }
+
             // 3) 阶梯列表
             await embeddedQc.locator(".lv-qc-tpl-btn", { hasText: "阶梯列表" }).first().click();
             await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E实测阶梯列表问题");
@@ -464,8 +488,9 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             let seenDirect = false;
             let seenReciteHint = false;
             let seenDualToggle = false;
+            let seenDualBodySpaceReveal = false;
             const visitedCards = [];
-            for (let step = 0; step < 10; step++) {
+            for (let step = 0; step < 12; step++) {
                 await waitUntil(async () => {
                     const doneNow = (await page.locator(".lv-review .lv-done, .lv-review [data-testid='review-done-panel']").count()) > 0;
                     if (doneNow) return true;
@@ -491,11 +516,12 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                     const cardText = (await page.locator(".lv-review .lv-card-content").first().textContent().catch(() => "")) || "";
                     visitedCards.push(cardText.slice(0, 32));
                     if (cardText.includes("E2E直接问答正文题干") && !cardText.includes("E2E直接问答属性答案")) {
-                        const revealBtn = page.locator(".lv-review .lv-btn-wide:not([disabled])").first();
-                        if (await revealBtn.count() > 0) await revealBtn.click();
+                        const directEditableCount = await page.locator('.lv-review .lv-qa-attr-title [contenteditable]').count();
+                        await page.locator(".lv-review .lv-qa-attr-title").first().click();
+                        await page.keyboard.press("Space");
                         await sleep(250);
                         const revealedText = (await page.locator(".lv-review .lv-card-content").first().textContent().catch(() => "")) || "";
-                        if (revealedText.includes("E2E直接问答属性答案")) seenDirect = true;
+                        if (directEditableCount === 0 && revealedText.includes("E2E直接问答属性答案")) seenDirect = true;
                     } else if (cardText.includes("E2E背诵自测标题") && !cardText.includes("E2E背诵自测完整正文答案")) {
                         const hintBtn = page.locator('[data-testid="attr-qa-hint-toggle"]').first();
                         if (await hintBtn.count() > 0) {
@@ -507,6 +533,33 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                         const revealBtn = page.locator(".lv-review .lv-btn-wide:not([disabled])").first();
                         if (await revealBtn.count() > 0) await revealBtn.click();
                         await sleep(250);
+                    } else if (cardText.includes("E2E双面正文回退概念")) {
+                        const dualBtn = page.locator('[data-testid="attr-qa-dual-toggle"]').first();
+                        if (await dualBtn.count() > 0) {
+                            await dualBtn.click();
+                            await sleep(200);
+                            const reversedEditableCount = await page.locator('.lv-review .lv-qa-attr-title [contenteditable]').count();
+                            const reversedText = (await page.locator(".lv-review .lv-card-content").first().textContent().catch(() => "")) || "";
+                            await page.locator(".lv-review .lv-qa-attr-title").first().click();
+                            await page.keyboard.press("Space");
+                            await sleep(250);
+                            const revealedText = (await page.locator(".lv-review .lv-card-content").first().textContent().catch(() => "")) || "";
+                            const revealedEditableCount = await page.locator('.lv-review .lv-qa-attr-title [contenteditable]').count();
+                            if (
+                                reversedEditableCount === 0
+                                && revealedEditableCount === 0
+                                && reversedText.includes("E2E双面正文回退释义")
+                                && !reversedText.includes("???")
+                                && revealedText.includes("E2E双面正文回退概念")
+                            ) {
+                                seenDualBodySpaceReveal = true;
+                            }
+                        }
+                        if ((await page.locator(".lv-review .lv-b3:not([disabled])").count()) === 0) {
+                            const revealBtn = page.locator(".lv-review .lv-btn-wide:not([disabled])").first();
+                            if (await revealBtn.count() > 0) await revealBtn.click();
+                            await sleep(250);
+                        }
                     } else if (cardText.includes("E2E双面概念词")) {
                         const dualBtn = page.locator('[data-testid="attr-qa-dual-toggle"]').first();
                         if (await dualBtn.count() > 0) {
@@ -545,7 +598,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                     break;
                 }
             }
-            check("属性问答 3 子型复习闭环（直接问答正反分离 / 背诵自测提示展开 / 双面对照方向切换）", seenDirect && seenReciteHint && seenDualToggle, `direct=${seenDirect}, reciteHint=${seenReciteHint}, dual=${seenDualToggle}, visited=${JSON.stringify(visitedCards)}`);
+            check("属性问答 3 子型复习闭环（直接问答正反分离 / 背诵自测提示展开 / 双面对照方向切换 / 反向正文只读点题干按Space揭晓）", seenDirect && seenReciteHint && seenDualToggle && seenDualBodySpaceReveal, `direct=${seenDirect}, reciteHint=${seenReciteHint}, dual=${seenDualToggle}, dualBodySpace=${seenDualBodySpaceReveal}, visited=${JSON.stringify(visitedCards)}`);
         }
 
         // 实测 Chunk 3: review.js / review.css (复习面板挂载与交互，专属选择器 .lv-review/.lv-flashcard-stage)

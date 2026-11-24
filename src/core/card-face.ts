@@ -310,6 +310,7 @@ export function stripAnswerAttrsFromHtml(html: string): string {
     if (!raw) return "";
     return raw
         .replace(/<div class="protyle-attr"[^>]*>[\s\S]*?<\/div>/gi, "")
+        .replace(/\s+(?:contenteditable|spellcheck|draggable)=(?:"[^"]*"|'[^']*')/gi, "")
         .replace(
             /\s+(?:custom-lv-answer|custom-card-answer|custom-riff-answer|custom-flashcard-answer|custom-exam-answer|custom-lv-hint)=(?:"[^"]*"|'[^']*')/gi,
             "",
@@ -317,14 +318,18 @@ export function stripAnswerAttrsFromHtml(html: string): string {
 }
 
 /**
- * 清理块正文 HTML 供反向/题面富文本渲染：
+ * 清理块正文 HTML 供反向/题面富文本渲染（只读展示）：
  * 保留图片、公式、代码等合法富文本内容，同时剥离编辑器装饰（.protyle-attr / .protyle-action /
- * .protyle-gutters / .lv-card-badge-pill）与所有可能泄题的 custom-* 闪卡属性。
+ * .protyle-gutters / .lv-card-badge-pill）、可编辑属性（contenteditable/spellcheck/draggable）
+ * 与所有可能泄题的 custom-* 闪卡属性，避免点击题面获焦后拦截 Space 揭晓快捷键。
  */
 export function sanitizeBlockBodyHtmlForFace(html: string): string {
     const raw = String(html ?? "");
     if (!raw) return "";
     const stripAttrs = (el: Element) => {
+        el.removeAttribute("contenteditable");
+        el.removeAttribute("spellcheck");
+        el.removeAttribute("draggable");
         for (const attr of Array.from(el.attributes)) {
             if (attr.name.startsWith("custom-")) {
                 el.removeAttribute(attr.name);

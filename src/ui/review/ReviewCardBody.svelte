@@ -1,6 +1,6 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, stripAnswerAttrsFromHtml, sanitizeBlockBodyHtmlForFace, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
+    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, sanitizeBlockBodyHtmlForFace, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
     import { isMeaningfulCardAnswerAttr } from "@/core/flashcard-quality";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
@@ -120,9 +120,10 @@
     const attrQaAnswerHtml = $derived.by(() => {
         const customA = effectiveCustomAnswer;
         if (attrQaSubtype === "direct" || (!customRiffTitle && customA)) {
+            const safeBody = sanitizeBlockBodyHtmlForFace(cardHtml);
             if (reversedRecall) {
                 return renderAttrQaAnswerFace(
-                    cardHtml,
+                    safeBody,
                     customA,
                     t?.reviewAttrAnswerOriginalPrompt ?? "原题干 (正文)",
                     "",
@@ -132,7 +133,7 @@
             }
             return renderAttrQaAnswerFace(
                 formatMarkdownToSafeHtml(customA),
-                cardHtml,
+                safeBody,
                 t?.reviewAttrAnswerCustom ?? "参考答案",
                 "",
                 "",
@@ -170,7 +171,7 @@
             if (reversedRecall) {
                 return renderAttrQaQuestionFace(customA, { subtype: "direct", reversed: true });
             }
-            return renderAttrQaQuestionFace(stripAnswerAttrsFromHtml(cardHtml), { subtype: "direct", questionIsHtml: true });
+            return renderAttrQaQuestionFace(sanitizeBlockBodyHtmlForFace(cardHtml), { subtype: "direct", questionIsHtml: true });
         }
         if (reversedRecall) {
             const hasCustom = Boolean(customA);
