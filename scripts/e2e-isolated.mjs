@@ -153,18 +153,14 @@ async function runBrowserWalkthrough(webUrl, api, base) {
         });
 
         page.on("pageerror", (e) => {
-            console.log(`[PAGE ERROR]`, e);
             pageErrors.push(`[desktop-pageerror] ${String(e)}`);
         });
         page.on("console", (msg) => {
             const text = msg.text();
             if (msg.type() === "error") {
-                console.log(`[CONSOLE ERROR]`, text);
-                if (!text.includes("bazaar") && !text.includes("favicon") && !text.includes("checkUpdate") && !text.includes("net::ERR") && !text.includes("404")) {
+                if (!text.includes("bazaar") && !text.includes("checkUpdate") && !text.includes("favicon.ico")) {
                     consoleErrors.push(`[desktop-console] ${text}`);
                 }
-            } else if (text.includes("lv") || text.includes("chunk") || text.includes("error")) {
-                console.log(`[CONSOLE ${msg.type()}]`, text);
             }
         });
 
@@ -212,22 +208,31 @@ async function runBrowserWalkthrough(webUrl, api, base) {
         check("罗盘磁贴真点触发并挂载闪卡中心 (Chunk 1: hub.js/css)", (await page.locator('.lv-r54-shell, .lv-hub, [data-type="lv-cards-dashboard"]').count()) >= 1);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, "01-launchpad-opened-hub.png") });
 
-        // 验证 Hub 内部工作区渲染
-        const hasStatsOrTabs = await page.evaluate(() => {
-            return Boolean(document.querySelector(".lv-r54-shell") || document.querySelector(".lv-hub") || document.querySelector(".lv-today-stats"));
+        // 验证 Hub 内部工作区结构渲染（专属导航标签与主体卡片结构，排他性验证）
+        const hubContentValid = await page.evaluate(() => {
+            const tabs = document.querySelectorAll(".lv-r54-sidebar [role='tab'], .lv-hub .lv-tabs [role='tab']");
+            const head = document.querySelector(".lv-pagehead, .lv-pagehead-title");
+            const hero = document.querySelector(".lv-hero, .lv-btn-primary, .lv-today-stats");
+            return Boolean(tabs.length >= 5 && head && hero);
         });
-        check("闪卡中心总览工作区结构渲染正常", hasStatsOrTabs);
+        check("闪卡中心总览工作区结构渲染正常 (五大标签/标题/核心面板均就绪)", hubContentValid);
 
-        // 实测 Chunk 2: dialogs.js / dialogs.css (快速制卡 / 对话框挂载)
+        // 实测 Chunk 2: dialogs.js / dialogs.css (快速制卡 / 专属选择器，禁复用 .lv-r54-shell)
         console.log("📍 [Chunk 2: dialogs] 呼出快速制卡并验证组件挂载与制卡链路...");
         await page.evaluate(() => {
             const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
             p?.openQuickCard?.("E2E自动化测试题干 ==测试答案==");
         });
 
-        const dialogLoc = page.locator('.lv-quickcard, .b3-dialog, .lv-dialog--settings').first();
+        // 使用专属选择器 .lv-quickcard（严格禁复用 .lv-r54-shell）
+        const dialogLoc = page.locator('.lv-quickcard').first();
         await dialogLoc.waitFor({ state: "visible", timeout: 15000 });
-        check("快速制卡对话框组件成功挂载呈现 (Chunk 2: dialogs.js/css)", await dialogLoc.isVisible());
+        const quickCardValid = await page.evaluate(() => {
+            const qc = document.querySelector(".lv-quickcard");
+            const dock = qc ? qc.querySelector(".lv-qc-symbol-dock, textarea, input") : null;
+            return Boolean(qc && dock);
+        });
+        check("快速制卡对话框专属组件挂载呈现 (Chunk 2: dialogs.js/css，独立 .lv-quickcard 容器)", quickCardValid);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, "02-quickcard-dialog.png") });
 
         // 关闭快速制卡对话框
@@ -237,20 +242,24 @@ async function runBrowserWalkthrough(webUrl, api, base) {
         });
         await sleep(500);
 
-        // 实测 Chunk 3: review.js / review.css (复习面板挂载与交互)
+        // 实测 Chunk 3: review.js / review.css (复习面板挂载与交互，专属选择器 .lv-review/.lv-flashcard-stage)
         console.log("📍 [Chunk 3: review] 呼出复习面板并验证工作台挂载...");
         await page.evaluate(() => {
             const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
             p?.openReviewTab?.();
         });
 
-        const reviewLoc = page.locator('.lv-review, .lv-flashcard-stage, [data-type="lv-cards-review"]').first();
+        const reviewLoc = page.locator('.lv-review, .lv-flashcard-stage').first();
         await reviewLoc.waitFor({ state: "attached", timeout: 15000 });
-        check("复习工作台挂载并呈现 (Chunk 3: review.js/css)", (await page.locator('.lv-review, .lv-flashcard-stage, [data-type="lv-cards-review"]').count()) >= 1);
+        const reviewValid = await page.evaluate(() => {
+            const r = document.querySelector(".lv-review") || document.querySelector(".lv-flashcard-stage");
+            return Boolean(r);
+        });
+        check("复习工作台挂载并呈现 (Chunk 3: review.js/css，独立 .lv-review 容器)", reviewValid);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, "03-review-panel.png") });
 
         // -------------------------------------------------------------
-        // Step 2: 390×844 原生 /stage/build/mobile/ 可见
+        // Step 2: 390×844 原生 /stage/build/mobile/ 可见与精确匹配
         // -------------------------------------------------------------
         console.log("📱 [Step 2] 390×844 原生移动前端 (/stage/build/mobile/) 走查...");
         const mobilePage = await ctx.newPage();
@@ -265,7 +274,7 @@ async function runBrowserWalkthrough(webUrl, api, base) {
         mobilePage.on("console", (msg) => {
             if (msg.type() === "error") {
                 const text = msg.text();
-                if (!text.includes("bazaar") && !text.includes("favicon") && !text.includes("checkUpdate") && !text.includes("net::ERR") && !text.includes("404")) {
+                if (!text.includes("bazaar") && !text.includes("checkUpdate") && !text.includes("favicon.ico")) {
                     consoleErrors.push(`[mobile-console] ${text}`);
                 }
             }
@@ -292,10 +301,20 @@ async function runBrowserWalkthrough(webUrl, api, base) {
         const mobileDialog = mobilePage.locator('.b3-dialog, .lv-hub, .b3-dialog__container').first();
         await mobileDialog.waitFor({ state: "attached", timeout: 15000 });
         const mobileBox = await mobileDialog.boundingBox();
+
+        const mobileOverflow = await mobilePage.evaluate(() => {
+            return document.documentElement.scrollWidth > 391 || document.body.scrollWidth > 391;
+        });
+
         check(
-            "390×844 原生移动端下闪卡全屏面板可见且尺寸有界",
-            Boolean(mobileBox && mobileBox.width > 0 && mobileBox.height > 0),
+            "390×844 原生移动端下闪卡全屏面板视口严格精确匹配 (width≈390, height≈844)",
+            Boolean(mobileBox && Math.abs(mobileBox.width - 390) <= 2 && Math.abs(mobileBox.height - 844) <= 2),
             `width=${mobileBox?.width}, height=${mobileBox?.height}`,
+        );
+        check(
+            "移动端无横向滚动锁死或溢出 (scrollWidth <= 390)",
+            !mobileOverflow,
+            `scrollWidth=${await mobilePage.evaluate(() => document.documentElement.scrollWidth)}`,
         );
         await mobilePage.screenshot({ path: path.join(ARTIFACT_DIR, "04-mobile-view.png") });
 
