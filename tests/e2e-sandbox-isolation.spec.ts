@@ -1,0 +1,199 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+    assertSelfStartedSandboxOnly,
+    runInVerifiedHermeticSandbox,
+} from "../scripts/lib/hermetic-sandbox-runner.mjs";
+
+const tempDirs: string[] = [];
+
+function makeFakeRun(port = 32456) {
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), "lv-sandbox-spec-"));
+    tempDirs.push(runDir);
+    const wsDir = path.join(runDir, "ws");
+    const homeDir = path.join(runDir, "home");
+    const tmpDir = path.join(runDir, "tmp");
+    const browserProfileDir = path.join(runDir, "browser-profile");
+    fs.mkdirSync(wsDir);
+    fs.mkdirSync(homeDir);
+    fs.mkdirSync(tmpDir);
+    fs.mkdirSync(browserProfileDir);
+    fs.writeFileSync(path.join(runDir, ".xiaolv-sandbox.json"), JSON.stringify({
+        marker: "xiaolv-wave0-sandbox",
+        runId: path.basename(runDir),
+        port,
+    }), "utf8");
+    return {
+        runId: path.basename(runDir),
+        port,
+        runDir,
+        canonicalRealpath: fs.realpathSync(runDir),
+        wsDir,
+        homeDir,
+        tmpDir,
+        browserProfileDir,
+        baseURL: `http://127.0.0.1:${port}`,
+    };
+}
+
+describe("e2e-isolated Wave 0-B 沙箱守卫与 fail-closed 清理负例", () => {
+    afterEach(() => {
+        for (const d of tempDirs.splice(0)) {
+            try { fs.rmSync(d, { recursive: true, force: true }); } catch {}
+        }
+    });
+
+    it("拒绝通过 --base/--token 或环境变量附着外部实例（--scratch 不可覆盖）", () => {
+        expect(() => assertSelfStartedSandboxOnly({ argv: ["--scratch", "--base", "http://127.0.0.1:6806"], env: {} })).toThrow(/SANDBOX-ONLY/);
+        expect(() => assertSelfStartedSandboxOnly({ argv: ["--token=abc"], env: {} })).toThrow(/SANDBOX-ONLY/);
+        expect(() => assertSelfStartedSandboxOnly({ argv: ["--scratch"], env: { SIYUAN_BASE_URL: "http://127.0.0.1:6806" } })).toThrow(/SANDBOX-ONLY/);
+        expect(() => assertSelfStartedSandboxOnly({ argv: ["--scratch"], env: { SIYUAN_TOKEN: "tok" } })).toThrow(/SANDBOX-ONLY/);
+        expect(() => assertSelfStartedSandboxOnly({ argv: ["--scratch"], env: {} })).not.toThrow();
+    });
+
+    it("e2e-isolated.mjs 源码禁止自动附着 instance.json，且 guardScratch 严格先于 sweepOrphans", () => {
+        const src = fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/e2e-isolated.mjs"), "utf8");
+        expect(src).not.toContain("instance.json");
+        expect(src).not.toContain("ISOLATED_META");
+        const guardIdx = src.indexOf("await guardScratch(api");
+        const sweepIdx = src.indexOf("await sweepOrphans(api)");
+        expect(guardIdx).toBeGreaterThan(-1);
+        expect(sweepIdx).toBeGreaterThan(guardIdx);
+    });
+
+    it("负例：端口被外部进程占用中止时，零连接/零HTTP退出请求/零强杀", async () => {
+        const fakeRun = makeFakeRun(32457);
+        const stopIsolatedKernel = vi.fn();
+        const waitForPortFree = vi.fn();
+        const safeDeleteSandboxRun = vi.fn(() => {
+            fs.rmSync(fakeRun.runDir, { recursive: true, force: true });
+            return true;
+        });
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+        const shared = {
+            assertValidPort: vi.fn(),
+            getListeningPids: vi.fn(() => new Set([99999])),
+            captureHostConfigHashes: vi.fn(() => ({ workspaceJson: "h1", portJson: "h2" })),
+            assertHostUnchanged: vi.fn(() => ({ ok: true })),
+            createSandboxRun: vi.fn(() => fakeRun),
+            startIsolatedKernel: vi.fn(async () => {
+                throw new Error("[SANDBOX-PORT-OCCUPIED] Port 32457 already occupied by PIDs [99999]; refusing to start");
+            }),
+            cleanupVerifiedBrowserPids: vi.fn(async () => []),
+            stopIsolatedKernel,
+            inspectProcessIdentity: vi.fn(),
+            waitForPortFree,
+            safeDeleteSandboxRun,
+            emergencyCleanupSandbox: vi.fn(),
+        };
+
+        await expect(
+            runInVerifiedHermeticSandbox({
+                port: 32457,
+                shared,
+                registerSignals: false,
+            }, async () => {}),
+        ).rejects.toThrow(/SANDBOX-PORT-OCCUPIED/);
+
+        expect(stopIsolatedKernel).not.toHaveBeenCalled();
+        expect(waitForPortFree).not.toHaveBeenCalled();
+        expect(fetchSpy).not.toHaveBeenCalled();
+        fetchSpy.mockRestore();
+    });
+
+    it("负例：清理归属或释放不确定（probeError / 端口未释放 / 进程未消失）时严格保留沙箱目录与 marker", async () => {
+        // Case A: stopIsolatedKernel 返回 probeError
+        const runA = makeFakeRun(32458);
+        const safeDeleteA = vi.fn();
+        const sharedA = {
+            assertValidPort: vi.fn(),
+            getListeningPids: vi.fn(() => new Set()),
+            captureHostConfigHashes: vi.fn(() => ({ workspaceJson: "h1", portJson: "h2" })),
+            assertHostUnchanged: vi.fn(() => ({ ok: true })),
+            createSandboxRun: vi.fn(() => runA),
+            startIsolatedKernel: vi.fn(async ({ onSpawn }) => {
+                const info = { child: null, pid: 12345, port: 32458, expectedMarker: { kernelPid: 12345 } };
+                onSpawn?.(info);
+                return info;
+            }),
+            cleanupVerifiedBrowserPids: vi.fn(async () => []),
+            stopIsolatedKernel: vi.fn(async () => ({ httpExitSent: false, probeError: "netstat probe failed" })),
+            inspectProcessIdentity: vi.fn(() => null),
+            waitForPortFree: vi.fn(async () => true),
+            safeDeleteSandboxRun: safeDeleteA,
+            emergencyCleanupSandbox: vi.fn(),
+        };
+
+        await expect(
+            runInVerifiedHermeticSandbox({ port: 32458, shared: sharedA, registerSignals: false, releaseWaitMs: 50 }, async () => "ok"),
+        ).rejects.toThrow(/netstat probe failed/);
+        expect(safeDeleteA).not.toHaveBeenCalled();
+        expect(fs.existsSync(runA.runDir)).toBe(true);
+        expect(fs.existsSync(path.join(runA.runDir, ".xiaolv-sandbox.json"))).toBe(true);
+
+        // Case B: waitForPortFree 返回 false（端口仍被占用）
+        const runB = makeFakeRun(32459);
+        const safeDeleteB = vi.fn();
+        const sharedB = {
+            ...sharedA,
+            createSandboxRun: vi.fn(() => runB),
+            startIsolatedKernel: vi.fn(async ({ onSpawn }) => {
+                const info = { child: null, pid: 22345, port: 32459, expectedMarker: { kernelPid: 22345 } };
+                onSpawn?.(info);
+                return info;
+            }),
+            stopIsolatedKernel: vi.fn(async () => ({ httpExitSent: true, probeError: null })),
+            waitForPortFree: vi.fn(async () => false),
+            safeDeleteSandboxRun: safeDeleteB,
+        };
+
+        await expect(
+            runInVerifiedHermeticSandbox({ port: 32459, shared: sharedB, registerSignals: false, releaseWaitMs: 50 }, async () => "ok"),
+        ).rejects.toThrow(/SANDBOX-CLEANUP-UNVERIFIED/);
+        expect(safeDeleteB).not.toHaveBeenCalled();
+        expect(fs.existsSync(runB.runDir)).toBe(true);
+        expect(fs.existsSync(path.join(runB.runDir, ".xiaolv-sandbox.json"))).toBe(true);
+    });
+
+    it("正例：内核退出、端口空闲且浏览器句柄全部释放后安全清理沙箱目录", async () => {
+        const run = makeFakeRun(32460);
+        const safeDelete = vi.fn(() => {
+            fs.rmSync(run.runDir, { recursive: true, force: true });
+            return true;
+        });
+        const shared = {
+            assertValidPort: vi.fn(),
+            getListeningPids: vi.fn(() => new Set()),
+            captureHostConfigHashes: vi.fn(() => ({ workspaceJson: "h1", portJson: "h2" })),
+            assertHostUnchanged: vi.fn(() => ({ ok: true })),
+            createSandboxRun: vi.fn(() => run),
+            startIsolatedKernel: vi.fn(async ({ onSpawn }) => {
+                const info = { child: null, pid: 33345, port: 32460, expectedMarker: { kernelPid: 33345 } };
+                onSpawn?.(info);
+                return info;
+            }),
+            cleanupVerifiedBrowserPids: vi.fn(async () => [{ pid: 44455, released: true }]),
+            stopIsolatedKernel: vi.fn(async () => ({
+                httpExitSent: true,
+                skippedUnverifiedBarePid: false,
+                skippedOnPreKillReverify: false,
+                probeError: null,
+            })),
+            inspectProcessIdentity: vi.fn(() => null),
+            waitForPortFree: vi.fn(async () => true),
+            safeDeleteSandboxRun: safeDelete,
+            emergencyCleanupSandbox: vi.fn(),
+        };
+
+        const out = await runInVerifiedHermeticSandbox(
+            { port: 32460, shared, registerSignals: false, releaseWaitMs: 50 },
+            async () => 42,
+        );
+        expect(out.result).toBe(42);
+        expect(safeDelete).toHaveBeenCalledTimes(1);
+        expect(fs.existsSync(run.runDir)).toBe(false);
+    });
+});

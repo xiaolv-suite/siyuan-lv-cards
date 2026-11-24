@@ -1,0 +1,328 @@
+/**
+ * 小驴闪卡 · Wave 0-B 共享隔离沙箱接入层
+ *
+ * 严格复用 D:\思源插件\scripts\e2e\shared\hermetic-sandbox.mjs 全部安全不变量，
+ * 并在退出/中断路径中强制执行 fail-closed 清理门控：
+ * 1. 仅允许自起并验证归属的沙箱（拒绝 --base/--token/SIYUAN_BASE_URL/SIYUAN_TOKEN 与未核验 instance.json 附着）；
+ * 2. 冲突端口零连接、零 HTTP、零强杀；
+ * 3. 清理归属/释放不确定（probeError、身份跳过、进程未消失、端口未释放、浏览器未释放）时严格保留沙箱目录与 .xiaolv-sandbox.json。
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { createServer } from "node:net";
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+
+const SHARED_SANDBOX_PATH = path.resolve(
+    import.meta.dirname,
+    "..",
+    "..",
+    "..",
+    "scripts",
+    "e2e",
+    "shared",
+    "hermetic-sandbox.mjs",
+);
+
+export async function loadSharedSandbox(sharedPath = SHARED_SANDBOX_PATH) {
+    if (!fs.existsSync(sharedPath)) {
+        throw new Error(`[SANDBOX-MISSING] Wave 0-B shared hermetic-sandbox.mjs not found: ${sharedPath}`);
+    }
+    return await import(pathToFileURL(sharedPath).href);
+}
+
+export function assertSelfStartedSandboxOnly({ argv = process.argv.slice(2), env = process.env } = {}) {
+    const hasFlag = (flag) => argv.some((a) => a === flag || String(a).startsWith(`${flag}=`));
+    if (hasFlag("--base") || hasFlag("--token") || env.SIYUAN_BASE_URL || env.SIYUAN_TOKEN) {
+        throw new Error(
+            "[SANDBOX-ONLY] e2e-isolated 仅允许自起并验证归属的隔离沙箱，禁止通过 --base/--token 或 SIYUAN_BASE_URL/SIYUAN_TOKEN 附着外部实例",
+        );
+    }
+}
+
+function isPortBindable(port) {
+    return new Promise((resolve) => {
+        const srv = createServer();
+        srv.once("error", () => resolve(false));
+        srv.listen(port, "127.0.0.1", () => srv.close(() => resolve(true)));
+    });
+}
+
+export async function pickAvailableSandboxPort(shared) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+        const port = 32000 + Math.floor(Math.random() * 1000);
+        try {
+            shared.assertValidPort(port);
+        } catch {
+            continue;
+        }
+        if (shared.getListeningPids(port).size > 0) continue;
+        if (await isPortBindable(port)) return port;
+    }
+    throw new Error("[SANDBOX-PORT] 无法在 32000–32999 分配空闲隔离端口");
+}
+
+export function findChromePidsForProfile(browserProfileDir) {
+    if (!browserProfileDir || process.platform !== "win32") return [];
+    try {
+        const normTarget = path.resolve(browserProfileDir).toLowerCase().replace(/\\/g, "/");
+        const cmd = `Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; cmd = [string]$_.CommandLine } } | ConvertTo-Json -Compress`;
+        const out = execFileSync("pwsh", ["-NoProfile", "-Command", cmd], {
+            encoding: "utf8",
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
+        if (!out) return [];
+        const parsed = JSON.parse(out);
+        const list = Array.isArray(parsed) ? parsed : [parsed];
+        const pids = [];
+        for (const item of list) {
+            const rawCmd = String(item?.cmd || "");
+            const m = rawCmd.match(/(?:^|\s)--user-data-dir=(?:"([^"]+)"|(\S+))/i);
+            const actualProfile = m ? path.resolve(m[1] || m[2] || "").toLowerCase().replace(/\\/g, "/") : "";
+            if (actualProfile && actualProfile === normTarget && Number.isInteger(item?.pid) && item.pid > 0) {
+                pids.push(item.pid);
+            }
+        }
+        return pids;
+    } catch {
+        return [];
+    }
+}
+
+export async function runInVerifiedHermeticSandbox({
+    port,
+    runId = `lvcards-${Date.now()}-${process.pid}`,
+    runsRoot,
+    timeoutMs = 60000,
+    prepareWorkspace = null,
+    releaseWaitMs = 2000,
+    shared: injectedShared = null,
+    registerSignals = true,
+}, fn) {
+    const shared = injectedShared ?? await loadSharedSandbox();
+    const chosenPort = port ?? await pickAvailableSandboxPort(shared);
+    shared.assertValidPort(chosenPort);
+
+    const hostBefore = shared.captureHostConfigHashes();
+    const run = shared.createSandboxRun({
+        ...(runsRoot ? { runsRoot } : {}),
+        runId,
+        port: chosenPort,
+    });
+
+    let spawned = null;
+    let kernel = null;
+    let bodyThrew = false;
+    const browserEntries = [];
+    const cleanupErrors = [];
+    let dirDeleted = false;
+
+    const emergencyCleanup = () => {
+        try {
+            shared.emergencyCleanupSandbox({ run, spawned, browserEntries, releaseWaitMs });
+        } catch {}
+    };
+
+    const onSigInt = () => {
+        emergencyCleanup();
+        process.exit(130);
+    };
+    const onSigBreak = () => {
+        emergencyCleanup();
+        process.exit(131);
+    };
+    const onSigTerm = () => {
+        emergencyCleanup();
+        process.exit(143);
+    };
+    const onUncaught = (err) => {
+        emergencyCleanup();
+        throw err;
+    };
+    const onUnhandled = (reason) => {
+        emergencyCleanup();
+        throw reason instanceof Error ? reason : new Error(String(reason));
+    };
+
+    if (registerSignals) {
+        process.once("SIGINT", onSigInt);
+        process.once("SIGBREAK", onSigBreak);
+        process.once("SIGTERM", onSigTerm);
+        process.once("uncaughtException", onUncaught);
+        process.once("unhandledRejection", onUnhandled);
+    }
+
+    try {
+        if (typeof prepareWorkspace === "function") {
+            await prepareWorkspace(run);
+        }
+
+        // 启动前再次确认目标端口无人监听：若被占，startIsolatedKernel 零连接零HTTP抛错且不产生 spawned
+        kernel = await shared.startIsolatedKernel({
+            run,
+            timeoutMs,
+            onSpawn: (info) => {
+                spawned = info;
+            },
+        });
+
+        const registerBrowserPid = (p) => {
+            if (!Number.isInteger(p) || p < 1) return;
+            try {
+                const proc = shared.inspectProcessIdentity(p);
+                if (shared.verifyBrowserProcessOwnership(proc, run, proc?.creationTimeMs).owned) {
+                    if (!browserEntries.some((b) => b.pid === p)) {
+                        browserEntries.push({ pid: p, createdAtMs: proc.creationTimeMs });
+                    }
+                }
+            } catch {}
+        };
+
+        const result = await fn({
+            run,
+            kernel,
+            shared,
+            hostBefore,
+            registerBrowserPid,
+        });
+
+        return {
+            result,
+            run,
+            hostBefore,
+            hostAfter: shared.captureHostConfigHashes(),
+        };
+    } catch (err) {
+        bodyThrew = true;
+        throw err;
+    } finally {
+        if (registerSignals) {
+            process.removeListener("SIGINT", onSigInt);
+            process.removeListener("SIGBREAK", onSigBreak);
+            process.removeListener("SIGTERM", onSigTerm);
+            process.removeListener("uncaughtException", onUncaught);
+            process.removeListener("unhandledRejection", onUnhandled);
+        }
+
+        let browsersCleared = false;
+        try {
+            const browserResults = await shared.cleanupVerifiedBrowserPids(browserEntries, run, { releaseWaitMs });
+            browsersCleared = browserResults.every((r) => r.released === true);
+            if (!browsersCleared) {
+                const stuck = browserResults.filter((r) => !r.released);
+                cleanupErrors.push(
+                    new Error(`[SANDBOX-CLEANUP-UNVERIFIED] Browser cleanup incomplete: ${JSON.stringify(stuck)}`),
+                );
+            }
+        } catch (e) {
+            browsersCleared = false;
+            cleanupErrors.push(e);
+        }
+
+        let kernelCleared = false;
+        const kernelHandle = kernel || spawned;
+        if (!kernelHandle) {
+            // 未派生子内核（例如启前端口冲突 [SANDBOX-PORT-OCCUPIED]）：
+            // 严禁向该端口发任何 HTTP 或强杀任何 PID！空沙箱目录未绑定任何进程，可安全清退。
+            kernelCleared = true;
+        } else {
+            let stopInfo = {
+                httpExitSent: false,
+                skippedExitedChild: false,
+                skippedUnverifiedBarePid: false,
+                skippedOnPreKillReverify: false,
+                probeError: null,
+            };
+            try {
+                stopInfo = await shared.stopIsolatedKernel({
+                    kernel: kernelHandle,
+                    port: run.port,
+                    expectedMarker: kernelHandle.expectedMarker || null,
+                });
+                if (stopInfo?.probeError) {
+                    cleanupErrors.push(new Error(stopInfo.probeError));
+                }
+            } catch (e) {
+                cleanupErrors.push(e);
+            }
+
+            let kernelProcGone = false;
+            const kPid = kernelHandle.pid || kernelHandle.child?.pid;
+            if (kPid) {
+                const deadline = Date.now() + releaseWaitMs;
+                let lastProbeErr = null;
+                while (true) {
+                    try {
+                        const proc = shared.inspectProcessIdentity(kPid);
+                        lastProbeErr = null;
+                        if (proc === null) {
+                            kernelProcGone = true;
+                            break;
+                        }
+                    } catch (e) {
+                        lastProbeErr = e instanceof Error ? e.message : String(e);
+                    }
+                    if (Date.now() >= deadline) {
+                        cleanupErrors.push(
+                            new Error(
+                                lastProbeErr
+                                    ? `[SANDBOX-CLEANUP-UNVERIFIED] Post-stop kernel inspect failed for PID ${kPid}: ${lastProbeErr}`
+                                    : `[SANDBOX-CLEANUP-UNVERIFIED] Kernel PID ${kPid} still present after stop`,
+                            ),
+                        );
+                        break;
+                    }
+                    await new Promise((r) => setTimeout(r, 100));
+                }
+            } else {
+                kernelProcGone = true;
+            }
+
+            let portFree = false;
+            try {
+                portFree = await shared.waitForPortFree(run.port, 5000);
+                if (!portFree) {
+                    cleanupErrors.push(new Error(`[SANDBOX-CLEANUP-UNVERIFIED] Port ${run.port} still listening after stop`));
+                }
+            } catch (e) {
+                portFree = false;
+                cleanupErrors.push(e);
+            }
+
+            kernelCleared = Boolean(
+                kernelProcGone
+                && portFree
+                && !stopInfo?.probeError
+                && !stopInfo?.skippedUnverifiedBarePid
+                && !stopInfo?.skippedOnPreKillReverify,
+            );
+        }
+
+        // Fail-Closed：仅当浏览器句柄全部释放、内核已确认消失、端口空闲且身份核验通过时才删目录；
+        // 否则严格保留沙箱目录与 .xiaolv-sandbox.json 供 doctor 安全排查恢复！
+        if (browsersCleared && kernelCleared) {
+            try {
+                dirDeleted = shared.safeDeleteSandboxRun(run);
+            } catch (e) {
+                dirDeleted = false;
+                cleanupErrors.push(e);
+            }
+        } else {
+            dirDeleted = false;
+            cleanupErrors.push(
+                new Error(
+                    `[SANDBOX-CLEANUP-PRESERVED] Preserving sandbox ${run.runDir} for doctor recovery (browsersCleared=${browsersCleared}, kernelCleared=${kernelCleared})`,
+                ),
+            );
+        }
+
+        const hostCheck = shared.assertHostUnchanged(hostBefore);
+        if (!hostCheck.ok) {
+            throw new Error(`[HOST-POLLUTION] Host config changed! ${JSON.stringify(hostCheck)}`);
+        }
+        if (cleanupErrors.length > 0 && !bodyThrew && dirDeleted === false && kernelHandle !== null) {
+            throw cleanupErrors[0];
+        }
+    }
+}

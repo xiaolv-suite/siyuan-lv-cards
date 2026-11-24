@@ -9,15 +9,16 @@
 //   7. 真实 /api/setting/setAppearance 深浅双色主题切换与背景物理变化
 //   8. 三类全局错误（pageerror / unhandledrejection / console.error）严格归零，且禁输出 token
 
-import { execFileSync, spawn } from "node:child_process";
-import crypto from "node:crypto";
-import { createServer } from "node:net";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { SmokeAbort, guardScratch, makeApi, notebookIdOf, resolveTarget, sweepOrphans } from "./lib/smoke-kernel.mjs";
+import { SmokeAbort, guardScratch, makeApi, notebookIdOf, sweepOrphans } from "./lib/smoke-kernel.mjs";
+import {
+    assertSelfStartedSandboxOnly,
+    findChromePidsForProfile,
+    runInVerifiedHermeticSandbox,
+} from "./lib/hermetic-sandbox-runner.mjs";
 
 function pickExistingPath(candidates, envVal) {
     if (envVal) return envVal;
@@ -27,18 +28,6 @@ function pickExistingPath(candidates, envVal) {
     return candidates[0];
 }
 
-const KERNEL = pickExistingPath([
-    "D:/RJ/SiYuan/resources/kernel/SiYuan-Kernel.exe",
-    "D:/biji/SiYuan/resources/kernel/SiYuan-Kernel.exe",
-    "C:/Program Files/SiYuan/resources/kernel/SiYuan-Kernel.exe",
-], process.env.SIYUAN_KERNEL);
-
-const RESOURCES = pickExistingPath([
-    "D:/RJ/SiYuan/resources",
-    "D:/biji/SiYuan/resources",
-    "C:/Program Files/SiYuan/resources",
-], process.env.SIYUAN_RESOURCES);
-
 const DIST = path.resolve("dist");
 const EXAM_DIST = pickExistingPath([
     path.resolve("..", "小驴考试", "dist"),
@@ -47,15 +36,9 @@ const EXAM_DIST = pickExistingPath([
 const EXAM_PLUGIN_ID = "siyuan-exam";
 const PLUGIN_ID = "siyuan-lv-cards";
 const SCRATCH_NB = `siyuan-lv-cards-smoke-${Date.now()}`;
-const ISOLATED_META = "D:/siyuan-isolated-lv-cards/instance.json";
 
 const args = process.argv.slice(2);
-const argOf = (flag) => {
-    const i = args.indexOf(flag);
-    return i >= 0 ? args[i + 1] : undefined;
-};
 const has = (flag) => args.includes(flag);
-const FORCE_SCRATCH = has("--scratch") || has("--temp");
 const NO_BROWSER = has("--no-browser");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -77,176 +60,6 @@ const fail = (msg) => {
     process.exitCode = 1;
     throw new SilentExit("fail");
 };
-
-const FORBIDDEN_PORTS = new Set([6806, 6807, 6808, 3727, 14680, 2727, 43919]);
-const FORBIDDEN_ROOTS = ["D:\\SIYUAN", "C:\\SIYUAN", "D:\\思源插件", "xiaolv-mobile-review"];
-const SANDBOX_MARKER_FILE = ".xiaolv-sandbox.json";
-const SANDBOX_MARKER_NAME = "xiaolv-lvcards-sandbox";
-const HOST_WORKSPACE_JSON = path.join(os.homedir(), ".config", "siyuan", "workspace.json");
-const HOST_PORT_JSON = path.join(os.homedir(), ".config", "siyuan", "port.json");
-
-function sha256File(filePath) {
-    if (!fs.existsSync(filePath)) return "MISSING";
-    return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
-}
-
-function captureHostConfigHashes() {
-    return {
-        workspaceJson: sha256File(HOST_WORKSPACE_JSON),
-        portJson: sha256File(HOST_PORT_JSON),
-    };
-}
-
-function normalizeWinPath(p) {
-    return path.resolve(p).toLowerCase().replace(/\\/g, "/");
-}
-
-function isPathInside(parent, child) {
-    const p = normalizeWinPath(parent);
-    const c = normalizeWinPath(child);
-    if (p === c) return true;
-    const rel = path.relative(p, c).replace(/\\/g, "/");
-    return !rel.startsWith("..") && !path.isAbsolute(rel);
-}
-
-function assertSafeSandboxPath(targetPath) {
-    if (!targetPath || typeof targetPath !== "string") throw new Error("[SANDBOX-SECURITY] Empty sandbox path");
-    const resolved = path.resolve(targetPath);
-    const norm = normalizeWinPath(resolved);
-    if (norm === normalizeWinPath(path.parse(resolved).root)) throw new Error(`[SANDBOX-SECURITY] Refusing drive root: ${resolved}`);
-    if (norm === normalizeWinPath(os.homedir())) throw new Error(`[SANDBOX-SECURITY] Refusing homedir: ${resolved}`);
-    for (const forb of FORBIDDEN_ROOTS) {
-        if (forb.includes(":")) {
-            if (isPathInside(forb, resolved)) throw new Error(`[SANDBOX-SECURITY] Path inside forbidden root (${forb}): ${resolved}`);
-        } else if (norm.includes(forb.toLowerCase())) {
-            throw new Error(`[SANDBOX-SECURITY] Path matches forbidden token (${forb}): ${resolved}`);
-        }
-    }
-    let cur = resolved;
-    while (true) {
-        if (fs.existsSync(cur) && fs.lstatSync(cur).isSymbolicLink()) {
-            throw new Error(`[SANDBOX-SECURITY] Ancestor is symlink/reparse point: ${cur}`);
-        }
-        const parent = path.dirname(cur);
-        if (!parent || parent === cur) break;
-        cur = parent;
-    }
-    return resolved;
-}
-
-function getListeningPids(port) {
-    const numPort = Number(port);
-    const pids = new Set();
-    const output = execFileSync("netstat", ["-ano", "-p", "tcp"], {
-        encoding: "utf8",
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-    });
-    if (!output || !output.trim()) throw new Error(`[SANDBOX-PORT-PROBE-FAILED] Empty netstat output for port ${numPort}`);
-    const portPattern = new RegExp(`(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::\\]|\\[::1\\]|\\*):${numPort}\\b`);
-    for (const line of output.split(/\r?\n/)) {
-        if (!portPattern.test(line) || !/\bLISTEN(?:ING)?\b/i.test(line)) continue;
-        const m = line.trim().match(/(\d+)\s*$/);
-        if (m && m[1]) {
-            const pid = Number(m[1]);
-            if (pid > 0) pids.add(pid);
-        }
-    }
-    return pids;
-}
-
-function isPortBindable(port) {
-    return new Promise((resolve) => {
-        const srv = createServer();
-        srv.once("error", () => resolve(false));
-        srv.listen(port, "127.0.0.1", () => srv.close(() => resolve(true)));
-    });
-}
-
-async function freePort() {
-    for (let attempt = 0; attempt < 60; attempt++) {
-        const port = 32000 + Math.floor(Math.random() * 1000);
-        if (FORBIDDEN_PORTS.has(port)) continue;
-        if (getListeningPids(port).size > 0) continue;
-        if (await isPortBindable(port)) return port;
-    }
-    throw new Error("[SANDBOX-PORT] 无法在 32000–32999 分配空闲隔离端口");
-}
-
-function createSandboxRun(port) {
-    const runsRoot = path.join(os.tmpdir(), "xiaolv-lvcards-sandbox-runs");
-    assertSafeSandboxPath(runsRoot);
-    fs.mkdirSync(runsRoot, { recursive: true });
-    const runId = `run-${Date.now()}-${process.pid}`;
-    const runDir = path.join(runsRoot, runId);
-    assertSafeSandboxPath(runDir);
-    fs.mkdirSync(runDir);
-    const canonicalRealpath = fs.realpathSync(runDir);
-    assertSafeSandboxPath(canonicalRealpath);
-
-    const wsDir = path.join(runDir, "ws");
-    const homeDir = path.join(runDir, "home");
-    const tmpDir = path.join(runDir, "tmp");
-    const browserProfileDir = path.join(runDir, "browser-profile");
-    fs.mkdirSync(wsDir);
-    fs.mkdirSync(path.join(homeDir, ".config"), { recursive: true });
-    fs.mkdirSync(path.join(homeDir, "AppData", "Roaming"), { recursive: true });
-    fs.mkdirSync(path.join(homeDir, "AppData", "Local"), { recursive: true });
-    fs.mkdirSync(tmpDir);
-    fs.mkdirSync(browserProfileDir);
-
-    fs.writeFileSync(path.join(runDir, SANDBOX_MARKER_FILE), JSON.stringify({
-        marker: SANDBOX_MARKER_NAME,
-        runId,
-        pid: process.pid,
-        port,
-        canonicalRealpath,
-        wsDir,
-        homeDir,
-        createdAt: new Date().toISOString(),
-    }, null, 2), "utf8");
-
-    return { runId, port, runDir, canonicalRealpath, wsDir, homeDir, tmpDir, browserProfileDir };
-}
-
-function terminatePidTree(pid) {
-    if (!Number.isInteger(pid) || pid < 1) return Promise.resolve();
-    return new Promise((resolve) => {
-        if (process.platform === "win32") {
-            const killer = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `taskkill /PID ${pid} /T /F`], {
-                stdio: "ignore",
-                windowsHide: true,
-            });
-            killer.once("exit", () => resolve());
-            killer.once("error", () => resolve());
-        } else {
-            try { process.kill(pid, "SIGKILL"); } catch {}
-            resolve();
-        }
-    });
-}
-
-function safeDeleteSandboxRun(run) {
-    if (!run || !run.runDir || !fs.existsSync(run.runDir)) return true;
-    assertSafeSandboxPath(run.runDir);
-    if (fs.lstatSync(run.runDir).isSymbolicLink()) return false;
-    const markerPath = path.join(run.runDir, SANDBOX_MARKER_FILE);
-    if (!fs.existsSync(markerPath)) return false;
-    const marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
-    const actualReal = fs.realpathSync(run.runDir);
-    if (marker.marker !== SANDBOX_MARKER_NAME || marker.runId !== run.runId || normalizeWinPath(marker.canonicalRealpath) !== normalizeWinPath(actualReal)) {
-        return false;
-    }
-    for (let i = 0; i < 12; i++) {
-        try {
-            fs.rmSync(run.runDir, { recursive: true, force: true });
-            if (!fs.existsSync(run.runDir)) return true;
-        } catch {}
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
-    }
-    try { fs.rmSync(run.runDir, { recursive: true, force: true }); } catch {}
-    return !fs.existsSync(run.runDir);
-}
 
 function getRaw(base, token, ep) {
     return new Promise((resolve, reject) => {
@@ -272,7 +85,7 @@ function check(name, ok, detail = "") {
 }
 
 async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
-    const { examDeckId = "", hasExamPlugin = false, scratchDeckId = "", scratchDocId = "", browserProfileDir = "" } = walkthroughOpts;
+    const { examDeckId = "", hasExamPlugin = false, scratchDeckId = "", scratchDocId = "", browserProfileDir = "", registerBrowserPid = null } = walkthroughOpts;
     console.log("\n🌐 [Playwright] 加载 Playwright 并启动 Chromium...");
     const pwCandidates = [
         "D:/思源插件/小驴打卡/node_modules/playwright/index.mjs",
@@ -303,6 +116,11 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                 viewport: { width: 1440, height: 900 },
                 locale: "zh-CN",
             }));
+            if (typeof registerBrowserPid === "function") {
+                for (const pid of findChromePidsForProfile(browserProfileDir)) {
+                    registerBrowserPid(pid);
+                }
+            }
         } else {
             browser = await chromium.launch({
                 channel: "chrome",
@@ -1079,402 +897,278 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
 }
 
 async function main() {
-    const hostHashesBefore = captureHostConfigHashes();
-    let base = "";
-    let token = "";
-    let ws = "";
-    let sandboxRun = null;
-    let kproc = null;
-    let isAttachedIsolated = false;
+    // 严格只允许自起并验证归属的 Wave 0-B 共享隔离沙箱（禁止外部实例附着与任意工作区拷贝）
+    assertSelfStartedSandboxOnly({ argv: args, env: process.env });
 
-    const cleanupSandbox = async () => {
-        if (kproc && kproc.pid) {
-            try {
-                if (base) {
-                    await fetch(`${base}/api/system/exit`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Token ${token}` } : {}) },
-                        body: JSON.stringify({ force: true }),
-                        signal: AbortSignal.timeout(1500),
-                    }).catch(() => null);
-                }
-            } catch {}
-            await terminatePidTree(kproc.pid);
-            kproc = null;
-        }
-        if (sandboxRun) {
-            safeDeleteSandboxRun(sandboxRun);
-            sandboxRun = null;
-        }
-    };
+    let hasExamPluginBuild = false;
+    await runInVerifiedHermeticSandbox({
+        timeoutMs: 60000,
+        prepareWorkspace: (run) => {
+            const ws = run.wsDir;
+            console.log(`[e2e] Wave 0-B 共享五维隔离沙箱 workspace: ${ws} (home=${run.homeDir}, port=${run.port})`);
 
-    const onSignal = () => {
-        void cleanupSandbox().finally(() => process.exit(1));
-    };
-    process.once("SIGINT", onSignal);
-    process.once("SIGTERM", onSignal);
+            // 部署最新构建
+            const pluginTarget = path.join(ws, "data", "plugins", PLUGIN_ID);
+            fs.mkdirSync(path.dirname(pluginTarget), { recursive: true });
+            fs.cpSync(DIST, pluginTarget, { recursive: true });
 
-    try {
-    // 探测 43930 隔离环境
-    let isolatedMeta = null;
-    if (!FORCE_SCRATCH && fs.existsSync(ISOLATED_META)) {
-        try {
-            isolatedMeta = JSON.parse(fs.readFileSync(ISOLATED_META, "utf8"));
-        } catch {}
-    }
-
-    const baseArg = argOf("--base") ?? process.env.SIYUAN_BASE_URL;
-    const tokenArg = argOf("--token") ?? process.env.SIYUAN_TOKEN;
-
-    if (baseArg || tokenArg) {
-        const t = resolveTarget({ baseArg, tokenArg });
-        base = t.base;
-        token = t.token;
-        console.log(`[e2e] 模式 B：附着指定内核 ${base}`);
-    } else if (isolatedMeta && isolatedMeta.port && isolatedMeta.token) {
-        base = `http://127.0.0.1:${isolatedMeta.port}`;
-        token = isolatedMeta.token;
-        try {
-            const probe = await fetch(`${base}/api/system/version`, {
-                method: "POST",
-                headers: { Authorization: `Token ${token}`, "Content-Type": "application/json" },
-                body: "{}",
-            });
-            if (probe.status === 200) {
-                isAttachedIsolated = true;
-                process.env.SIYUAN_E2E_ALLOW_SHARED = "1";
-                console.log(`[e2e] 自动附着 D 盘隔离测试环境：${base} (token已就绪)`);
-
-                const isoPluginDir = path.join(isolatedMeta.ws || "D:/siyuan-isolated-lv-cards", "data", "plugins", PLUGIN_ID);
-                if (fs.existsSync(isoPluginDir)) {
-                    for (const f of ["index.js", "index.css", "plugin.json"]) {
-                        if (fs.existsSync(path.join(DIST, f))) {
-                            fs.copyFileSync(path.join(DIST, f), path.join(isoPluginDir, f));
-                        }
-                    }
-                    const chunksSrc = path.join(DIST, "chunks");
-                    if (fs.existsSync(chunksSrc)) {
-                        fs.mkdirSync(path.join(isoPluginDir, "chunks"), { recursive: true });
-                        for (const f of fs.readdirSync(chunksSrc)) {
-                            fs.copyFileSync(path.join(chunksSrc, f), path.join(isoPluginDir, "chunks", f));
-                        }
-                    }
-                }
+            hasExamPluginBuild = Boolean(EXAM_DIST && fs.existsSync(path.join(EXAM_DIST, "index.js")));
+            if (hasExamPluginBuild) {
+                const examTarget = path.join(ws, "data", "plugins", EXAM_PLUGIN_ID);
+                fs.cpSync(EXAM_DIST, examTarget, { recursive: true });
             }
-        } catch {
-            isAttachedIsolated = false;
-        }
-    }
 
-    if (!base || !isAttachedIsolated && !baseArg) {
-        const port = await freePort();
-        sandboxRun = createSandboxRun(port);
-        ws = sandboxRun.wsDir;
-        base = `http://127.0.0.1:${port}`;
-        console.log(`[e2e] 模式 A：五维隔离沙箱 workspace: ${ws} (home=${sandboxRun.homeDir}, port=${port})`);
-
-        // 部署最新构建
-        const pluginTarget = path.join(ws, "data", "plugins", PLUGIN_ID);
-        fs.mkdirSync(path.dirname(pluginTarget), { recursive: true });
-        fs.cpSync(DIST, pluginTarget, { recursive: true });
-
-        const hasExamDist = Boolean(EXAM_DIST && fs.existsSync(path.join(EXAM_DIST, "index.js")));
-        if (hasExamDist) {
-            const examTarget = path.join(ws, "data", "plugins", EXAM_PLUGIN_ID);
-            fs.cpSync(EXAM_DIST, examTarget, { recursive: true });
-        }
-
-        // 预设 petals.json
-        const petalsPath = path.join(ws, "data", "storage", "petal", "petals.json");
-        fs.mkdirSync(path.dirname(petalsPath), { recursive: true });
-        const petalEntries = [
-            {
-                name: PLUGIN_ID,
-                displayName: "小驴闪卡",
-                version: "1.0.0",
-                enabled: true,
-                incompatible: false,
-                disabledInPublish: true,
-                userDisabledInPublish: false,
-                disallowInstall: false,
-                js: "",
-                css: "",
-                i18n: null,
-                kernel: { js: "", existed: true, incompatible: false },
-            },
-        ];
-        if (hasExamDist) {
-            petalEntries.push({
-                name: EXAM_PLUGIN_ID,
-                displayName: "小驴考试",
-                version: "1.0.0",
-                enabled: true,
-                incompatible: false,
-                disabledInPublish: true,
-                userDisabledInPublish: false,
-                disallowInstall: false,
-                js: "",
-                css: "",
-                i18n: null,
-                kernel: { js: "", existed: true, incompatible: false },
-            });
-        }
-        fs.writeFileSync(petalsPath, JSON.stringify(petalEntries, null, "\t"));
-
-        const isolatedEnv = {
-            ...process.env,
-            USERPROFILE: sandboxRun.homeDir,
-            HOME: sandboxRun.homeDir,
-            XDG_CONFIG_HOME: path.join(sandboxRun.homeDir, ".config"),
-            APPDATA: path.join(sandboxRun.homeDir, "AppData", "Roaming"),
-            LOCALAPPDATA: path.join(sandboxRun.homeDir, "AppData", "Local"),
-            TEMP: sandboxRun.tmpDir,
-            TMP: sandboxRun.tmpDir,
-            TMPDIR: sandboxRun.tmpDir,
-        };
-        const out = fs.openSync(path.join(sandboxRun.tmpDir, "kernel.log"), "a");
-        kproc = spawn(
-            KERNEL,
-            ["--workspace", ws, "serve", "--wd", RESOURCES, "--home-dir", sandboxRun.homeDir, "--port", String(port), "--fixed-port=false", "--lang", "zh-CN"],
-            { cwd: RESOURCES, env: isolatedEnv, stdio: ["ignore", out, out], windowsHide: true },
-        );
-        try { fs.closeSync(out); } catch {}
-
-        let up = false;
-        for (let i = 0; i < 200; i++) {
-            await sleep(500);
-            const pids = getListeningPids(port);
-            if (pids.size > 0) {
-                if (pids.size !== 1 || !pids.has(kproc.pid)) {
-                    throw new Error(`[CRITICAL-PORT-HIJACK] Port ${port} listeners [${[...pids].join(", ")}] !== {${kproc.pid}}`);
-                }
-                try {
-                    const r = await fetch(`${base}/api/system/version`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-                    if (r.status === 200) { up = true; break; }
-                } catch {}
+            // 预设 petals.json
+            const petalsPath = path.join(ws, "data", "storage", "petal", "petals.json");
+            fs.mkdirSync(path.dirname(petalsPath), { recursive: true });
+            const petalEntries = [
+                {
+                    name: PLUGIN_ID,
+                    displayName: "小驴闪卡",
+                    version: "1.0.0",
+                    enabled: true,
+                    incompatible: false,
+                    disabledInPublish: true,
+                    userDisabledInPublish: false,
+                    disallowInstall: false,
+                    js: "",
+                    css: "",
+                    i18n: null,
+                    kernel: { js: "", existed: true, incompatible: false },
+                },
+            ];
+            if (hasExamPluginBuild) {
+                petalEntries.push({
+                    name: EXAM_PLUGIN_ID,
+                    displayName: "小驴考试",
+                    version: "1.0.0",
+                    enabled: true,
+                    incompatible: false,
+                    disabledInPublish: true,
+                    userDisabledInPublish: false,
+                    disallowInstall: false,
+                    js: "",
+                    css: "",
+                    i18n: null,
+                    kernel: { js: "", existed: true, incompatible: false },
+                });
             }
-        }
-        check("内核启动（五维沙箱隔离无头）", up, `port=${port} pid=${kproc.pid}`);
-        if (!up) fail("[e2e] 内核未就绪，中止：" + ws);
+            fs.writeFileSync(petalsPath, JSON.stringify(petalEntries, null, "\t"));
+        },
+    }, async ({ run, kernel, shared, hostBefore, registerBrowserPid }) => {
+        const ws = run.wsDir;
+        const base = run.baseURL;
+        check("内核启动（Wave 0-B 共享五维沙箱隔离无头）", Boolean(kernel && kernel.pid), `port=${run.port} pid=${kernel?.pid}`);
 
+        let token = "";
         const confPath = path.join(ws, "conf", "conf.json");
         for (let i = 0; i < 30 && !token; i++) {
-            await sleep(500);
+            await sleep(300);
             try {
                 token = JSON.parse(fs.readFileSync(confPath, "utf8")).api.token ?? "";
             } catch {}
         }
         check("内核鉴权（conf token）", !!token, token ? "认证配置就绪" : "未取到");
         if (!token) fail("[e2e] 未取得 token，中止：" + ws);
-    }
 
-    const api = makeApi(base, token);
+        const api = makeApi(base, token);
 
-    // 靶场防呆与残留清扫
-    try {
-        await sweepOrphans(api);
-        await guardScratch(api, { base });
-        check("靶场防呆（guardScratch）", true, isAttachedIsolated ? "隔离测试环境豁免" : "标准隔离靶场");
-    } catch (e) {
-        if (!(e instanceof SmokeAbort)) check("靶场防呆（guardScratch）", false, String(e).slice(0, 160));
-        process.exitCode = 1;
-        throw new SilentExit("guard");
-    }
-
-    // 静态资源分块服务契约断言
-    const asset = await getRaw(base, token, `/plugins/${PLUGIN_ID}/index.js`);
-    check("插件核心包可服务 (index.js)", asset.status === 200 && asset.size > 10000, `size=${asset.size}B`);
-
-    for (const c of ["chunks/hub.js", "chunks/review.js", "chunks/dialogs.js", "chunks/hub.css", "chunks/review.css", "chunks/dialogs.css"]) {
-        const cr = await getRaw(base, token, `/plugins/${PLUGIN_ID}/${c}`);
-        check(`独立 Chunk 服务 (${c})`, cr.status === 200 && cr.size > 500, `${cr.size}B`);
-    }
-
-    // Petal 插件启用（desktop 与 mobile 双端）
-    let enabledDesktop = false;
-    let enabledMobile = false;
-    let hasExamPlugin = false;
-    // 设置集市信任与双端启用
-    try {
-        await api("/api/setting/setBazaar", { trust: true });
-        const r1 = await api("/api/petal/setPetalEnabled", { frontend: "desktop", packageName: PLUGIN_ID, enabled: true });
-        enabledDesktop = r1.code === 0;
-        const r2 = await api("/api/petal/setPetalEnabled", { frontend: "mobile", packageName: PLUGIN_ID, enabled: true });
-        enabledMobile = r2.code === 0;
-        if (EXAM_DIST && fs.existsSync(path.join(EXAM_DIST, "index.js"))) {
-            const re1 = await api("/api/petal/setPetalEnabled", { frontend: "desktop", packageName: EXAM_PLUGIN_ID, enabled: true });
-            const re2 = await api("/api/petal/setPetalEnabled", { frontend: "mobile", packageName: EXAM_PLUGIN_ID, enabled: true });
-            hasExamPlugin = re1.code === 0 && re2.code === 0;
+        // 靶场防呆与残留清扫：严格先 guardScratch 再 sweepOrphans（绝不先清扫再防呆）
+        try {
+            await guardScratch(api, { base });
+            await sweepOrphans(api);
+            check("靶场防呆（guardScratch 先于 sweepOrphans）", true, "Wave 0-B 标准隔离靶场");
+        } catch (e) {
+            if (!(e instanceof SmokeAbort)) check("靶场防呆（guardScratch 先于 sweepOrphans）", false, String(e).slice(0, 160));
+            process.exitCode = 1;
+            throw new SilentExit("guard");
         }
-    } catch {}
-    check("Petal 插件双端启用（setPetalEnabled）", enabledDesktop && enabledMobile, `desktop=${enabledDesktop}, mobile=${enabledMobile}, exam=${hasExamPlugin}`);
 
-    // 内核 Riff 闭环、文档联动块属性镜像断言
-    let scratchNbId = "";
-    let scratchDeckId = "";
-    let scratchDocId = "";
-    let examDeckId = "";
-    const nb = await api("/api/notebook/createNotebook", { name: SCRATCH_NB });
-    check("创建测试笔记本", nb.code === 0, SCRATCH_NB);
+        // 静态资源分块服务契约断言
+        const asset = await getRaw(base, token, `/plugins/${PLUGIN_ID}/index.js`);
+        check("插件核心包可服务 (index.js)", asset.status === 200 && asset.size > 10000, `size=${asset.size}B`);
 
-    if (nb.code === 0) {
-        scratchNbId = notebookIdOf(nb.data);
-        let doc = null;
-        for (let attempt = 0; attempt < 5; attempt++) {
-            if (attempt > 0) await sleep(800);
-            doc = await api("/api/filetree/createDocWithMd", {
-                notebook: scratchNbId,
-                path: "/riff-linkage",
-                markdown: "# 闪卡与文档联动测试\n\n细胞有氧呼吸的主要场所是 ==线粒体==。\n\n爱因斯坦质能方程是 ==$E=mc^2$==。\n\n{{c1::Python}} 是一种高级解释型脚本语言。",
-            });
-            if (doc.code === 0) break;
+        for (const c of ["chunks/hub.js", "chunks/review.js", "chunks/dialogs.js", "chunks/hub.css", "chunks/review.css", "chunks/dialogs.css"]) {
+            const cr = await getRaw(base, token, `/plugins/${PLUGIN_ID}/${c}`);
+            check(`独立 Chunk 服务 (${c})`, cr.status === 200 && cr.size > 500, `${cr.size}B`);
         }
-        check("创建测试文档", doc.code === 0);
 
-        if (doc.code === 0) {
-            const docID = typeof doc.data === "string" ? doc.data : doc.data?.id;
-            scratchDocId = docID || "";
-
-            // 1. 验证属性镜像联动：星标、水蛭、错因归因
-            await api("/api/attr/setBlockAttrs", {
-                id: docID,
-                attrs: {
-                    "custom-lv-starred": "true",
-                    "custom-lv-leech": "true",
-                    "custom-lv-lapses": "4",
-                    "custom-lv-error-reason": "concept-confused",
-                    "custom-riff-title": "细胞能量工厂原理",
-                },
-            });
-            const backAttrs = await api("/api/attr/getBlockAttrs", { id: docID });
-            check("文档联动：星标块属性镜像 (custom-lv-starred)", backAttrs.data?.["custom-lv-starred"] === "true");
-            check("文档联动：水蛭与遗忘次数镜像 (custom-lv-leech/lapses)", backAttrs.data?.["custom-lv-leech"] === "true" && backAttrs.data?.["custom-lv-lapses"] === "4");
-            check("文档联动：错因归因镜像 (custom-lv-error-reason)", backAttrs.data?.["custom-lv-error-reason"] === "concept-confused");
-            check("生态兼容：自定义卡面标题 (custom-riff-title)", backAttrs.data?.["custom-riff-title"] === "细胞能量工厂原理");
-
-            // 2. 验证原生 SQL 嵌入块查询看板
-            let sqlRes = null;
-            for (let retry = 0; retry < 10; retry++) {
-                sqlRes = await api("/api/query/sql", {
-                    stmt: `SELECT id, ial FROM blocks WHERE id = '${docID}' AND ial LIKE '%custom-lv-starred%'`,
-                });
-                if (Array.isArray(sqlRes.data) && sqlRes.data.length > 0) break;
-                await sleep(400);
+        // Petal 插件启用（desktop 与 mobile 双端）
+        let enabledDesktop = false;
+        let enabledMobile = false;
+        let hasExamPlugin = false;
+        try {
+            await api("/api/setting/setBazaar", { trust: true });
+            const r1 = await api("/api/petal/setPetalEnabled", { frontend: "desktop", packageName: PLUGIN_ID, enabled: true });
+            enabledDesktop = r1.code === 0;
+            const r2 = await api("/api/petal/setPetalEnabled", { frontend: "mobile", packageName: PLUGIN_ID, enabled: true });
+            enabledMobile = r2.code === 0;
+            if (hasExamPluginBuild) {
+                const re1 = await api("/api/petal/setPetalEnabled", { frontend: "desktop", packageName: EXAM_PLUGIN_ID, enabled: true });
+                const re2 = await api("/api/petal/setPetalEnabled", { frontend: "mobile", packageName: EXAM_PLUGIN_ID, enabled: true });
+                hasExamPlugin = re1.code === 0 && re2.code === 0;
             }
-            check("动态看板：SQL 嵌入块跨库检索联动", Array.isArray(sqlRes?.data) && sqlRes.data.length > 0, `matched=${sqlRes?.data?.length}`);
+        } catch {}
+        check("Petal 插件双端启用（setPetalEnabled）", enabledDesktop && enabledMobile, `desktop=${enabledDesktop}, mobile=${enabledMobile}, exam=${hasExamPlugin}`);
 
-            // 3. 原生 Riff 卡包全生命周期
-            const deck = await api("/api/riff/createRiffDeck", { name: SCRATCH_NB });
-            if (deck.code === 0) {
-                scratchDeckId = deck.data?.id ?? deck.data?.deck?.id ?? "";
-                check("创建 Riff 卡组", Boolean(scratchDeckId), scratchDeckId);
+        // 内核 Riff 闭环、文档联动块属性镜像断言
+        let scratchNbId = "";
+        let scratchDeckId = "";
+        let scratchDocId = "";
+        let examDeckId = "";
+        const nb = await api("/api/notebook/createNotebook", { name: SCRATCH_NB });
+        check("创建测试笔记本", nb.code === 0, SCRATCH_NB);
 
-                let added = false;
-                for (let retry = 0; retry < 5; retry++) {
-                    const r = await api("/api/riff/addRiffCards", { deckID: scratchDeckId, blockIDs: [docID] });
-                    if (r.code === 0) { added = true; break; }
-                    await sleep(600);
-                }
-                check("闪卡入组 (addRiffCards)", added);
-
-                if (added) {
-                    const due = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });
-                    const count = due?.data?.cards?.length ?? 0;
-                    check("到期闪卡调度识别", count > 0, `due=${count}`);
-
-                    if (count > 0) {
-                        const cardID = due.data.cards[0].id ?? due.data.cards[0].cardID;
-                        const reviewed = await api("/api/riff/reviewRiffCard", {
-                            deckID: scratchDeckId, cardID, rating: 3, reviewedCards: [{ cardID }],
-                        });
-                        check("FSRS 科学评分回环 (rating=3)", reviewed.code === 0);
-
-                        const after = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });
-                        const unreviewed = after?.data?.unreviewedCount ?? after?.data?.cards?.length ?? -1;
-                        check("作答后到期队列正确消费", unreviewed === 0, `unreviewed=${unreviewed}`);
-                    }
-                }
-            }
-
-            // 4. 创建关联小驴考试题库的练习闪卡卡组（单选选项题 + 数值填空挖空题 + 第二道选择题）
-            if (hasExamPlugin) {
-                const examDoc = await api("/api/filetree/createDocWithMd", {
+        if (nb.code === 0) {
+            scratchNbId = notebookIdOf(nb.data);
+            let doc = null;
+            for (let attempt = 0; attempt < 5; attempt++) {
+                if (attempt > 0) await sleep(800);
+                doc = await api("/api/filetree/createDocWithMd", {
                     notebook: scratchNbId,
-                    path: "/05-小驴闪卡/快速制卡",
-                    markdown: [
-                        "【单选示例】上月销量为 80 件，本月为 100 件，环比增长率是多少？\nA. 20%\nB. 25%\nC. 80%\nD. 125% ==B==",
-                        "",
-                        "【数值填空示例】一段路程为 100 米，走完用了 20 秒，平均速度为多少米/秒？ ==5 m/s==",
-                        "",
-                        "【单选示例2】信息安全中的「最小权限原则」指什么？\nA. 所有人都拥有管理员权限\nB. 只授予完成任务所需的权限\nC. 定期修改文件名\nD. 把密码公开给同事 ==B==",
-                    ].join("\n"),
+                    path: "/riff-linkage",
+                    markdown: "# 闪卡与文档联动测试\n\n细胞有氧呼吸的主要场所是 ==线粒体==。\n\n爱因斯坦质能方程是 ==$E=mc^2$==。\n\n{{c1::Python}} 是一种高级解释型脚本语言。",
                 });
-                const examDocId = typeof examDoc.data === "string" ? examDoc.data : examDoc.data?.id;
-                if (examDocId) {
-                    await sleep(600);
-                    await api("/api/sqlite/flushTransaction", {});
-                    const children = await api("/api/block/getChildBlocks", { id: examDocId });
-                    const cardBlockIDs = (children.data || []).map((b) => b.id).filter(Boolean);
-                    if (cardBlockIDs[0]) {
-                        await api("/api/attr/setBlockAttrs", {
-                            id: cardBlockIDs[0],
-                            attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" },
-                        });
+                if (doc.code === 0) break;
+            }
+            check("创建测试文档", doc.code === 0);
+
+            if (doc.code === 0) {
+                const docID = typeof doc.data === "string" ? doc.data : doc.data?.id;
+                scratchDocId = docID || "";
+
+                await api("/api/attr/setBlockAttrs", {
+                    id: docID,
+                    attrs: {
+                        "custom-lv-starred": "true",
+                        "custom-lv-leech": "true",
+                        "custom-lv-lapses": "4",
+                        "custom-lv-error-reason": "concept-confused",
+                        "custom-riff-title": "细胞能量工厂原理",
+                    },
+                });
+                const backAttrs = await api("/api/attr/getBlockAttrs", { id: docID });
+                check("文档联动：星标块属性镜像 (custom-lv-starred)", backAttrs.data?.["custom-lv-starred"] === "true");
+                check("文档联动：水蛭与遗忘次数镜像 (custom-lv-leech/lapses)", backAttrs.data?.["custom-lv-leech"] === "true" && backAttrs.data?.["custom-lv-lapses"] === "4");
+                check("文档联动：错因归因镜像 (custom-lv-error-reason)", backAttrs.data?.["custom-lv-error-reason"] === "concept-confused");
+                check("生态兼容：自定义卡面标题 (custom-riff-title)", backAttrs.data?.["custom-riff-title"] === "细胞能量工厂原理");
+
+                let sqlRes = null;
+                for (let retry = 0; retry < 10; retry++) {
+                    sqlRes = await api("/api/query/sql", {
+                        stmt: `SELECT id, ial FROM blocks WHERE id = '${docID}' AND ial LIKE '%custom-lv-starred%'`,
+                    });
+                    if (Array.isArray(sqlRes.data) && sqlRes.data.length > 0) break;
+                    await sleep(400);
+                }
+                check("动态看板：SQL 嵌入块跨库检索联动", Array.isArray(sqlRes?.data) && sqlRes.data.length > 0, `matched=${sqlRes?.data?.length}`);
+
+                const deck = await api("/api/riff/createRiffDeck", { name: SCRATCH_NB });
+                if (deck.code === 0) {
+                    scratchDeckId = deck.data?.id ?? deck.data?.deck?.id ?? "";
+                    check("创建 Riff 卡组", Boolean(scratchDeckId), scratchDeckId);
+
+                    let added = false;
+                    for (let retry = 0; retry < 5; retry++) {
+                        const r = await api("/api/riff/addRiffCards", { deckID: scratchDeckId, blockIDs: [docID] });
+                        if (r.code === 0) { added = true; break; }
+                        await sleep(600);
                     }
-                    if (cardBlockIDs[2]) {
-                        await api("/api/attr/setBlockAttrs", {
-                            id: cardBlockIDs[2],
-                            attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" },
-                        });
+                    check("闪卡入组 (addRiffCards)", added);
+
+                    if (added) {
+                        const due = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });
+                        const count = due?.data?.cards?.length ?? 0;
+                        check("到期闪卡调度识别", count > 0, `due=${count}`);
+
+                        if (count > 0) {
+                            const cardID = due.data.cards[0].id ?? due.data.cards[0].cardID;
+                            const reviewed = await api("/api/riff/reviewRiffCard", {
+                                deckID: scratchDeckId, cardID, rating: 3, reviewedCards: [{ cardID }],
+                            });
+                            check("FSRS 科学评分回环 (rating=3)", reviewed.code === 0);
+
+                            const after = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });
+                            const unreviewed = after?.data?.unreviewedCount ?? after?.data?.cards?.length ?? -1;
+                            check("作答后到期队列正确消费", unreviewed === 0, `unreviewed=${unreviewed}`);
+                        }
                     }
-                    const eDeck = await api("/api/riff/createRiffDeck", { name: "小驴考试/【示例】基础学习题库" });
-                    examDeckId = eDeck.data?.id ?? eDeck.data?.deck?.id ?? "";
-                    if (examDeckId && cardBlockIDs.length > 0) {
-                        await api("/api/riff/addRiffCards", { deckID: examDeckId, blockIDs: cardBlockIDs });
+                }
+
+                if (hasExamPlugin) {
+                    const examDoc = await api("/api/filetree/createDocWithMd", {
+                        notebook: scratchNbId,
+                        path: "/05-小驴闪卡/快速制卡",
+                        markdown: [
+                            "【单选示例】上月销量为 80 件，本月为 100 件，环比增长率是多少？\nA. 20%\nB. 25%\nC. 80%\nD. 125% ==B==",
+                            "",
+                            "【数值填空示例】一段路程为 100 米，走完用了 20 秒，平均速度为多少米/秒？ ==5 m/s==",
+                            "",
+                            "【单选示例2】信息安全中的「最小权限原则」指什么？\nA. 所有人都拥有管理员权限\nB. 只授予完成任务所需的权限\nC. 定期修改文件名\nD. 把密码公开给同事 ==B==",
+                        ].join("\n"),
+                    });
+                    const examDocId = typeof examDoc.data === "string" ? examDoc.data : examDoc.data?.id;
+                    if (examDocId) {
+                        await sleep(600);
+                        await api("/api/sqlite/flushTransaction", {});
+                        const children = await api("/api/block/getChildBlocks", { id: examDocId });
+                        const cardBlockIDs = (children.data || []).map((b) => b.id).filter(Boolean);
+                        if (cardBlockIDs[0]) {
+                            await api("/api/attr/setBlockAttrs", {
+                                id: cardBlockIDs[0],
+                                attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" },
+                            });
+                        }
+                        if (cardBlockIDs[2]) {
+                            await api("/api/attr/setBlockAttrs", {
+                                id: cardBlockIDs[2],
+                                attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" },
+                            });
+                        }
+                        const eDeck = await api("/api/riff/createRiffDeck", { name: "小驴考试/【示例】基础学习题库" });
+                        examDeckId = eDeck.data?.id ?? eDeck.data?.deck?.id ?? "";
+                        if (examDeckId && cardBlockIDs.length > 0) {
+                            await api("/api/riff/addRiffCards", { deckID: examDeckId, blockIDs: cardBlockIDs });
+                        }
                     }
                 }
             }
         }
-    }
 
-    // 运行真实 Playwright 浏览器走查
-    if (!NO_BROWSER) {
-        const targetUrl = `${base}/stage/build/desktop/`;
-        await runBrowserWalkthrough(targetUrl, api, base, {
-            examDeckId,
-            hasExamPlugin,
-            scratchDeckId,
-            scratchDocId,
-            browserProfileDir: sandboxRun?.browserProfileDir || "",
-        });
-    }
+        // 运行真实 Playwright 浏览器走查
+        if (!NO_BROWSER) {
+            const targetUrl = `${base}/stage/build/desktop/`;
+            await runBrowserWalkthrough(targetUrl, api, base, {
+                examDeckId,
+                hasExamPlugin,
+                scratchDeckId,
+                scratchDocId,
+                browserProfileDir: run.browserProfileDir,
+                registerBrowserPid,
+            });
+        }
 
-    // 清理临时测试笔记本与卡组
-    if (examDeckId) {
-        try { await api("/api/riff/removeRiffDeck", { deck: examDeckId }); } catch {}
-    }
-    if (scratchDeckId) {
-        try { await api("/api/riff/removeRiffDeck", { deck: scratchDeckId }); } catch {}
-    }
-    if (scratchNbId) {
-        try { await api("/api/notebook/removeNotebook", { notebook: scratchNbId }); } catch {}
-    }
-    const leftover = await api("/api/notebook/lsNotebooks", {});
-    const leftovers = (leftover.data?.notebooks ?? []).filter((n) => n.name.startsWith("siyuan-lv-cards-smoke-"));
-    check("环境收尾：无测试临时库残留", leftovers.length === 0, "clean");
-    } finally {
-        process.off("SIGINT", onSignal);
-        process.off("SIGTERM", onSignal);
-        await cleanupSandbox();
-        const hostHashesAfter = captureHostConfigHashes();
-        const hostUnchanged = hostHashesBefore.workspaceJson === hostHashesAfter.workspaceJson
-            && hostHashesBefore.portJson === hostHashesAfter.portJson;
+        // 清理临时测试笔记本与卡组
+        if (examDeckId) {
+            try { await api("/api/riff/removeRiffDeck", { deck: examDeckId }); } catch {}
+        }
+        if (scratchDeckId) {
+            try { await api("/api/riff/removeRiffDeck", { deck: scratchDeckId }); } catch {}
+        }
+        if (scratchNbId) {
+            try { await api("/api/notebook/removeNotebook", { notebook: scratchNbId }); } catch {}
+        }
+        const leftover = await api("/api/notebook/lsNotebooks", {});
+        const leftovers = (leftover.data?.notebooks ?? []).filter((n) => n.name.startsWith("siyuan-lv-cards-smoke-"));
+        check("环境收尾：无测试临时库残留", leftovers.length === 0, "clean");
+
+        const hostCheck = shared.assertHostUnchanged(hostBefore);
         check(
             "宿主零污染：workspace.json 与 port.json SHA-256 零变",
-            hostUnchanged,
-            `ws=${hostHashesAfter.workspaceJson.slice(0, 12)}, port=${hostHashesAfter.portJson.slice(0, 12)}`,
+            hostCheck.ok,
+            `ws=${hostCheck.after.workspaceJson.slice(0, 12)}, port=${hostCheck.after.portJson.slice(0, 12)}`,
         );
-    }
+    });
 
     // 汇总
     const pass = results.filter((r) => r.ok).length;
