@@ -12,7 +12,15 @@ import { openBlockActionMenu, closeBlockActionMenu } from "@/ui/block-action-men
 import { lvLog } from "@/libs/log";
 import { sqlQuery, setBlockAttrs } from "@/api/siyuan";
 import { getRiffDecks, createRiffDeck } from "@/api/riff";
-import { extractCardQuestionAttr, extractCardAnswerAttr, buildAttrQaAttrs, buildAttrQaClearAttrs } from "@/core/block-attributes";
+import {
+    extractCardQuestionAttr,
+    extractCardAnswerAttr,
+    extractAttrQaSubtype,
+    extractAttrQaHint,
+    buildAttrQaSubtypeAttrs,
+    buildAttrQaClearAttrs,
+    type AttrQaSubtype,
+} from "@/core/block-attributes";
 import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
 import { removeCardsFromDeckFlow } from "@/core/card-operations";
 import { svelteDialog } from "@/libs/dialog";
@@ -250,6 +258,8 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
 
         const currentQ = extractCardQuestionAttr(domAttrs);
         const currentA = extractCardAnswerAttr(domAttrs);
+        const currentSubtype = extractAttrQaSubtype(domAttrs);
+        const currentHint = extractAttrQaHint(domAttrs);
         const currentDecks = String(domAttrs["custom-riff-decks"] || "").trim();
         const isAlreadyCard = Boolean(currentDecks);
 
@@ -265,6 +275,8 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 blockID: targetId,
                 initialQuestion: currentQ,
                 initialAnswer: currentA,
+                initialSubtype: currentSubtype,
+                initialHint: currentHint,
                 isAlreadyCard,
                 previewText,
                 decks: initialDecks,
@@ -275,20 +287,32 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     aiKey: plugin.settings.aiKey,
                     aiModel: plugin.settings.aiModel,
                 },
-                onSave: async (payload: { question: string; answer?: string; targetDeckID?: string }) => {
+                onSave: async (payload: { question: string; answer?: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean }) => {
+                    const subtype: AttrQaSubtype = payload.subtype ?? (payload.question.trim() ? "recite" : "direct");
                     const newQ = payload.question.trim();
-                    if (!newQ) {
+                    const newA = (payload.answer ?? "").trim();
+                    const newHint = (payload.hint ?? "").trim();
+                    if (subtype === "direct" && !newA) {
+                        plugin.showNotice("直接问答型必须填写背面答案", 2000, "info");
+                        return;
+                    }
+                    if (subtype !== "direct" && !newQ) {
                         plugin.showNotice("提问内容不能为空", 2000, "info");
                         return;
                     }
-                    const newA = (payload.answer ?? "").trim();
-                    const patch = buildAttrQaAttrs(newQ, newA);
+                    const patch = buildAttrQaSubtypeAttrs({
+                        subtype,
+                        question: newQ,
+                        answer: newA,
+                        hint: newHint,
+                        bidi: payload.bidi,
+                    });
 
                     try {
-                        await setBlockAttrs(targetId, patch);
+                        await setBlockAttrs(targetId, patch as any);
                     } catch {
                         await new Promise(r => setTimeout(r, 80));
-                        await setBlockAttrs(targetId, patch).catch(() => {});
+                        await setBlockAttrs(targetId, patch as any).catch(() => {});
                     }
 
                     let targetDeckID = payload.targetDeckID || "";
@@ -322,13 +346,14 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
 
                     const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${targetId}"], [data-node-id="${targetId}"]`);
                     blockEls.forEach((blockEl) => {
-                        blockEl.setAttribute("custom-riff-title", newQ);
-                        if (newA) blockEl.setAttribute("custom-riff-answer", newA);
-                        else blockEl.removeAttribute("custom-riff-answer");
+                        for (const [k, v] of Object.entries(patch)) {
+                            if (v === null || v === "") blockEl.removeAttribute(k);
+                            else blockEl.setAttribute(k, v);
+                        }
                         decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
                     });
                     try {
-                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA } }));
+                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA, subtype } }));
                     } catch {}
                     plugin.showNotice(newA
                         ? (plugin.i18n.cardQaSavedBoth ?? "闪卡问题与自定义答案已保存至块属性")
@@ -343,16 +368,26 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     blockEls.forEach((blockEl) => {
                         blockEl.removeAttribute("custom-riff-title");
                         blockEl.removeAttribute("custom-riff-answer");
+                        blockEl.removeAttribute("custom-lv-answer");
+                        blockEl.removeAttribute("custom-card-answer");
+                        blockEl.removeAttribute("custom-lv-attr-subtype");
+                        blockEl.removeAttribute("custom-lv-hint");
+                        blockEl.removeAttribute("custom-lv-bidi");
                         decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
                     });
                     try {
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: "", answer: "" } }));
                     } catch {}
-                    plugin.showNotice(plugin.i18n.cardQuestionCleared ?? "已清空闪卡问题并移出卡包", 2000, "info");
+                    plugin.showNotice(plugin.i18n.cardQuestionCleared ?? "已清空闪卡问题并移出卡组", 2000, "info");
                 },
                 onClose: () => dialogHandle?.close(),
             },
         });
+        void getRiffDecks().then((decks) => {
+            if (Array.isArray(decks) && decks.length > 0) {
+                document.dispatchEvent(new CustomEvent("lv-cards:decks-updated", { detail: { blockID: targetId, decks } }));
+            }
+        }).catch(() => {});
     } catch (err: any) {
         plugin.showNotice(err?.message || "打开设置失败", 3000, "error");
     }

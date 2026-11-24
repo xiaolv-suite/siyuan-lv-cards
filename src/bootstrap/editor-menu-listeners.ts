@@ -66,7 +66,14 @@ export function createEditorMenuListeners(plugin: any) {
 
             const firstEl = (detail?.blockElements?.[0] || detail?.element || (blockIDs[0] ? document.querySelector(`[data-node-id="${blockIDs[0]}"]`) : undefined)) as HTMLElement | undefined;
             const isAlreadyDocReview = Boolean(firstEl?.getAttribute("custom-lv-note-review") === "true");
-            const isAlreadyCard = Boolean(firstEl?.hasAttribute("custom-riff-decks") || firstEl?.hasAttribute("custom-riff-title") || firstEl?.hasAttribute("custom-lv-question"));
+            const isAlreadyCard = Boolean(
+                firstEl?.hasAttribute("custom-riff-decks")
+                || firstEl?.hasAttribute("custom-riff-title")
+                || firstEl?.hasAttribute("custom-lv-question")
+                || firstEl?.hasAttribute("custom-lv-answer")
+                || firstEl?.hasAttribute("custom-card-answer")
+                || firstEl?.hasAttribute("custom-lv-attr-subtype")
+            );
 
             const items = computeBlockMenuItems({
                 blockIDs,

@@ -63,8 +63,8 @@ describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
             onClose,
         });
 
-        // 验证卡包选择器可见
-        expect(screen.getByText("同步制卡加入卡包")).toBeTruthy();
+        // 验证卡组选择器可见
+        expect(screen.getByText("同步制卡加入卡组")).toBeTruthy();
         const textarea = screen.getByPlaceholderText(/输入向自己提问的问题/);
         await fireEvent.input(textarea, { target: { value: "计算机网络体系结构包括哪几层？" } });
 
@@ -81,11 +81,12 @@ describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
         const saveBtn = screen.getByText("保存闪卡问题");
         await fireEvent.click(saveBtn);
 
-        expect(onSave).toHaveBeenCalledWith({
+        expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
             question: "计算机网络体系结构包括哪几层？",
             answer: "物理层、数据链路层、网络层、传输层、会话层、表示层、应用层。",
             targetDeckID: "d-1",
-        });
+            subtype: "recite",
+        }));
         expect(onClose).toHaveBeenCalled();
     });
 
@@ -110,11 +111,51 @@ describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
         const saveBtn = screen.getByText("保存闪卡问题");
         await fireEvent.click(saveBtn);
 
-        expect(onSave).toHaveBeenCalledWith({
+        expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
             question: "仅有问题",
             answer: "",
             targetDeckID: undefined,
+            subtype: "recite",
+        }));
+    });
+
+    it("支持切换「直接问答型」与「双面对照型」零标记属性问答子型", async () => {
+        const onSave = vi.fn().mockResolvedValue(undefined);
+        render(QuestionAttrDialog, {
+            blockID: "b-002d",
+            initialQuestion: "",
+            isAlreadyCard: false,
+            previewText: "什么是 TCP 三次握手？",
+            decks: [{ id: "d-1", name: "计网", size: 2, created: "", updated: "" }],
+            t: {},
+            aiSettings: {},
+            onSave,
+            onClear: vi.fn(),
+            onClose: vi.fn(),
         });
+
+        // 切换到「直接问答型」
+        await fireEvent.click(screen.getByRole("button", { name: /直接问答型/ }));
+        const answerArea = screen.getByLabelText("自定义答案内容");
+        await fireEvent.input(answerArea, { target: { value: "SYN / SYN-ACK / ACK" } });
+        await fireEvent.click(screen.getByText("保存闪卡问题"));
+        expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+            subtype: "direct",
+            question: "",
+            answer: "SYN / SYN-ACK / ACK",
+        }));
+
+        // 切换到「双面对照型」
+        await fireEvent.click(screen.getByRole("button", { name: /双面对照型/ }));
+        await fireEvent.input(screen.getByLabelText("背诵提问内容"), { target: { value: "ephemeral" } });
+        await fireEvent.input(screen.getByLabelText("自定义答案内容"), { target: { value: "短暂的；朝生暮死的" } });
+        await fireEvent.click(screen.getByText("保存闪卡问题"));
+        expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({
+            subtype: "dual",
+            question: "ephemeral",
+            answer: "短暂的；朝生暮死的",
+            bidi: true,
+        }));
     });
 
     it("initialAnswer 正确回填，恢复正文答案按钮清空输入", async () => {

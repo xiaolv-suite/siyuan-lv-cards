@@ -117,7 +117,7 @@ describe("block-action-menu 现代块操作中心菜单 UI 契约", () => {
         // 副标题以 DOM 常驻（富两行排版，信息一目了然）
         const subtitle = menu.querySelector(".lv-bam__item-subtitle");
         expect(subtitle).toBeTruthy();
-        expect(subtitle?.textContent).toContain("收录入指定卡包");
+        expect(subtitle?.textContent).toContain("收录入指定卡组");
         // Focus 模式不渲染组头计数徽章（零噪音）
         expect(menu.querySelector(".lv-bam__section-count")).toBeNull();
         // 批量模式头部徽章

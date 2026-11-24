@@ -236,7 +236,7 @@ function renderSection(
             }
         } else if (action.id === "add-to-deck" && snapshot?.isCard) {
             actionLabel = "更换所属卡组";
-            actionSubtitle = "当前块已在复习卡包中，点击可变更卡组归属";
+            actionSubtitle = "当前块已在复习卡组中，点击可变更卡组归属";
         }
 
         // 左侧单字/语义字形图标徽章

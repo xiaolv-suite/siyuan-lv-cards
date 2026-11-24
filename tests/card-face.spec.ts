@@ -457,4 +457,47 @@ describe("统一卡面渲染管线（renderUnifiedCardFace & formatMarkdownToSaf
             expect(isCardFaceReady("<p>卡面</p>", "加载失败")).toBe(false);
         });
     });
+
+    describe("零标记属性问答 3 子型（direct / recite / dual）", () => {
+        it("直接问答型：正面展示块正文题干且不泄漏答案属性，背面呈现答案", () => {
+            const rawBlock = `<div data-node-id="b-direct" custom-lv-answer="原子性、一致性、隔离性、持久性" custom-lv-attr-subtype="direct"><div contenteditable="true">什么是事务 ACID 特性？</div></div>`;
+            expect(isAttrQaCard(rawBlock)).toBe(true);
+            const front = maskMarkedAnswersForQuestion(rawBlock);
+            expect(front).toContain("什么是事务 ACID 特性？");
+            expect(front).not.toContain("原子性、一致性、隔离性、持久性");
+
+            const unified = renderUnifiedCardFace({
+                markdown: "什么是事务 ACID 特性？",
+                customAnswer: "原子性、一致性、隔离性、持久性",
+                attrSubtype: "direct",
+            });
+            expect(unified.questionHtml).toContain("什么是事务 ACID 特性？");
+            expect(unified.questionHtml).not.toContain("原子性、一致性");
+            expect(unified.answerHtml).toContain("原子性、一致性、隔离性、持久性");
+        });
+
+        it("双面对照型：支持正反双向 renderUnifiedCardFace", () => {
+            const normal = renderUnifiedCardFace({
+                markdown: "短暂的；朝生暮死的",
+                customRiffTitle: "ephemeral",
+                customAnswer: "短暂的；朝生暮死的",
+                attrSubtype: "dual",
+                reversed: false,
+            });
+            expect(normal.questionHtml).toContain("ephemeral");
+            expect(normal.questionHtml).not.toContain("短暂的");
+            expect(normal.answerHtml).toContain("短暂的；朝生暮死的");
+
+            const reversed = renderUnifiedCardFace({
+                markdown: "短暂的；朝生暮死的",
+                customRiffTitle: "ephemeral",
+                customAnswer: "短暂的；朝生暮死的",
+                attrSubtype: "dual",
+                reversed: true,
+            });
+            expect(reversed.questionHtml).toContain("短暂的；朝生暮死的");
+            expect(reversed.questionHtml).not.toContain("ephemeral");
+            expect(reversed.answerHtml).toContain("ephemeral");
+        });
+    });
 });

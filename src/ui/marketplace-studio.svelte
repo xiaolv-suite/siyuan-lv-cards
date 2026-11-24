@@ -174,7 +174,7 @@
             };
             const res = await installMarketplaceItemToDeck(item);
             if (res.success && res.deckId) {
-                showMessage(text("studio.cartInstalled", "已将闪卡篮中 {n} 张卡片入库至卡包「{deck}」✓", {n: res.count, deck: res.deckName}), 3200, "info");
+                showMessage(text("studio.cartInstalled", "已将闪卡篮中 {n} 张卡片入库至卡组「{deck}」✓", {n: res.count, deck: res.deckName}), 3200, "info");
                 onDeckCreated?.(res.deckId, res.deckName || item.title);
                 cart = clearCart();
                 cartDrawerOpen = false;
@@ -363,7 +363,7 @@
             <div class="lv-market-stat-item">
                 <span class="lv-stat-emoji">🏛️</span>
                 <div>
-                    <div class="lv-stat-label">{text("studio.statPacks", "公版精选卡包")}</div>
+                    <div class="lv-stat-label">{text("studio.statPacks", "公版精选卡组")}</div>
                     <div class="lv-stat-value brand">{text("studio.statPacksValue", "{n} 门核心学科", {n: catalog.items.length})}</div>
                 </div>
             </div>
@@ -397,7 +397,7 @@
                 <input
                     class="lv-input lv-market-search-input"
                     bind:value={searchQuery}
-                    placeholder={text("studio.searchPlaceholder", "🔍 搜索题库、卡包或考点关键词…")}
+                    placeholder={text("studio.searchPlaceholder", "🔍 搜索题库、卡组或考点关键词…")}
                 />
                 {#if searchQuery}
                     <button
@@ -466,7 +466,7 @@
     {:else if filteredItems.length === 0}
         <div class="lv-market-empty">
             <LvIcon name="cards" size={36} />
-            <div class="lv-empty-title">{text("studio.emptyTitle", "未找到匹配的闪卡包")}</div>
+            <div class="lv-empty-title">{text("studio.emptyTitle", "未找到匹配的闪卡组")}</div>
             <p class="lv-empty-desc">{text("studio.emptyDesc", "尝试清空关键词或切换上方的学科分类。")}</p>
         </div>
     {:else}

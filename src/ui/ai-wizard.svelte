@@ -1158,8 +1158,8 @@ TCP 建立连接需要进行三次握手：
                             </div>
                             {#if decks.length > 0}
                                 <div class="lv-param-item lv-param-item--deck">
-                                    <span class="lv-param-label">入库卡包</span>
-                                    <select class="b3-select fn__block lv-param-select" bind:value={selected} disabled={busy} aria-label="目标卡包" title={decks.find(d => d.id === selected)?.name ?? "目标卡包"}>
+                                    <span class="lv-param-label">入库卡组</span>
+                                    <select class="b3-select fn__block lv-param-select" bind:value={selected} disabled={busy} aria-label="目标卡组" title={decks.find(d => d.id === selected)?.name ?? "目标卡组"}>
                                         {#each decks as d (d.id)}
                                             <option value={d.id}>{d.name}</option>
                                         {/each}

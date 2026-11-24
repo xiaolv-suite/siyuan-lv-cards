@@ -128,7 +128,7 @@ describe("pairing game async lifecycle", () => {
         await screen.findByText("Pairs: 0 / 4");
 
         // 验证卡包选择器存在
-        const select = screen.getByRole("combobox", { name: "切换卡包范围" }) as HTMLSelectElement;
+        const select = screen.getByRole("combobox", { name: "切换卡组范围" }) as HTMLSelectElement;
         expect(select).toBeTruthy();
         expect(select.options.length).toBe(3); // 全库 + 2个卡包
 

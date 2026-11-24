@@ -60,9 +60,34 @@ export async function rememberPluginSourceFingerprint(plugin: any, blockID: stri
             if (root === undefined) root = String(rows[0]?.root_id ?? "");
         } catch { return; }
     }
+    const cleanMd = String(md ?? "");
+    if (!cleanMd.trim()) return;
     try {
-        if (String(md ?? "").trim() && plugin.contentVersions && !plugin.contentVersions[blockID]?.length) {
-            plugin.fallbackSaveBlockContentVersion(blockID, String(md ?? ""));
+        if (plugin.contentVersions && versionsOf(plugin.contentVersions, blockID).length === 0) {
+            const nextVersions = appendVersion(plugin.contentVersions, blockID, cleanMd, Date.now(), "editor");
+            plugin.contentVersions = nextVersions;
+            const persistSave = plugin.storageCoordinator
+                ? (k: string, d: any) => plugin.storageCoordinator.save(k, d)
+                : plugin.persist
+                ? (k: string, d: any) => plugin.persist.save(k, d)
+                : null;
+            if (persistSave) {
+                await persistSave(CONTENT_VERSIONS_DATA, nextVersions).catch(() => {});
+            }
+        }
+        if (typeof plugin.sourceHealthMutations === "function") {
+            const mediaRefs = extractMediaRefs(cleanMd).map((ref) => ref.normalized);
+            const fingerprint = {
+                blockID: String(blockID),
+                rootID: String(root ?? ""),
+                contentHash: fnv1a(cleanMd),
+                mediaRefs,
+                baselineMarkdown: cleanMd,
+            };
+            await plugin.sourceHealthMutations((next: any) => {
+                const updated = acknowledgeSourceHealthStore(next, fingerprint, Date.now(), { mediaPresent: {} });
+                next.entries = updated.entries;
+            }).catch(() => {});
         }
     } catch {}
 }

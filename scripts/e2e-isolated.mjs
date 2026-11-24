@@ -9,7 +9,8 @@
 //   7. 真实 /api/setting/setAppearance 深浅双色主题切换与背景物理变化
 //   8. 三类全局错误（pageerror / unhandledrejection / console.error）严格归零，且禁输出 token
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import { createServer } from "node:net";
 import fs from "node:fs";
 import http from "node:http";
@@ -77,20 +78,174 @@ const fail = (msg) => {
     throw new SilentExit("fail");
 };
 
-const FORBIDDEN_PORTS = new Set([6806, 43919]);
+const FORBIDDEN_PORTS = new Set([6806, 6807, 6808, 3727, 14680, 2727, 43919]);
+const FORBIDDEN_ROOTS = ["D:\\SIYUAN", "C:\\SIYUAN", "D:\\思源插件", "xiaolv-mobile-review"];
+const SANDBOX_MARKER_FILE = ".xiaolv-sandbox.json";
+const SANDBOX_MARKER_NAME = "xiaolv-lvcards-sandbox";
+const HOST_WORKSPACE_JSON = path.join(os.homedir(), ".config", "siyuan", "workspace.json");
+const HOST_PORT_JSON = path.join(os.homedir(), ".config", "siyuan", "port.json");
 
-function freePort() {
-    return new Promise((resolve, reject) => {
-        const srv = createServer();
-        srv.listen(0, "127.0.0.1", () => {
-            const p = srv.address().port;
-            srv.close(() => {
-                if (FORBIDDEN_PORTS.has(p)) resolve(freePort());
-                else resolve(p);
-            });
-        });
-        srv.on("error", reject);
+function sha256File(filePath) {
+    if (!fs.existsSync(filePath)) return "MISSING";
+    return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
+}
+
+function captureHostConfigHashes() {
+    return {
+        workspaceJson: sha256File(HOST_WORKSPACE_JSON),
+        portJson: sha256File(HOST_PORT_JSON),
+    };
+}
+
+function normalizeWinPath(p) {
+    return path.resolve(p).toLowerCase().replace(/\\/g, "/");
+}
+
+function isPathInside(parent, child) {
+    const p = normalizeWinPath(parent);
+    const c = normalizeWinPath(child);
+    if (p === c) return true;
+    const rel = path.relative(p, c).replace(/\\/g, "/");
+    return !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function assertSafeSandboxPath(targetPath) {
+    if (!targetPath || typeof targetPath !== "string") throw new Error("[SANDBOX-SECURITY] Empty sandbox path");
+    const resolved = path.resolve(targetPath);
+    const norm = normalizeWinPath(resolved);
+    if (norm === normalizeWinPath(path.parse(resolved).root)) throw new Error(`[SANDBOX-SECURITY] Refusing drive root: ${resolved}`);
+    if (norm === normalizeWinPath(os.homedir())) throw new Error(`[SANDBOX-SECURITY] Refusing homedir: ${resolved}`);
+    for (const forb of FORBIDDEN_ROOTS) {
+        if (forb.includes(":")) {
+            if (isPathInside(forb, resolved)) throw new Error(`[SANDBOX-SECURITY] Path inside forbidden root (${forb}): ${resolved}`);
+        } else if (norm.includes(forb.toLowerCase())) {
+            throw new Error(`[SANDBOX-SECURITY] Path matches forbidden token (${forb}): ${resolved}`);
+        }
+    }
+    let cur = resolved;
+    while (true) {
+        if (fs.existsSync(cur) && fs.lstatSync(cur).isSymbolicLink()) {
+            throw new Error(`[SANDBOX-SECURITY] Ancestor is symlink/reparse point: ${cur}`);
+        }
+        const parent = path.dirname(cur);
+        if (!parent || parent === cur) break;
+        cur = parent;
+    }
+    return resolved;
+}
+
+function getListeningPids(port) {
+    const numPort = Number(port);
+    const pids = new Set();
+    const output = execFileSync("netstat", ["-ano", "-p", "tcp"], {
+        encoding: "utf8",
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
     });
+    if (!output || !output.trim()) throw new Error(`[SANDBOX-PORT-PROBE-FAILED] Empty netstat output for port ${numPort}`);
+    const portPattern = new RegExp(`(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::\\]|\\[::1\\]|\\*):${numPort}\\b`);
+    for (const line of output.split(/\r?\n/)) {
+        if (!portPattern.test(line) || !/\bLISTEN(?:ING)?\b/i.test(line)) continue;
+        const m = line.trim().match(/(\d+)\s*$/);
+        if (m && m[1]) {
+            const pid = Number(m[1]);
+            if (pid > 0) pids.add(pid);
+        }
+    }
+    return pids;
+}
+
+function isPortBindable(port) {
+    return new Promise((resolve) => {
+        const srv = createServer();
+        srv.once("error", () => resolve(false));
+        srv.listen(port, "127.0.0.1", () => srv.close(() => resolve(true)));
+    });
+}
+
+async function freePort() {
+    for (let attempt = 0; attempt < 60; attempt++) {
+        const port = 32000 + Math.floor(Math.random() * 1000);
+        if (FORBIDDEN_PORTS.has(port)) continue;
+        if (getListeningPids(port).size > 0) continue;
+        if (await isPortBindable(port)) return port;
+    }
+    throw new Error("[SANDBOX-PORT] 无法在 32000–32999 分配空闲隔离端口");
+}
+
+function createSandboxRun(port) {
+    const runsRoot = path.join(os.tmpdir(), "xiaolv-lvcards-sandbox-runs");
+    assertSafeSandboxPath(runsRoot);
+    fs.mkdirSync(runsRoot, { recursive: true });
+    const runId = `run-${Date.now()}-${process.pid}`;
+    const runDir = path.join(runsRoot, runId);
+    assertSafeSandboxPath(runDir);
+    fs.mkdirSync(runDir);
+    const canonicalRealpath = fs.realpathSync(runDir);
+    assertSafeSandboxPath(canonicalRealpath);
+
+    const wsDir = path.join(runDir, "ws");
+    const homeDir = path.join(runDir, "home");
+    const tmpDir = path.join(runDir, "tmp");
+    const browserProfileDir = path.join(runDir, "browser-profile");
+    fs.mkdirSync(wsDir);
+    fs.mkdirSync(path.join(homeDir, ".config"), { recursive: true });
+    fs.mkdirSync(path.join(homeDir, "AppData", "Roaming"), { recursive: true });
+    fs.mkdirSync(path.join(homeDir, "AppData", "Local"), { recursive: true });
+    fs.mkdirSync(tmpDir);
+    fs.mkdirSync(browserProfileDir);
+
+    fs.writeFileSync(path.join(runDir, SANDBOX_MARKER_FILE), JSON.stringify({
+        marker: SANDBOX_MARKER_NAME,
+        runId,
+        pid: process.pid,
+        port,
+        canonicalRealpath,
+        wsDir,
+        homeDir,
+        createdAt: new Date().toISOString(),
+    }, null, 2), "utf8");
+
+    return { runId, port, runDir, canonicalRealpath, wsDir, homeDir, tmpDir, browserProfileDir };
+}
+
+function terminatePidTree(pid) {
+    if (!Number.isInteger(pid) || pid < 1) return Promise.resolve();
+    return new Promise((resolve) => {
+        if (process.platform === "win32") {
+            const killer = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `taskkill /PID ${pid} /T /F`], {
+                stdio: "ignore",
+                windowsHide: true,
+            });
+            killer.once("exit", () => resolve());
+            killer.once("error", () => resolve());
+        } else {
+            try { process.kill(pid, "SIGKILL"); } catch {}
+            resolve();
+        }
+    });
+}
+
+function safeDeleteSandboxRun(run) {
+    if (!run || !run.runDir || !fs.existsSync(run.runDir)) return true;
+    assertSafeSandboxPath(run.runDir);
+    if (fs.lstatSync(run.runDir).isSymbolicLink()) return false;
+    const markerPath = path.join(run.runDir, SANDBOX_MARKER_FILE);
+    if (!fs.existsSync(markerPath)) return false;
+    const marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
+    const actualReal = fs.realpathSync(run.runDir);
+    if (marker.marker !== SANDBOX_MARKER_NAME || marker.runId !== run.runId || normalizeWinPath(marker.canonicalRealpath) !== normalizeWinPath(actualReal)) {
+        return false;
+    }
+    for (let i = 0; i < 12; i++) {
+        try {
+            fs.rmSync(run.runDir, { recursive: true, force: true });
+            if (!fs.existsSync(run.runDir)) return true;
+        } catch {}
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+    }
+    try { fs.rmSync(run.runDir, { recursive: true, force: true }); } catch {}
+    return !fs.existsSync(run.runDir);
 }
 
 function getRaw(base, token, ep) {
@@ -117,7 +272,7 @@ function check(name, ok, detail = "") {
 }
 
 async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
-    const { examDeckId = "", hasExamPlugin = false, scratchDeckId = "", scratchDocId = "" } = walkthroughOpts;
+    const { examDeckId = "", hasExamPlugin = false, scratchDeckId = "", scratchDocId = "", browserProfileDir = "" } = walkthroughOpts;
     console.log("\n🌐 [Playwright] 加载 Playwright 并启动 Chromium...");
     const pwCandidates = [
         "D:/思源插件/小驴打卡/node_modules/playwright/index.mjs",
@@ -135,16 +290,30 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
     fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
     let browser = null;
+    let ctx = null;
     try {
-        browser = await chromium.launch({
-            channel: "chrome",
-            headless: true,
-        }).catch(() => chromium.launch({ headless: true }));
+        if (browserProfileDir) {
+            ctx = await chromium.launchPersistentContext(browserProfileDir, {
+                channel: "chrome",
+                headless: true,
+                viewport: { width: 1440, height: 900 },
+                locale: "zh-CN",
+            }).catch(() => chromium.launchPersistentContext(browserProfileDir, {
+                headless: true,
+                viewport: { width: 1440, height: 900 },
+                locale: "zh-CN",
+            }));
+        } else {
+            browser = await chromium.launch({
+                channel: "chrome",
+                headless: true,
+            }).catch(() => chromium.launch({ headless: true }));
 
-        const ctx = await browser.newContext({
-            viewport: { width: 1440, height: 900 },
-            locale: "zh-CN",
-        });
+            ctx = await browser.newContext({
+                viewport: { width: 1440, height: 900 },
+                locale: "zh-CN",
+            });
+        }
 
         const pageErrors = [];
         const consoleErrors = [];
@@ -305,11 +474,27 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             await embeddedQc.locator('textarea[aria-label="答案"]').fill("E2E实测问答表达答案");
             await submitAndVerify("问答表达", /已制卡/);
 
-            // 2) 属性问答
+            // 2) 属性问答 — 3 子型（背诵自测型 + 直接问答型 + 双面对照型）
             await embeddedQc.locator(".lv-qc-tpl-btn", { hasText: "属性问答" }).first().click();
-            await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E实测属性问答问题");
-            await embeddedQc.locator('textarea[aria-label="答案"]').fill("E2E实测属性问答答案");
-            await submitAndVerify("属性问答", /已制卡/);
+
+            // 2a) 背诵自测型（含关键词提示）
+            await embeddedQc.locator(".lv-qc-subtype-btn", { hasText: "背诵自测型" }).first().click();
+            await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E背诵自测标题");
+            await embeddedQc.locator('input[aria-label="关键词提示"]').fill("提示关键词alpha");
+            await embeddedQc.locator('textarea[aria-label="答案"]').fill("E2E背诵自测完整正文答案");
+            await submitAndVerify("属性问答·背诵自测型", /已制卡/);
+
+            // 2b) 直接问答型（正面=块正文题干，背面=custom-lv-answer）
+            await embeddedQc.locator(".lv-qc-subtype-btn", { hasText: "直接问答型" }).first().click();
+            await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E直接问答正文题干？");
+            await embeddedQc.locator('textarea[aria-label="答案"]').fill("E2E直接问答属性答案");
+            await submitAndVerify("属性问答·直接问答型", /已制卡/);
+
+            // 2c) 双面对照型（支持正反双向复习）
+            await embeddedQc.locator(".lv-qc-subtype-btn", { hasText: "双面对照型" }).first().click();
+            await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E双面概念词");
+            await embeddedQc.locator('textarea[aria-label="答案"]').fill("E2E双面释义例句");
+            await submitAndVerify("属性问答·双面对照型", /已制卡/);
 
             // 3) 阶梯列表
             await embeddedQc.locator(".lv-qc-tpl-btn", { hasText: "阶梯列表" }).first().click();
@@ -329,20 +514,23 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             const dueAfter = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });
             const afterCardCount = dueAfter?.data?.cards?.length ?? 0;
             check(
-                "4 类新制卡片均真实写入 Riff 卡组",
-                afterCardCount >= baseCardCount + 4,
+                "6 类新制卡片（含属性问答3子型）均真实写入 Riff 卡组",
+                afterCardCount >= baseCardCount + 6,
                 `before=${baseCardCount}, after=${afterCardCount}`,
             );
 
-            // confirmDialog 样式与 lv-cards-dialog 作用域类实机验证（通过卡包管理页删除确认弹窗触发）
-            const libTab = page.locator(".lv-r54-sidebar [role='tab']", { hasText: "卡库" }).first();
+            // 点击左侧「卡组」导航应直接落地「卡组管理」主列表视图（无需再点二级页签），并校验 confirmDialog 样式
+            const libTab = page.locator(".lv-r54-sidebar [role='tab']", { hasText: "卡组" }).first();
             await libTab.waitFor({ state: "visible", timeout: 10000 });
             await libTab.click();
-            const decksSubBtn = page.locator(".lv-hub-subnav-btn", { hasText: /卡包/ }).first();
-            await decksSubBtn.waitFor({ state: "visible", timeout: 10000 });
-            await decksSubBtn.click();
             const delDeckBtn = page.locator(".lv-dm-deck-card .lv-btn-danger").first();
             await delDeckBtn.waitFor({ state: "visible", timeout: 10000 });
+            const activeSubnavText = await page.locator(".lv-hub-subnav-active").first().textContent();
+            check(
+                "点击「卡组」默认直接落地「卡组管理」主列表视图",
+                Boolean(activeSubnavText && activeSubnavText.includes("卡组管理")),
+                `activeSubnav=${activeSubnavText?.trim()}`,
+            );
             await delDeckBtn.click();
             const confirmBtn = page.locator("#confirmDialogConfirmBtn").first();
             await confirmBtn.waitFor({ state: "visible", timeout: 10000 });
@@ -367,6 +555,137 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             );
             await page.locator(".b3-dialog.lv-cards-dialog .b3-button--cancel").first().click();
             await sleep(300);
+
+            // 负例门禁：仅有 custom-exam-type=single 却无答案的废块，必须被门禁拦截，绝不进入卡组
+            if (scratchDocId) {
+                const badAppend = await api("/api/block/appendBlock", {
+                    dataType: "markdown",
+                    data: "E2E负例无答案单选题\nA. 甲\nB. 乙",
+                    parentID: scratchDocId,
+                });
+                const badBlockId = badAppend?.data?.[0]?.doOperations?.[0]?.id || "";
+                if (badBlockId) {
+                    await api("/api/attr/setBlockAttrs", {
+                        id: badBlockId,
+                        attrs: { "custom-exam-type": "single" },
+                    });
+                    const countBeforeBad = (await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] }))?.data?.cards?.length ?? 0;
+                    await page.evaluate(async ({ did, bid }) => {
+                        const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                        await p?.openDeckPicker?.([bid], { skipAdd: false });
+                        void did;
+                    }, { did: scratchDeckId, bid: badBlockId });
+                    await sleep(400);
+                    const confirmPickerBtn = page.locator(".lv-cards-dialog .lv-btn-primary, .b3-dialog .lv-btn-primary").filter({ hasText: "确定" }).first();
+                    if (await confirmPickerBtn.count() > 0) {
+                        await confirmPickerBtn.click();
+                        await sleep(500);
+                    }
+                    const countAfterBad = (await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] }))?.data?.cards?.length ?? 0;
+                    await page.evaluate(() => {
+                        document.querySelectorAll(".b3-dialog, .b3-dialog__wrapper").forEach((d) => d.remove());
+                    });
+                    check(
+                        "门禁负例：无答案 custom-exam-type=single 废卡严格拦截不入组",
+                        countAfterBad === countBeforeBad,
+                        `before=${countBeforeBad}, after=${countAfterBad}`,
+                    );
+                }
+            }
+
+            // 验证零标记属性问答 3 子型在复习端精准呈现（正面遮蔽 + 提示展开 + 双向切换）
+            await page.evaluate((did) => {
+                const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                p?.openReviewScope?.("deck", did);
+            }, scratchDeckId);
+            await page.locator(".lv-review .lv-card-content, .lv-review [data-testid='sequence-card-container']").first().waitFor({ state: "visible", timeout: 15000 });
+            await sleep(500);
+
+            let seenDirect = false;
+            let seenReciteHint = false;
+            let seenDualToggle = false;
+            const visitedCards = [];
+            for (let step = 0; step < 10; step++) {
+                await waitUntil(async () => {
+                    const doneNow = (await page.locator(".lv-review .lv-done, .lv-review [data-testid='review-done-panel']").count()) > 0;
+                    if (doneNow) return true;
+                    const readySeq = (await page.locator(".lv-review [data-testid='sequence-card-container']").count()) > 0;
+                    const readyCard = (await page.locator(".lv-review .lv-card-content").count()) > 0;
+                    const readyAction = (await page.locator(".lv-review .lv-btn-wide:not([disabled]), .lv-review .lv-interactive-choice-card:not([disabled]), .lv-review .lv-seq-btn-link, .lv-review .lv-b3:not([disabled])").count()) > 0;
+                    return (readySeq || readyCard) && readyAction;
+                }, `等待第 ${step + 1} 张复习卡面就绪`, 10000);
+
+                const isDone = (await page.locator(".lv-review .lv-done, .lv-review [data-testid='review-done-panel']").count()) > 0;
+                if (isDone) break;
+                const prevProgress = (await page.locator(".lv-review [data-testid='review-progress-text']").first().textContent().catch(() => "")) || "";
+
+                const hasSeq = (await page.locator(".lv-review [data-testid='sequence-card-container']").count()) > 0;
+                if (hasSeq) {
+                    visitedCards.push("sequence");
+                    const seqRevealAll = page.locator(".lv-review .lv-seq-btn-link").first();
+                    if (await seqRevealAll.count() > 0) {
+                        await seqRevealAll.click();
+                        await sleep(200);
+                    }
+                } else {
+                    const cardText = (await page.locator(".lv-review .lv-card-content").first().textContent().catch(() => "")) || "";
+                    visitedCards.push(cardText.slice(0, 32));
+                    if (cardText.includes("E2E直接问答正文题干") && !cardText.includes("E2E直接问答属性答案")) {
+                        const revealBtn = page.locator(".lv-review .lv-btn-wide:not([disabled])").first();
+                        if (await revealBtn.count() > 0) await revealBtn.click();
+                        await sleep(250);
+                        const revealedText = (await page.locator(".lv-review .lv-card-content").first().textContent().catch(() => "")) || "";
+                        if (revealedText.includes("E2E直接问答属性答案")) seenDirect = true;
+                    } else if (cardText.includes("E2E背诵自测标题") && !cardText.includes("E2E背诵自测完整正文答案")) {
+                        const hintBtn = page.locator('[data-testid="attr-qa-hint-toggle"]').first();
+                        if (await hintBtn.count() > 0) {
+                            await hintBtn.click();
+                            await sleep(150);
+                            const hintBody = (await page.locator('[data-testid="attr-qa-hint-body"]').first().textContent().catch(() => "")) || "";
+                            if (hintBody.includes("提示关键词alpha")) seenReciteHint = true;
+                        }
+                        const revealBtn = page.locator(".lv-review .lv-btn-wide:not([disabled])").first();
+                        if (await revealBtn.count() > 0) await revealBtn.click();
+                        await sleep(250);
+                    } else if (cardText.includes("E2E双面概念词")) {
+                        const dualBtn = page.locator('[data-testid="attr-qa-dual-toggle"]').first();
+                        if (await dualBtn.count() > 0) {
+                            await dualBtn.click();
+                            await sleep(200);
+                            const reversedText = (await page.locator(".lv-review .lv-card-content").first().textContent().catch(() => "")) || "";
+                            if (reversedText.includes("E2E双面释义例句")) seenDualToggle = true;
+                        }
+                        const revealBtn = page.locator(".lv-review .lv-btn-wide:not([disabled])").first();
+                        if (await revealBtn.count() > 0) await revealBtn.click();
+                        await sleep(250);
+                    } else {
+                        const choiceOpt = page.locator(".lv-review .lv-interactive-choice-card:not([disabled]), .lv-review .lv-choice-opt:not([disabled])").first();
+                        if (await choiceOpt.count() > 0) {
+                            await choiceOpt.click();
+                            await sleep(300);
+                        } else {
+                            const revealBtn = page.locator(".lv-review .lv-btn-wide:not([disabled])").first();
+                            if (await revealBtn.count() > 0) await revealBtn.click();
+                            await sleep(200);
+                        }
+                    }
+                }
+                const rateBtn = page.locator(".lv-review .lv-b3:not([disabled])").first();
+                await rateBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+                if (await rateBtn.count() > 0) {
+                    await rateBtn.click();
+                    await waitUntil(async () => {
+                        const doneNow = (await page.locator(".lv-review .lv-done, .lv-review [data-testid='review-done-panel']").count()) > 0;
+                        if (doneNow) return true;
+                        const curProg = (await page.locator(".lv-review [data-testid='review-progress-text']").first().textContent().catch(() => "")) || "";
+                        return curProg && curProg !== prevProgress;
+                    }, "等待切换到下一张卡片或完成页", 8000).catch(() => {});
+                    await sleep(150);
+                } else {
+                    break;
+                }
+            }
+            check("属性问答 3 子型复习闭环（直接问答正反分离 / 背诵自测提示展开 / 双面对照方向切换）", seenDirect && seenReciteHint && seenDualToggle, `direct=${seenDirect}, reciteHint=${seenReciteHint}, dual=${seenDualToggle}, visited=${JSON.stringify(visitedCards)}`);
         }
 
         // 实测 Chunk 3: review.js / review.css (复习面板挂载与交互，专属选择器 .lv-review/.lv-flashcard-stage)
@@ -750,6 +1069,9 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         check("桌面运行期 console.error 为 0", consoleErrors.length === 0, consoleErrors.join(" | ") || "clean");
 
     } finally {
+        if (ctx && !browser) {
+            try { await ctx.close(); } catch {}
+        }
         if (browser) {
             try { await browser.close(); } catch {}
         }
@@ -757,12 +1079,42 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
 }
 
 async function main() {
+    const hostHashesBefore = captureHostConfigHashes();
     let base = "";
     let token = "";
     let ws = "";
+    let sandboxRun = null;
     let kproc = null;
     let isAttachedIsolated = false;
 
+    const cleanupSandbox = async () => {
+        if (kproc && kproc.pid) {
+            try {
+                if (base) {
+                    await fetch(`${base}/api/system/exit`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Token ${token}` } : {}) },
+                        body: JSON.stringify({ force: true }),
+                        signal: AbortSignal.timeout(1500),
+                    }).catch(() => null);
+                }
+            } catch {}
+            await terminatePidTree(kproc.pid);
+            kproc = null;
+        }
+        if (sandboxRun) {
+            safeDeleteSandboxRun(sandboxRun);
+            sandboxRun = null;
+        }
+    };
+
+    const onSignal = () => {
+        void cleanupSandbox().finally(() => process.exit(1));
+    };
+    process.once("SIGINT", onSignal);
+    process.once("SIGTERM", onSignal);
+
+    try {
     // 探测 43930 隔离环境
     let isolatedMeta = null;
     if (!FORCE_SCRATCH && fs.existsSync(ISOLATED_META)) {
@@ -815,11 +1167,11 @@ async function main() {
     }
 
     if (!base || !isAttachedIsolated && !baseArg) {
-        ws = path.join(os.tmpdir(), `siyuan-lvcards-e2e-${Date.now()}`);
         const port = await freePort();
-        fs.mkdirSync(ws, { recursive: true });
+        sandboxRun = createSandboxRun(port);
+        ws = sandboxRun.wsDir;
         base = `http://127.0.0.1:${port}`;
-        console.log(`[e2e] 模式 A：自起隔离靶场 workspace: ${ws} (port=${port})`);
+        console.log(`[e2e] 模式 A：五维隔离沙箱 workspace: ${ws} (home=${sandboxRun.homeDir}, port=${port})`);
 
         // 部署最新构建
         const pluginTarget = path.join(ws, "data", "plugins", PLUGIN_ID);
@@ -869,26 +1221,45 @@ async function main() {
         }
         fs.writeFileSync(petalsPath, JSON.stringify(petalEntries, null, "\t"));
 
-        const out = fs.openSync(path.join(ws, "kernel.log"), "a");
-        kproc = spawn(KERNEL, ["--workspace", ws, "serve", "--wd", RESOURCES, "--port", String(port), "--lang", "zh-CN"], {
-            detached: true, stdio: ["ignore", out, out], windowsHide: true,
-        });
-        kproc.unref();
+        const isolatedEnv = {
+            ...process.env,
+            USERPROFILE: sandboxRun.homeDir,
+            HOME: sandboxRun.homeDir,
+            XDG_CONFIG_HOME: path.join(sandboxRun.homeDir, ".config"),
+            APPDATA: path.join(sandboxRun.homeDir, "AppData", "Roaming"),
+            LOCALAPPDATA: path.join(sandboxRun.homeDir, "AppData", "Local"),
+            TEMP: sandboxRun.tmpDir,
+            TMP: sandboxRun.tmpDir,
+            TMPDIR: sandboxRun.tmpDir,
+        };
+        const out = fs.openSync(path.join(sandboxRun.tmpDir, "kernel.log"), "a");
+        kproc = spawn(
+            KERNEL,
+            ["--workspace", ws, "serve", "--wd", RESOURCES, "--home-dir", sandboxRun.homeDir, "--port", String(port), "--fixed-port=false", "--lang", "zh-CN"],
+            { cwd: RESOURCES, env: isolatedEnv, stdio: ["ignore", out, out], windowsHide: true },
+        );
+        try { fs.closeSync(out); } catch {}
 
         let up = false;
         for (let i = 0; i < 200; i++) {
-            await sleep(1500);
-            try {
-                const r = await fetch(`${base}/api/system/version`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-                if (r.status === 200) { up = true; break; }
-            } catch {}
+            await sleep(500);
+            const pids = getListeningPids(port);
+            if (pids.size > 0) {
+                if (pids.size !== 1 || !pids.has(kproc.pid)) {
+                    throw new Error(`[CRITICAL-PORT-HIJACK] Port ${port} listeners [${[...pids].join(", ")}] !== {${kproc.pid}}`);
+                }
+                try {
+                    const r = await fetch(`${base}/api/system/version`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+                    if (r.status === 200) { up = true; break; }
+                } catch {}
+            }
         }
-        check("内核启动（无头）", up, `port=${port} pid=${kproc.pid}`);
+        check("内核启动（五维沙箱隔离无头）", up, `port=${port} pid=${kproc.pid}`);
         if (!up) fail("[e2e] 内核未就绪，中止：" + ws);
 
         const confPath = path.join(ws, "conf", "conf.json");
         for (let i = 0; i < 30 && !token; i++) {
-            await sleep(1000);
+            await sleep(500);
             try {
                 token = JSON.parse(fs.readFileSync(confPath, "utf8")).api.token ?? "";
             } catch {}
@@ -1069,7 +1440,13 @@ async function main() {
     // 运行真实 Playwright 浏览器走查
     if (!NO_BROWSER) {
         const targetUrl = `${base}/stage/build/desktop/`;
-        await runBrowserWalkthrough(targetUrl, api, base, { examDeckId, hasExamPlugin, scratchDeckId, scratchDocId });
+        await runBrowserWalkthrough(targetUrl, api, base, {
+            examDeckId,
+            hasExamPlugin,
+            scratchDeckId,
+            scratchDocId,
+            browserProfileDir: sandboxRun?.browserProfileDir || "",
+        });
     }
 
     // 清理临时测试笔记本与卡组
@@ -1085,13 +1462,18 @@ async function main() {
     const leftover = await api("/api/notebook/lsNotebooks", {});
     const leftovers = (leftover.data?.notebooks ?? []).filter((n) => n.name.startsWith("siyuan-lv-cards-smoke-"));
     check("环境收尾：无测试临时库残留", leftovers.length === 0, "clean");
-
-    // 杀灭本次自起的内核进程
-    if (kproc) {
-        try {
-            await api("/api/system/exit", { force: true }).catch(() => null);
-            kproc.kill("SIGKILL");
-        } catch {}
+    } finally {
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
+        await cleanupSandbox();
+        const hostHashesAfter = captureHostConfigHashes();
+        const hostUnchanged = hostHashesBefore.workspaceJson === hostHashesAfter.workspaceJson
+            && hostHashesBefore.portJson === hostHashesAfter.portJson;
+        check(
+            "宿主零污染：workspace.json 与 port.json SHA-256 零变",
+            hostUnchanged,
+            `ws=${hostHashesAfter.workspaceJson.slice(0, 12)}, port=${hostHashesAfter.portJson.slice(0, 12)}`,
+        );
     }
 
     // 汇总

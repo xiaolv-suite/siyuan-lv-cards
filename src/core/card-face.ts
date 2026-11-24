@@ -8,6 +8,7 @@
  */
 
 import { parseDelimitedQa, maskDelimitedQaInHtml } from "./delimited-qa";
+import type { AttrQaSubtype } from "./block-attributes";
 import {
     isSuperBlockHtml,
     maskSuperBlockForQuestion,
@@ -106,21 +107,77 @@ export function extractMarkTexts(holder: HTMLElement): string[] {
         .filter(Boolean);
 }
 
+function extractAttrFromRawHtml(raw: string, attrName: string): string {
+    if (!raw) return "";
+    const re = new RegExp(`${attrName}=(?:"([^"]*)"|'([^']*)')`, "i");
+    const m = raw.match(re);
+    return (m ? (m[1] ?? m[2] ?? "") : "").trim();
+}
+
 /**
- * 判断卡片是否为基于块属性（custom-riff-title / custom-lv-question）设定的免侵入问答卡
- * （非超级块，属性作为题干，正文作为背面答案）
+ * 解析免侵入零标记属性问答的 3 子型：
+ * - direct：直接问答型（正面=块正文题干，背面=答案属性 custom-lv-answer / custom-card-answer）
+ * - recite：背诵自测型（正面=标题/关键词提示，背面=完整块正文或要点对照）
+ * - dual：双面对照型（正面=概念/术语/外语表达，背面=释义/例句/译文，支持正反双向复习）
+ */
+export function resolveAttrQaSubtype(
+    attrs?: Record<string, string> | null,
+    html?: string | null,
+    customQuestion?: string | null,
+    customAnswer?: string | null,
+): AttrQaSubtype | null {
+    const raw = String(html ?? "");
+    const explicit = String(attrs?.["custom-lv-attr-subtype"] || extractAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
+    if (explicit === "direct" || explicit === "recite" || explicit === "dual") {
+        return explicit;
+    }
+    const q = String(
+        customQuestion
+        ?? attrs?.["custom-riff-title"]
+        ?? attrs?.["custom-lv-question"]
+        ?? attrs?.["custom-card-title"]
+        ?? (extractAttrFromRawHtml(raw, "custom-riff-title") || extractAttrFromRawHtml(raw, "custom-lv-question") || extractAttrFromRawHtml(raw, "custom-card-title"))
+    ).trim();
+    const a = String(
+        customAnswer
+        ?? attrs?.["custom-lv-answer"]
+        ?? attrs?.["custom-card-answer"]
+        ?? attrs?.["custom-riff-answer"]
+        ?? (extractAttrFromRawHtml(raw, "custom-lv-answer") || extractAttrFromRawHtml(raw, "custom-card-answer") || extractAttrFromRawHtml(raw, "custom-riff-answer"))
+    ).trim();
+    const bidi = attrs?.["custom-lv-bidi"] === "true" || extractAttrFromRawHtml(raw, "custom-lv-bidi") === "true";
+    if (q) {
+        return bidi ? "dual" : "recite";
+    }
+    if (a) {
+        return "direct";
+    }
+    return null;
+}
+
+/**
+ * 判断卡片是否为基于块属性的免侵入零标记属性问答卡（涵盖 direct / recite / dual 3 子型）
  */
 export function isAttrQaCard(
     html: string | undefined | null,
-    customQuestion?: string | null
+    customQuestion?: string | null,
+    customAnswer?: string | null,
 ): boolean {
     let q = String(customQuestion ?? "").trim();
+    let a = String(customAnswer ?? "").trim();
     const raw = String(html ?? "");
     if (!q && raw) {
-        const m = raw.match(/custom-riff-title=(?:"([^"]*)"|'([^']*)')|custom-lv-question=(?:"([^"]*)"|'([^']*)')/i);
-        if (m) q = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? "").trim();
+        q = extractAttrFromRawHtml(raw, "custom-riff-title")
+            || extractAttrFromRawHtml(raw, "custom-lv-question")
+            || extractAttrFromRawHtml(raw, "custom-card-title");
     }
-    if (!q) return false;
+    if (!a && raw) {
+        a = extractAttrFromRawHtml(raw, "custom-lv-answer")
+            || extractAttrFromRawHtml(raw, "custom-card-answer")
+            || extractAttrFromRawHtml(raw, "custom-riff-answer")
+            || extractAttrFromRawHtml(raw, "custom-flashcard-answer");
+    }
+    if (!q && !a) return false;
     if (isSuperBlockHtml(raw)) return false;
     // 存在挖空标记（mark 或 span[data-type=mark] 或 ==）时为挖空卡
     if (/(?:data-type=["']mark["']|<mark\b|(?<!=)==(?!=))/i.test(raw)) {
@@ -131,19 +188,34 @@ export function isAttrQaCard(
 
 /**
  * 渲染属性问答卡的问题态 HTML：
- * 将属性中设定的问题作为高瞩目题面呈现，并严格遮蔽笔记正文（答案区），杜绝提前剧透。
+ * 支持直接问答型（正文即题面）、背诵自测型（属性标题+可选提示，正文遮蔽）与双面对照型（概念/释义互测）。
  */
-export function renderAttrQaQuestionFace(question: string): string {
+export function renderAttrQaQuestionFace(
+    question: string,
+    options?: {
+        subtype?: AttrQaSubtype | null;
+        questionIsHtml?: boolean;
+        reversed?: boolean;
+    },
+): string {
     const q = String(question ?? "").trim();
+    const subtype = options?.subtype ?? "recite";
+    const bodyHtml = options?.questionIsHtml ? q : formatMarkdownToSafeHtml(q);
+    const badgeText = subtype === "direct" ? "直接问答" : subtype === "dual" ? (options?.reversed ? "反向对照" : "双面对照") : "问";
+    const placeholderText = subtype === "direct"
+        ? "［ 参考答案（属性已就绪）· 敲空格或点击卡面揭晓 ］"
+        : subtype === "dual"
+        ? "［ 对照内容（已遮蔽）· 敲空格或点击卡面揭晓 ］"
+        : "［ 参考答案（正文已遮蔽）· 敲空格或点击卡面揭晓 ］";
     return [
-        `<div class="lv-qa-attr-stage lv-qa-attr-question-stage">`,
+        `<div class="lv-qa-attr-stage lv-qa-attr-question-stage" data-attr-subtype="${escapeHtml(subtype)}">`,
         `  <div class="lv-qa-attr-hero">`,
-        `    <span class="lv-qa-attr-badge" aria-label="问">问</span>`,
-        `    <div class="lv-qa-attr-title">${formatMarkdownToSafeHtml(q)}</div>`,
+        `    <span class="lv-qa-attr-badge" aria-label="问">${escapeHtml(badgeText)}</span>`,
+        `    <div class="lv-qa-attr-title">${bodyHtml}</div>`,
         `  </div>`,
         `  <div class="lv-card-answer-divider"></div>`,
         `  <div class="lv-qa-answer-placeholder" aria-hidden="true">`,
-        `    <span class="lv-mask-slot">［ 参考答案（正文已遮蔽）· 敲空格或点击卡面揭晓 ］</span>`,
+        `    <span class="lv-mask-slot">${escapeHtml(placeholderText)}</span>`,
         `  </div>`,
         `  <div class="lv-qa-keyboard-hint" aria-hidden="true">`,
         `    <kbd class="lv-qa-kbd">Space</kbd> 揭晓答案 · <kbd class="lv-qa-kbd">1-4</kbd> 对应遗忘至熟练`,
@@ -163,10 +235,18 @@ export function renderAttrQaAnswerFace(
     question: string,
     answerLabel = "参考答案 (正文)",
     noteHtml = "",
-    noteLabel = "笔记原文"
+    noteLabel = "笔记原文",
+    options?: {
+        subtype?: AttrQaSubtype | null;
+        questionIsHtml?: boolean;
+        reversed?: boolean;
+    },
 ): string {
     const q = String(question ?? "").trim();
     const note = String(noteHtml ?? "").trim();
+    const subtype = options?.subtype ?? "recite";
+    const questionRendered = options?.questionIsHtml ? q : formatMarkdownToSafeHtml(q);
+    const badgeText = subtype === "direct" ? "直接问答" : subtype === "dual" ? (options?.reversed ? "反向对照" : "双面对照") : "问";
     const noteSection = note
         ? [
               `  <div class="lv-card-answer-divider lv-card-answer-divider--slim"></div>`,
@@ -177,10 +257,10 @@ export function renderAttrQaAnswerFace(
           ].join("\n")
         : "";
     return [
-        `<div class="lv-qa-attr-stage lv-qa-attr-answer-stage">`,
+        `<div class="lv-qa-attr-stage lv-qa-attr-answer-stage" data-attr-subtype="${escapeHtml(subtype)}">`,
         `  <div class="lv-qa-attr-hero">`,
-        `    <span class="lv-qa-attr-badge" aria-label="问">问</span>`,
-        `    <div class="lv-qa-attr-title">${formatMarkdownToSafeHtml(q)}</div>`,
+        `    <span class="lv-qa-attr-badge" aria-label="问">${escapeHtml(badgeText)}</span>`,
+        `    <div class="lv-qa-attr-title">${questionRendered}</div>`,
         `  </div>`,
         `  <div class="lv-card-answer-divider"></div>`,
         `  <div class="lv-card-a-section">`,
@@ -192,14 +272,25 @@ export function renderAttrQaAnswerFace(
     ].join("\n");
 }
 
+export function stripAnswerAttrsFromHtml(html: string): string {
+    const raw = String(html ?? "");
+    if (!raw) return "";
+    return raw
+        .replace(/<div class="protyle-attr"[^>]*>[\s\S]*?<\/div>/gi, "")
+        .replace(
+            /\s+(?:custom-lv-answer|custom-card-answer|custom-riff-answer|custom-flashcard-answer|custom-exam-answer|custom-lv-hint)=(?:"[^"]*"|'[^']*')/gi,
+            "",
+        );
+}
+
 /**
  * Create a display-only question-side copy: marked answers remain the same
  * approximate width, while their text/media are absent from selection and the
  * accessibility tree. Keep the original HTML for answer reveal and scoring.
  * 
- * 扩展支持：若传入 customQuestion 且正文无挖空，则自动转为属性问答卡的问题态，遮蔽正文。
+ * 扩展支持：若传入 customQuestion / customAnswer 且正文无挖空，则按属性问答子型呈现问题态。
  */
-export function maskMarkedAnswersForQuestion(html: string, customQuestion?: string): string {
+export function maskMarkedAnswersForQuestion(html: string, customQuestion?: string, customAnswer?: string): string {
     if (typeof document === "undefined") return String(html ?? "");
 
     // 0. 优先检测是否为思源超级块闪卡（SuperBlock）：首子块为问题，后续所有子块为答案！
@@ -209,18 +300,28 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
         if (sbMasked !== html) return sbMasked;
     }
 
-    // 若未显式传入 customQuestion，尝试从 block 容器 HTML 中自适应提取
+    // 若未显式传入 customQuestion / customAnswer，尝试从 block 容器 HTML 中自适应提取
     let q = String(customQuestion ?? "").trim();
     if (!q && html) {
-        const m = html.match(/custom-riff-title=(?:"([^"]*)"|'([^']*)')|custom-lv-question=(?:"([^"]*)"|'([^']*)')/i);
-        if (m) q = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? "").trim();
+        q = extractAttrFromRawHtml(html, "custom-riff-title")
+            || extractAttrFromRawHtml(html, "custom-lv-question")
+            || extractAttrFromRawHtml(html, "custom-card-title");
+    }
+    let a = String(customAnswer ?? "").trim();
+    if (!a && html) {
+        a = extractAttrFromRawHtml(html, "custom-lv-answer")
+            || extractAttrFromRawHtml(html, "custom-card-answer")
+            || extractAttrFromRawHtml(html, "custom-riff-answer")
+            || extractAttrFromRawHtml(html, "custom-flashcard-answer");
     }
 
-    // 0.5 凡通过块属性（custom-riff-title / custom-lv-question）设定了题干问题的免侵入问答卡（无挖空标记）：
-    // 问题态必须严格以属性问题作为瞩目题面，彻底遮蔽正文答案，杜绝提前剧透！
-    // 若正文内部已包含 ==挖空==，则以挖空卡形态呈现，customQuestion 作为情境徽章保留。
-    if (isAttrQaCard(html, q)) {
-        return renderAttrQaQuestionFace(q);
+    // 0.5 凡通过块属性设定了题干或答案的免侵入零标记属性问答卡（无挖空标记）：
+    if (isAttrQaCard(html, q, a)) {
+        const subtype = resolveAttrQaSubtype(null, html, q, a) ?? (q ? "recite" : "direct");
+        if (!q && a) {
+            return renderAttrQaQuestionFace(stripAnswerAttrsFromHtml(html), { subtype: "direct", questionIsHtml: true });
+        }
+        return renderAttrQaQuestionFace(q, { subtype });
     }
 
     const template = document.createElement("template");
@@ -351,8 +452,10 @@ export function renderUnifiedCardFace(input: {
     memo?: string;
     customRiffTitle?: string;
     customQuestion?: string;
-    /** 自定义答案（custom-riff-answer）：优先于正文作为复习背面主答案 */
+    /** 自定义答案（custom-riff-answer / custom-lv-answer）：优先于正文作为复习背面主答案 */
     customAnswer?: string;
+    /** 零标记属性问答子型 */
+    attrSubtype?: AttrQaSubtype | null;
     template?: "qa" | "cloze";
     /** 参考答案标题，用于国际化；缺省为 "参考答案" */
     answerLabel?: string;
@@ -364,6 +467,7 @@ export function renderUnifiedCardFace(input: {
     let a = (input.answer ?? "").trim();
     let md = (input.markdown ?? "").trim();
     const customQ = (input.customQuestion || input.customRiffTitle || "").trim();
+    const customA = (input.customAnswer ?? "").trim();
 
     // 如果未传 markdown 但传了 q 和 a
     if (!md && (q || a)) {
@@ -423,22 +527,63 @@ export function renderUnifiedCardFace(input: {
             : formattedA
                 .replace(/@@REVEALED_START@@/g, `<mark class="lv-revealed" data-type="mark"><span class="lv-revealed-text">`)
                 .replace(/@@REVEALED_END@@/g, `</span></mark>`);
-    } else if (customQ && !a && !q && md) {
-        // 优先支持基于块属性（custom-riff-title）设定的免侵入问答卡：
-        // 题干来自属性，答案双轨——自定义答案（custom-riff-answer）优先，
-        // 笔记正文随后以「笔记原文」弱化区完整保留，严格遮蔽问题态
-        const displayQ = customQ;
-        const customA = (input.customAnswer ?? "").trim();
-        const label = customA ? (input.answerLabel ?? "参考答案") : (input.answerLabel ?? "参考答案 (正文)");
-        const displayA = customA || md;
-        if (displayA) extractedAnswers.push(displayA);
-        questionHtml = renderAttrQaQuestionFace(displayQ);
-        answerHtml = renderAttrQaAnswerFace(
-            formatMarkdownToSafeHtml(displayA),
-            displayQ,
-            label,
-            customA ? formatMarkdownToSafeHtml(md) : "",
-        );
+    } else if ((customQ || customA) && !a && !q && md) {
+        // 优先支持基于块属性设定的免侵入零标记属性问答 3 子型：
+        // 1) direct：正面=块正文题干(md)，背面=答案属性(customA)
+        // 2) recite：正面=属性题干(customQ)，背面=块正文(md) 或 customA + 笔记原文(md)
+        // 3) dual：概念/术语 ↔ 释义/译文，支持正反双向复习(input.reversed)
+        const subtype: AttrQaSubtype = input.attrSubtype ?? (customQ ? "recite" : "direct");
+        if (!customQ && customA) {
+            if (input.reversed) {
+                extractedAnswers.push(md);
+                questionHtml = renderAttrQaQuestionFace(customA, { subtype: "direct", reversed: true });
+                answerHtml = renderAttrQaAnswerFace(
+                    formatMarkdownToSafeHtml(md),
+                    customA,
+                    input.answerLabel ?? "原题干 (正文)",
+                    "",
+                    "",
+                    { subtype: "direct", reversed: true },
+                );
+            } else {
+                extractedAnswers.push(customA);
+                questionHtml = renderAttrQaQuestionFace(md, { subtype: "direct" });
+                answerHtml = renderAttrQaAnswerFace(
+                    formatMarkdownToSafeHtml(customA),
+                    md,
+                    input.answerLabel ?? "参考答案",
+                    "",
+                    "",
+                    { subtype: "direct" },
+                );
+            }
+        } else if (input.reversed) {
+            const promptSide = customA || md;
+            extractedAnswers.push(customQ);
+            questionHtml = renderAttrQaQuestionFace(promptSide, { subtype, reversed: true });
+            answerHtml = renderAttrQaAnswerFace(
+                formatMarkdownToSafeHtml(customQ),
+                promptSide,
+                input.answerLabel ?? "原概念 / 题干",
+                customA ? formatMarkdownToSafeHtml(md) : "",
+                "笔记原文",
+                { subtype, reversed: true },
+            );
+        } else {
+            const displayQ = customQ;
+            const label = customA ? (input.answerLabel ?? "参考答案") : (input.answerLabel ?? "参考答案 (正文)");
+            const displayA = customA || md;
+            if (displayA) extractedAnswers.push(displayA);
+            questionHtml = renderAttrQaQuestionFace(displayQ, { subtype });
+            answerHtml = renderAttrQaAnswerFace(
+                formatMarkdownToSafeHtml(displayA),
+                displayQ,
+                label,
+                customA ? formatMarkdownToSafeHtml(md) : "",
+                "笔记原文",
+                { subtype },
+            );
+        }
     } else {
         // 普通问答模式（支持存量格式 :: 与 Q/A 前缀智能拆分、块备注答案与双向卡模式）
         let displayQ = q || md;

@@ -121,7 +121,12 @@ export function decorateEditorBlock(
     // 2. 在 .protyle-attr 注入一体化交互胶囊按钮
     // 闪卡块：显示【✦ 闪卡 #N ✏️】，彻底合并旧的静态 ::before 序号与独立编辑按钮，杜绝与原生日期等信息的重叠冲突；
     // 普通块：hover 时显示精致微光【✦ 设为问答卡】，一键直接调起属性问答设置，彻底解决普通块找不到入口的问题！
-    const isCard = blockEl.hasAttribute("custom-riff-decks") || Boolean(title);
+    const isCard = blockEl.hasAttribute("custom-riff-decks")
+        || Boolean(title)
+        || blockEl.hasAttribute("custom-lv-answer")
+        || blockEl.hasAttribute("custom-card-answer")
+        || blockEl.hasAttribute("custom-riff-answer")
+        || blockEl.hasAttribute("custom-lv-attr-subtype");
 
     const blockKind = inferBlockKindFromElement(blockEl);
     const kindMeta = BLOCK_KIND_LABELS[blockKind] || BLOCK_KIND_LABELS.paragraph;
@@ -407,7 +412,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
     const scan = (root: HTMLElement | Document = document) => {
         if (disposed) return;
         // 优先限定在活动的 wysiwyg 编辑器内，减少全文档扫描开销
-        const selector = '.protyle-wysiwyg [custom-riff-decks], .protyle-wysiwyg [custom-riff-title], [custom-riff-decks], [custom-riff-title]';
+        const selector = '.protyle-wysiwyg [custom-riff-decks], .protyle-wysiwyg [custom-riff-title], .protyle-wysiwyg [custom-lv-answer], .protyle-wysiwyg [custom-card-answer], [custom-riff-decks], [custom-riff-title], [custom-lv-answer], [custom-card-answer]';
         const blocks = root.querySelectorAll?.(selector) ?? [];
         blocks.forEach((el) => {
             if (el instanceof HTMLElement) {
@@ -483,7 +488,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                     }
                 } else if (m.type === "attributes") {
                     const attr = m.attributeName;
-                    if (attr === "custom-riff-decks" || attr === "custom-riff-title" || attr === "custom-lv-question") {
+                    if (attr === "custom-riff-decks" || attr === "custom-riff-title" || attr === "custom-lv-question" || attr === "custom-lv-answer" || attr === "custom-card-answer" || attr === "custom-riff-answer" || attr === "custom-lv-attr-subtype") {
                         shouldScan = true;
                         break;
                     }
@@ -506,7 +511,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                     childList: true,
                     subtree: true,
                     attributes: true,
-                    attributeFilter: ["custom-riff-decks", "custom-riff-title", "custom-lv-question"],
+                    attributeFilter: ["custom-riff-decks", "custom-riff-title", "custom-lv-question", "custom-lv-answer", "custom-card-answer", "custom-riff-answer", "custom-lv-attr-subtype"],
                 });
             } catch {
                 /* ignore */

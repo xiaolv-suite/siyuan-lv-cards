@@ -148,4 +148,64 @@ describe("ReviewCardBody 卡面正文渲染与题型呈现组件", () => {
         });
         expect(getByText("什么是闭包？")).toBeTruthy();
     });
+
+    it("零标记属性问答 3 子型：直接问答展示正文题干，背诵自测支持提示展开，双面对照支持方向切换", async () => {
+        const onToggleReversed = vi.fn();
+        // 1. 直接问答型：正面=块正文题干，背面=custom-lv-answer
+        const { getByText, queryByText, getByTestId, rerender } = render(ReviewCardBody, {
+            props: {
+                currentCardID: "c-direct",
+                cardHtml: "<p>什么是幂等性？</p>",
+                customRiffTitle: "",
+                customRiffAnswer: "重复执行产生相同结果",
+                cardAttrs: { "custom-lv-attr-subtype": "direct", "custom-lv-answer": "重复执行产生相同结果" },
+                showAnswer: false,
+                t: mockT,
+            },
+        });
+        expect(getByText("什么是幂等性？")).toBeTruthy();
+        expect(queryByText("重复执行产生相同结果")).toBeNull();
+        rerender({
+            currentCardID: "c-direct",
+            cardHtml: "<p>什么是幂等性？</p>",
+            customRiffTitle: "",
+            customRiffAnswer: "重复执行产生相同结果",
+            cardAttrs: { "custom-lv-attr-subtype": "direct", "custom-lv-answer": "重复执行产生相同结果" },
+            showAnswer: true,
+            t: mockT,
+        });
+        expect(getByText("重复执行产生相同结果")).toBeTruthy();
+
+        // 2. 背诵自测型：正面=标题，支持点击展开关键词提示
+        rerender({
+            currentCardID: "c-recite",
+            cardHtml: "<p>完整背诵正文要点</p>",
+            customRiffTitle: "背诵标题",
+            customRiffAnswer: "",
+            cardAttrs: { "custom-lv-attr-subtype": "recite", "custom-lv-hint": "核心关键词提示" },
+            showAnswer: false,
+            t: mockT,
+        });
+        expect(getByText("背诵标题")).toBeTruthy();
+        expect(queryByText("完整背诵正文要点")).toBeNull();
+        expect(queryByText("核心关键词提示")).toBeNull();
+        await fireEvent.click(getByTestId("attr-qa-hint-toggle"));
+        expect(getByTestId("attr-qa-hint-body").textContent).toContain("核心关键词提示");
+
+        // 3. 双面对照型：支持点击切换正反方向
+        rerender({
+            currentCardID: "c-dual",
+            cardHtml: "<p>ephemeral definition</p>",
+            customRiffTitle: "ephemeral",
+            customRiffAnswer: "短暂的",
+            cardAttrs: { "custom-lv-attr-subtype": "dual", "custom-lv-bidi": "true" },
+            showAnswer: false,
+            reversedRecall: false,
+            onToggleReversed,
+            t: mockT,
+        });
+        expect(getByText("ephemeral")).toBeTruthy();
+        await fireEvent.click(getByTestId("attr-qa-dual-toggle"));
+        expect(onToggleReversed).toHaveBeenCalledTimes(1);
+    });
 });

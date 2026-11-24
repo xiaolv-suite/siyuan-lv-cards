@@ -568,7 +568,7 @@
     }
 
     async function removeDeckConfirm(deckID: string, currentName: string) {
-        const confirmed = window.confirm((t.dashboard.removeDeckConfirm ?? "确定删除卡组「${name}」？卡包内的笔记块本身不会受影响。").replace("${name}", currentName));
+        const confirmed = window.confirm((t.dashboard.removeDeckConfirm ?? "确定删除卡组「${name}」？卡组内的笔记块本身不会受影响。").replace("${name}", currentName));
         if (!confirmed) return;
         try {
             await removeRiffDeck(deckID);
@@ -969,7 +969,7 @@
                             if (el) el.scrollIntoView({ behavior: "smooth" });
                         }}
                     >
-                        <span>{t.dashboard?.dueBannerPickDeck ?? "选择卡包"}</span>
+                        <span>{t.dashboard?.dueBannerPickDeck ?? "选择卡组"}</span>
                     </button>
                 </div>
             </div>
@@ -1196,7 +1196,7 @@
                             <LvIcon name="zap" size={13} /> <span>{t.dashboard.cramAll ?? "考前突击快刷"}</span>
                         </button>
                         <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => ctx.openHubTab?.("decks")}>
-                            <LvIcon name="cards" size={13} /> <span>{t.hubTabDecks ?? "卡包管理"}</span>
+                            <LvIcon name="cards" size={13} /> <span>{t.hubTabDecks ?? "卡组管理"}</span>
                         </button>
                         <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => ctx.openManager()}>
                             <LvIcon name="search" size={13} /> <span>{t.dashboard.decksViewAll ?? t.hubTabManage}</span>
@@ -1220,7 +1220,7 @@
                                     <LvIcon name="book" size={14} />
                                     <strong class="lv-cluster-name">{cluster.prefix}</strong>
                                     <span class="lv-cluster-meta ft__smaller ft__on-surface">
-                                        {cluster.decks.length} 个子卡包 · 共 {cluster.totalSize} 张
+                                        {cluster.decks.length} 个子卡组 · 共 {cluster.totalSize} 张
                                     </span>
                                 </button>
                                 {#if !collapsedClusters.has(cluster.prefix)}
@@ -1246,7 +1246,7 @@
                             onclick={() => (showAllClusters = !showAllClusters)}
                         >
                             <LvIcon name={showAllClusters ? "chevron-up" : "chevron-down"} size={12} />
-                            <span>{showAllClusters ? "收起多余卡包分组" : `其余 ${clusteredDecks.length - 8} 个卡包分组已折叠，点击展开全部 (${clusteredDecks.length})`}</span>
+                            <span>{showAllClusters ? "收起多余卡组分组" : `其余 ${clusteredDecks.length - 8} 个卡组分组已折叠，点击展开全部 (${clusteredDecks.length})`}</span>
                         </button>
                     </div>
                 {/if}

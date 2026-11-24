@@ -214,4 +214,51 @@ describe("card-entry-gate", () => {
             { blockID: "exam-md-answer", ok: true, kind: "markdown" },
         ]);
     });
+
+    it("admits all 3 zero-markup attribute Q&A subtypes (direct / recite / dual) and rejects direct without answer", () => {
+        expect(validateCardEntries([
+            // 1. 直接问答型：正面=块正文题干，背面=custom-lv-answer / custom-card-answer
+            {
+                blockID: "attr-direct-lv",
+                markdown: "什么是数据库事务的 ACID 特性？",
+                attrs: { "custom-lv-answer": "原子性、一致性、隔离性、持久性", "custom-lv-attr-subtype": "direct" },
+            },
+            {
+                blockID: "attr-direct-card",
+                markdown: "What is idempotency?",
+                attrs: { "custom-card-answer": "Repeating the operation produces the same result." },
+            },
+            // 2. 背诵自测型：正面=标题/关键词提示，背面=完整块正文或要点对照
+            {
+                blockID: "attr-recite",
+                markdown: "1. 收集信息\n2. 整理归纳\n3. 输出验证",
+                attrs: { "custom-riff-title": "费曼学习法步骤", "custom-lv-hint": "三步闭环", "custom-lv-attr-subtype": "recite" },
+            },
+            // 3. 双面对照型：概念/术语 ↔ 释义/例句/译文
+            {
+                blockID: "attr-dual",
+                markdown: "短暂的；转瞬即逝的。例：ephemeral pleasures.",
+                attrs: { "custom-riff-title": "ephemeral", "custom-lv-answer": "短暂的；转瞬即逝的", "custom-lv-attr-subtype": "dual", "custom-lv-bidi": "true" },
+            },
+            // 负例：直接问答型缺少答案属性 / 空白答案属性必须拦截
+            {
+                blockID: "attr-direct-missing-ans",
+                markdown: "只有题干没有答案属性",
+                attrs: { "custom-lv-attr-subtype": "direct", "custom-lv-answer": "   " },
+            },
+            // 负例：畸形 == 标记即使带 custom-lv-answer 也不能绕过 invalid-markup
+            {
+                blockID: "attr-direct-bad-cloze",
+                markdown: "未闭合 ==题干",
+                attrs: { "custom-lv-answer": "答案" },
+            },
+        ])).toEqual([
+            { blockID: "attr-direct-lv", ok: true, kind: "attribute-qa" },
+            { blockID: "attr-direct-card", ok: true, kind: "attribute-qa" },
+            { blockID: "attr-recite", ok: true, kind: "attribute-qa" },
+            { blockID: "attr-dual", ok: true, kind: "attribute-qa" },
+            { blockID: "attr-direct-missing-ans", ok: false, issue: "missing-answer" },
+            { blockID: "attr-direct-bad-cloze", ok: false, issue: "invalid-markup" },
+        ]);
+    });
 });

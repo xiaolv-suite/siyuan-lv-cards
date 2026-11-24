@@ -157,4 +157,11 @@ describe("flashcard-quality", () => {
         expect(validateFlashcardMarkdown("题干\nA. 选项1\nB. 选项2", { "custom-exam-type": "single" })).toBe("missing-answer");
         expect(validateFlashcardMarkdown("题干\nA. 选项1\nB. 选项2\n==正确答案：A==", { "custom-exam-type": "single" })).toBeNull();
     });
+
+    it("accepts zero-markup attribute QA direct subtype (custom-lv-answer / custom-card-answer) and rejects without answer", () => {
+        expect(validateFlashcardMarkdown("什么是 CAP 定理？", { "custom-lv-answer": "一致性、可用性、分区容错性不可兼得", "custom-lv-attr-subtype": "direct" })).toBeNull();
+        expect(validateFlashcardMarkdown("Define polymorphism", { "custom-card-answer": "Same interface, different forms" })).toBeNull();
+        expect(validateFlashcardMarkdown("没有答案的直接问答", { "custom-lv-attr-subtype": "direct", "custom-lv-answer": "" })).toBe("missing-answer");
+        expect(validateFlashcardMarkdown("畸形 ==标记", { "custom-lv-answer": "答案" })).toBe("invalid-markup");
+    });
 });

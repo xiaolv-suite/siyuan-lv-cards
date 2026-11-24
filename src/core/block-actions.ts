@@ -197,7 +197,7 @@ export const BLOCK_ACTIONS: readonly BlockActionDescriptor[] = Object.freeze([
         group: "flashcard",
         labelKey: "blockActAddDeck",
         fallbackLabel: "加入卡组",
-        subtitle: "收录入指定卡包并开启间隔重复复习",
+        subtitle: "收录入指定卡组并开启间隔重复复习",
         glyph: "📚",
         supportsBatch: true,
         // 核心门禁：仅当该块已具备闪卡属性（免侵入问答）或正文包含挖空/问答结构时才允许加入卡组！

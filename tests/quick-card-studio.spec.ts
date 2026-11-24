@@ -606,7 +606,7 @@ describe("R58 卡组选择与制卡页强化", () => {
         const onCreate = vi.fn(async () => undefined);
         render(QuickCard, { i18n, onCreate, onClose: vi.fn(), embedded: true });
 
-        // 属性问答
+        // 属性问答 (默认背诵自测型)
         await fireEvent.click(await screen.findByRole("button", { name: /属性问答/ }));
         await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "属性问题" } });
         await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "属性答案" } });
@@ -618,7 +618,37 @@ describe("R58 卡组选择与制卡页强化", () => {
             "属性问题",
             "属性答案",
             undefined,
-            { examAttrs: { "custom-riff-title": "属性问题", "custom-lv-card-type": "qa" } },
+            { examAttrs: { "custom-riff-title": "属性问题", "custom-lv-card-type": "qa", "custom-lv-attr-subtype": "recite" } },
+        ));
+
+        // 属性问答 · 直接问答型 (正面=块正文题干，背面=custom-lv-answer)
+        await fireEvent.click(screen.getByRole("button", { name: /直接问答型/ }));
+        await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "什么是哈希表？" } });
+        await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "O(1) 散列映射结构" } });
+        await fireEvent.click(screen.getByRole("button", { name: /制卡/ }));
+        await waitFor(() => expect(onCreate).toHaveBeenCalledWith(
+            "什么是哈希表？",
+            "deck-1",
+            "默认卡组",
+            "什么是哈希表？",
+            "O(1) 散列映射结构",
+            undefined,
+            { examAttrs: { "custom-lv-answer": "O(1) 散列映射结构", "custom-lv-card-type": "qa", "custom-lv-attr-subtype": "direct" } },
+        ));
+
+        // 属性问答 · 双面对照型 (支持双向标志)
+        await fireEvent.click(screen.getByRole("button", { name: /双面对照型/ }));
+        await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "ephemeral" } });
+        await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "短暂的" } });
+        await fireEvent.click(screen.getByRole("button", { name: /制卡/ }));
+        await waitFor(() => expect(onCreate).toHaveBeenCalledWith(
+            "短暂的",
+            "deck-1",
+            "默认卡组",
+            "ephemeral",
+            "短暂的",
+            undefined,
+            { examAttrs: { "custom-riff-title": "ephemeral", "custom-lv-answer": "短暂的", "custom-lv-card-type": "qa", "custom-lv-attr-subtype": "dual", "custom-lv-bidi": "true" } },
         ));
 
         // 阶梯列表

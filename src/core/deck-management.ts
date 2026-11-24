@@ -137,20 +137,20 @@ export function discoverLegacyDecks(
             for (const deckRef of ialDecks) {
                 const trimmedRef = deckRef.trim();
                 const isBuiltin = trimmedRef === SIYUAN_BUILTIN_DECK_ID;
-                const deckName = isBuiltin ? "思源默认内置卡包" : trimmedRef;
+                const deckName = isBuiltin ? "思源默认内置卡组" : trimmedRef;
 
-                // 如果已在活跃的原生卡包中（匹配 ID 或名称），已导入过的存量卡包不应再被识别
+                // 如果已在活跃的原生卡组中（匹配 ID 或名称），已导入过的存量卡组不应再被识别
                 if (isAlreadyActive(trimmedRef) || isAlreadyActive(deckName)) {
                     continue;
                 }
                 const ialStr = typeof b.ial === "string" ? b.ial : (b.ial ? JSON.stringify(b.ial) : "");
                 const source = isBuiltin
-                    ? "思源默认内置卡包"
+                    ? "思源默认内置卡组"
                     : ialStr.includes("custom-flashcard-deck")
                     ? "SiYuanMemo / 第三方闪卡插件"
                     : ialStr.includes("custom-riff-decks")
-                    ? "思源原生历史卡包"
-                    : "第三方插件卡包";
+                    ? "思源原生历史卡组"
+                    : "第三方插件卡组";
 
                 const existing = deckMap.get(deckName);
                 if (existing) {
@@ -182,11 +182,11 @@ export function discoverLegacyDecks(
                     category: "tag",
                     blockIDs: [b.id],
                     sample: b.markdown.slice(0, 60),
-                    source: "标签卡包 (#deck/...)",
+                    source: "标签卡组 (#deck/...)",
                 });
             }
         } else if (/(?<!=)==(?!=)/.test(b.markdown) && !(typeof b.ial === "string" ? b.ial : (b.ial ? JSON.stringify(b.ial) : "")).includes("custom-riff-decks")) {
-            // 未归组的孤儿闪卡（正文带挖空但无任何卡包关联）
+            // 未归组的孤儿闪卡（正文带挖空但无任何卡组关联）
             orphanBlockIDs.push(b.id);
         }
     }
@@ -211,7 +211,7 @@ export function discoverLegacyDecks(
             name: "未归组闪卡",
             category: "orphan",
             blockIDs: orphanBlockIDs,
-            sampleBlockContent: "包含正文 ==挖空== 但尚未加入任何卡包的存量闪卡",
+            sampleBlockContent: "包含正文 ==挖空== 但尚未加入任何卡组的存量闪卡",
             sourcePlugin: "正文挖空卡片",
         });
     }

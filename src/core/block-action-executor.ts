@@ -773,6 +773,12 @@ export async function buildBlockSnapshot(blockID: string, explicitBatchIDs?: str
         if (noteReview) domAttrs["custom-lv-note-review"] = noteReview;
         const lvQuestion = el.getAttribute("custom-lv-question");
         if (lvQuestion) domAttrs["custom-lv-question"] = lvQuestion;
+        const lvAnswer = el.getAttribute("custom-lv-answer");
+        if (lvAnswer) domAttrs["custom-lv-answer"] = lvAnswer;
+        const cardAnswer = el.getAttribute("custom-card-answer");
+        if (cardAnswer) domAttrs["custom-card-answer"] = cardAnswer;
+        const attrSubtype = el.getAttribute("custom-lv-attr-subtype");
+        if (attrSubtype) domAttrs["custom-lv-attr-subtype"] = attrSubtype;
     }
 
     // 2. 属性裁决：三级信任链，常态零 RPC 秒开。
@@ -787,7 +793,9 @@ export async function buildBlockSnapshot(blockID: string, explicitBatchIDs?: str
     let attrs = cached ?? domAttrs;
     const hasDomCardAttrs = Boolean(
         domAttrs["custom-riff-decks"] || domAttrs["custom-riff-title"] ||
-        domAttrs["custom-lv-question"] || domAttrs["custom-lv-note-review"],
+        domAttrs["custom-lv-question"] || domAttrs["custom-lv-answer"] ||
+        domAttrs["custom-card-answer"] || domAttrs["custom-riff-answer"] ||
+        domAttrs["custom-lv-attr-subtype"] || domAttrs["custom-lv-note-review"],
     );
     if (!hasDomCardAttrs && !cached && el) {
         // 普通块快路径：零 RPC，直接以空属性继续
@@ -858,7 +866,11 @@ export async function buildBlockSnapshot(blockID: string, explicitBatchIDs?: str
         headingLevel,
         batchBlockIDs,
         isDocument: domIsDoc,
-        isCard: Boolean(attrs["custom-riff-decks"] || attrs["custom-riff-title"] || attrs["custom-lv-question"]),
+        isCard: Boolean(
+            attrs["custom-riff-decks"] || attrs["custom-riff-title"] || attrs["custom-lv-question"]
+            || attrs["custom-lv-answer"] || attrs["custom-card-answer"] || attrs["custom-riff-answer"]
+            || attrs["custom-lv-attr-subtype"]
+        ),
         isDocReview: attrs["custom-lv-note-review"] === "true",
         hasSelection,
         hasImage,

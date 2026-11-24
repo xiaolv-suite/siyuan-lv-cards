@@ -25,7 +25,7 @@ describe("闪卡管理器行语义", () => {
     it("管理器搜索框始终提供本地化的可访问名称", () => {
         expect(manager).toContain('aria-label={t.manager.filterLabel}');
         const zh = readFileSync(resolve(import.meta.dirname, "../public/i18n/zh-CN.json"), "utf8");
-        expect(zh).toContain('"filterLabel": "搜索当前卡片库"');
+        expect(zh).toContain('"filterLabel": "搜索当前卡组闪卡"');
         const en = readFileSync(resolve(import.meta.dirname, "../public/i18n/en.json"), "utf8");
         expect(en).toContain('"filterLabel": "Search the current card library"');
     });

@@ -140,11 +140,11 @@ describe("deck-manager 卡包管理组件", () => {
         render(DeckManager, { i18n: mockI18n });
         await screen.findByText("英语核心词");
 
-        // 点击「新建卡包」展开输入行
-        const newBtn = screen.getByRole("button", { name: /新建卡包/ });
+        // 点击「新建卡组」展开输入行
+        const newBtn = screen.getByRole("button", { name: /新建卡包|新建卡组/ });
         await fireEvent.click(newBtn);
 
-        const input = screen.getByPlaceholderText(/输入新卡包名称/);
+        const input = screen.getByPlaceholderText(/输入新卡组名称/);
         await fireEvent.input(input, { target: { value: "法学通论" } });
         await fireEvent.click(screen.getByRole("button", { name: "创建" }));
 
@@ -160,7 +160,7 @@ describe("deck-manager 卡包管理组件", () => {
         render(DeckManager, { i18n: mockI18n });
         await screen.findByText("临时空卡包");
 
-        const deleteBtns = screen.getAllByRole("button", { name: "删除卡包（原卡片块完整保留在笔记正文中）" });
+        const deleteBtns = screen.getAllByRole("button", { name: "删除卡组（原卡片块完整保留在笔记正文中）" });
         await fireEvent.click(deleteBtns[2]); // 第三个卡包「临时空卡包」
 
         expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({
@@ -198,10 +198,10 @@ describe("deck-manager 卡包管理组件", () => {
         render(DeckManager, { i18n: mockI18n });
         await screen.findByText("英语核心词");
 
-        const mergeToolBtns = screen.getAllByRole("button", { name: "合并卡片到其他卡包" });
+        const mergeToolBtns = screen.getAllByRole("button", { name: "合并卡片到其他卡组" });
         await fireEvent.click(mergeToolBtns[0]); // deck-1 展开合并栏
 
-        const select = screen.getByRole("combobox", { name: "选择合并目标卡包" }) as HTMLSelectElement;
+        const select = screen.getByRole("combobox", { name: "选择合并目标卡组" }) as HTMLSelectElement;
         const option = select.querySelector('option[value="deck-2"]') as HTMLOptionElement;
         option.selected = true;
         await fireEvent.change(select);
@@ -223,7 +223,7 @@ describe("deck-manager 卡包管理组件", () => {
         expect(screen.queryByText("置顶")).toBeNull();
 
         // 点击「计算机网络」卡包上的置顶按钮
-        const pinBtns = screen.getAllByRole("button", { name: "置顶卡包" });
+        const pinBtns = screen.getAllByRole("button", { name: "置顶卡组" });
         await fireEvent.click(pinBtns[1]); // deck-2 计算机网络
 
         // 出现置顶标识

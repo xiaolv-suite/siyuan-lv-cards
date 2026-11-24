@@ -26,7 +26,7 @@
     import { nominateVariant } from "@/core/question-rotation";
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
-    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady } from "@/core/card-face";
+    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard } from "@/core/card-face";
     import { isSequenceCard } from "@/core/sequence-card";
     import { loadReliefChoices, toggleReliefChoice, type LoadChoice } from "@/core/load-relief";
     import { recoveryOptions, resolveRecoveryAction, createRecoverySnapshotFromCounters, type RecoveryOption, type RecoverySnapshot } from "@/core/session-recovery";
@@ -262,7 +262,7 @@
     let currentRiffAnswer = $state("");
     let currentCardAttrs = $state<Record<string, string> | null>(null);
     let cardHtml = $state("");
-    let maskedCardHtml = $derived(maskMarkedAnswersForQuestion(cardHtml, currentRiffTitle));
+    let maskedCardHtml = $derived(maskMarkedAnswersForQuestion(cardHtml, currentRiffTitle, currentRiffAnswer));
     const isCurrentSequence = $derived(isSequenceCard(cardHtml, currentCardAttrs));
     /** AS-3：卡面加载失败占位（区别于队列级 errorMsg——队列保持可用，占位可重试） */
     let faceError = $state("");
@@ -618,7 +618,7 @@
             attrWritten = true;
             reviewedIDs = [...reviewedIDs, cardID];
             persistSession();
-            const hiddenMsg = "已归档隐藏（保留 FSRS 进度，可在「卡库 → 已隐藏」恢复）";
+            const hiddenMsg = "已归档隐藏（保留 FSRS 进度，可在「卡组 → 已隐藏」恢复）";
             announce(hiddenMsg, "polite");
             await next();
             dismissBusy = false;
@@ -3043,6 +3043,7 @@
                         {cardMemo}
                         {isCustomPluginAnswer}
                         customRiffTitle={currentRiffTitle}
+                        customRiffAnswer={currentRiffAnswer}
                         cardAttrs={currentCardAttrs}
                         {interactiveQuiz}
                         leechThreshold={eff().leechThreshold ?? DEFAULT_LEECH_THRESHOLD}
@@ -3192,6 +3193,7 @@
                             onFillCheck={handleFillCheck}
                             onTypingInput={(val) => { typingInput = val; }}
                             onSequenceFullyRevealed={() => { revealAnswer(); }}
+                            onToggleReversed={() => { reversedRecall = !reversedRecall; }}
                         />
                         {#if isPeekingAnswer && !showAnswer}
                             <div class="lv-peeking-banner" data-testid="review-peeking-badge" role="status">
@@ -3201,8 +3203,10 @@
                         {/if}
                         <ReviewMemoCallout
                             {showAnswer}
-                            {cardMemo}
-                            {isCustomPluginAnswer}
+                            cardMemo={isAttrQaCard(cardHtml, currentRiffTitle, currentRiffAnswer)
+                                ? String(currentCardAttrs?.memo || currentCardAttrs?.["custom-card-memo"] || currentCardAttrs?.["custom-memo"] || "").trim()
+                                : cardMemo}
+                            isCustomPluginAnswer={isAttrQaCard(cardHtml, currentRiffTitle, currentRiffAnswer) ? false : isCustomPluginAnswer}
                             {cardHtml}
                             {occl}
                             {faceError}

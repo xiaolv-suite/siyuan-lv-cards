@@ -173,7 +173,7 @@ describe("review-remove-semantics 暂缓/隐藏/移出语义与撤销闭环", ()
         expect(dialog.textContent).toContain("长期隐藏");
         expect(dialog.textContent).toContain("清空排期进度");
         expect(dialog.textContent).toContain("不可撤销");
-        expect(dialog.textContent).toContain("卡库 → 已隐藏");
+        expect(dialog.textContent).toContain("卡组 → 已隐藏");
 
         await fireEvent.click(screen.getByRole("button", { name: "取消（保留此卡）" }));
         expect(suspendToday).not.toHaveBeenCalled();
@@ -239,7 +239,7 @@ describe("review-remove-semantics 暂缓/隐藏/移出语义与撤销闭环", ()
         const host = document.getElementById("lv-notice-host");
         expect(host?.textContent).toContain("已归档隐藏");
         expect(host?.textContent).not.toContain("解散");
-        expect(host?.textContent).toContain("卡库 → 已隐藏");
+        expect(host?.textContent).toContain("卡组 → 已隐藏");
 
         await fireEvent.click(undoPillBtn);
 

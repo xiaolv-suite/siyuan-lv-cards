@@ -7,9 +7,9 @@ import { emptyRevlog } from "../src/core/revlog";
 const mocks = vi.hoisted(() => ({ getRiffCards: vi.fn(), getRiffCardsByBlockIDs: vi.fn(), getBlockDOM: vi.fn() }));
 vi.mock("../src/api/riff", () => ({
     getRiffCards: mocks.getRiffCards, getRiffCardsByBlockIDs: mocks.getRiffCardsByBlockIDs,
-    getRiffDecks: vi.fn(), getRiffDueCards: vi.fn(), removeRiffCards: vi.fn(), resetRiffCards: vi.fn(),
+    getRiffDecks: vi.fn(async () => []), getRiffDueCards: vi.fn(), removeRiffCards: vi.fn(), resetRiffCards: vi.fn(),
 }));
-vi.mock("../src/api/siyuan", () => ({ getBlockDOM: mocks.getBlockDOM }));
+vi.mock("../src/api/siyuan", () => ({ getBlockDOM: mocks.getBlockDOM, sqlQuery: vi.fn(async () => []) }));
 vi.mock("../src/api/due-shared", () => ({ dueCache: { get: vi.fn() }, invalidateDueCache: vi.fn() }));
 vi.mock("../src/api/flashcardV2", () => ({ getFlashcardStatistics: vi.fn(), summarizeStatistics: vi.fn() }));
 vi.mock("../src/libs/dialog", () => ({ confirmDialog: vi.fn() }));
@@ -84,7 +84,7 @@ describe("hub navigation boundaries", () => {
         expect(await screen.findByRole("tab", { name: "学习日历" }, { timeout: 12000 })).toBeTruthy();
     }, 15000);
 
-    it("clears a target deck when the library navigation is selected again", async () => {
+    it("clears a target deck and lands on decks view when the library (卡组) navigation is selected", async () => {
         const host = context();
         host.props.recovery.load = async () => ({
             aiJobs: [{ id: "job", status: "importing", pending: 1, failed: 0, created: 0, source: "来源", canReview: false, needsWriteCheck: true, deckID: "deck-x" }],
@@ -93,8 +93,11 @@ describe("hub navigation boundaries", () => {
         render(Hub, { ...host.props, initialTab: "recovery" });
         await fireEvent.click(await screen.findByRole("button", { name: `${i18n.recoveryCenter.openTargetDeck}：来源` }));
         await waitFor(() => expect(mocks.getRiffCards).toHaveBeenCalledWith("deck-x", 1, 20));
+        expect(i18n.hubPrimaryLibrary).toBe("卡组");
         await fireEvent.click(screen.getAllByRole("button", { name: i18n.hubPrimaryLibrary, exact: true })[0]);
-        await waitFor(() => expect(mocks.getRiffCards).toHaveBeenCalledWith("", 1, 20));
+        // 默认直接落地「卡组管理」主列表视图，而非「闪卡明细」
+        expect(await screen.findByRole("region", { name: i18n.deckManagerTitle })).toBeTruthy();
+        await waitFor(() => expect(mocks.getRiffCards).toHaveBeenCalledWith("", 1, 1));
     });
 
     it("阶段 B U1：将维护归属卡库、收件箱归属制卡、恢复归属今日，学习下只保留目标回顾与考试", () => {

@@ -1,6 +1,6 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, isAttrQaCard, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
+    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, stripAnswerAttrsFromHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
     import { isSequenceCard, parseSequenceCard, revealAllSequence, type SequenceCardModel } from "@/core/sequence-card";
@@ -37,6 +37,7 @@
         onFillCheck?: () => void;
         onTypingInput?: (val: string) => void;
         onSequenceFullyRevealed?: () => void;
+        onToggleReversed?: () => void;
     }
 
     let {
@@ -67,6 +68,7 @@
         onFillCheck = () => {},
         onTypingInput = () => {},
         onSequenceFullyRevealed = () => {},
+        onToggleReversed,
     }: Props = $props();
 
     /** 自定义卡面 CSS 限定在复习卡面内（docs/53 TODO-09）；在脚本里拼好整段样式标签再交给模板 */
@@ -93,8 +95,17 @@
         }
     });
 
-    /** 判断当前卡片是否为属性问答卡（具备题干问题且正文无挖空标记，严格执行问题在正、答案在反逻辑） */
-    const isQaCard = $derived(isAttrQaCard(cardHtml, customRiffTitle));
+    /** 判断当前卡片是否为属性问答卡（涵盖直接问答 / 背诵自测 / 双面对照 3 子型，正文无挖空标记） */
+    const isQaCard = $derived(isAttrQaCard(cardHtml, customRiffTitle, customRiffAnswer));
+    const attrQaSubtype = $derived(
+        isQaCard ? (resolveAttrQaSubtype(cardAttrs, cardHtml, customRiffTitle, customRiffAnswer) ?? "recite") : null
+    );
+    const attrHint = $derived(String(cardAttrs?.["custom-lv-hint"] || "").trim());
+    let hintExpanded = $state(false);
+    $effect(() => {
+        void currentCardID;
+        hintExpanded = false;
+    });
 
     function stripHtmlTags(html: string): string {
         if (!html) return "";
@@ -108,9 +119,29 @@
         return html.replace(/<div class="protyle-attr[\s\S]*?<\/div>/gi, "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
     }
 
-    /** 属性问答卡答案面：自定义答案（custom-riff-answer）优先作为主答案，笔记正文附后备查 */
+    /** 属性问答卡答案面：按 direct / recite / dual 3 子型精确呈现 */
     const attrQaAnswerHtml = $derived.by(() => {
         const customA = (customRiffAnswer ?? "").trim();
+        if (attrQaSubtype === "direct" || (!customRiffTitle && customA)) {
+            if (reversedRecall) {
+                return renderAttrQaAnswerFace(
+                    cardHtml,
+                    customA,
+                    t?.reviewAttrAnswerOriginalPrompt ?? "原题干 (正文)",
+                    "",
+                    "",
+                    { subtype: "direct", reversed: true },
+                );
+            }
+            return renderAttrQaAnswerFace(
+                formatMarkdownToSafeHtml(customA),
+                cardHtml,
+                t?.reviewAttrAnswerCustom ?? "参考答案",
+                "",
+                "",
+                { subtype: "direct", questionIsHtml: true },
+            );
+        }
         if (reversedRecall) {
             // 翻转作答：题面为正文/自定义答案，背面为题干概念
             const prompt = customA || stripHtmlTags(cardHtml);
@@ -119,26 +150,34 @@
                 prompt,
                 t?.reviewAttrAnswerOriginalPrompt ?? "题干 / 概念名称",
                 "",
-                ""
+                "",
+                { subtype: attrQaSubtype, reversed: true },
             );
         }
-        if (!customA) return renderAttrQaAnswerFace(cardHtml, customRiffTitle);
+        if (!customA) return renderAttrQaAnswerFace(cardHtml, customRiffTitle, undefined, "", "", { subtype: attrQaSubtype });
         return renderAttrQaAnswerFace(
             formatMarkdownToSafeHtml(customA),
             customRiffTitle,
             t?.reviewAttrAnswerCustom ?? "参考答案",
             cardHtml,
-            t?.reviewAttrAnswerNote ?? "笔记原文"
+            t?.reviewAttrAnswerNote ?? "笔记原文",
+            { subtype: attrQaSubtype },
         );
     });
 
-    /** 属性问答卡问题面：支持翻转回忆自测 */
+    /** 属性问答卡问题面：支持直接问答、背诵自测与双面对照 */
     const attrQaQuestionHtml = $derived.by(() => {
-        if (reversedRecall) {
-            const customA = (customRiffAnswer ?? "").trim();
-            return renderAttrQaQuestionFace(customA || stripHtmlTags(cardHtml));
+        const customA = (customRiffAnswer ?? "").trim();
+        if (attrQaSubtype === "direct" || (!customRiffTitle && customA)) {
+            if (reversedRecall) {
+                return renderAttrQaQuestionFace(customA, { subtype: "direct", reversed: true });
+            }
+            return renderAttrQaQuestionFace(stripAnswerAttrsFromHtml(cardHtml), { subtype: "direct", questionIsHtml: true });
         }
-        return renderAttrQaQuestionFace(customRiffTitle);
+        if (reversedRecall) {
+            return renderAttrQaQuestionFace(customA || stripHtmlTags(cardHtml), { subtype: attrQaSubtype, reversed: true });
+        }
+        return renderAttrQaQuestionFace(customRiffTitle, { subtype: attrQaSubtype });
     });
 
     let displayHtml = $derived(
@@ -261,6 +300,40 @@
                 {/if}
                 {@html displayHtml}
             </div>
+
+            {#if isQaCard && ((attrQaSubtype === "recite" && attrHint && !showAnswer) || (attrQaSubtype === "dual" && onToggleReversed))}
+                <div class="lv-qa-attr-controls" data-prevent-swipe="true">
+                    {#if attrQaSubtype === "recite" && attrHint && !showAnswer}
+                        <button
+                            type="button"
+                            class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                            data-testid="attr-qa-hint-toggle"
+                            aria-expanded={hintExpanded}
+                            onclick={(e) => { e.stopPropagation(); hintExpanded = !hintExpanded; }}
+                        >
+                            <LvIcon name="lightbulb" size={12} />
+                            <span>{hintExpanded ? "收起提示" : "展开关键词提示"}</span>
+                        </button>
+                    {/if}
+                    {#if attrQaSubtype === "dual" && onToggleReversed}
+                        <button
+                            type="button"
+                            class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                            data-testid="attr-qa-dual-toggle"
+                            onclick={(e) => { e.stopPropagation(); onToggleReversed?.(); }}
+                        >
+                            <LvIcon name="swap" size={12} />
+                            <span>{reversedRecall ? "切换为正向 (概念 → 释义)" : "切换为反向 (释义 → 概念)"}</span>
+                        </button>
+                    {/if}
+                </div>
+                {#if attrQaSubtype === "recite" && attrHint && !showAnswer && hintExpanded}
+                    <div class="lv-qa-hint-callout" data-testid="attr-qa-hint-body" role="note">
+                        <LvIcon name="lightbulb" size={13} />
+                        <span>{attrHint}</span>
+                    </div>
+                {/if}
+            {/if}
 
             <!-- 交互式题型作答组件（选择题/判断题/填空题） -->
             <ReviewInteractiveQuiz
@@ -567,5 +640,24 @@
         color: var(--lv-color-brand);
         font-size: var(--lv-type-caption-size);
         font-weight: var(--lv-fw-medium);
+    }
+    .lv-qa-attr-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-2);
+        margin-top: var(--lv-sp-2);
+    }
+    .lv-qa-hint-callout {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        margin-top: var(--lv-sp-2);
+        padding: 8px 12px;
+        border-radius: var(--lv-r-m);
+        background: color-mix(in srgb, var(--lv-color-brand) 8%, var(--lv-color-surface));
+        border: 1px solid color-mix(in srgb, var(--lv-color-brand) 24%, transparent);
+        color: var(--lv-color-text);
+        font-size: var(--lv-type-control-size);
+        line-height: 1.5;
     }
 </style>

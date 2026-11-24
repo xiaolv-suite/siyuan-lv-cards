@@ -159,7 +159,7 @@
                         <span class="lv-ready-icon-bubble lv-bubble--brand"><LvIcon name="cards" size={17} /></span>
                         <div>
                             <div class="lv-ready-card-title">一键导入精选卡组 · 立即开刷</div>
-                            <div class="lv-ready-card-subtitle">内置丰富学科与通识记忆卡包，零制作成本</div>
+                            <div class="lv-ready-card-subtitle">内置丰富学科与通识记忆卡组，零制作成本</div>
                         </div>
                     </div>
                     <p class="lv-ready-card-desc">无需手动录入，直接从「卡组集市」安装现成卡组即可在手机上随时随地刷卡记忆。</p>

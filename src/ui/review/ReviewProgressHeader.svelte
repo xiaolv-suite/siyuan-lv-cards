@@ -1,6 +1,6 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, isAttrQaCard } from "@/core/card-face";
+    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype } from "@/core/card-face";
     import { isSequenceCard } from "@/core/sequence-card";
     import { hasDelimitedQa } from "@/core/delimited-qa";
     import { DEFAULT_LEECH_THRESHOLD } from "@/core/revlog";
@@ -23,6 +23,7 @@
         cardMemo?: string;
         isCustomPluginAnswer?: boolean;
         customRiffTitle?: string;
+        customRiffAnswer?: string;
         cardAttrs?: Record<string, string> | null;
         interactiveQuiz?: any;
         leechThreshold?: number;
@@ -55,6 +56,7 @@
         cardMemo = "",
         isCustomPluginAnswer = false,
         customRiffTitle = "",
+        customRiffAnswer = "",
         cardAttrs = null,
         interactiveQuiz = null,
         leechThreshold = DEFAULT_LEECH_THRESHOLD,
@@ -154,7 +156,9 @@
             {:else if interactiveQuiz?.kind === "choice"}<LvIcon name="check" size={14} /> {interactiveQuiz.isMultiple ? (t?.cardTypeBadgeChoiceMulti ?? "多选题") : (t?.cardTypeBadgeChoiceSingle ?? "单选题")}
             {:else if interactiveQuiz?.kind === "judge"}<LvIcon name="check" size={14} /> {t?.cardTypeBadgeJudge ?? "判断题"}
             {:else if interactiveQuiz?.kind === "fill"}<LvIcon name="edit" size={14} /> {t?.cardTypeBadgeFill ?? "填空题"}
-            {:else if isAttrQaCard(cardHtml, customRiffTitle)}<LvIcon name="target" size={14} /> {t?.cardTypeBadgeAttrQa ?? "属性问答"}
+            {:else if isAttrQaCard(cardHtml, customRiffTitle, customRiffAnswer)}
+                {@const attrSub = resolveAttrQaSubtype(cardAttrs, cardHtml, customRiffTitle, customRiffAnswer)}
+                <LvIcon name="target" size={14} /> {attrSub === "direct" ? (t?.cardTypeBadgeAttrDirect ?? "属性问答 · 直接") : attrSub === "dual" ? (t?.cardTypeBadgeAttrDual ?? "属性问答 · 双面") : (t?.cardTypeBadgeAttrQa ?? "属性问答")}
             {:else if cardHtml?.includes("language-")}<LvIcon name="code" size={14} /> {t?.cardTypeBadgeCode ?? "代码"}
             {:else if (cardHtml?.includes("NodeList") || cardHtml?.includes("<ul") || cardHtml?.includes("<ol") || cardHtml?.includes("NodeListItem")) && (cardHtml?.includes("lv-masked") || cardHtml?.includes('data-type="mark"'))}<LvIcon name="list" size={14} /> {t?.cardTypeBadgeOutlineCloze ?? "大纲挖空"}
             {:else if cardHtml?.includes("lv-masked") || cardHtml?.includes('data-type="mark"')}<LvIcon name="edit" size={14} /> {t?.cardTypeBadgeCloze ?? "挖空"}

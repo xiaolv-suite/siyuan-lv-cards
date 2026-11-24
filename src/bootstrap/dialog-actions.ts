@@ -195,7 +195,7 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
                     if (!decision.ok) invalidIds.push(id);
                 }
                 if (invalidIds.length > 0) {
-                    const reason = plugin.i18n.flashcardNeedsAnswer || "选中的块尚未设置问题或挖空，无法加入卡包";
+                    const reason = plugin.i18n.flashcardNeedsAnswer || "选中的块尚未设置问题或挖空，无法加入卡组";
                     plugin.showNotice(reason, 3000, "error");
                     throw new Error(reason);
                 }
@@ -749,7 +749,7 @@ export async function openPluginMarkerCards(plugin: any): Promise<void> {
         return;
     }
     plugin.openDeckPicker([], {
-        title: plugin.i18n.markerPickDeck ?? "选择制卡卡包",
+        title: plugin.i18n.markerPickDeck ?? "选择制卡卡组",
         onPicked: async (deckID: string) => {
             const safe = rootID.replace(/'/g, "''");
             const rows = await sqlQuery(`SELECT id, markdown FROM blocks WHERE root_id='${safe}' AND type IN ('p','h') ORDER BY sort, id`);

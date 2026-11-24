@@ -220,7 +220,9 @@ export function handleCardsQuickAction(plugin: any, action: string): void {
         plugin.showNotice("已重新计算卡片遗忘曲线排期与待复习卡池", 2500, "info");
     } else if (act.includes("水蛭")) {
         plugin.openTabOf(TAB_DASHBOARD, { tab: "maintenance" });
-    } else if (act.includes("牌组") || act.includes("卡包") || act.includes("管理")) {
+    } else if (act.includes("牌组") || act.includes("卡组") || act.includes("卡包")) {
+        plugin.openTabOf(TAB_DASHBOARD, { tab: "decks" });
+    } else if (act.includes("管理")) {
         plugin.openTabOf(TAB_DASHBOARD, { tab: "manage" });
     } else {
         plugin.openTabOf(TAB_DASHBOARD);
@@ -256,7 +258,7 @@ export function registerCardsLaunchpad(plugin: any): void {
             "开始今日复习",
             "快速制卡",
             "水蛭卡预警",
-            "管理牌组与卡包",
+            "管理卡组",
         ],
         topBarElement,
         onClick: () => plugin.openTabOf(TAB_DASHBOARD),
@@ -276,7 +278,7 @@ export async function searchCardsForOmnisearch(plugin: any, keyword: string): Pr
     try {
         const { getRiffDecks } = await import("@/api/riff");
         const decks = await getRiffDecks().catch(() => []);
-        const isDeckGenericQuery = kw.includes("牌组") || kw.includes("卡包") || kw.includes("deck");
+        const isDeckGenericQuery = kw.includes("牌组") || kw.includes("卡组") || kw.includes("卡包") || kw.includes("deck");
         for (const deck of decks) {
             if (deck.name && (isDeckGenericQuery || deck.name.toLowerCase().includes(kw.toLowerCase()))) {
                 results.push({
