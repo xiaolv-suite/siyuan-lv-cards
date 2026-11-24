@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     assertSelfStartedSandboxOnly,
     findChromePidsForProfile,
+    loadSharedSandbox,
+    performEmergencyCleanup,
     runInVerifiedHermeticSandbox,
 } from "../scripts/lib/hermetic-sandbox-runner.mjs";
 
@@ -312,5 +314,90 @@ describe("e2e-isolated Wave 0-B 沙箱守卫与 fail-closed 清理负例", () =>
         ).rejects.toThrow(/Browser context close failed/);
         expect(safeDeleteB).not.toHaveBeenCalled();
         expect(fs.existsSync(runB.runDir)).toBe(true);
+    });
+
+    it("负例：浏览器启动已开始但 PID 尚未登记期间触发中断（SIGINT/emergencyCleanup），只停核不删沙箱目录与 marker", async () => {
+        const realShared = await loadSharedSandbox();
+        const run = makeFakeRun(32464);
+        const emergencyReports: any[] = [];
+        const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as any);
+
+        const wrappedShared = {
+            ...realShared,
+            assertValidPort: vi.fn(),
+            getListeningPids: vi.fn(() => new Set()),
+            captureHostConfigHashes: vi.fn(() => ({ workspaceJson: "h1", portJson: "h2" })),
+            assertHostUnchanged: vi.fn(() => ({ ok: true })),
+            createSandboxRun: vi.fn(() => run),
+            startIsolatedKernel: vi.fn(async ({ onSpawn }) => {
+                const info = {
+                    child: null,
+                    pid: 66601,
+                    port: 32464,
+                    expectedMarker: { kernelPid: 66601, kernelCreatedAtMs: null },
+                };
+                onSpawn?.(info);
+                return info;
+            }),
+            cleanupVerifiedBrowserPids: vi.fn(async () => []),
+            stopIsolatedKernel: vi.fn(async () => ({ httpExitSent: true, probeError: null })),
+            inspectProcessIdentity: vi.fn(() => null),
+            waitForPortFree: vi.fn(async () => true),
+            emergencyCleanupSandbox: vi.fn((args) => realShared.emergencyCleanupSandbox(args)),
+            safeDeleteSandboxRun: vi.fn(() => {
+                fs.rmSync(run.runDir, { recursive: true, force: true });
+                return true;
+            }),
+        };
+
+        try {
+            await expect(
+                runInVerifiedHermeticSandbox(
+                    {
+                        port: 32464,
+                        shared: wrappedShared,
+                        registerSignals: true,
+                        releaseWaitMs: 50,
+                        onEmergencyCleanup: (rep) => emergencyReports.push(rep),
+                    },
+                    async ({ markBrowserLaunchStarted }) => {
+                        // 模拟正在 await launchPersistentContext()：已开始启动，尚未拿到并登记任何 Chrome PID
+                        markBrowserLaunchStarted();
+                        // 触发真实注册的 SIGINT 中断句柄
+                        process.emit("SIGINT", "SIGINT");
+                        throw new Error("interrupted during browser launch");
+                    },
+                ),
+            ).rejects.toThrow(/interrupted during browser launch/);
+
+            expect(exitSpy).toHaveBeenCalledWith(130);
+            expect(wrappedShared.emergencyCleanupSandbox).toHaveBeenCalledTimes(1);
+            // 关键断言：中断清退传给共享 emergencyCleanupSandbox 的 runDir 置空防删，目录与 marker 完整保留！
+            expect(wrappedShared.emergencyCleanupSandbox.mock.calls[0][0].run.runDir).toBe("");
+            expect(emergencyReports[0]).toMatchObject({
+                browsersCleared: false,
+                dirDeleted: false,
+                preservedForDoctor: true,
+                preserveReason: "browser_launch_started_without_verified_pids",
+            });
+            expect(wrappedShared.safeDeleteSandboxRun).not.toHaveBeenCalled();
+            expect(fs.existsSync(run.runDir)).toBe(true);
+            expect(fs.existsSync(path.join(run.runDir, ".xiaolv-sandbox.json"))).toBe(true);
+
+            // 直接复测 performEmergencyCleanup：确认即使 kernelCleared=true，也不会删目录
+            const directOut = performEmergencyCleanup({
+                shared: realShared,
+                run,
+                spawned: null,
+                browserEntries: [],
+                browserLaunchStarted: true,
+                releaseWaitMs: 50,
+            });
+            expect(directOut.dirDeleted).toBe(false);
+            expect(directOut.preservedForDoctor).toBe(true);
+            expect(fs.existsSync(run.runDir)).toBe(true);
+        } finally {
+            exitSpy.mockRestore();
+        }
     });
 });

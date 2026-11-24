@@ -11,6 +11,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -30,7 +31,12 @@ export async function loadSharedSandbox(sharedPath = SHARED_SANDBOX_PATH) {
     if (!fs.existsSync(sharedPath)) {
         throw new Error(`[SANDBOX-MISSING] Wave 0-B shared hermetic-sandbox.mjs not found: ${sharedPath}`);
     }
-    return await import(pathToFileURL(sharedPath).href);
+    try {
+        return await import(/* @vite-ignore */ pathToFileURL(sharedPath).href);
+    } catch {
+        const req = createRequire(import.meta.url);
+        return req(sharedPath);
+    }
 }
 
 export function assertSelfStartedSandboxOnly({ argv = process.argv.slice(2), env = process.env } = {}) {
@@ -112,6 +118,64 @@ export function findChromePidsForProfile(
     return pids;
 }
 
+function readSandboxMarkerSafe(run) {
+    if (!run?.runDir) return null;
+    try {
+        const markerPath = path.join(run.runDir, ".xiaolv-sandbox.json");
+        if (fs.existsSync(markerPath)) {
+            return JSON.parse(fs.readFileSync(markerPath, "utf8"));
+        }
+    } catch {}
+    return null;
+}
+
+/**
+ * 中断/异常路径紧急清退（Fail-Closed）：
+ * - 若浏览器启动已开始但尚未完成 PID 核验登记（browserEntries.length === 0），
+ *   或存在未核验/关窗失败状态，则只通过 Wave 0-B 共享守卫停止已核验进程，
+ *   严禁删除沙箱目录与 .xiaolv-sandbox.json！
+ */
+export function performEmergencyCleanup({
+    shared,
+    run,
+    spawned = null,
+    browserEntries = [],
+    browserLaunchStarted = false,
+    browserUnverifiedReason = null,
+    browserCloseError = null,
+    releaseWaitMs = 2000,
+}) {
+    const browserStateUncertain = Boolean(
+        (browserLaunchStarted && (!Array.isArray(browserEntries) || browserEntries.length === 0))
+        || browserUnverifiedReason
+        || browserCloseError,
+    );
+
+    if (!browserStateUncertain) {
+        return shared.emergencyCleanupSandbox({ run, spawned, browserEntries, releaseWaitMs });
+    }
+
+    const markerFallback = spawned ? (spawned.expectedMarker || readSandboxMarkerSafe(run)) : null;
+    const safeSpawned = spawned ? { ...spawned, expectedMarker: markerFallback } : null;
+    // 传 runDir: "" 阻止共享 emergencyCleanupSandbox 删除目录与 marker，同时保留 run.port 与 run.browserProfileDir 用于停止已核验进程
+    const noDeleteRun = { ...run, runDir: "" };
+    const res = shared.emergencyCleanupSandbox({
+        run: noDeleteRun,
+        spawned: safeSpawned,
+        browserEntries,
+        releaseWaitMs,
+    });
+    return {
+        ...res,
+        browsersCleared: false,
+        dirDeleted: false,
+        preservedForDoctor: true,
+        preserveReason: browserUnverifiedReason
+            || browserCloseError
+            || "browser_launch_started_without_verified_pids",
+    };
+}
+
 export async function runInVerifiedHermeticSandbox({
     port,
     runId = `lvcards-${Date.now()}-${process.pid}`,
@@ -121,6 +185,7 @@ export async function runInVerifiedHermeticSandbox({
     releaseWaitMs = 2000,
     shared: injectedShared = null,
     registerSignals = true,
+    onEmergencyCleanup = null,
 }, fn) {
     const shared = injectedShared ?? await loadSharedSandbox();
     const chosenPort = port ?? await pickAvailableSandboxPort(shared);
@@ -145,8 +210,21 @@ export async function runInVerifiedHermeticSandbox({
 
     const emergencyCleanup = () => {
         try {
-            shared.emergencyCleanupSandbox({ run, spawned, browserEntries, releaseWaitMs });
-        } catch {}
+            const out = performEmergencyCleanup({
+                shared,
+                run,
+                spawned,
+                browserEntries,
+                browserLaunchStarted,
+                browserUnverifiedReason,
+                browserCloseError,
+                releaseWaitMs,
+            });
+            onEmergencyCleanup?.(out);
+            return out;
+        } catch {
+            return { dirDeleted: false, preservedForDoctor: true };
+        }
     };
 
     const onSigInt = () => {
@@ -235,6 +313,7 @@ export async function runInVerifiedHermeticSandbox({
             markBrowserUnverified,
             markBrowserCloseError,
             registerBrowserPid,
+            triggerEmergencyCleanup: emergencyCleanup,
         });
 
         return {
