@@ -191,10 +191,13 @@ describe("card-entry-gate", () => {
             { blockID: "qc-choice", markdown: "地球公转周期？\nA. 1天\nB. 365天\n==正确答案：B==", attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" } },
             // 7. 公式推导 (formula)
             { blockID: "qc-formula", markdown: "质能方程？\n==$E = mc^2$==" },
-            // 废卡必须拦截
+            // 废卡必须拦截（含仅有 custom-exam-type=single 但无答案的选择题）
             { blockID: "waste-empty", markdown: "   " },
             { blockID: "waste-no-answer", markdown: "只有一段普通文字没有任何答案标记" },
             { blockID: "waste-bad-cloze", markdown: "未闭合 ==答案" },
+            { blockID: "waste-exam-no-answer", markdown: "哪项正确？\nA. 甲\nB. 乙", attrs: { "custom-exam-type": "single" } },
+            // 带 custom-exam-type=single 且 Markdown 自带合法 ==答案== 时仍允许入组
+            { blockID: "exam-md-answer", markdown: "哪项正确？\nA. 甲\nB. 乙\n==正确答案：A==", attrs: { "custom-exam-type": "single" } },
         ])).toEqual([
             { blockID: "qc-qa", ok: true, kind: "attribute-qa" },
             { blockID: "qc-attr-qa", ok: true, kind: "attribute-qa" },
@@ -207,6 +210,8 @@ describe("card-entry-gate", () => {
             { blockID: "waste-empty", ok: false, issue: "empty-card" },
             { blockID: "waste-no-answer", ok: false, issue: "missing-answer" },
             { blockID: "waste-bad-cloze", ok: false, issue: "invalid-markup" },
+            { blockID: "waste-exam-no-answer", ok: false, issue: "missing-answer" },
+            { blockID: "exam-md-answer", ok: true, kind: "markdown" },
         ]);
     });
 });

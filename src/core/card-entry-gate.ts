@@ -61,8 +61,14 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
         }
     }
 
-    // 1.5 核心解耦：考试客观题卡（Exam Question：单选/多选/判断/填空）—— 属性已定义题型与答案直接放行！
-    if (attrs["custom-exam-type"] && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
+    // 1.5 核心解耦：考试客观题卡（Exam Question：单选/多选/判断/填空）—— 必须同时具备题干与可解析答案属性方可直接放行
+    // （无答案属性的纯 custom-exam-type=single 块交由后续 Markdown 挖空/分隔符/备注门禁严格校验，防无答案废卡绕过）
+    const examAns = String(
+        attrs["custom-exam-answer"] || attrs["exam-answer"] || attrs["custom-card-answer"] || attrs["custom-riff-answer"] || attrs["custom-lv-answer"] || ""
+    ).trim();
+    if (attrs["custom-exam-type"]
+        && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))
+        && (hasMeaningfulPrompt(examAns) || hasQuestionMediaContent(examAns))) {
         return { blockID, ok: true, kind: "qa" };
     }
 

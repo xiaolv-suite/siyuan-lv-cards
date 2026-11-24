@@ -148,8 +148,13 @@ export function validateFlashcardMarkdown(
         }
     }
 
-    // 2. 选择题 / 判断题 / 填空题（块属性 custom-exam-type 已定义题型）
-    if (a["custom-exam-type"] && (hasMeaningfulPrompt(text) || hasImageContent(text))) {
+    // 2. 选择题 / 判断题 / 填空题（块属性 custom-exam-type 须同时具备可解析答案属性，无答案属性时回落常规 Markdown 校验）
+    const examA = String(
+        a["custom-exam-answer"] || a["exam-answer"] || a["custom-card-answer"] || a["custom-riff-answer"] || a["custom-lv-answer"] || ""
+    ).trim();
+    if (a["custom-exam-type"]
+        && (hasMeaningfulPrompt(text) || hasImageContent(text))
+        && (hasMeaningfulPrompt(examA) || hasImageContent(examA))) {
         return null;
     }
 

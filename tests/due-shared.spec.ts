@@ -160,5 +160,21 @@ describe("cachedDueBlockIDs", () => {
         const rejected = await addCards("deck", ["b-waste"]).catch(e => e);
         expect(rejected).toBeInstanceOf(RiffCardEntryGateError);
         expect(rejected.decisions[0].issue).toBe("missing-answer");
+
+        // 负例：仅带 custom-exam-type=single 但无任何答案属性、挖空标记或备注的选择题必须拦截，绝不调用内核入组
+        addRiffCards.mockClear();
+        sqlQuery.mockResolvedValueOnce([{ id: "audit-exam", markdown: "哪个说法正确？\nA. 选项一\nB. 选项二" }]);
+        getBlockAttrs.mockResolvedValueOnce({ "custom-exam-type": "single" });
+        const examRejected = await addCards("deck", ["audit-exam"]).catch(e => e);
+        expect(examRejected).toBeInstanceOf(RiffCardEntryGateError);
+        expect(examRejected.decisions[0]).toEqual({ blockID: "audit-exam", ok: false, issue: "missing-answer" });
+        expect(addRiffCards).not.toHaveBeenCalled();
+
+        // 正例：带 custom-exam-type=single 且正文含合法 ==答案== 标记时仍允许通过
+        sqlQuery.mockResolvedValueOnce([{ id: "exam-md-ans", markdown: "哪个说法正确？\nA. 选项一\nB. 选项二\n==正确答案：A==" }]);
+        getBlockAttrs.mockResolvedValueOnce({ "custom-exam-type": "single" });
+        addRiffCards.mockResolvedValueOnce({ id: "deck" });
+        await expect(addCards("deck", ["exam-md-ans"])).resolves.toEqual({ id: "deck" });
+        expect(addRiffCards).toHaveBeenCalledWith("deck", ["exam-md-ans"]);
     });
 });

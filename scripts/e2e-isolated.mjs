@@ -870,7 +870,7 @@ async function main() {
         fs.writeFileSync(petalsPath, JSON.stringify(petalEntries, null, "\t"));
 
         const out = fs.openSync(path.join(ws, "kernel.log"), "a");
-        kproc = spawn(KERNEL, ["--workspace", ws, "serve", "--wd", RESOURCES, "--port", String(port)], {
+        kproc = spawn(KERNEL, ["--workspace", ws, "serve", "--wd", RESOURCES, "--port", String(port), "--lang", "zh-CN"], {
             detached: true, stdio: ["ignore", out, out], windowsHide: true,
         });
         kproc.unref();

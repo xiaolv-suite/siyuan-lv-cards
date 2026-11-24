@@ -150,9 +150,11 @@ describe("flashcard-quality", () => {
         expect(validateFlashcardMarkdown("概念 :: 释义")).toBeNull();
         expect(validateFlashcardMarkdown("Q: 什么是闭包？\nA: 函数与词法环境的组合")).toBeNull();
 
-        // 真正空白或无答案废卡仍必须拦截
+        // 真正空白或无答案废卡（含仅有 custom-exam-type 无答案属性/标记）仍必须拦截
         expect(validateFlashcardMarkdown("", { "custom-riff-title": "只有问题没有答案" })).toBe("empty-card");
         expect(validateFlashcardMarkdown("   ", {})).toBe("empty-card");
         expect(validateFlashcardMarkdown("普通无答案文本", {})).toBe("missing-answer");
+        expect(validateFlashcardMarkdown("题干\nA. 选项1\nB. 选项2", { "custom-exam-type": "single" })).toBe("missing-answer");
+        expect(validateFlashcardMarkdown("题干\nA. 选项1\nB. 选项2\n==正确答案：A==", { "custom-exam-type": "single" })).toBeNull();
     });
 });
