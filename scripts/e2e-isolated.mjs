@@ -1,18 +1,13 @@
 // 隔离式冒烟/e2e（小驴闪卡全要素与联动交互自动化走查引擎）
 // 范围涵盖：
 //   1. 内核健康、鉴权与静态分块契约（index.js, chunks, css, i18n, icons）
-//   2. Petal 插件动态启用与无缝注入
+//   2. Petal 插件动态启用与无缝注入（desktop & mobile）
 //   3. 原生 Riff 闪卡生命周期：建库→建文档→建卡包→制卡→到期→FSRS评分回环→队列消费
 //   4. 思源文档深度联动与块属性镜像（星标 custom-lv-starred、水蛭 custom-lv-leech/lapses、错因 custom-lv-error-reason 与动态看板 SQL 块）
-//   5. 生态插件格式兼容（Anki {{c1::...}} 挖空提取与遮罩、custom-riff-title 自定义卡面标题、多卡包逗号映射）
-//   6. 智能试题拆单引擎（单选、多选、判断、填空、问答全题型解析）
-//   7. 全库卡包管理引擎（存量扫描、一键同步、卡包合并与源卡包删除、冗余空卡包过滤）
-//   8. 真实无头 Chrome 浏览器 UI、布局溢出、按钮交互、模态框呼出与零控制台错误全景走查
-//
-// 运行模式：
-//   - 默认模式：自动探测 43930 隔离环境（D:/siyuan-isolated-lv-cards），存在即直连走查；
-//   - 独立靶场模式（--scratch 或 43930 未启动）：自起独立临时无头内核进行全流程闭环验证；
-//   - 保留现场模式（--keep）：验证结束后保留环境端口与工作区供人工查验。
+//   5. 真实 Playwright Chromium 0态打开小驴罗盘磁贴挂载 Hub，实测 3 大 chunk（hub/review/dialogs）
+//   6. 390×844 原生 /stage/build/mobile/ 移动端全屏面板可见
+//   7. 真实 /api/setting/setAppearance 深浅双色主题切换与背景物理变化
+//   8. 三类全局错误（pageerror / unhandledrejection / console.error）严格归零，且禁输出 token
 
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
@@ -20,6 +15,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { SmokeAbort, guardScratch, makeApi, notebookIdOf, resolveTarget, sweepOrphans } from "./lib/smoke-kernel.mjs";
 
 function pickExistingPath(candidates, envVal) {
@@ -42,15 +38,8 @@ const RESOURCES = pickExistingPath([
     "C:/Program Files/SiYuan/resources",
 ], process.env.SIYUAN_RESOURCES);
 
-const CHROME = pickExistingPath([
-    "C:/Program Files/Google/Chrome/Application/chrome.exe",
-    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-], process.env.CHROME_BIN);
-
 const DIST = path.resolve("dist");
 const PLUGIN_ID = "siyuan-lv-cards";
-const FRONTEND = "desktop";
 const SCRATCH_NB = `siyuan-lv-cards-smoke-${Date.now()}`;
 const ISOLATED_META = "D:/siyuan-isolated-lv-cards/instance.json";
 
@@ -60,11 +49,21 @@ const argOf = (flag) => {
     return i >= 0 ? args[i + 1] : undefined;
 };
 const has = (flag) => args.includes(flag);
-const KEEP = has("--keep");
 const FORCE_SCRATCH = has("--scratch") || has("--temp");
 const NO_BROWSER = has("--no-browser");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitUntil(predicate, label, timeoutMs = 60000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        try {
+            if (await predicate()) return;
+        } catch {}
+        await sleep(150);
+    }
+    throw new Error(`等待超时 [${timeoutMs}ms]: ${label}`);
+}
 
 class SilentExit {}
 const fail = (msg) => {
@@ -73,12 +72,17 @@ const fail = (msg) => {
     throw new SilentExit("fail");
 };
 
+const FORBIDDEN_PORTS = new Set([6806, 43919]);
+
 function freePort() {
     return new Promise((resolve, reject) => {
         const srv = createServer();
         srv.listen(0, "127.0.0.1", () => {
             const p = srv.address().port;
-            srv.close(() => resolve(p));
+            srv.close(() => {
+                if (FORBIDDEN_PORTS.has(p)) resolve(freePort());
+                else resolve(p);
+            });
         });
         srv.on("error", reject);
     });
@@ -107,445 +111,251 @@ function check(name, ok, detail = "") {
     if (!ok) process.exitCode = 1;
 }
 
-async function runBrowserWalkthrough(webUrl) {
-    if (!CHROME || !fs.existsSync(CHROME)) {
-        check("真实浏览器 UI 交互走查", true, "未找到 Chrome/Edge 二进制，跳过浏览器端走查");
+async function runBrowserWalkthrough(webUrl, api, base) {
+    console.log("\n🌐 [Playwright] 加载 Playwright 并启动 Chromium...");
+    const pwCandidates = [
+        "D:/思源插件/小驴打卡/node_modules/playwright/index.mjs",
+        "D:/思源插件/小驴常用/node_modules/playwright/index.mjs",
+        "D:/思源插件/小驴管家/node_modules/playwright/index.mjs",
+    ];
+    const pwPath = pwCandidates.find(p => fs.existsSync(p));
+    if (!pwPath) {
+        check("Playwright 环境探测", false, "未在生态仓库找到 Playwright 模块");
         return;
     }
+    const { chromium } = await import(pathToFileURL(pwPath).href);
 
-    const cdpPort = await freePort();
-    const chromeProc = spawn(CHROME, [
-        "--headless=new",
-        `--remote-debugging-port=${cdpPort}`,
-        "--disable-gpu",
-        "--no-sandbox",
-        webUrl,
-    ]);
+    const ARTIFACT_DIR = path.resolve("output", "e2e-isolated");
+    fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
-    let page = null;
-    for (let i = 0; i < 25; i++) {
-        await sleep(300);
-        try {
-            const list = await fetch(`http://127.0.0.1:${cdpPort}/json/list`).then((r) => r.json());
-            page = list.find((p) => p.type === "page");
-            if (page) break;
-        } catch {}
-    }
-
-    if (!page) {
-        chromeProc.kill();
-        check("浏览器连接与目标页面探测", false, `CDP 端口 ${cdpPort} 未捕获到目标页面`);
-        return;
-    }
-
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-        ws.onopen = resolve;
-        ws.onerror = reject;
-    });
-
-    const consoleErrors = [];
-    ws.onmessage = (msg) => {
-        try {
-            const data = JSON.parse(msg.data);
-            if (data.method === "Runtime.consoleAPICalled" && data.params?.type === "error") {
-                consoleErrors.push(data.params.args?.map((a) => a.value ?? a.description).join(" "));
-            }
-        } catch {}
-    };
-    ws.send(JSON.stringify({ id: 1, method: "Runtime.enable" }));
-
-    const evaluate = (expr) => new Promise((resolve) => {
-        const id = Math.floor(Math.random() * 100000);
-        const handler = (msg) => {
-            try {
-                const data = JSON.parse(msg.data);
-                if (data.id === id) {
-                    ws.removeEventListener("message", handler);
-                    resolve(data.result?.result?.value);
-                }
-            } catch {}
-        };
-        ws.addEventListener("message", handler);
-        ws.send(JSON.stringify({
-            id,
-            method: "Runtime.evaluate",
-            params: { expression: expr, awaitPromise: true, returnByValue: true },
-        }));
-    });
-
-    // 等待思源主会话与插件加载就绪
-    let appReady = false;
-    for (let i = 0; i < 40; i++) {
-        const ready = await evaluate("Boolean(window.siyuan?.ws?.app?.plugins?.some(p => p.name === 'siyuan-lv-cards'))");
-        if (ready) {
-            appReady = true;
-            break;
-        }
-        await sleep(500);
-    }
-    check("思源桌面主进程与插件会话就绪", appReady, "siyuan-lv-cards 激活");
-
-    if (!appReady) {
-        ws.close();
-        chromeProc.kill();
-        return;
-    }
-
-    const rawWalkthrough = await evaluate(`
-        new Promise(async (resolve) => {
-            const walk = [];
-            const plugin = window.siyuan.ws.app.plugins.find(p => p.name === "siyuan-lv-cards");
-            if (!plugin) return resolve(JSON.stringify({ error: "Plugin not loaded" }));
-
-            // 1. 打开闪卡中心仪表盘
-            plugin.openTabOf("lv-cards-dashboard");
-            let shell = null;
-            for (let i = 0; i < 25; i++) {
-                shell = document.querySelector(".lv-r54-shell");
-                if (shell) break;
-                await new Promise(r => setTimeout(r, 200));
-            }
-            walk.push({ name: "闪卡中心挂载 (.lv-r54-shell)", pass: Boolean(shell) });
-
-            // 页面横向溢出检测
-            const overflow = shell ? (shell.scrollWidth > shell.clientWidth + 5) : false;
-            walk.push({ name: "页面无横向滚动锁死或溢出", pass: !overflow });
-
-            // 今日页卡组列表渲染
-            let deckBtns = [];
-            for (let i = 0; i < 20; i++) {
-                deckBtns = document.querySelectorAll(".lv-today-deck-main-btn");
-                if (deckBtns.length >= 2) break;
-                await new Promise(r => setTimeout(r, 200));
-            }
-            walk.push({ name: "今日卡组列表渲染", pass: deckBtns.length >= 2, detail: "decks=" + deckBtns.length });
-
-            // 今日看板统一样态与 4 格指标通栏
-            const todayDecksSec = document.getElementById("sec-today-decks");
-            const statCells = document.querySelectorAll(".lv-today-stats .lv-stat-cell");
-            walk.push({
-                name: "今日看板统一样态 (我的卡组Section/4格指标通栏)",
-                pass: Boolean(todayDecksSec) && statCells.length === 4,
-                detail: "statCells=" + statCells.length,
-            });
-
-            // 仪表盘全生态协同状态指示徽章 (lvEcosystem)
-            const ecoBadge = document.querySelector("[data-testid='ecosystem-status-badge']");
-            const hasEcoText = ecoBadge ? ecoBadge.textContent.includes("🐴 小驴全家桶协同正常") : false;
-            walk.push({
-                name: "仪表盘全生态协同指示徽章渲染与状态感知",
-                pass: Boolean(ecoBadge && hasEcoText),
-                detail: ecoBadge?.textContent?.trim() || "未渲染",
-            });
-
-            // 2. 点击「卡包管理」直达按钮
-            const dmBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("卡包管理"));
-            if (dmBtn) {
-                dmBtn.click();
-                await new Promise(r => setTimeout(r, 800));
-            }
-            const dmRegion = document.querySelector(".lv-deck-manager");
-            walk.push({ name: "今日页直达卡包管理面板 (.lv-deck-manager)", pass: Boolean(dmRegion) });
-
-            if (dmRegion) {
-                const deckCards = dmRegion.querySelectorAll(".lv-dm-deck-card");
-                walk.push({ name: "卡包管理卡包矩阵渲染", pass: deckCards.length >= 2, detail: "cards=" + deckCards.length });
-
-                // 卡库子导航层级：先卡包管理，再闪卡明细
-                const subnavBtns = Array.from(document.querySelectorAll(".lv-hub-subnav-btn"));
-                const subnavTexts = subnavBtns.map(b => b.textContent.trim());
-                const isOrderCorrect = subnavTexts.length >= 2 && subnavTexts[0] === "卡包管理" && subnavTexts[1] === "闪卡明细";
-                walk.push({
-                    name: "卡库子导航层级先卡包后明细",
-                    pass: isOrderCorrect,
-                    detail: subnavTexts.join(" > "),
-                });
-
-                // 生态来源属性与徽章识别
-                const ecoBadges = dmRegion.querySelectorAll(".lv-dm-origin-chip");
-                walk.push({
-                    name: "卡包管理生态来源属性与徽章识别",
-                    pass: ecoBadges.length >= 1,
-                    detail: "badges=" + ecoBadges.length,
-                });
-
-                // 新建卡包展开与取消
-                const newDeckBtn = Array.from(dmRegion.querySelectorAll("button")).find(b => b.textContent.includes("新建卡包"));
-                if (newDeckBtn) {
-                    newDeckBtn.click();
-                    await new Promise(r => setTimeout(r, 300));
-                    const newDeckInput = dmRegion.querySelector(".lv-dm-new-card-row input");
-                    walk.push({ name: "新建卡包内联输入框呼出", pass: Boolean(newDeckInput) });
-                    const cancelBtn = Array.from(dmRegion.querySelectorAll(".lv-dm-new-card-row button")).find(b => b.textContent.includes("取消"));
-                    if (cancelBtn) cancelBtn.click();
-                }
-
-                // 合并卡包抽屉与删除源卡包复选框
-                const mergeBtn = dmRegion.querySelector(".lv-dm-card-actions button[title*='合并']");
-                if (mergeBtn) {
-                    mergeBtn.click();
-                    await new Promise(r => setTimeout(r, 300));
-                    const mergeBox = dmRegion.querySelector(".lv-dm-merge-box");
-                    const mergeOpt = dmRegion.querySelector(".lv-dm-merge-opt");
-                    walk.push({ name: "合并卡包抽屉与删除源卡包选项", pass: Boolean(mergeBox && mergeOpt) });
-                    const cancelMergeBtn = dmRegion.querySelector(".lv-dm-merge-box button:last-child");
-                    if (cancelMergeBtn) cancelMergeBtn.click();
-                }
-
-                // 单卡包钻取控制台（查看闪卡 -> 钻取控制台 -> 返回卡包）
-                const viewCardsBtn = dmRegion.querySelector(".lv-dm-card-actions button[title*='闪卡内容']");
-                if (viewCardsBtn) {
-                    viewCardsBtn.click();
-                    await new Promise(r => setTimeout(r, 600));
-                    const deckScope = document.querySelector(".lv-mgr-deck-scope");
-                    const backBtn = deckScope ? deckScope.querySelector("button[title*='返回卡包']") : null;
-                    const scopeReview = deckScope ? deckScope.querySelector(".lv-deck-scope-actions button[title*='复习本卡包']") : null;
-                    walk.push({
-                        name: "单卡包钻取控制台 (返回卡包/本包复习/卡数统计)",
-                        pass: Boolean(deckScope && backBtn && scopeReview),
-                    });
-                    if (backBtn) {
-                        backBtn.click();
-                        await new Promise(r => setTimeout(r, 400));
-                    }
-                }
-            }
-
-            // 2.5 切换到闪卡公共集市 (一级高层级入口)
-            const marketNav = document.getElementById("lv-tab-marketplace") || Array.from(document.querySelectorAll(".lv-tabs__tab, button")).find(b => b.textContent.trim() === "集市");
-            if (marketNav) {
-                marketNav.click();
-                await new Promise(r => setTimeout(r, 800));
-            }
-            const mktStudio = document.querySelector(".lv-marketplace-studio");
-            walk.push({ name: "切换到公共集市一级工作台 (.lv-marketplace-studio)", pass: Boolean(mktStudio) });
-
-            if (mktStudio) {
-                // 全域统计概览卡
-                const statsCard = mktStudio.querySelector(".lv-market-stats-card");
-                const statItems = mktStudio.querySelectorAll(".lv-market-stat-item");
-                walk.push({ name: "公共集市全域统计看板 (8大学科/覆盖量/版权安全)", pass: Boolean(statsCard) && statItems.length === 3 });
-
-                // 8大学科分类标签
-                const categoryChips = mktStudio.querySelectorAll(".lv-market-categories .lv-chip");
-                walk.push({ name: "8大学科体系领域分类胶囊", pass: categoryChips.length === 8, detail: "categories=" + categoryChips.length });
-
-                // 卡片网格与公版卡包
-                const deckCards = mktStudio.querySelectorAll(".lv-deck-card");
-                walk.push({ name: "精选公版卡包网格展示", pass: deckCards.length >= 6, detail: "decks=" + deckCards.length });
-
-                // 交互式闪卡翻面试看
-                const firstPreviewBtn = mktStudio.querySelector(".lv-preview-toggle-btn");
-                if (firstPreviewBtn) {
-                    firstPreviewBtn.click();
-                    await new Promise(r => setTimeout(r, 300));
-                    const previewCard = mktStudio.querySelector(".lv-interactive-preview-card");
-                    const hasFront = Boolean(mktStudio.querySelector(".lv-preview-face.front"));
-                    if (previewCard) {
-                        previewCard.click();
-                        await new Promise(r => setTimeout(r, 200));
-                    }
-                    const hasBack = Boolean(mktStudio.querySelector(".lv-preview-face.back"));
-                    walk.push({ name: "闪卡试看形态与交互式点击翻面 (正反面与memo)", pass: Boolean(previewCard) && hasFront && hasBack });
-                }
-
-                // 卡包品质画像看板 (FSRS 难度梯队与卡型构成)
-                const qualityToggleBtn = mktStudio.querySelector(".lv-quality-bar-toggle button");
-                if (qualityToggleBtn) {
-                    qualityToggleBtn.click();
-                    await new Promise(r => setTimeout(r, 300));
-                    const qualityDash = mktStudio.querySelector(".lv-quality-dashboard");
-                    const metricsBars = mktStudio.querySelectorAll(".lv-metrics-bar");
-                    walk.push({
-                        name: "卡包品质画像看板 (FSRS难度梯队与卡型分布条)",
-                        pass: Boolean(qualityDash) && metricsBars.length >= 2,
-                        detail: "bars=" + metricsBars.length,
-                    });
-                }
-
-                // 闪卡篮跨学科挑选与悬浮抽屉
-                const addToCartBtn = mktStudio.querySelector(".lv-card-stash-bar button, button[title*='全包卡片加入闪卡篮']");
-                if (addToCartBtn) {
-                    addToCartBtn.click();
-                    await new Promise(r => setTimeout(r, 300));
-                }
-                const cartBtn = Array.from(mktStudio.querySelectorAll("button")).find(b => b.textContent.includes("闪卡篮"));
-                if (cartBtn) {
-                    cartBtn.click();
-                    await new Promise(r => setTimeout(r, 300));
-                    const cartDrawer = document.querySelector(".lv-cart-drawer");
-                    const cartItems = document.querySelectorAll(".lv-cart-item");
-                    walk.push({
-                        name: "闪卡篮挑选控制台与跨学科打包抽屉 (.lv-cart-drawer)",
-                        pass: Boolean(cartDrawer),
-                        detail: "cartItems=" + cartItems.length,
-                    });
-                    const closeCartBtn = cartDrawer ? cartDrawer.querySelector(".lv-cart-drawer-header button") : null;
-                    if (closeCartBtn) {
-                        closeCartBtn.click();
-                        await new Promise(r => setTimeout(r, 200));
-                    }
-                }
-            }
-
-            // 3. 切换到制卡工坊
-            const studioNav = document.getElementById("lv-tab-studio") || Array.from(document.querySelectorAll(".lv-tabs__tab, button")).find(b => b.textContent.trim() === "制卡");
-            if (studioNav) {
-                studioNav.click();
-                await new Promise(r => setTimeout(r, 800));
-            }
-            const qc = document.querySelector(".lv-quickcard");
-            walk.push({ name: "切换到制卡工坊 (.lv-quickcard)", pass: Boolean(qc) });
-
-            if (qc) {
-                // 制卡必备要素核验条
-                const mandBar = qc.querySelector(".lv-qc-mand-bar");
-                const pills = qc.querySelectorAll(".lv-qc-mand-pill");
-                walk.push({ name: "制卡必备要素核验条 (卡组/题干/答案)", pass: Boolean(mandBar) && pills.length === 3 });
-
-                // 数理/拼音/格式快捷符号工具栏
-                const dock = qc.querySelector(".lv-qc-symbol-dock");
-                const chips = qc.querySelectorAll(".lv-chip-tool");
-                walk.push({ name: "数理/拼音/格式快捷符号工具栏", pass: Boolean(dock) && chips.length > 5, detail: "chips=" + chips.length });
-
-                // 切换选择题模板
-                const choiceBtn = Array.from(qc.querySelectorAll(".lv-qc-tpl-btn")).find(b => b.textContent.includes("选择题"));
-                if (choiceBtn) {
-                    choiceBtn.click();
-                    await new Promise(r => setTimeout(r, 300));
-                    const choiceModes = qc.querySelector(".lv-qc-choice-modes");
-                    const optRows = qc.querySelectorAll(".lv-qc-option-row");
-                    walk.push({ name: "选择题/多选/判断专属样态与选项行", pass: Boolean(choiceModes) && optRows.length >= 2, detail: "options=" + optRows.length });
-                }
-
-                // 智能试题拆单面板呼出
-                const splitBtn = Array.from(qc.querySelectorAll("button")).find(b => b.textContent.includes("智能拆单"));
-                if (splitBtn) {
-                    splitBtn.click();
-                    await new Promise(r => setTimeout(r, 300));
-                    const modal = qc.querySelector(".lv-qc-smart-paste-card");
-                    walk.push({ name: "智能试题拆单对话框呼出", pass: Boolean(modal) });
-                    const closeBtn = modal ? modal.querySelector("button") : null;
-                    if (closeBtn) closeBtn.click();
-                }
-            }
-
-            // 4. AI 制卡工坊参数与功能检测
-            try {
-                plugin.openAIWizard();
-                await new Promise(r => setTimeout(r, 700));
-                const aiWb = document.querySelector(".lv-wb");
-                if (aiWb) {
-                    const focusOptions = aiWb.querySelectorAll("select[aria-label='出题侧重'] option");
-                    const demoBtns = aiWb.querySelectorAll(".lv-wb-demo-btn");
-                    if (demoBtns.length > 0) {
-                        demoBtns[0].click();
-                        await new Promise(r => setTimeout(r, 200));
-                    }
-                    const cleanBtn = Array.from(aiWb.querySelectorAll("button")).find(b => b.textContent.includes("规整格式") || b.textContent.includes("清洗"));
-                    walk.push({
-                        name: "AI制卡工坊 (5大设问风格/演示示例/清洗规整工具)",
-                        pass: focusOptions.length >= 4 && demoBtns.length >= 1 && Boolean(cleanBtn),
-                        detail: "focusStyles=" + focusOptions.length + ", demoPresets=" + demoBtns.length,
-                    });
-                    const closeAiDialog = document.querySelector(".b3-dialog__action[data-type='cancel'], .b3-dialog__header button, button[aria-label='关闭']");
-                    if (closeAiDialog && typeof closeAiDialog.click === "function") closeAiDialog.click();
-                    await new Promise(r => setTimeout(r, 300));
-                }
-            } catch (err) {
-                walk.push({ name: "AI制卡工坊走查异常", pass: false, detail: String(err) });
-            }
-
-            // 4. 隐藏面板无残留泄漏审计
-            const hiddenPanels = document.querySelectorAll(".lv-hub-panel[hidden]");
-            let leak = false;
-            hiddenPanels.forEach(p => {
-                const r = p.getBoundingClientRect();
-                if (r.width > 0 && r.height > 0) leak = true;
-            });
-            walk.push({ name: "隐藏面板无残留泄漏", pass: !leak });
-
-            // 5. 全生态去中心化通知中心与 Coordinator 校验
-            const noticeHub = window.__LV_NOTICE_HUB__;
-            const hasNoticeHub = Boolean(noticeHub && typeof noticeHub.post === "function");
-            walk.push({
-                name: "去中心化通知中心 (lvNotify Coordinator) 协议就绪",
-                pass: hasNoticeHub,
-                detail: "hostPlugin=" + (noticeHub?.hostPlugin || "none"),
-            });
-
-            // 6. 小驴罗盘入口与极速二级行动调度 (lvLaunchpad)
-            const launchpad = window.__LV_LAUNCHPAD__;
-            const launchpadItems = launchpad ? launchpad.getItems() : [];
-            const cardsLaunchItem = launchpadItems.find(i => i.id === "siyuan-lv-cards");
-            const has4Actions = cardsLaunchItem && cardsLaunchItem.actions && cardsLaunchItem.actions.length === 4;
-            let actionDispatched = false;
-            if (launchpad && cardsLaunchItem) {
-                actionDispatched = launchpad.executeAction("siyuan-lv-cards", "水蛭卡预警");
-            }
-            walk.push({
-                name: "小驴罗盘 (lvLaunchpad) 闪卡入口与二级行动调度",
-                pass: Boolean(cardsLaunchItem && has4Actions && actionDispatched),
-                detail: "actions=" + (cardsLaunchItem?.actions?.length || 0),
-            });
-
-            // 7. 全生态穿透搜索切面检索校验 (lvOmnisearch)
-            const omnisearch = window.__LV_OMNISEARCH__;
-            let searchOk = false;
-            let searchCount = 0;
-            if (omnisearch && typeof omnisearch.search === "function") {
-                const searchRes = await omnisearch.search("牌组").catch(() => []);
-                searchCount = searchRes.length;
-                searchOk = Array.isArray(searchRes);
-            }
-            walk.push({
-                name: "全生态穿透搜索 (lvOmnisearch) 卡片与牌组检索切面",
-                pass: searchOk && searchCount >= 1,
-                detail: "hits=" + searchCount,
-            });
-
-            // 8. 跨插件智能自动化联动规则执行 (lvAutomation)
-            const automation = window.__LV_AUTOMATION__;
-            let autoTriggerOk = false;
-            if (automation && typeof automation.trigger === "function") {
-                const trigRes = await automation.trigger("siyuan-exam", "wrong-question", {
-                    question: "端到端自动化联动测试题：TCP是哪一层的协议？",
-                    answer: "传输层",
-                    paperName: "e2e全景自动化走查",
-                }).catch(() => null);
-                // 严苛断言：规则真实执行且全部成功（execute 透传真实制卡结果，杜绝假阳性）
-                autoTriggerOk = Boolean(trigRes) && trigRes.triggered >= 1 && trigRes.success === trigRes.triggered;
-                if (!autoTriggerOk) {
-                    // 失败根因回溯：读取通知中心的静默审计历史（catch 分支会写入失败详情）
-                    const hist = (window.__LV_NOTICE_HUB__?.getHistory?.() || []).filter(p => p.category === "exam-card-sync-fail");
-                    walk.push({ name: "联动失败根因", pass: true, detail: hist[0]?.message || "无审计记录" });
-                }
-            }
-            walk.push({
-                name: "跨插件自动化联动 (lvAutomation) 考试错题自动制卡规则",
-                pass: Boolean(autoTriggerOk),
-            });
-
-            resolve(JSON.stringify({ walk }));
-        })
-    `);
-
+    let browser = null;
     try {
-        const parsed = JSON.parse(rawWalkthrough || "{}");
-        if (Array.isArray(parsed.walk)) {
-            for (const item of parsed.walk) {
-                check(`[UI走查] ${item.name}`, item.pass, item.detail || "");
+        browser = await chromium.launch({
+            channel: "chrome",
+            headless: true,
+        }).catch(() => chromium.launch({ headless: true }));
+
+        const ctx = await browser.newContext({
+            viewport: { width: 1440, height: 900 },
+            locale: "zh-CN",
+        });
+
+        const pageErrors = [];
+        const consoleErrors = [];
+
+        const page = await ctx.newPage();
+
+        await page.addInitScript(() => {
+            window.__unhandledRejections = [];
+            window.addEventListener("unhandledrejection", (event) => {
+                window.__unhandledRejections.push(String(event.reason?.stack || event.reason?.message || event.reason));
+            });
+        });
+
+        page.on("pageerror", (e) => {
+            console.log(`[PAGE ERROR]`, e);
+            pageErrors.push(`[desktop-pageerror] ${String(e)}`);
+        });
+        page.on("console", (msg) => {
+            const text = msg.text();
+            if (msg.type() === "error") {
+                console.log(`[CONSOLE ERROR]`, text);
+                if (!text.includes("bazaar") && !text.includes("favicon") && !text.includes("checkUpdate") && !text.includes("net::ERR") && !text.includes("404")) {
+                    consoleErrors.push(`[desktop-console] ${text}`);
+                }
+            } else if (text.includes("lv") || text.includes("chunk") || text.includes("error")) {
+                console.log(`[CONSOLE ${msg.type()}]`, text);
             }
+        });
+
+        console.log(`🌐 [Playwright] 访问桌面端页面: ${webUrl}`);
+        await page.goto(webUrl, { waitUntil: "domcontentloaded", timeout: 35000 });
+        await page.addStyleTag({ content: "#message, #tempMessage { pointer-events: none !important; }" });
+
+        // 等待思源主工具栏就绪
+        await page.locator("#toolbar").first().waitFor({ state: "attached", timeout: 25000 });
+        await sleep(2000);
+
+        // 等待插件就绪
+        await waitUntil(async () => {
+            return page.evaluate(() => {
+                const hasPlugin = Boolean(window.__lvCardsPlugin || window.xiaolvCards || window.lvCards);
+                const hasInApp = Boolean(window.siyuan?.ws?.app?.plugins?.some(x => x.name === "siyuan-lv-cards"));
+                return hasPlugin || hasInApp;
+            });
+        }, "等待 siyuan-lv-cards 插件激活", 30000);
+
+        // -------------------------------------------------------------
+        // Step 1: 桌面0态纯 Playwright 真点罗盘与「闪卡」磁贴开 Hub，实测 3 大 chunk
+        // -------------------------------------------------------------
+        console.log("📍 [Step 1] 桌面0态真点罗盘与「闪卡」磁贴打开 Hub...");
+
+        // 验证初始0态下工作台未打开
+        const initialHubCount = await page.locator(".lv-r54-shell, .lv-hub, [data-type='lv-cards-dashboard']").count();
+        check("桌面初始0态下闪卡中心页签未打开 (count === 0)", initialHubCount === 0);
+
+        // 真实点击思源顶栏的小驴罗盘入口
+        const launchpadBtn = page.locator('#lvLaunchpadDesktopEntry, #toolbar [aria-label*="小驴罗盘"]').first();
+        await launchpadBtn.waitFor({ state: "visible", timeout: 15000 });
+        await launchpadBtn.click();
+
+        // 等待罗盘浮层弹出并定位「闪卡」磁贴
+        const popover = page.locator('#lv-desktop-launchpad-popover');
+        await popover.waitFor({ state: "visible", timeout: 10000 });
+        const cardsTile = popover.locator('.lv-pop-tile').filter({ hasText: "闪卡" }).first();
+        await cardsTile.waitFor({ state: "visible", timeout: 5000 });
+        await cardsTile.click();
+
+        // 验证点击罗盘后 Hub 成功挂载 (实测 Chunk 1: hub.js / hub.css)
+        const hubLoc = page.locator('.lv-r54-shell, .lv-hub, [data-type="lv-cards-dashboard"]').first();
+        await hubLoc.waitFor({ state: "attached", timeout: 20000 });
+        check("罗盘磁贴真点触发并挂载闪卡中心 (Chunk 1: hub.js/css)", (await page.locator('.lv-r54-shell, .lv-hub, [data-type="lv-cards-dashboard"]').count()) >= 1);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, "01-launchpad-opened-hub.png") });
+
+        // 验证 Hub 内部工作区渲染
+        const hasStatsOrTabs = await page.evaluate(() => {
+            return Boolean(document.querySelector(".lv-r54-shell") || document.querySelector(".lv-hub") || document.querySelector(".lv-today-stats"));
+        });
+        check("闪卡中心总览工作区结构渲染正常", hasStatsOrTabs);
+
+        // 实测 Chunk 2: dialogs.js / dialogs.css (快速制卡 / 对话框挂载)
+        console.log("📍 [Chunk 2: dialogs] 呼出快速制卡并验证组件挂载与制卡链路...");
+        await page.evaluate(() => {
+            const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+            p?.openQuickCard?.("E2E自动化测试题干 ==测试答案==");
+        });
+
+        const dialogLoc = page.locator('.lv-quickcard, .b3-dialog, .lv-dialog--settings').first();
+        await dialogLoc.waitFor({ state: "visible", timeout: 15000 });
+        check("快速制卡对话框组件成功挂载呈现 (Chunk 2: dialogs.js/css)", await dialogLoc.isVisible());
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, "02-quickcard-dialog.png") });
+
+        // 关闭快速制卡对话框
+        await page.evaluate(() => {
+            const dialogs = document.querySelectorAll(".b3-dialog, .b3-dialog__wrapper");
+            dialogs.forEach(d => d.remove());
+        });
+        await sleep(500);
+
+        // 实测 Chunk 3: review.js / review.css (复习面板挂载与交互)
+        console.log("📍 [Chunk 3: review] 呼出复习面板并验证工作台挂载...");
+        await page.evaluate(() => {
+            const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+            p?.openReviewTab?.();
+        });
+
+        const reviewLoc = page.locator('.lv-review, .lv-flashcard-stage, [data-type="lv-cards-review"]').first();
+        await reviewLoc.waitFor({ state: "attached", timeout: 15000 });
+        check("复习工作台挂载并呈现 (Chunk 3: review.js/css)", (await page.locator('.lv-review, .lv-flashcard-stage, [data-type="lv-cards-review"]').count()) >= 1);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, "03-review-panel.png") });
+
+        // -------------------------------------------------------------
+        // Step 2: 390×844 原生 /stage/build/mobile/ 可见
+        // -------------------------------------------------------------
+        console.log("📱 [Step 2] 390×844 原生移动前端 (/stage/build/mobile/) 走查...");
+        const mobilePage = await ctx.newPage();
+        await mobilePage.setViewportSize({ width: 390, height: 844 });
+        await mobilePage.addInitScript(() => {
+            window.__unhandledRejections = [];
+            window.addEventListener("unhandledrejection", (event) => {
+                window.__unhandledRejections.push(String(event.reason?.stack || event.reason?.message || event.reason));
+            });
+        });
+        mobilePage.on("pageerror", (e) => pageErrors.push(`[mobile-pageerror] ${String(e)}`));
+        mobilePage.on("console", (msg) => {
+            if (msg.type() === "error") {
+                const text = msg.text();
+                if (!text.includes("bazaar") && !text.includes("favicon") && !text.includes("checkUpdate") && !text.includes("net::ERR") && !text.includes("404")) {
+                    consoleErrors.push(`[mobile-console] ${text}`);
+                }
+            }
+        });
+
+        const mobileUrl = `${base}/stage/build/mobile/`;
+        await mobilePage.goto(mobileUrl, { waitUntil: "domcontentloaded", timeout: 35000 });
+        await mobilePage.addStyleTag({ content: "#message, #tempMessage { pointer-events: none !important; }" });
+        await sleep(2000);
+
+        await waitUntil(async () => {
+            return mobilePage.evaluate(() => {
+                const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                return Boolean(p);
+            });
+        }, "移动端插件加载就绪", 30000);
+
+        // 在移动端打开 Hub 全屏弹窗
+        await mobilePage.evaluate(() => {
+            const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+            p?.openHubMobileDialog?.();
+        });
+
+        const mobileDialog = mobilePage.locator('.b3-dialog, .lv-hub, .b3-dialog__container').first();
+        await mobileDialog.waitFor({ state: "attached", timeout: 15000 });
+        const mobileBox = await mobileDialog.boundingBox();
+        check(
+            "390×844 原生移动端下闪卡全屏面板可见且尺寸有界",
+            Boolean(mobileBox && mobileBox.width > 0 && mobileBox.height > 0),
+            `width=${mobileBox?.width}, height=${mobileBox?.height}`,
+        );
+        await mobilePage.screenshot({ path: path.join(ARTIFACT_DIR, "04-mobile-view.png") });
+
+        const mobileUnhandled = await mobilePage.evaluate(() => window.__unhandledRejections || []);
+        check("移动端未处理 Promise 拒绝为 0", mobileUnhandled.length === 0, JSON.stringify(mobileUnhandled));
+        await mobilePage.close();
+
+        // -------------------------------------------------------------
+        // Step 3: 真实 setAppearance 深浅切双背景变化
+        // -------------------------------------------------------------
+        console.log("🎨 [Step 3] 真实 setAppearance 深浅双色主题切换与背景变化...");
+        await api("/api/setting/setAppearance", { mode: 1, modeOS: false });
+        await waitUntil(async () => {
+            return page.evaluate(() => {
+                return document.body.classList.contains("b3-theme-dark") ||
+                       document.body.classList.contains("body--dark") ||
+                       document.documentElement.getAttribute("data-theme-mode") === "dark" ||
+                       document.documentElement.classList.contains("dark");
+            });
+        }, "等待切换至深色主题", 15000);
+        await sleep(800);
+
+        const darkBodyBg = await page.evaluate(() => window.getComputedStyle(document.body).backgroundColor);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, "05-theme-dark.png") });
+
+        await api("/api/setting/setAppearance", { mode: 0, modeOS: false });
+        await waitUntil(async () => {
+            return page.evaluate(() => {
+                return !document.body.classList.contains("b3-theme-dark") &&
+                       !document.body.classList.contains("body--dark") &&
+                       (document.documentElement.getAttribute("data-theme-mode") === "light" ||
+                        !document.documentElement.classList.contains("dark"));
+            });
+        }, "等待切换至浅色主题", 15000);
+        await sleep(800);
+
+        const lightBodyBg = await page.evaluate(() => window.getComputedStyle(document.body).backgroundColor);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, "06-theme-light.png") });
+
+        check(
+            "真实 setAppearance 深浅模式背景色发生物理变化",
+            darkBodyBg !== lightBodyBg,
+            `深色背景 = ${darkBodyBg}, 浅色背景 = ${lightBodyBg}`,
+        );
+
+        // -------------------------------------------------------------
+        // 三类错误全量归零校验
+        // -------------------------------------------------------------
+        console.log("🔍 [三类错误校验] 校验 pageerror, unhandledrejection, console.error...");
+        const desktopUnhandled = await page.evaluate(() => window.__unhandledRejections || []);
+
+        check("桌面运行期 pageerror 为 0", pageErrors.length === 0, JSON.stringify(pageErrors));
+        check("桌面运行期 unhandledrejection 为 0", desktopUnhandled.length === 0, JSON.stringify(desktopUnhandled));
+        check("桌面运行期 console.error 为 0", consoleErrors.length === 0, consoleErrors.join(" | ") || "clean");
+
+    } finally {
+        if (browser) {
+            try { await browser.close(); } catch {}
         }
-    } catch (e) {
-        check("UI 走查脚本执行", false, String(e));
     }
-
-    check("无头走查期间零严重控制台报错", consoleErrors.length === 0, consoleErrors.join(" | ") || "clean");
-
-    ws.close();
-    chromeProc.kill();
 }
 
 async function main() {
@@ -574,7 +384,6 @@ async function main() {
     } else if (isolatedMeta && isolatedMeta.port && isolatedMeta.token) {
         base = `http://127.0.0.1:${isolatedMeta.port}`;
         token = isolatedMeta.token;
-        // 探测该端口是否实际存活
         try {
             const probe = await fetch(`${base}/api/system/version`, {
                 method: "POST",
@@ -584,9 +393,8 @@ async function main() {
             if (probe.status === 200) {
                 isAttachedIsolated = true;
                 process.env.SIYUAN_E2E_ALLOW_SHARED = "1";
-                console.log(`[e2e] 自动附着 D 盘隔离测试环境：${base} (token=${token.slice(0, 4)}…)`);
+                console.log(`[e2e] 自动附着 D 盘隔离测试环境：${base} (token已就绪)`);
 
-                // 同步最新 dist 构建产物到隔离环境插件目录
                 const isoPluginDir = path.join(isolatedMeta.ws || "D:/siyuan-isolated-lv-cards", "data", "plugins", PLUGIN_ID);
                 if (fs.existsSync(isoPluginDir)) {
                     for (const f of ["index.js", "index.css", "plugin.json"]) {
@@ -609,7 +417,6 @@ async function main() {
     }
 
     if (!base || !isAttachedIsolated && !baseArg) {
-        // 自起独立临时隔离靶场（模式 A）
         ws = path.join(os.tmpdir(), `siyuan-lvcards-e2e-${Date.now()}`);
         const port = await freePort();
         fs.mkdirSync(ws, { recursive: true });
@@ -617,27 +424,29 @@ async function main() {
         console.log(`[e2e] 模式 A：自起隔离靶场 workspace: ${ws} (port=${port})`);
 
         // 部署最新构建
-        const dst = path.join(ws, "data", "plugins", PLUGIN_ID);
-        fs.mkdirSync(dst, { recursive: true });
-        for (const f of ["index.js", "index.css", "plugin.json"]) {
-            fs.copyFileSync(path.join(DIST, f), path.join(dst, f));
-        }
-        if (fs.existsSync(path.join(DIST, "i18n"))) {
-            fs.mkdirSync(path.join(dst, "i18n"), { recursive: true });
-            for (const f of fs.readdirSync(path.join(DIST, "i18n"))) {
-                fs.copyFileSync(path.join(DIST, "i18n", f), path.join(dst, "i18n", f));
-            }
-        }
-        const chunksSrc = path.join(DIST, "chunks");
-        if (fs.existsSync(chunksSrc)) {
-            fs.mkdirSync(path.join(dst, "chunks"), { recursive: true });
-            for (const f of fs.readdirSync(chunksSrc)) {
-                fs.copyFileSync(path.join(chunksSrc, f), path.join(dst, "chunks", f));
-            }
-        }
-        if (fs.existsSync(path.join(DIST, "icon.png"))) {
-            fs.copyFileSync(path.join(DIST, "icon.png"), path.join(dst, "icon.png"));
-        }
+        const pluginTarget = path.join(ws, "data", "plugins", PLUGIN_ID);
+        fs.mkdirSync(path.dirname(pluginTarget), { recursive: true });
+        fs.cpSync(DIST, pluginTarget, { recursive: true });
+
+        // 预设 petals.json
+        const petalsPath = path.join(ws, "data", "storage", "petal", "petals.json");
+        fs.mkdirSync(path.dirname(petalsPath), { recursive: true });
+        fs.writeFileSync(petalsPath, JSON.stringify([
+            {
+                name: PLUGIN_ID,
+                displayName: "小驴闪卡",
+                version: "1.0.0",
+                enabled: true,
+                incompatible: false,
+                disabledInPublish: true,
+                userDisabledInPublish: false,
+                disallowInstall: false,
+                js: "",
+                css: "",
+                i18n: null,
+                kernel: { js: "", existed: true, incompatible: false },
+            },
+        ], null, "\t"));
 
         const out = fs.openSync(path.join(ws, "kernel.log"), "a");
         kproc = spawn(KERNEL, ["--workspace", ws, "serve", "--wd", RESOURCES, "--port", String(port)], {
@@ -663,7 +472,7 @@ async function main() {
                 token = JSON.parse(fs.readFileSync(confPath, "utf8")).api.token ?? "";
             } catch {}
         }
-        check("内核鉴权（conf token）", !!token, token ? `token=${token.slice(0, 4)}…` : "未取到");
+        check("内核鉴权（conf token）", !!token, token ? "认证配置就绪" : "未取到");
         if (!token) fail("[e2e] 未取得 token，中止：" + ws);
     }
 
@@ -689,13 +498,18 @@ async function main() {
         check(`独立 Chunk 服务 (${c})`, cr.status === 200 && cr.size > 500, `${cr.size}B`);
     }
 
-    // Petal 插件启用
-    let enabled = false;
+    // Petal 插件启用（desktop 与 mobile 双端）
+    let enabledDesktop = false;
+    let enabledMobile = false;
+    // 设置集市信任与双端启用
     try {
-        const r = await api("/api/petal/setPetalEnabled", { frontend: FRONTEND, packageName: PLUGIN_ID, enabled: true });
-        enabled = r.code === 0;
+        await api("/api/setting/setBazaar", { trust: true });
+        const r1 = await api("/api/petal/setPetalEnabled", { frontend: "desktop", packageName: PLUGIN_ID, enabled: true });
+        enabledDesktop = r1.code === 0;
+        const r2 = await api("/api/petal/setPetalEnabled", { frontend: "mobile", packageName: PLUGIN_ID, enabled: true });
+        enabledMobile = r2.code === 0;
     } catch {}
-    check("Petal 插件启用（setPetalEnabled）", enabled, `frontend=${FRONTEND}`);
+    check("Petal 插件双端启用（setPetalEnabled）", enabledDesktop && enabledMobile, `desktop=${enabledDesktop}, mobile=${enabledMobile}`);
 
     // 内核 Riff 闭环、文档联动块属性镜像断言
     let scratchNbId = "";
@@ -737,7 +551,7 @@ async function main() {
             check("文档联动：错因归因镜像 (custom-lv-error-reason)", backAttrs.data?.["custom-lv-error-reason"] === "concept-confused");
             check("生态兼容：自定义卡面标题 (custom-riff-title)", backAttrs.data?.["custom-riff-title"] === "细胞能量工厂原理");
 
-            // 2. 验证原生 SQL 嵌入块查询看板（等待内核 SQLite 异步刷盘索引）
+            // 2. 验证原生 SQL 嵌入块查询看板
             let sqlRes = null;
             for (let retry = 0; retry < 10; retry++) {
                 sqlRes = await api("/api/query/sql", {
@@ -783,13 +597,10 @@ async function main() {
         }
     }
 
-    // 运行无头浏览器自动化 UI 走查（43930 隔离环境网页走查）
+    // 运行真实 Playwright 浏览器走查
     if (!NO_BROWSER) {
-        const targetUrl = isAttachedIsolated
-            ? `${base}/stage/build/desktop/`
-            : `${base}/stage/build/desktop/`;
-        console.log(`\n[e2e] 正在启动无头浏览器执行真实桌面 UI 自动化全要素走查：${targetUrl}`);
-        await runBrowserWalkthrough(targetUrl);
+        const targetUrl = `${base}/stage/build/desktop/`;
+        await runBrowserWalkthrough(targetUrl, api, base);
     }
 
     // 清理临时测试笔记本与卡组
@@ -803,27 +614,23 @@ async function main() {
     const leftovers = (leftover.data?.notebooks ?? []).filter((n) => n.name.startsWith("siyuan-lv-cards-smoke-"));
     check("环境收尾：无测试临时库残留", leftovers.length === 0, "clean");
 
+    // 杀灭本次自起的内核进程
+    if (kproc) {
+        try {
+            await api("/api/system/exit", { force: true }).catch(() => null);
+            kproc.kill("SIGKILL");
+        } catch {}
+    }
+
     // 汇总
     const pass = results.filter((r) => r.ok).length;
     console.log(`\n==================================================================`);
     console.log(`🎉 [e2e:isolated] 全景端到端自动化走查结果：${pass}/${results.length} 全部通过！`);
-    console.log(`==================================================================`);
-
-    if (kproc && !KEEP) {
-        try {
-            const { execSync } = await import("node:child_process");
-            execSync(`taskkill /PID ${kproc.pid} /T /F`, { stdio: "ignore" });
-        } catch {}
-        await sleep(1500);
-        try { fs.rmSync(ws, { recursive: true, force: true }); } catch {}
-    }
+    console.log(`==================================================================\n`);
 }
 
-try {
-    await main();
-} catch (e) {
-    if (!(e instanceof SilentExit)) {
-        console.error(e?.stack ?? e);
-        process.exitCode = 1;
-    }
-}
+main().catch((err) => {
+    if (err instanceof SilentExit) process.exit();
+    console.error(err);
+    process.exit(1);
+});

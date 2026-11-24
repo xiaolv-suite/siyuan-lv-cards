@@ -1,5 +1,7 @@
 import "./index.scss";
 import { Plugin, type subMenu } from "siyuan";
+import * as siyuanNamespace from "siyuan";
+if (typeof window !== "undefined") { (window as any).__lvSiyuan = siyuanNamespace; (globalThis as any).__lvSiyuan = siyuanNamespace; }
 import {
     SETTINGS_DATA, SUSPEND_TODAY_DATA, KNOWLEDGE_OBJECTS_DATA, CARD_RELATIONS_DATA,
     INBOX_DATA, LEARNING_GOALS_DATA, ENTRY_CONTEXTS_DATA, SESSION_STATE_DATA, CONTENT_LIFECYCLES_DATA,
@@ -422,7 +424,12 @@ export default class LvCardsPlugin extends Plugin {
         const targets = [`mode:${this.settings.aiMode}`]; if (this.settings.aiModel) targets.push(`model:${this.settings.aiModel}`);
         return targets;
     }
-    public notifyInboxChanged(): void { try { (this.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent([INBOX_DATA])); } catch {} }
+    private inboxListeners = new Set<() => void>();
+    public subscribeInbox(cb: () => void): () => void { this.inboxListeners.add(cb); return () => { this.inboxListeners.delete(cb); }; }
+    public notifyInboxChanged(): void {
+        for (const cb of this.inboxListeners) { try { cb(); } catch {} }
+        try { (this.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent([INBOX_DATA])); } catch {}
+    }
     public async addInboxItems(docIDs: string[]) { await this.mutateInbox(inbox => { for (const id of docIDs) addInboxItem(inbox, id); }); this.notifyInboxChanged(); }
     public toastStorageFail(): never { this.showStorageFail(); throw new Error(String(this.i18n.storageWriteFail ?? "存储写入失败")); }
     public showStorageFail() { this.showNotice(String(this.i18n.storageWriteFail ?? "存储写入失败"), 3500, "error"); }

@@ -6,6 +6,12 @@
 import { loadChunk, invalidateChunk, type ChunkMount } from "@/libs/chunk-loader";
 import { setDialogMounter } from "@/libs/dialog";
 import type { HubServices } from "@/core/hub-services";
+import * as siyuanNamespace from "siyuan";
+
+if (typeof window !== "undefined") {
+    (window as any).__lvSiyuan = siyuanNamespace;
+    (globalThis as any).__lvSiyuan = siyuanNamespace;
+}
 
 const mountComp = process.env.DEV_MODE
     ? (loader: () => Promise<{ default: any }>) => async (): Promise<ChunkMount["mount"]> => {
