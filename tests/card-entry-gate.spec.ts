@@ -261,4 +261,45 @@ describe("card-entry-gate", () => {
             { blockID: "attr-direct-bad-cloze", ok: false, issue: "invalid-markup" },
         ]);
     });
+
+    it("guards explicit direct subtype against legacy custom-riff-title fallback and aligns answer priority with review", () => {
+        expect(validateCardEntries([
+            // 显式 direct + 有效正文题干 + 存量 custom-riff-title + 无答案 -> 必须拦截为 missing-answer
+            {
+                blockID: "direct-with-legacy-title-no-ans",
+                markdown: "有效正文题干",
+                attrs: { "custom-lv-attr-subtype": "direct", "custom-riff-title": "存量问题" },
+            },
+            // 显式 direct 同时带 custom-lv-answer=有效答案 与 custom-riff-answer=??? -> 以 custom-lv-answer 放行
+            {
+                blockID: "direct-lv-beats-riff-placeholder",
+                markdown: "什么是事务隔离？",
+                attrs: {
+                    "custom-lv-attr-subtype": "direct",
+                    "custom-lv-answer": "有效答案",
+                    "custom-riff-answer": "???",
+                },
+            },
+            // 显式 direct 仅带 custom-riff-answer=??? -> 仍须拦截
+            {
+                blockID: "direct-only-punct-riff-ans",
+                markdown: "什么是事务隔离？",
+                attrs: {
+                    "custom-lv-attr-subtype": "direct",
+                    "custom-riff-answer": "???",
+                },
+            },
+            // 未标子型存量旧卡：仅有 custom-riff-title 仍向后兼容放行
+            {
+                blockID: "legacy-unmarked-recite",
+                markdown: "存量正文答案",
+                attrs: { "custom-riff-title": "存量旧问题" },
+            },
+        ])).toEqual([
+            { blockID: "direct-with-legacy-title-no-ans", ok: false, issue: "missing-answer" },
+            { blockID: "direct-lv-beats-riff-placeholder", ok: true, kind: "attribute-qa" },
+            { blockID: "direct-only-punct-riff-ans", ok: false, issue: "missing-answer" },
+            { blockID: "legacy-unmarked-recite", ok: true, kind: "attribute-qa" },
+        ]);
+    });
 });

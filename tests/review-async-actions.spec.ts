@@ -860,4 +860,44 @@ describe("review async action guards", () => {
         expect(testCtx.saveSessionState).not.toHaveBeenCalled();
         view.unmount();
     });
+
+    it("双面对照关闭 bidi（custom-lv-bidi=false）时，同时封口 R 快捷键与更多菜单翻转入口，维持正向", async () => {
+        const dualNoBidi = { cardID: "card-dual-off", blockID: "block-dual-off", deckID: "deck-a", state: 0, reps: 0, lapses: 0 };
+        const dualAttrs = {
+            "custom-riff-title": "idempotent",
+            "custom-lv-answer": "幂等的；多次执行结果一致",
+            "custom-lv-attr-subtype": "dual",
+            "custom-lv-bidi": "false",
+        };
+        getRiffDueCards.mockResolvedValue({ cards: [dualNoBidi], unreviewedCount: 1 });
+        getBlockDOM.mockResolvedValue("<p>幂等的；多次执行结果一致</p>");
+        getBlockAttrs.mockResolvedValue(dualAttrs);
+        sqlQuery.mockImplementation(async (stmt: string) => {
+            if (stmt.includes("hpath")) return [{ hpath: "/notebook/chapter/doc" }];
+            if (stmt.includes("markdown FROM blocks")) {
+                return [{
+                    id: "block-dual-off",
+                    markdown: "幂等的；多次执行结果一致",
+                    ial: '{: custom-riff-title="idempotent" custom-lv-answer="幂等的；多次执行结果一致" custom-lv-attr-subtype="dual" custom-lv-bidi="false"}',
+                }];
+            }
+            return [];
+        });
+
+        const view = render(Review, { ctx: ctx() });
+        await screen.findByText("idempotent");
+        expect(screen.queryByText("幂等的；多次执行结果一致")).toBeNull();
+        expect(screen.queryByTestId("attr-qa-dual-toggle")).toBeNull();
+
+        // 1. 按 R 快捷键不得反转
+        await fireEvent.keyDown(window, { key: "r" });
+        expect(screen.getByText("idempotent")).toBeTruthy();
+        expect(screen.queryByText("幂等的；多次执行结果一致")).toBeNull();
+
+        // 2. 展开更多菜单也不得出现翻转问答自测按钮
+        await fireEvent.click(screen.getByRole("button", { name: /(t\.review\.tbMore|t\.review\.tbMoreDesc)/ }));
+        expect(screen.queryByTitle(/翻转问答自测/)).toBeNull();
+
+        view.unmount();
+    });
 });

@@ -476,6 +476,23 @@ describe("统一卡面渲染管线（renderUnifiedCardFace & formatMarkdownToSaf
             expect(unified.answerHtml).toContain("原子性、一致性、隔离性、持久性");
         });
 
+        it("显式 direct 同时存在 custom-lv-answer=有效答案 与 custom-riff-answer=??? 时，parseCardAttrsMetadata 与 maskMarkedAnswersForQuestion 统一选中有效答案且不误读 ???", () => {
+            const attrs = {
+                "custom-lv-attr-subtype": "direct",
+                "custom-lv-answer": "有效答案",
+                "custom-riff-answer": "???",
+            };
+            const meta = parseCardAttrsMetadata(attrs, "什么是 ACID？", "什么是 ACID？", 0, () => null);
+            expect(meta.customRiffAnswer).toBe("有效答案");
+            expect(meta.expectedText).toBe("有效答案");
+
+            const rawBlock = `<div data-node-id="b-prio" custom-lv-attr-subtype="direct" custom-lv-answer="有效答案" custom-riff-answer="???"><div contenteditable="true">什么是 ACID？</div></div>`;
+            const front = maskMarkedAnswersForQuestion(rawBlock);
+            expect(front).toContain("什么是 ACID？");
+            expect(front).not.toContain("有效答案");
+            expect(front).not.toContain("???");
+        });
+
         it("双面对照型：支持正反双向 renderUnifiedCardFace", () => {
             const normal = renderUnifiedCardFace({
                 markdown: "短暂的；朝生暮死的",

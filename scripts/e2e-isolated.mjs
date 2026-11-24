@@ -242,6 +242,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         // 显式点击「今日」验证总览工作区仍完整可用
         await page.locator(".lv-r54-sidebar [role='tab']", { hasText: "今日" }).first().click();
         await page.locator(".lv-pagehead, .lv-pagehead-title").first().waitFor({ state: "visible", timeout: 10000 });
+        await page.locator(".lv-hero, .lv-btn-primary, .lv-today-stats").first().waitFor({ state: "visible", timeout: 10000 });
         const hubContentValid = await page.evaluate(() => {
             const tabs = document.querySelectorAll(".lv-r54-sidebar [role='tab'], .lv-hub .lv-tabs [role='tab']");
             const head = document.querySelector(".lv-pagehead, .lv-pagehead-title");

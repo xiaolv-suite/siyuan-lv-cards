@@ -163,5 +163,11 @@ describe("flashcard-quality", () => {
         expect(validateFlashcardMarkdown("Define polymorphism", { "custom-card-answer": "Same interface, different forms" })).toBeNull();
         expect(validateFlashcardMarkdown("没有答案的直接问答", { "custom-lv-attr-subtype": "direct", "custom-lv-answer": "" })).toBe("missing-answer");
         expect(validateFlashcardMarkdown("畸形 ==标记", { "custom-lv-answer": "答案" })).toBe("invalid-markup");
+        // 显式 direct + 存量 custom-riff-title 但无答案属性 -> 不可被存量 title 放行
+        expect(validateFlashcardMarkdown("有效正文题干", { "custom-lv-attr-subtype": "direct", "custom-riff-title": "存量问题" })).toBe("missing-answer");
+        // 显式 direct 同时带 custom-lv-answer=有效答案 与 custom-riff-answer=??? -> 按 direct 优先级放行
+        expect(validateFlashcardMarkdown("有效正文题干", { "custom-lv-attr-subtype": "direct", "custom-lv-answer": "有效答案", "custom-riff-answer": "???" })).toBeNull();
+        // 未标子型存量旧卡仍兼容
+        expect(validateFlashcardMarkdown("存量正文答案", { "custom-riff-title": "存量旧问题" })).toBeNull();
     });
 });

@@ -181,4 +181,32 @@ describe("ReviewToolbar 复习顶栏与更多命令气泡组件", () => {
         expect(cramBtn.classList.contains("lv-cram-btn-active")).toBe(true);
         expect(cramBtn.textContent).toContain("突击中");
     });
+
+    it("canReverseRecall 为 false 时，更多菜单隐藏「翻转问答自测 (R)」入口", async () => {
+        const { getByText, queryByTitle } = render(ReviewToolbar, {
+            props: {
+                scopeKey: "all",
+                current: { cardID: "c1" },
+                t: mockT,
+                canReverseRecall: false,
+                onAdjustFontScale: vi.fn(),
+                onToggleStar: vi.fn(),
+                onToggleMarkIssue: vi.fn(),
+                onPause: vi.fn(),
+                onUndo: vi.fn(),
+                onSkip: vi.fn(),
+                onToggleContext: vi.fn(),
+                onTogglePrefs: vi.fn(),
+                onTogglePeek: vi.fn(),
+                onOpenInEditor: vi.fn(),
+                onRefreshCard: vi.fn(),
+                onOpenMemoEditor: vi.fn(),
+                onOpenRetireModal: vi.fn(),
+                onOpenHelp: vi.fn(),
+            },
+        });
+
+        await fireEvent.click(getByText(/更多/));
+        expect(queryByTitle(/翻转问答自测/)).toBeNull();
+    });
 });

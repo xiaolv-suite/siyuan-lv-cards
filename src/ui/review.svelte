@@ -26,7 +26,7 @@
     import { nominateVariant } from "@/core/question-rotation";
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
-    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard } from "@/core/card-face";
+    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isReversedRecallAllowed } from "@/core/card-face";
     import { isSequenceCard } from "@/core/sequence-card";
     import { loadReliefChoices, toggleReliefChoice, type LoadChoice } from "@/core/load-relief";
     import { recoveryOptions, resolveRecoveryAction, createRecoverySnapshotFromCounters, type RecoveryOption, type RecoverySnapshot } from "@/core/session-recovery";
@@ -263,6 +263,12 @@
     let currentCardAttrs = $state<Record<string, string> | null>(null);
     let cardHtml = $state("");
     let maskedCardHtml = $derived(maskMarkedAnswersForQuestion(cardHtml, currentRiffTitle, currentRiffAnswer));
+    let canReverseRecall = $derived(isReversedRecallAllowed(currentCardAttrs, cardHtml, currentRiffTitle, currentRiffAnswer));
+    $effect(() => {
+        if (!canReverseRecall && reversedRecall) {
+            reversedRecall = false;
+        }
+    });
     const isCurrentSequence = $derived(isSequenceCard(cardHtml, currentCardAttrs));
     /** AS-3：卡面加载失败占位（区别于队列级 errorMsg——队列保持可用，占位可重试） */
     let faceError = $state("");
@@ -2207,6 +2213,7 @@
 
         switch (action) {
             case "toggle-reversed":
+                if (!canReverseRecall) return;
                 reversedRecall = !reversedRecall;
                 break;
             case "toggle-zen":
@@ -3072,6 +3079,7 @@
                         {dismissBusy}
                         {lastAnswered}
                         bind:reversedRecall
+                        {canReverseRecall}
                         bind:zenMode
                         {ctxOpen}
                         {prefsOpen}

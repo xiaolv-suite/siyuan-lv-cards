@@ -8,7 +8,7 @@
  */
 
 import { parseDelimitedQa, maskDelimitedQaInHtml } from "./delimited-qa";
-import type { AttrQaSubtype } from "./block-attributes";
+import { extractCardAnswerAttr, extractCardQuestionAttr, type AttrQaSubtype } from "./block-attributes";
 import {
     isSuperBlockHtml,
     maskSuperBlockForQuestion,
@@ -172,16 +172,46 @@ export function isAttrQaCard(
             || extractAttrFromRawHtml(raw, "custom-card-title");
     }
     if (!a && raw) {
-        a = extractAttrFromRawHtml(raw, "custom-lv-answer")
-            || extractAttrFromRawHtml(raw, "custom-card-answer")
-            || extractAttrFromRawHtml(raw, "custom-riff-answer")
-            || extractAttrFromRawHtml(raw, "custom-flashcard-answer");
+        const sub = String(extractAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
+        a = sub === "direct"
+            ? (extractAttrFromRawHtml(raw, "custom-lv-answer")
+                || extractAttrFromRawHtml(raw, "custom-card-answer")
+                || extractAttrFromRawHtml(raw, "custom-riff-answer")
+                || extractAttrFromRawHtml(raw, "custom-flashcard-answer"))
+            : (extractAttrFromRawHtml(raw, "custom-riff-answer")
+                || extractAttrFromRawHtml(raw, "custom-lv-answer")
+                || extractAttrFromRawHtml(raw, "custom-card-answer")
+                || extractAttrFromRawHtml(raw, "custom-flashcard-answer"));
     }
     if (!q && !a) return false;
     if (isSuperBlockHtml(raw)) return false;
     // 存在挖空标记（mark 或 span[data-type=mark] 或 ==）时为挖空卡
     if (/(?:data-type=["']mark["']|<mark\b|(?<!=)==(?!=))/i.test(raw)) {
         return false;
+    }
+    const explicitSub = String(extractAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
+    if (explicitSub === "direct") {
+        return Boolean(a);
+    }
+    return true;
+}
+
+/**
+ * 判断当前卡片是否允许翻转正反方向复习（R 键 / 顶栏翻转 / 卡面切换）。
+ * 当双面对照型显式关闭双向（custom-lv-bidi="false"）时，严格保持正向，禁止两处入口翻转。
+ */
+export function isReversedRecallAllowed(
+    attrs?: Record<string, string> | null,
+    html?: string | null,
+    customQuestion?: string | null,
+    customAnswer?: string | null,
+): boolean {
+    const subtype = resolveAttrQaSubtype(attrs, html, customQuestion, customAnswer);
+    if (subtype === "dual") {
+        const rawBidi = String(attrs?.["custom-lv-bidi"] ?? extractAttrFromRawHtml(String(html ?? ""), "custom-lv-bidi") ?? "").trim().toLowerCase();
+        if (rawBidi === "false") {
+            return false;
+        }
     }
     return true;
 }
@@ -309,16 +339,22 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
     }
     let a = String(customAnswer ?? "").trim();
     if (!a && html) {
-        a = extractAttrFromRawHtml(html, "custom-lv-answer")
-            || extractAttrFromRawHtml(html, "custom-card-answer")
-            || extractAttrFromRawHtml(html, "custom-riff-answer")
-            || extractAttrFromRawHtml(html, "custom-flashcard-answer");
+        const sub = String(extractAttrFromRawHtml(html, "custom-lv-attr-subtype") || "").trim();
+        a = sub === "direct"
+            ? (extractAttrFromRawHtml(html, "custom-lv-answer")
+                || extractAttrFromRawHtml(html, "custom-card-answer")
+                || extractAttrFromRawHtml(html, "custom-riff-answer")
+                || extractAttrFromRawHtml(html, "custom-flashcard-answer"))
+            : (extractAttrFromRawHtml(html, "custom-riff-answer")
+                || extractAttrFromRawHtml(html, "custom-lv-answer")
+                || extractAttrFromRawHtml(html, "custom-card-answer")
+                || extractAttrFromRawHtml(html, "custom-flashcard-answer"));
     }
 
     // 0.5 凡通过块属性设定了题干或答案的免侵入零标记属性问答卡（无挖空标记）：
     if (isAttrQaCard(html, q, a)) {
         const subtype = resolveAttrQaSubtype(null, html, q, a) ?? (q ? "recite" : "direct");
-        if (!q && a) {
+        if (subtype === "direct" || (!q && a)) {
             return renderAttrQaQuestionFace(stripAnswerAttrsFromHtml(html), { subtype: "direct", questionIsHtml: true });
         }
         return renderAttrQaQuestionFace(q, { subtype });
@@ -709,15 +745,12 @@ export function parseCardAttrsMetadata<TOccl = any>(
 ): CardAttrsMetadata<TOccl> {
     const occlusion = parseOcclusionFn(attrs);
     const customAnswer = String(
-        attrs["custom-riff-answer"] ||
-        attrs["custom-lv-answer"] ||
-        attrs["custom-card-answer"] ||
-        attrs["custom-flashcard-answer"] ||
+        extractCardAnswerAttr(attrs) ||
         attrs["custom-exam-answer"] ||
         ""
     ).trim();
     const memo = String(attrs.memo || attrs["custom-card-memo"] || attrs["custom-memo"] || attrs["custom-exam-analysis"] || "").trim();
-    const customRiffTitle = String(attrs["custom-riff-title"] || attrs["custom-lv-question"] || attrs["custom-card-title"] || "").trim();
+    const customRiffTitle = extractCardQuestionAttr(attrs);
     const isCustomPluginAnswer = Boolean(customAnswer);
     const cardMemo = customAnswer || memo;
     let expectedText = currentExpectedText;

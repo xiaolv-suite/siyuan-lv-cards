@@ -1,4 +1,5 @@
 import { hasDelimitedQa } from "./delimited-qa";
+import { ATTR_LV_ATTR_SUBTYPE, extractCardAnswerAttr, extractCardQuestionAttr } from "./block-attributes";
 
 export type QaDraftIssue = "empty-question" | "empty-answer" | "reserved-markup";
 
@@ -137,26 +138,37 @@ export function validateFlashcardMarkdown(
 ): "empty-card" | "missing-answer" | "invalid-markup" | null {
     const text = String(markdown ?? "").trim();
     const a = attrs ?? {};
-    const customQ = String(a["custom-riff-title"] || a["custom-lv-question"] || a["custom-card-title"] || "").trim();
-    const customAttrA = String(
-        a["custom-lv-answer"] || a["custom-card-answer"] || a["custom-riff-answer"] || a["custom-flashcard-answer"] || ""
-    ).trim();
+    const explicitSubtype = String(a[ATTR_LV_ATTR_SUBTYPE] || "").trim();
+    const customQ = extractCardQuestionAttr(a);
+    const customAttrA = extractCardAnswerAttr(a);
     const customA = String(customAttrA || a["custom-exam-answer"] || "").trim();
     if (!text && !customA) return "empty-card";
 
-    // 1. 免侵入零标记属性问答 3 子型：
-    // - 背诵自测/双面对照：题干在 custom-riff-title 等块属性，正文或答案属性为答案；
-    // - 直接问答：正面为块正文题干，背面为 custom-lv-answer / custom-card-answer / custom-riff-answer。
-    if (customQ && (hasMeaningfulPrompt(customQ) || hasImageContent(customQ))) {
-        if (hasMeaningfulPrompt(text) || hasImageContent(text) || hasMeaningfulPrompt(customA) || hasImageContent(customA)) {
+    // 1. 免侵入零标记属性问答 3 子型（与 card-entry-gate 共用显式子型与同一答案字段优先级）
+    if (explicitSubtype === "direct") {
+        if ((hasMeaningfulPrompt(text) || hasImageContent(text))
+            && (hasMeaningfulPrompt(customAttrA) || hasImageContent(customAttrA))
+            && (!text.includes("==") || hasMarkedAnswer(text))) {
             return null;
         }
-    }
-    if (!customQ
-        && (hasMeaningfulPrompt(text) || hasImageContent(text))
-        && (hasMeaningfulPrompt(customAttrA) || hasImageContent(customAttrA))
-        && (!text.includes("==") || hasMarkedAnswer(text))) {
-        return null;
+    } else if (explicitSubtype === "recite" || explicitSubtype === "dual") {
+        if (customQ && (hasMeaningfulPrompt(customQ) || hasImageContent(customQ))) {
+            if (hasMeaningfulPrompt(text) || hasImageContent(text) || hasMeaningfulPrompt(customA) || hasImageContent(customA)) {
+                return null;
+            }
+        }
+    } else {
+        if (customQ && (hasMeaningfulPrompt(customQ) || hasImageContent(customQ))) {
+            if (hasMeaningfulPrompt(text) || hasImageContent(text) || hasMeaningfulPrompt(customA) || hasImageContent(customA)) {
+                return null;
+            }
+        }
+        if (!customQ
+            && (hasMeaningfulPrompt(text) || hasImageContent(text))
+            && (hasMeaningfulPrompt(customAttrA) || hasImageContent(customAttrA))
+            && (!text.includes("==") || hasMarkedAnswer(text))) {
+            return null;
+        }
     }
 
     // 2. 选择题 / 判断题 / 填空题（块属性 custom-exam-type 须同时具备可解析答案属性，无答案属性时回落常规 Markdown 校验）

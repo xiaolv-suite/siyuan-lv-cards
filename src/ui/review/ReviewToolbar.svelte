@@ -16,6 +16,7 @@
         actionBusy = false,
         lastAnswered = null,
         reversedRecall = $bindable(false),
+        canReverseRecall = true,
         zenMode = $bindable(false),
         ctxOpen = false,
         prefsOpen = false,
@@ -54,6 +55,7 @@
         dismissBusy?: boolean;
         lastAnswered?: any;
         reversedRecall?: boolean;
+        canReverseRecall?: boolean;
         zenMode?: boolean;
         ctxOpen?: boolean;
         prefsOpen?: boolean;
@@ -366,17 +368,19 @@
                     <span>{t.review?.tbCtx ?? "来源上下文"}</span>
                 </button>
 
-                <button
-                    type="button"
-                    class="lv-toolbar-menu-item"
-                    class:lv-active={reversedRecall}
-                    title={t.review?.enableReversed ?? "翻转问答自测 (R)"}
-                    aria-keyshortcuts="r"
-                    onclick={() => { reversedRecall = !reversedRecall; showMoreToolbar = false; }}
-                >
-                    <span class="lv-menu-icon"><LvIcon name="refresh" size={16} /></span>
-                    <span>{reversedRecall ? (t.review?.cancelReversed ?? "恢复正常顺序") : (t.review?.enableReversed ?? "翻转问答自测 (R)")}</span>
-                </button>
+                {#if canReverseRecall}
+                    <button
+                        type="button"
+                        class="lv-toolbar-menu-item"
+                        class:lv-active={reversedRecall}
+                        title={t.review?.enableReversed ?? "翻转问答自测 (R)"}
+                        aria-keyshortcuts="r"
+                        onclick={() => { if (!canReverseRecall) return; reversedRecall = !reversedRecall; showMoreToolbar = false; }}
+                    >
+                        <span class="lv-menu-icon"><LvIcon name="refresh" size={16} /></span>
+                        <span>{reversedRecall ? (t.review?.cancelReversed ?? "恢复正常顺序") : (t.review?.enableReversed ?? "翻转问答自测 (R)")}</span>
+                    </button>
+                {/if}
 
                 <button
                     type="button"

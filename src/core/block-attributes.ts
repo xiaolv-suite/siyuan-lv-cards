@@ -51,11 +51,22 @@ export function extractCardQuestionAttr(attrs?: Record<string, string> | null): 
 }
 
 /**
- * 从块属性集合中提取闪卡自定义答案
- * （兼容 custom-riff-answer / custom-lv-answer / custom-card-answer / custom-flashcard-answer；为空时回退使用笔记正文）
+ * 从块属性集合中提取闪卡自定义答案（全门禁与复习渲染统一优先级事实源）：
+ * - direct 子型：custom-lv-answer > custom-card-answer > custom-riff-answer > custom-flashcard-answer
+ * - 其它/存量：custom-riff-answer > custom-lv-answer > custom-card-answer > custom-flashcard-answer
+ * （为空时回退使用笔记正文）
  */
 export function extractCardAnswerAttr(attrs?: Record<string, string> | null): string {
     if (!attrs) return "";
+    if (String(attrs[ATTR_LV_ATTR_SUBTYPE] || "").trim() === "direct") {
+        return String(
+            attrs[ATTR_LV_ANSWER]
+            || attrs[ATTR_CARD_ANSWER]
+            || attrs[ATTR_RIFF_ANSWER]
+            || attrs["custom-flashcard-answer"]
+            || ""
+        ).trim();
+    }
     return String(
         attrs[ATTR_RIFF_ANSWER]
         || attrs[ATTR_LV_ANSWER]

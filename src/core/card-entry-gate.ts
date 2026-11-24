@@ -7,6 +7,7 @@
 import { hasQuestionContent, hasQuestionMediaContent, validateFlashcardMarkdown, hasMeaningfulPrompt, hasMarkedAnswer } from "./flashcard-quality";
 import { parseOcclusion } from "./occlusion";
 import { hasDelimitedQa } from "./delimited-qa";
+import { ATTR_LV_ATTR_SUBTYPE, extractCardAnswerAttr, extractCardQuestionAttr } from "./block-attributes";
 
 export type CardEntryKind = "markdown" | "image-occlusion" | "memo-qa" | "free-recall" | "attribute-qa" | "qa";
 export type CardEntryIssue =
@@ -50,26 +51,40 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
     const attrs = candidate.attrs ?? {};
 
     // 1. 核心解耦：免侵入零标记属性问答卡 3 子型（Attribute Q&A）—— 零挖空直接放行！
-    // - 背诵自测型 / 双面对照型：题干来自 custom-riff-title / custom-lv-question / custom-card-title，
-    //   正文或 custom-lv-answer / custom-card-answer / custom-riff-answer 为答案；
-    // - 直接问答型：块正文即为正面题干，答案存于 custom-lv-answer / custom-card-answer / custom-riff-answer；
-    // 100% 保持笔记正文原貌，绝不强制涂黄或添加 == 标记
-    const customQ = String(attrs["custom-riff-title"] || attrs["custom-lv-question"] || attrs["custom-card-title"] || "").trim();
-    const customAttrA = String(
-        attrs["custom-lv-answer"] || attrs["custom-card-answer"] || attrs["custom-riff-answer"] || attrs["custom-flashcard-answer"] || ""
-    ).trim();
+    // - 显式 direct：严格要求正文为题干 + 有效答案属性（extractCardAnswerAttr 统一优先级），忽略存量 custom-riff-title；
+    // - 显式 recite / dual：要求题干属性（custom-riff-title 等）+ 正文或答案属性；
+    // - 未标子型存量旧卡：保持向后兼容（有题干属性走传统属性问答，无题干有答案属性走 direct）。
+    const explicitSubtype = String(attrs[ATTR_LV_ATTR_SUBTYPE] || "").trim();
+    const customQ = extractCardQuestionAttr(attrs);
+    const customAttrA = extractCardAnswerAttr(attrs);
     const customA = String(customAttrA || attrs["custom-exam-answer"] || "").trim();
-    if (customQ && (hasMeaningfulPrompt(customQ) || hasQuestionMediaContent(customQ))) {
-        const hasAnsContent = hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown) || hasMeaningfulPrompt(customA) || hasQuestionMediaContent(customA);
-        if (hasAnsContent) {
+
+    if (explicitSubtype === "direct") {
+        if ((hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))
+            && (hasMeaningfulPrompt(customAttrA) || hasQuestionMediaContent(customAttrA))
+            && (!markdown.includes("==") || hasMarkedAnswer(markdown))) {
             return { blockID, ok: true, kind: "attribute-qa" };
         }
-    }
-    if (!customQ
-        && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))
-        && (hasMeaningfulPrompt(customAttrA) || hasQuestionMediaContent(customAttrA))
-        && (!markdown.includes("==") || hasMarkedAnswer(markdown))) {
-        return { blockID, ok: true, kind: "attribute-qa" };
+    } else if (explicitSubtype === "recite" || explicitSubtype === "dual") {
+        if (customQ && (hasMeaningfulPrompt(customQ) || hasQuestionMediaContent(customQ))) {
+            const hasAnsContent = hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown) || hasMeaningfulPrompt(customA) || hasQuestionMediaContent(customA);
+            if (hasAnsContent) {
+                return { blockID, ok: true, kind: "attribute-qa" };
+            }
+        }
+    } else {
+        if (customQ && (hasMeaningfulPrompt(customQ) || hasQuestionMediaContent(customQ))) {
+            const hasAnsContent = hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown) || hasMeaningfulPrompt(customA) || hasQuestionMediaContent(customA);
+            if (hasAnsContent) {
+                return { blockID, ok: true, kind: "attribute-qa" };
+            }
+        }
+        if (!customQ
+            && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))
+            && (hasMeaningfulPrompt(customAttrA) || hasQuestionMediaContent(customAttrA))
+            && (!markdown.includes("==") || hasMarkedAnswer(markdown))) {
+            return { blockID, ok: true, kind: "attribute-qa" };
+        }
     }
 
     // 1.5 核心解耦：考试客观题卡（Exam Question：单选/多选/判断/填空）—— 必须同时具备题干与可解析答案属性方可直接放行
