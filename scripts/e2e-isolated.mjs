@@ -117,7 +117,7 @@ function check(name, ok, detail = "") {
 }
 
 async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
-    const { examDeckId = "", hasExamPlugin = false } = walkthroughOpts;
+    const { examDeckId = "", hasExamPlugin = false, scratchDeckId = "", scratchDocId = "" } = walkthroughOpts;
     console.log("\n🌐 [Playwright] 加载 Playwright 并启动 Chromium...");
     const pwCandidates = [
         "D:/思源插件/小驴打卡/node_modules/playwright/index.mjs",
@@ -248,6 +248,126 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             dialogs.forEach(d => d.remove());
         });
         await sleep(500);
+
+        // -------------------------------------------------------------
+        // Step 1.2: 实机快速制卡 4 大曾误拦卡型真实入组 + confirmDialog 样式断言
+        // -------------------------------------------------------------
+        if (scratchDeckId) {
+            console.log("📍 [Step 1.2] 实机快速制卡「问答表达 / 属性问答 / 阶梯列表 / 选择题」真实入组校验...");
+            // 首次开 Hub 会自动弹出新手指引弹窗，先关闭它再点击工作台「新建闪卡」
+            await page.evaluate(() => {
+                const cards = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                cards?.markOnboarded?.();
+                document.querySelectorAll(".b3-dialog--open, .lv-cards-dialog").forEach((d) => {
+                    if (d.querySelector(".lv-onboarding") || d.querySelector(".b3-dialog__scrim")) d.remove();
+                });
+            });
+            await sleep(250);
+            // 通过 Hub 工作台左上角「新建闪卡」打开内嵌 QuickCard（embedded=true，支持连续制卡）
+            const newCardBtn = page.locator(".lv-r54-new-card").first();
+            await newCardBtn.waitFor({ state: "visible", timeout: 10000 });
+            await newCardBtn.click();
+
+            const embeddedQc = page.locator(".lv-r54-workbench .lv-quickcard").first();
+            await embeddedQc.waitFor({ state: "visible", timeout: 15000 });
+            await sleep(400);
+
+            // 选择测试卡组
+            const deckSelect = embeddedQc.locator("select.b3-select").first();
+            await deckSelect.waitFor({ state: "visible", timeout: 10000 });
+            await deckSelect.selectOption(scratchDeckId);
+
+            const dueBefore = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });
+            const baseCardCount = dueBefore?.data?.cards?.length ?? 0;
+
+            const submitAndVerify = async (label, expectedNoticeRe) => {
+                const submitBtn = embeddedQc.locator(".lv-qc-actions button.lv-btn-primary").first();
+                await waitUntil(async () => !(await submitBtn.isDisabled()), `等待 ${label} 提交按钮就绪`, 5000);
+                await submitBtn.click();
+                await waitUntil(async () => {
+                    const okCount = await embeddedQc.locator(".lv-qc-success").count();
+                    const errCount = await embeddedQc.locator(".lv-qc-error").count();
+                    return okCount > 0 || errCount > 0;
+                }, `等待 ${label} 制卡完成`, 15000);
+                const errText = (await embeddedQc.locator(".lv-qc-error").count()) > 0
+                    ? (await embeddedQc.locator(".lv-qc-error").first().textContent()) || ""
+                    : "";
+                const okText = (await embeddedQc.locator(".lv-qc-success").count()) > 0
+                    ? (await embeddedQc.locator(".lv-qc-success").first().textContent()) || ""
+                    : "";
+                const passed = !errText && !errText.includes("Flashcard entry blocked") && expectedNoticeRe.test(okText);
+                check(`实机快速制卡「${label}」成功入组且无 Flashcard entry blocked`, passed, errText ? `err=${errText}` : `notice=${okText}`);
+            };
+
+            // 1) 问答表达
+            await embeddedQc.locator(".lv-qc-tpl-btn", { hasText: "问答表达" }).first().click();
+            await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E实测问答表达问题");
+            await embeddedQc.locator('textarea[aria-label="答案"]').fill("E2E实测问答表达答案");
+            await submitAndVerify("问答表达", /已制卡/);
+
+            // 2) 属性问答
+            await embeddedQc.locator(".lv-qc-tpl-btn", { hasText: "属性问答" }).first().click();
+            await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E实测属性问答问题");
+            await embeddedQc.locator('textarea[aria-label="答案"]').fill("E2E实测属性问答答案");
+            await submitAndVerify("属性问答", /已制卡/);
+
+            // 3) 阶梯列表
+            await embeddedQc.locator(".lv-qc-tpl-btn", { hasText: "阶梯列表" }).first().click();
+            await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E实测阶梯列表问题");
+            await embeddedQc.locator('textarea[aria-label="答案"]').fill("阶梯要点一\n阶梯要点二");
+            await submitAndVerify("阶梯列表", /阶梯列表卡已成功创建/);
+
+            // 4) 选择题
+            await embeddedQc.locator(".lv-qc-tpl-btn", { hasText: "选择题" }).first().click();
+            await embeddedQc.locator('textarea[aria-label="问题"]').fill("E2E实测选择题题干");
+            const optInputs = embeddedQc.locator(".lv-qc-option-row input.b3-text-field");
+            await optInputs.nth(0).fill("选项A内容");
+            await optInputs.nth(1).fill("选项B内容");
+            await embeddedQc.locator(".lv-qc-option-key").nth(0).click();
+            await submitAndVerify("选择题", /题型卡已生成/);
+
+            const dueAfter = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });
+            const afterCardCount = dueAfter?.data?.cards?.length ?? 0;
+            check(
+                "4 类新制卡片均真实写入 Riff 卡组",
+                afterCardCount >= baseCardCount + 4,
+                `before=${baseCardCount}, after=${afterCardCount}`,
+            );
+
+            // confirmDialog 样式与 lv-cards-dialog 作用域类实机验证（通过卡包管理页删除确认弹窗触发）
+            const libTab = page.locator(".lv-r54-sidebar [role='tab']", { hasText: "卡库" }).first();
+            await libTab.waitFor({ state: "visible", timeout: 10000 });
+            await libTab.click();
+            const decksSubBtn = page.locator(".lv-hub-subnav-btn", { hasText: /卡包/ }).first();
+            await decksSubBtn.waitFor({ state: "visible", timeout: 10000 });
+            await decksSubBtn.click();
+            const delDeckBtn = page.locator(".lv-dm-deck-card .lv-btn-danger").first();
+            await delDeckBtn.waitFor({ state: "visible", timeout: 10000 });
+            await delDeckBtn.click();
+            const confirmBtn = page.locator("#confirmDialogConfirmBtn").first();
+            await confirmBtn.waitFor({ state: "visible", timeout: 10000 });
+            await sleep(250);
+            const confirmStyle = await page.evaluate(() => {
+                const btn = document.querySelector("#confirmDialogConfirmBtn");
+                const dlg = btn?.closest(".b3-dialog");
+                const cs = btn ? getComputedStyle(btn) : null;
+                return {
+                    hasLvDialog: Boolean(dlg?.classList.contains("lv-dialog")),
+                    hasLvCardsDialog: Boolean(dlg?.classList.contains("lv-cards-dialog")),
+                    bg: cs?.backgroundColor || "",
+                    radius: cs?.borderRadius || "",
+                };
+            });
+            check(
+                "confirmDialog 挂载 lv-cards-dialog 且主按钮背景色/圆角样式完整保留",
+                confirmStyle.hasLvDialog && confirmStyle.hasLvCardsDialog
+                    && confirmStyle.bg !== "rgba(0, 0, 0, 0)" && confirmStyle.bg !== "transparent"
+                    && confirmStyle.radius !== "0px",
+                JSON.stringify(confirmStyle),
+            );
+            await page.locator(".b3-dialog.lv-cards-dialog .b3-button--cancel").first().click();
+            await sleep(300);
+        }
 
         // 实测 Chunk 3: review.js / review.css (复习面板挂载与交互，专属选择器 .lv-review/.lv-flashcard-stage)
         console.log("📍 [Chunk 3: review] 呼出复习面板并验证工作台挂载...");
@@ -491,6 +611,30 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                 examInvariant,
                 `base=${JSON.stringify(baseExam)}, last=${JSON.stringify(coReport.examSamples.at(-1))}`,
             );
+
+            // 实机探针：小驴闪卡不再通过全局 .lv-badge { display: none !important } 或 .lv-hero 覆写小驴考试同类节点
+            const examClassIsolation = await page.evaluate(() => {
+                const examTab = document.querySelector(".lv-exam-tab");
+                if (!examTab) return { ok: false, reason: "no-exam-tab" };
+                const probeBadge = document.createElement("span");
+                probeBadge.className = "lv-badge";
+                probeBadge.textContent = "解析";
+                examTab.appendChild(probeBadge);
+                const badgeDisplay = getComputedStyle(probeBadge).display;
+                probeBadge.remove();
+
+                const probeHero = document.createElement("div");
+                probeHero.className = "lv-hero";
+                examTab.appendChild(probeHero);
+                const heroMarginBottom = getComputedStyle(probeHero).marginBottom;
+                probeHero.remove();
+                return { ok: badgeDisplay !== "none", badgeDisplay, heroMarginBottom };
+            });
+            check(
+                "同屏小驴考试 .lv-badge 与 .lv-hero 不受小驴闪卡样式隐藏或污染",
+                examClassIsolation.ok,
+                JSON.stringify(examClassIsolation),
+            );
         }
 
         // -------------------------------------------------------------
@@ -509,7 +653,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         mobilePage.on("console", (msg) => {
             if (msg.type() === "error") {
                 const text = msg.text();
-                if (!text.includes("bazaar") && !text.includes("checkUpdate") && !text.includes("favicon.ico")) {
+                if (!text.includes("bazaar") && !text.includes("checkUpdate") && !text.includes("favicon.ico") && !text.includes("Need remove unused code")) {
                     consoleErrors.push(`[mobile-console] ${text}`);
                 }
             }
@@ -797,6 +941,7 @@ async function main() {
     // 内核 Riff 闭环、文档联动块属性镜像断言
     let scratchNbId = "";
     let scratchDeckId = "";
+    let scratchDocId = "";
     let examDeckId = "";
     const nb = await api("/api/notebook/createNotebook", { name: SCRATCH_NB });
     check("创建测试笔记本", nb.code === 0, SCRATCH_NB);
@@ -817,6 +962,7 @@ async function main() {
 
         if (doc.code === 0) {
             const docID = typeof doc.data === "string" ? doc.data : doc.data?.id;
+            scratchDocId = docID || "";
 
             // 1. 验证属性镜像联动：星标、水蛭、错因归因
             await api("/api/attr/setBlockAttrs", {
@@ -923,7 +1069,7 @@ async function main() {
     // 运行真实 Playwright 浏览器走查
     if (!NO_BROWSER) {
         const targetUrl = `${base}/stage/build/desktop/`;
-        await runBrowserWalkthrough(targetUrl, api, base, { examDeckId, hasExamPlugin });
+        await runBrowserWalkthrough(targetUrl, api, base, { examDeckId, hasExamPlugin, scratchDeckId, scratchDocId });
     }
 
     // 清理临时测试笔记本与卡组

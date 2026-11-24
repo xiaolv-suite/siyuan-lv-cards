@@ -173,4 +173,40 @@ describe("card-entry-gate", () => {
             kind: "qa",
         });
     });
+
+    it("supports all 7 quick-card templates and still rejects blank/missing-answer waste cards", () => {
+        expect(validateCardEntries([
+            // 1. 问答表达 (qa)
+            { blockID: "qc-qa", markdown: "问答表达答案", attrs: { "custom-riff-title": "问答表达", "custom-lv-card-type": "qa" } },
+            // 2. 属性问答 (attr-qa)
+            { blockID: "qc-attr-qa", markdown: "O(1) 查找复杂度", attrs: { "custom-riff-title": "哈希表核心优势？", "custom-lv-card-type": "qa" } },
+            // 3. 挖空表达 (cloze)
+            { blockID: "qc-cloze", markdown: "细胞进行有氧呼吸的主要场所是==线粒体==。" },
+            // 4. 阶梯列表 (sequence)
+            { blockID: "qc-seq", markdown: "* 个体和互动\n* 工作的软件", attrs: { "custom-lv-card-type": "sequence", "custom-riff-title": "敏捷开发核心价值观" } },
+            { blockID: "qc-seq-notitle", markdown: "* 条目一\n* 条目二", attrs: { "custom-lv-card-type": "sequence" } },
+            // 5. 超级块表达 (superblock)
+            { blockID: "qc-sb", markdown: "{{{col\n细胞呼吸分哪三个阶段？\n\n糖酵解、柠檬酸循环、氧化磷酸化。\n}}}" },
+            // 6. 选择题 (choice)
+            { blockID: "qc-choice", markdown: "地球公转周期？\nA. 1天\nB. 365天\n==正确答案：B==", attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" } },
+            // 7. 公式推导 (formula)
+            { blockID: "qc-formula", markdown: "质能方程？\n==$E = mc^2$==" },
+            // 废卡必须拦截
+            { blockID: "waste-empty", markdown: "   " },
+            { blockID: "waste-no-answer", markdown: "只有一段普通文字没有任何答案标记" },
+            { blockID: "waste-bad-cloze", markdown: "未闭合 ==答案" },
+        ])).toEqual([
+            { blockID: "qc-qa", ok: true, kind: "attribute-qa" },
+            { blockID: "qc-attr-qa", ok: true, kind: "attribute-qa" },
+            { blockID: "qc-cloze", ok: true, kind: "markdown" },
+            { blockID: "qc-seq", ok: true, kind: "attribute-qa" },
+            { blockID: "qc-seq-notitle", ok: true, kind: "qa" },
+            { blockID: "qc-sb", ok: true, kind: "markdown" },
+            { blockID: "qc-choice", ok: true, kind: "qa" },
+            { blockID: "qc-formula", ok: true, kind: "markdown" },
+            { blockID: "waste-empty", ok: false, issue: "empty-card" },
+            { blockID: "waste-no-answer", ok: false, issue: "missing-answer" },
+            { blockID: "waste-bad-cloze", ok: false, issue: "invalid-markup" },
+        ]);
+    });
 });

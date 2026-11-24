@@ -131,4 +131,34 @@ describe("cachedDueBlockIDs", () => {
         expect(rejected).toBeInstanceOf(RiffCardEntryGateError);
         expect(rejected.decisions[0].issue).toBe("missing-block");
     });
+
+    it("非图片块也补查块属性，放行问答表达/属性问答/阶梯列表/选择题并仍拦无答案废卡", async () => {
+        sqlQuery.mockResolvedValueOnce([
+            { id: "b-qa", markdown: "问答表达答案" },
+            { id: "b-attr", markdown: "哈希表平均查找 O(1)" },
+            { id: "b-seq", markdown: "* 条目1\n* 条目2" },
+            { id: "b-choice", markdown: "在 JS 中 a === b 的含义？\nA. 全等\nB. 赋值\n==正确答案：A==" },
+            { id: "b-cloze", markdown: "水分子化学式为 ==H2O==" },
+            { id: "b-sb", markdown: "{{{col\n题干\n\n答案\n}}}" },
+            { id: "b-formula", markdown: "质能方程\n==$E=mc^2$==" },
+        ]);
+        getBlockAttrs.mockImplementation(async (id: string) => {
+            if (id === "b-qa") return { "custom-riff-title": "问答表达", "custom-lv-card-type": "qa" };
+            if (id === "b-attr") return { "custom-riff-title": "哈希表优势？", "custom-lv-card-type": "qa" };
+            if (id === "b-seq") return { "custom-riff-title": "列出要点", "custom-lv-card-type": "sequence" };
+            if (id === "b-choice") return { "custom-exam-type": "single", "custom-exam-answer": "A" };
+            return {};
+        });
+        addRiffCards.mockResolvedValueOnce({ id: "deck" });
+
+        await expect(addCards("deck", ["b-qa", "b-attr", "b-seq", "b-choice", "b-cloze", "b-sb", "b-formula"])).resolves.toEqual({ id: "deck" });
+        expect(addRiffCards).toHaveBeenCalledWith("deck", ["b-qa", "b-attr", "b-seq", "b-choice", "b-cloze", "b-sb", "b-formula"]);
+
+        // 真正无属性且无答案标记的废卡仍必须拦截 missing-answer
+        sqlQuery.mockResolvedValueOnce([{ id: "b-waste", markdown: "无属性也无答案的纯文本" }]);
+        getBlockAttrs.mockResolvedValueOnce({});
+        const rejected = await addCards("deck", ["b-waste"]).catch(e => e);
+        expect(rejected).toBeInstanceOf(RiffCardEntryGateError);
+        expect(rejected.decisions[0].issue).toBe("missing-answer");
+    });
 });

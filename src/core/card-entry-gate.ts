@@ -43,7 +43,9 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
     const blockID = String(candidate.blockID ?? "");
     const markdown = String(candidate.markdown ?? "");
     if (!blockID || candidate.exists === false) return { blockID, ok: false, issue: "missing-block" };
-    if (!markdown.trim() && !candidate.attrs?.["custom-riff-answer"]) return { blockID, ok: false, issue: "empty-card" };
+    if (!markdown.trim() && !candidate.attrs?.["custom-riff-answer"] && !candidate.attrs?.["custom-lv-answer"] && !candidate.attrs?.["custom-exam-answer"]) {
+        return { blockID, ok: false, issue: "empty-card" };
+    }
 
     const attrs = candidate.attrs ?? {};
 
@@ -61,6 +63,11 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
 
     // 1.5 核心解耦：考试客观题卡（Exam Question：单选/多选/判断/填空）—— 属性已定义题型与答案直接放行！
     if (attrs["custom-exam-type"] && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
+        return { blockID, ok: true, kind: "qa" };
+    }
+
+    // 1.8 阶梯列表卡（Sequence Card）：custom-lv-card-type === "sequence" 且正文具备实质列表/要点内容直接放行
+    if (attrs["custom-lv-card-type"] === "sequence" && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
         return { blockID, ok: true, kind: "qa" };
     }
 

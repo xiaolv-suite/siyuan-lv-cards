@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { compileString } from "sass";
 import { Plugin } from "siyuan";
@@ -147,5 +147,74 @@ describe("LvCardsPlugin onDataChanged, unload revlog guard, launchpad idempotenc
         cardsStyle.remove();
         expect(getComputedStyle(rootEl).getPropertyValue("--lv-space-4").trim()).toBe("16px");
         expect(getComputedStyle(rootEl).getPropertyValue("--lv-brand").trim()).toBe("#0284c7");
+    });
+
+    it("scopes every shared .lv-* rule in src/index.scss and dist/index.css so sibling plugins like siyuan-exam are never affected", () => {
+        const scss = readFileSync(resolve(import.meta.dirname, "../src/index.scss"), "utf8");
+        const compiledCss = compileString(scss, { style: "compressed" }).css;
+        const distCssPath = resolve(import.meta.dirname, "../dist/index.css");
+        const cssSamples = [
+            { name: "compiled src/index.scss", css: compiledCss },
+            ...(existsSync(distCssPath) ? [{ name: "dist/index.css", css: readFileSync(distCssPath, "utf8") }] : []),
+        ];
+
+        const scanLeakedRules = (cssText: string): string[] => {
+            const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
+            const walk = (chunk: string): string[] => {
+                const leaked: string[] = [];
+                let i = 0;
+                let start = 0;
+                while (i < chunk.length) {
+                    if (chunk[i] === "{") {
+                        const sel = chunk.slice(start, i).trim();
+                        let depth = 1;
+                        let j = i + 1;
+                        while (j < chunk.length && depth > 0) {
+                            if (chunk[j] === "{") depth++;
+                            else if (chunk[j] === "}") depth--;
+                            j++;
+                        }
+                        const body = chunk.slice(i + 1, j - 1);
+                        if (sel.startsWith("@media") || sel.startsWith("@container") || sel.startsWith("@supports")) {
+                            leaked.push(...walk(body));
+                        } else if (!sel.startsWith("@keyframes")) {
+                            const parts: string[] = [];
+                            let pDepth = 0;
+                            let pStart = 0;
+                            for (let k = 0; k < sel.length; k++) {
+                                if (sel[k] === "(" || sel[k] === "[") pDepth++;
+                                else if (sel[k] === ")" || sel[k] === "]") pDepth--;
+                                else if (sel[k] === "," && pDepth === 0) {
+                                    parts.push(sel.slice(pStart, k).trim());
+                                    pStart = k + 1;
+                                }
+                            }
+                            parts.push(sel.slice(pStart).trim());
+                            for (const p of parts) {
+                                if (/^:root(?:\[|$|\s)/.test(p)) {
+                                    leaked.push(p);
+                                } else if (p.includes(".lv-")) {
+                                    const isCardsExclusive = /(?:^|[\s>+~])(?:[a-zA-Z0-9_-]+)?(?:\.[a-zA-Z0-9_-]+)*(?::is\([^)]*\.lv-cards-root[^)]*\)|\.lv-cards-root|\.lv-cards-dialog|\.lv-cards-dialog-content|\.lv-bam|\.lv-card-badge-pill|\.lv-cards-menu-icon|\.lv-doc-card-badge-on|\.lv-cards-tooltip|\.lv-cards-attr-edit-btn)/.test(p)
+                                        || /:has\([^)]*(?:\.lv-cards-dialog-content|\.lv-card-badge-pill|lv-cards)/.test(p);
+                                    if (!isCardsExclusive) {
+                                        leaked.push(p);
+                                    }
+                                }
+                            }
+                        }
+                        i = j;
+                        start = j;
+                    } else {
+                        i++;
+                    }
+                }
+                return leaked;
+            };
+            return walk(clean);
+        };
+
+        for (const sample of cssSamples) {
+            expect(scanLeakedRules(sample.css), `${sample.name} 存在未收敛的全局 :root 或 .lv-* 选择器`).toEqual([]);
+        }
     });
 });

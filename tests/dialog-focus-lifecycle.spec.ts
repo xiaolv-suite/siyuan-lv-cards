@@ -400,4 +400,18 @@ describe("svelteDialog 延迟销毁与焦点归还", () => {
         scrim.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         expect(instance.destroyCalls).toBe(1);
     });
+
+    it("confirmDialog 根容器同时挂载 lv-dialog 与 lv-cards-dialog，确保保留主题令牌与主按钮样式", async () => {
+        const { confirmDialog } = await import("../src/libs/dialog");
+        confirmDialog({
+            title: "删除卡组",
+            content: "确定要删除吗？",
+        });
+
+        const instance = hostState.instances[hostState.instances.length - 1];
+        expect(instance).toBeTruthy();
+        expect(instance.element.classList.contains("lv-dialog")).toBe(true);
+        expect(instance.element.classList.contains("lv-cards-dialog")).toBe(true);
+        expect(instance.element.querySelector("#confirmDialogConfirmBtn")).not.toBeNull();
+    });
 });

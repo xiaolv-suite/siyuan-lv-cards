@@ -601,4 +601,57 @@ describe("R58 卡组选择与制卡页强化", () => {
             "政治经济文化中心"
         ));
     });
+
+    it("支持属性问答与阶梯列表及选择题提交合规载荷（适配门禁与无空行分裂）", async () => {
+        const onCreate = vi.fn(async () => undefined);
+        render(QuickCard, { i18n, onCreate, onClose: vi.fn(), embedded: true });
+
+        // 属性问答
+        await fireEvent.click(await screen.findByRole("button", { name: /属性问答/ }));
+        await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "属性问题" } });
+        await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "属性答案" } });
+        await fireEvent.click(screen.getByRole("button", { name: /制卡/ }));
+        await waitFor(() => expect(onCreate).toHaveBeenCalledWith(
+            "属性答案",
+            "deck-1",
+            "默认卡组",
+            "属性问题",
+            "属性答案",
+            undefined,
+            { examAttrs: { "custom-riff-title": "属性问题", "custom-lv-card-type": "qa" } },
+        ));
+
+        // 阶梯列表
+        await fireEvent.click(screen.getByRole("button", { name: /阶梯列表/ }));
+        await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "阶梯问题" } });
+        await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "* 第一步\n第二行" } });
+        await fireEvent.click(screen.getByRole("button", { name: /制卡/ }));
+        await waitFor(() => expect(onCreate).toHaveBeenCalledWith(
+            "* 第一步\n* 第二行",
+            "deck-1",
+            "默认卡组",
+            "阶梯问题",
+            "* 第一步\n第二行",
+            undefined,
+            { examAttrs: { "custom-lv-card-type": "sequence", "custom-riff-title": "阶梯问题" } },
+        ));
+
+        // 选择题（含空行题干自动合并，避免思源 appendBlock 拆块丢选项）
+        await fireEvent.click(screen.getByRole("button", { name: /选择题/ }));
+        await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "第一行\n\n第二行" } });
+        const optInputs = screen.getAllByPlaceholderText(/选项 [A-D]/);
+        await fireEvent.input(optInputs[0], { target: { value: "甲" } });
+        await fireEvent.input(optInputs[1], { target: { value: "乙" } });
+        await fireEvent.click(screen.getAllByTitle(/标记为正确答案/)[0]);
+        await fireEvent.click(screen.getByRole("button", { name: /制卡/ }));
+        await waitFor(() => expect(onCreate).toHaveBeenCalledWith(
+            "第一行\n第二行\nA. 甲\nB. 乙\n==正确答案：A==",
+            "deck-1",
+            "默认卡组",
+            "第一行\n第二行",
+            expect.stringContaining("正确答案：A"),
+            undefined,
+            { examAttrs: { "custom-exam-type": "single", "custom-exam-answer": "A" } },
+        ));
+    });
 });

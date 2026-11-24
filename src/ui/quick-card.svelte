@@ -158,31 +158,33 @@
 
     /** 序列化选择/判断题为思源块：题干 + 选项行 + 遮罩答案行，属性经 examAttrs 落 custom-exam-* */
     function serializeChoiceCard(): { markdown: string; examAttrs: Record<string, string>; qText: string; aText: string } {
+        const cleanQ = q.trim().replace(/\n\s*\n+/g, "\n");
+        const cleanAnalysis = analysis.trim().replace(/\s*\n+\s*/g, " ");
         if (choiceMode === "judge") {
             const answerText = correctKeys[0] === "A" ? "对" : "错";
             return {
-                markdown: `${q.trim()}\n==正确答案：${answerText}==`,
+                markdown: `${cleanQ}\n==正确答案：${answerText}==`,
                 examAttrs: {
                     "custom-exam-type": "judge",
                     "custom-exam-answer": answerText,
-                    ...(analysis.trim() ? { "custom-exam-analysis": analysis.trim() } : {}),
+                    ...(cleanAnalysis ? { "custom-exam-analysis": cleanAnalysis } : {}),
                 },
-                qText: q.trim(),
+                qText: cleanQ,
                 aText: answerText,
             };
         }
-        const optionLines = nonEmptyOptions.map(o => `${o.key}. ${o.text}`).join("\n");
+        const optionLines = nonEmptyOptions.map(o => `${o.key}. ${o.text.replace(/\s*\n+\s*/g, " ")}`).join("\n");
         const answerLetters = validCorrectKeys.join("");
         const answerSummary = validCorrectKeys.map(k => `${k}．${nonEmptyOptions.find(o => o.key === k)?.text ?? ""}`).join("；");
         return {
-            markdown: `${q.trim()}\n${optionLines}\n==正确答案：${answerLetters}${analysis.trim() ? `（${analysis.trim()}）` : ""}==`,
+            markdown: `${cleanQ}\n${optionLines}\n==正确答案：${answerLetters}${cleanAnalysis ? `（${cleanAnalysis}）` : ""}==`,
             examAttrs: {
                 "custom-exam-type": choiceMode,
                 "custom-exam-answer": answerLetters,
-                ...(analysis.trim() ? { "custom-exam-analysis": analysis.trim() } : {}),
+                ...(cleanAnalysis ? { "custom-exam-analysis": cleanAnalysis } : {}),
             },
-            qText: q.trim(),
-            aText: `正确答案：${answerLetters}${analysis.trim() ? `（${analysis.trim()}）` : ""} — ${answerSummary}`,
+            qText: cleanQ,
+            aText: `正确答案：${answerLetters}${cleanAnalysis ? `（${cleanAnalysis}）` : ""} — ${answerSummary}`,
         };
     }
 
@@ -381,7 +383,7 @@
         } else if (!clean.startsWith("$")) {
             clean = `$${clean}$`;
         }
-        return clean;
+        return clean.replace(/\n\s*\n+/g, "\n");
     }
 
     function serializeDraftByTemplate(draft: CardSplitDraft): string {
@@ -726,7 +728,10 @@
             const question = q.trim();
             const answer = a.trim();
             if (template === "sequence") {
-                const items = answer.split("\n").map(l => l.trim()).filter(Boolean);
+                const items = answer
+                    .split("\n")
+                    .map(l => l.trim().replace(/^[-*+]\s+/, "").trim())
+                    .filter(Boolean);
                 // 阶梯卡契约（parseSequenceCard 首分支）：入组块必须是列表块本身，
                 // 题干仅存 custom-riff-title 属性（免侵入）。此前把"题干段+列表"混排成
                 // 多块 Markdown——内核 appendBlock 会拆成兄弟块，入组与属性只挂题干段，
@@ -758,14 +763,16 @@
                 }
             } else {
                 // 该分支仅服务挖空/超级块/公式三个模板（问答、属性问答、选择题与序列卡已在上方分支提前返回）
+                const singleBlockQ = question.replace(/\n\s*\n+/g, "\n");
+                const singleBlockClozeA = answer.replace(/\n\s*\n+/g, "\n");
                 const markdown = template === "cloze"
-                    ? (question.includes("____")
-                        ? question.split("____").join(`==${answer}==`)
-                        : (question.includes("==") && answer && !question.includes(answer) ? `${question}\n> 💡 ${answer}` : question))
+                    ? (singleBlockQ.includes("____")
+                        ? singleBlockQ.split("____").join(`==${singleBlockClozeA}==`)
+                        : (singleBlockQ.includes("==") && singleBlockClozeA && !singleBlockQ.includes(singleBlockClozeA) ? `${singleBlockQ}\n> 💡 ${singleBlockClozeA}` : singleBlockQ))
                     : template === "superblock"
                     ? // 题干内空行合并为单换行：防止第二段被超级块解析误当作答案块
-                        `{{{col\n${question.replace(/\n\s*\n+/g, "\n")}\n\n${answer}\n}}}`
-                    : `${question}\n==${cleanFormulaCloze(answer)}==`;
+                        `{{{col\n${singleBlockQ}\n\n${answer}\n}}}`
+                    : `${singleBlockQ}\n==${cleanFormulaCloze(answer)}==`;
                 const callArgs: any[] = [markdown, deckID, deckName, question, answer];
                 if (targetDocID || docOpts) {
                     callArgs.push(targetDocID);

@@ -7,6 +7,8 @@
 // 令牌作用域严格收敛到小驴闪卡自身宿主容器，绝不污染全局 :root，
 // 防止与同装的小驴考试等生态插件的同名 --lv-* 变量发生跨仓碰撞与重排闪烁。
 $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv-cards-dialog-content, .lv-hub-mobile-dialog, .lv-review-mobile-dialog, .lv-bam, .lv-card-badge-pill, .lv-cards-tooltip, .lv-peek-body, .lv-settings, .lv-quickcard, .lv-deckpicker, .lv-chal, .lv-marker, .lv-occed, .lv-onboarding, .lv-pair, .lv-deck-manager, .lv-ko, .lv-relations, .lv-marketplace-studio, .lv-misconception-panel, .lv-r54-workbench, .lv-doc-canvas-wrapper, .lv-aiwiz, .lv-page)";
+// 规则作用域：严格收敛到小驴闪卡根容器与弹窗根容器，绝不向外泄露共享 .lv-* 类名污染小驴考试/人脉等兄弟插件
+$lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
 
 #{$lv-cards-scope} {
     // 颜色语义层：R54 唯一规范基线调色板（浅色质感纸面工作台，全量派生自语义令牌）
@@ -297,6 +299,34 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
     }
 }
 
+@media (max-width: 680px) {
+    #{$lv-cards-scope} {
+        --lv-type-display-size: 18px;
+        --lv-type-display-hero: 22px;
+        --lv-type-metric-size: 18px;
+    }
+}
+
+@media (forced-colors: active) {
+    #{$lv-cards-scope} {
+        --lv-color-brand: Highlight;
+        --lv-color-on-brand: HighlightText;
+        --lv-color-text: CanvasText;
+        --lv-color-text-muted: CanvasText;
+        --lv-color-canvas: Canvas;
+        --lv-color-canvas-subtle: Canvas;
+        --lv-color-surface: Canvas;
+        --lv-color-danger: CanvasText;
+        --lv-color-warning: CanvasText;
+        --lv-color-success: Highlight;
+        --lv-color-on-danger: HighlightText;
+        --lv-surface-hover: Canvas;
+        --lv-shadow-panel: none;
+        --lv-shadow-card: none;
+        --lv-shadow-overlay: none;
+    }
+}
+
 // ---- 共享组件类 ----
 
 // Issue #12/#13：防止宿主/主题的宽泛 SVG 规则放大图标；只约束自己的图标，保留宿主行布局。
@@ -325,6 +355,8 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
     }
 }
 
+// R54 所有共享 .lv-* 排版与组件类严格收敛于 #{$lv-cards-ui-scope}，绝不污染兄弟插件或宿主 DOM
+#{$lv-cards-ui-scope} {
 // 页面容器：居中最大宽（docs/13 §3 宽屏线框 1200px）+ 呼吸留白
 .lv-page {
     max-width: 1240px;
@@ -659,7 +691,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 // 小驴闪卡 · 局部思源变量重定向别名（彻底脱离思源外部主题干扰，实现完全自治）
 // 在小驴闪卡核心作用域内覆盖 --b3-* 别名，使底层 legacy 组件与思源类名自然继承小驴设计系统
 // ============================================================
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) {
+& {
     --b3-theme-background: var(--lv-color-canvas);
     --b3-theme-background-light: var(--lv-color-canvas-subtle);
     --b3-theme-surface: var(--lv-color-surface);
@@ -681,7 +713,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 
 // 插件全部作用域表单控件质感系统（R54 原型规范）：
 // 统一白面底色、1px 细微边界、10px 现代圆角、平滑光晕聚焦与按压反馈
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) {
+& {
     ::selection {
         background: color-mix(in srgb, var(--lv-color-brand) 22%, transparent);
         color: inherit;
@@ -841,7 +873,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 // 插件界面按钮语义基线（R52：主色只给核心动作）——思源 .b3-button 基类是实心主色，
 // 在插件页面/中心/对话框内统一回到白面中性；主动作必须显式挂 .lv-btn-primary。
 // :not 白名单 = 宿主已有语义档 + 插件自有语义类（ghost/主色/挑战软色/soft）。
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) {
+& {
     .b3-button:not(.b3-button--outline):not(.b3-button--text):not(.b3-button--cancel):not(.lv-btn-primary):not(.lv-btn-ghost):not(.lv-chal-btn):not(.lv-btn-soft) {
         background: var(--lv-color-surface);
         border: 1px solid var(--lv-border);
@@ -856,13 +888,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 }
 
 // 插件全部作用域：按压反馈与禁用态一致（R53 §3.1 active scale .98 / disabled .6）
-.lv-page,
-.lv-hub,
-.lv-dialog,
-.lv-peek-body,
-.lv-review,
-.lv-aiwiz,
-.lv-drawer {
+& {
     .b3-button:not(:disabled):not(.lv-btn-rate):not(.lv-btn-primary):active { transform: translateY(0.5px) scale(0.985); }
     .b3-button:disabled {
         opacity: 0.55;
@@ -874,7 +900,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 
 // 移动端与触控屏最小触控目标保护（WCAG 2.5.5 / 2.5.8 Target Size >= 44px）
 @media (pointer: coarse) {
-    :is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) {
+    & {
         .b3-button--small,
         .lv-btn-tool,
         .lv-chipbtn,
@@ -902,7 +928,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 }
 
 // 移动与触控端防 300ms 点击延迟（UI-UX Pro Max · tap-delay 规则）
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) {
+& {
     .b3-button,
     .b3-switch,
     .lv-chipbtn,
@@ -919,7 +945,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 
 // 完整设置是长表单：弹窗本身提供固定视口高度，面板承担唯一纵向滚动。
 // min-height: 0 是 flex 子项能够收缩并出现滚动条的必要约束。
-.lv-dialog.lv-dialog--settings {
+&.lv-cards-dialog.lv-dialog--settings {
     // simpleDialog 的宿主内容节点是 b3-dialog__body；把宿主滚动交给设置根面板。
     .b3-dialog__body {
         display: flex;
@@ -942,8 +968,8 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 
 // ══ 软键盘弹起时（bindMobileVisualViewport 标记 lv-vv-keyboard-open）：
 //    粘底保存栏转为文档流，不再悬在键盘上方遮挡输入焦点 ══
-.lv-dialog.lv-vv-keyboard-open:has(.lv-settings :is(input:focus, textarea:focus)) .lv-settings-sticky-footer,
-.lv-dialog.lv-vv-keyboard-open .lv-qc-actions {
+&.lv-cards-dialog.lv-vv-keyboard-open:has(.lv-settings :is(input:focus, textarea:focus)) .lv-settings-sticky-footer,
+&.lv-cards-dialog.lv-vv-keyboard-open .lv-qc-actions {
     position: static !important;
     box-shadow: none !important;
     padding-bottom: max(var(--lv-sp-3), env(safe-area-inset-bottom, 0px));
@@ -956,7 +982,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 }
 
 // ══ 输入框专项精修：光标 / 占位符 / 自旋钮 / 搜索清除钮 / 禁用态 ══
-:is(.lv-page, .lv-dialog, .lv-hub, .lv-review) {
+& {
     :is(input[type="text"], input[type="search"], input[type="number"], input[type="time"], input[type="date"], input:not([type]), textarea, .b3-text-field) {
         caret-color: var(--lv-color-brand, var(--b3-theme-primary));
         min-width: 0;
@@ -1001,6 +1027,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 }
 
 // 细滚动条（插件容器内）：半透明药丸滑块，悬停加深
+&,
 .lv-page,
 .lv-list,
 .lv-peek-body,
@@ -1011,7 +1038,7 @@ $lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv
 .lv-drawer-body,
 .lv-diff,
 .lv-hist-list,
-.lv-dialog .b3-dialog__content,
+.b3-dialog__content,
 .lv-dialog-card,
 .lv-pause-dialog,
 .lv-help-body,
@@ -1209,11 +1236,11 @@ pre,
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.lv-dialog .b3-dialog__container {
+&.lv-cards-dialog .b3-dialog__container {
     animation: lv-dialog-in var(--lv-dur-2) var(--lv-ease) both;
 }
 
-.lv-dialog.lv-dialog--panel {
+&.lv-cards-dialog.lv-dialog--panel {
     .b3-dialog__container {
         border-radius: var(--lv-r-dialog);
         overflow: hidden;
@@ -1231,7 +1258,7 @@ pre,
     }
 }
 
-.lv-dialog {
+&.lv-cards-dialog {
     .b3-dialog__header {
         border-bottom: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
         .lv-dialog-title-wrap {
@@ -1266,16 +1293,16 @@ pre,
 
         #confirmDialogConfirmBtn {
             border-radius: var(--lv-r-pill);
-            background: var(--lv-color-brand);
-            color: var(--lv-color-on-brand);
+            background: var(--lv-color-brand) !important;
+            color: var(--lv-color-on-brand) !important;
             padding: calc(var(--lv-space-unit) * 2) calc(var(--lv-space-unit) * 6);
             font-weight: var(--lv-fw-semibold);
             box-shadow: var(--lv-shadow-1);
-            transition: transform var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-2) var(--lv-ease);
+            transition: transform var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-2) var(--lv-ease);
 
             &:hover {
                 transform: translateY(-1px);
-                background: var(--lv-color-brand-strong);
+                background: var(--lv-color-brand-strong) !important;
                 box-shadow: var(--lv-shadow-2);
             }
             &:active {
@@ -1409,7 +1436,7 @@ pre,
 }
 
 // 焦点环（必须严格作用于小驴闪卡核心作用域内，绝不外溢至思源正文编辑器与标题区）
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) :focus-visible {
+:focus-visible {
     outline: none;
     box-shadow: var(--lv-focus-ring);
 }
@@ -1595,11 +1622,6 @@ pre,
 }
 
 @media (max-width: 680px) {
-    #{$lv-cards-scope} {
-        --lv-type-display-size: 18px;
-        --lv-type-display-hero: 22px;
-        --lv-type-metric-size: 18px;
-    }
     .lv-cards .lv-stat-cell {
         min-width: 0 !important;
         max-width: none !important;
@@ -1613,7 +1635,7 @@ pre,
         min-height: 38px !important;
         min-width: 38px !important;
     }
-    #{$lv-cards-scope} :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .b3-text-field, .b3-select) {
+    :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .b3-text-field, .b3-select) {
         font-size: 16px !important;
     }
 }
@@ -2102,24 +2124,6 @@ pre,
 // 补全系统变量映射、轮廓与焦点可见性（box-shadow 在高对比度模式下被系统剔除）
 // =============================================================
 @media (forced-colors: active) {
-    #{$lv-cards-scope} {
-        --lv-color-brand: Highlight;
-        --lv-color-on-brand: HighlightText;
-        --lv-color-text: CanvasText;
-        --lv-color-text-muted: CanvasText;
-        --lv-color-canvas: Canvas;
-        --lv-color-canvas-subtle: Canvas;
-        --lv-color-surface: Canvas;
-        --lv-color-danger: CanvasText;
-        --lv-color-warning: CanvasText;
-        --lv-color-success: Highlight;
-        --lv-color-on-danger: HighlightText;
-        --lv-surface-hover: Canvas;
-        --lv-shadow-panel: none;
-        --lv-shadow-card: none;
-        --lv-shadow-overlay: none;
-    }
-
     .lv-card,
     .lv-card2,
     .lv-modal-content,
@@ -2127,7 +2131,7 @@ pre,
     .lv-drawer-panel,
     .lv-review-box,
     .lv-btn-rate,
-    :is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) :is(.b3-button, .b3-text-field, .b3-select),
+    :is(.b3-button, .b3-text-field, .b3-select),
     .lv-stat-card,
     .lv-badge,
     .lv-chip,
@@ -2878,7 +2882,7 @@ pre,
     .lv-card2,
     .lv-modal-content,
     .lv-palette-panel,
-    :is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) :is(.b3-button, .b3-text-field, .b3-select),
+    :is(.b3-button, .b3-text-field, .b3-select),
     .lv-stat-card {
         border: 1px solid var(--lv-color-text);
     }
@@ -2891,17 +2895,18 @@ pre,
         font-weight: var(--lv-fw-bold);
     }
 
-    :is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer) :where(button, a, input, select, textarea, [tabindex="0"]):focus-visible {
+    :where(button, a, input, select, textarea, [tabindex="0"]):focus-visible {
         outline: 3px solid var(--lv-color-brand);
         outline-offset: 2px;
     }
 }
+} // end #{$lv-cards-ui-scope}
 
 // =============================================================
 // 手机端闪卡中心 / 复习 / 制卡全屏宿主 (Mobile Spec v1 & v2)
 // 100vw / var(--lv-vv-h, 100dvh) + safe-area；消除双顶栏冗余并响应软键盘
 // =============================================================
-.lv-dialog.lv-hub-mobile-dialog {
+.lv-cards-dialog.lv-hub-mobile-dialog {
     .b3-dialog {
         padding: 0 !important;
     }
@@ -2948,7 +2953,7 @@ pre,
     }
 }
 
-.lv-dialog.lv-mobile-sheet-dialog {
+.lv-cards-dialog.lv-mobile-sheet-dialog {
     .b3-dialog {
         padding: 0 !important;
     }
@@ -3039,7 +3044,7 @@ pre,
     }
 }
 
-.lv-mobile-dialog-close {
+.lv-cards-dialog .lv-mobile-dialog-close {
     border: none;
     background: transparent;
     color: var(--lv-color-text-muted);
@@ -3056,7 +3061,7 @@ pre,
     margin-left: auto;
 }
 
-.lv-hub-mobile-host {
+.lv-cards-root.lv-hub-mobile-host {
     width: 100%;
     height: 100%;
     min-height: 0;
@@ -3075,7 +3080,7 @@ pre,
 
 /* ══════════ 小驴闪卡主权弹窗外壳防护 (Sovereign Modal Shell Defense) ══════════ */
 .b3-dialog:has(.lv-cards-dialog-content, [class*="lv-cards"], [id*="lv-cards"]):not(.lv-hub-mobile-dialog):not(.lv-mobile-sheet-dialog):not(.lv-hub-mobile-dialog .b3-dialog):not(.lv-mobile-sheet-dialog .b3-dialog),
-.b3-dialog.lv-dialog:not(.lv-hub-mobile-dialog):not(.lv-mobile-sheet-dialog):not(.lv-hub-mobile-dialog .b3-dialog):not(.lv-mobile-sheet-dialog .b3-dialog) {
+.b3-dialog.lv-cards-dialog:not(.lv-hub-mobile-dialog):not(.lv-mobile-sheet-dialog):not(.lv-hub-mobile-dialog .b3-dialog):not(.lv-mobile-sheet-dialog .b3-dialog) {
     backdrop-filter: blur(5px);
     -webkit-backdrop-filter: blur(5px);
     transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -3223,8 +3228,8 @@ pre,
 }
 
 /* ══════════ 主权自洽抗污染重置 (Scoped Box-Sizing & SVG Immunity) ══════════ */
-.lv-cards,
-.lv-hub-mobile-host,
+#{$lv-cards-ui-scope} .lv-cards,
+.lv-cards-root.lv-hub-mobile-host,
 .lv-cards-dialog-content {
     &, *, *::before, *::after {
         box-sizing: border-box;
@@ -3246,7 +3251,7 @@ pre,
 }
 
 /* ══════════ 按钮专项：按压反馈 / 忙碌态拦截 / 文字显示 ══════════ */
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer, .lv-settings) {
+#{$lv-cards-ui-scope} {
     /* 自绘按钮族统一按压回弹（禁用/忙碌态不响应） */
     :is(.b3-button, .lv-chipbtn, .lv-link-button, .lv-tab, .lv-facet, .lv-tool-btn, .lv-btn-tool, .lv-persona, .lv-settings-nav-chip, .lv-btn-icon, .lv-zen-btn, .lv-zen-tool-btn, .lv-zen-exit-btn):not(:disabled):not([aria-busy="true"]):active {
         transform: scale(0.96);
@@ -3268,19 +3273,15 @@ pre,
         overflow: hidden;
         text-overflow: ellipsis;
     }
-}
 
-/* ══════════ 触控点击高亮抑制：灰色闪块与自有 :active 回弹冲突，统一透明 ══════════ */
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer, .lv-settings) {
+    /* ══════════ 触控点击高亮抑制：灰色闪块与自有 :active 回弹冲突，统一透明 ══════════ */
     -webkit-tap-highlight-color: transparent;
 
     button, .lv-chipbtn, .lv-tab, .lv-facet, .lv-link-button, .lv-persona {
         -webkit-tap-highlight-color: transparent;
     }
-}
 
-/* ══════════ 下拉菜单专项：选项可读性 / 光标 ══════════ */
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-peek-body, .lv-review, .lv-aiwiz, .lv-drawer, .lv-settings) {
+    /* ══════════ 下拉菜单专项：选项可读性 / 光标 ══════════ */
     :is(select, .b3-select) {
         cursor: pointer;
     }
@@ -3289,10 +3290,8 @@ pre,
         background-color: var(--lv-color-surface, var(--b3-theme-background));
         color: var(--lv-color-text, var(--b3-theme-on-background));
     }
-}
 
-/* ══════════ 文字专项：等宽数字对齐 / 行高节奏 / 换行保护 ══════════ */
-:is(.lv-page, .lv-hub, .lv-dialog, .lv-review, .lv-settings) {
+    /* ══════════ 文字专项：等宽数字对齐 / 行高节奏 / 换行保护 ══════════ */
     font-variant-numeric: tabular-nums;
 
     .lv-stat-card .lv-stat-label,
@@ -3300,46 +3299,41 @@ pre,
         line-height: 1.5;
         overflow-wrap: anywhere;
     }
-}
 
-/* ══════════ 手机端专项：滚动边界防抖 / 粘滞 hover 抑制 ══════════ */
-.lv-dialog .b3-dialog__body,
-.lv-page,
-.lv-hub {
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-}
+    /* ══════════ 手机端专项：滚动边界防抖 / 粘滞 hover 抑制 ══════════ */
+    .b3-dialog__body,
+    .lv-page,
+    .lv-hub {
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
 
-@media (hover: none) and (pointer: coarse) {
-    :is(.lv-page, .lv-hub, .lv-dialog, .lv-settings) {
+    @media (hover: none) and (pointer: coarse) {
         .lv-tab:hover:not(.is-active):not([aria-selected="true"]),
         .lv-facet:hover:not(.is-active) {
             background: transparent;
         }
-    }
-}
 
-/* ══════════ 手机端专项：卡组卡片按压反馈 ══════════ */
-@media (hover: none) and (pointer: coarse) {
-    :is(.lv-page, .lv-hub) .lv-deck-card:active {
-        filter: brightness(0.96);
+        .lv-deck-card:active {
+            filter: brightness(0.96);
+        }
     }
-}
 
-/* R14 桌面 hover 收口（触屏不生效） */
-@media (hover: hover) {
-    .lv-chipbtn:hover,
-    .lv-studio-mode-btn:hover,
-    .lv-dm-segment-btn:hover,
-    .lv-dm-merge-opt:hover {
-        background: color-mix(in srgb, var(--lv-color-brand) 8%, transparent);
+    /* R14 桌面 hover 收口（触屏不生效） */
+    @media (hover: hover) {
+        .lv-chipbtn:hover,
+        .lv-studio-mode-btn:hover,
+        .lv-dm-segment-btn:hover,
+        .lv-dm-merge-opt:hover {
+            background: color-mix(in srgb, var(--lv-color-brand) 8%, transparent);
+        }
     }
 }
 
 /* BUG-4 同类预防（2026-11-14 静态审计 A1）：SiYuan Dialog 根被运行时写入内联 z-index(11)，
-   可能被宿主插件 z≥11 的 sticky/fixed chrome 盖住命中测试。闪卡全部 Dialog 统一挂 lv-dialog
+   可能被宿主插件 z≥11 的 sticky/fixed chrome 盖住命中测试。闪卡全部 Dialog 统一挂 lv-cards-dialog
    根类（libs/dialog.ts），此规则整体抬到宿主 chrome 之上；所有弹窗等 z，层间次序由 DOM 序决定，无副作用。 */
-.b3-dialog.lv-dialog {
+.b3-dialog.lv-cards-dialog {
     z-index: 60 !important;
 }
 
@@ -3369,7 +3363,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 // =============================================================
 // 免侵入属性问答卡（custom-riff-title）编辑器装饰与快捷按钮
 // =============================================================
-[data-custom-title] {
+.protyle-wysiwyg [data-custom-title] {
     &::after {
         content: "✦ 问: " attr(data-custom-title);
         display: inline-flex;
@@ -4202,7 +4196,8 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 }
 
 // 属性问答卡设置对话框专用微排版
-.lv-qa-dialog-body {    display: flex;
+.lv-cards-dialog .lv-qa-dialog-body {
+    display: flex;
     flex-direction: column;
     gap: var(--lv-sp-3);
     padding: var(--lv-sp-3) 0;
@@ -4256,6 +4251,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 }
 
 // 会话恢复横幅与今日待刷横幅：高级玻璃拟态与细腻渐变彩条
+#{$lv-cards-ui-scope} {
 .lv-session-resume-banner,
 .lv-session-due-banner {
     margin-bottom: var(--lv-sp-4);
@@ -4330,6 +4326,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
     background: color-mix(in srgb, var(--lv-color-warning, #f59e0b) 8%, var(--lv-color-surface, var(--b3-theme-surface)));
     border: 1px solid color-mix(in srgb, var(--lv-color-warning, #f59e0b) 22%, transparent);
     border-left: 4px solid var(--lv-color-warning, #f59e0b);
+}
 }
 
 

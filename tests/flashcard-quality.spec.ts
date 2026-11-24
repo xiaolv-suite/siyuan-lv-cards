@@ -140,4 +140,19 @@ describe("flashcard-quality", () => {
         expect(hasQuestionContent(formula)).toBe(true);
         expect(hasQuestionContent('==<img src="assets/answer.png"> x=1==')).toBe(false);
     });
+
+    it("accepts attribute QA, sequence, exam choice, and delimited QA cards in validateFlashcardMarkdown while still rejecting blank/no-answer cards", () => {
+        expect(validateFlashcardMarkdown("问答表达答案", { "custom-riff-title": "问答表达", "custom-lv-card-type": "qa" })).toBeNull();
+        expect(validateFlashcardMarkdown("属性问答答案", { "custom-lv-question": "属性问题" })).toBeNull();
+        expect(validateFlashcardMarkdown("* 要点 1\n* 要点 2", { "custom-lv-card-type": "sequence", "custom-riff-title": "列举要点" })).toBeNull();
+        expect(validateFlashcardMarkdown("* 要点 1\n* 要点 2", { "custom-lv-card-type": "sequence" })).toBeNull();
+        expect(validateFlashcardMarkdown("题干\nA. 选项1\nB. 选项2\n==正确答案：A==", { "custom-exam-type": "single", "custom-exam-answer": "A" })).toBeNull();
+        expect(validateFlashcardMarkdown("概念 :: 释义")).toBeNull();
+        expect(validateFlashcardMarkdown("Q: 什么是闭包？\nA: 函数与词法环境的组合")).toBeNull();
+
+        // 真正空白或无答案废卡仍必须拦截
+        expect(validateFlashcardMarkdown("", { "custom-riff-title": "只有问题没有答案" })).toBe("empty-card");
+        expect(validateFlashcardMarkdown("   ", {})).toBe("empty-card");
+        expect(validateFlashcardMarkdown("普通无答案文本", {})).toBe("missing-answer");
+    });
 });

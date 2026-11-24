@@ -111,14 +111,18 @@ export async function executeQuickCardCreation(
             throw new Error("quickCardFail");
         }
         const blkId = ids[0];
-        await addRiffCards(input.deckID, [blkId]);
 
+        // 必须先写入问答/题型/阶梯列表等块属性，再调用 addRiffCards 入组门禁：
+        // 门禁依赖 getBlockAttrs 读取 custom-riff-title / custom-exam-type / custom-lv-card-type，
+        // 此前先入组后写属性导致问答/属性问答/阶梯列表在入组校验时全部被误拦为 missing-answer。
         const attrsToSet: Record<string, string> = {};
         if (input.sourceDocID || input.sourceBlockID || input.inPlaceDocID) {
             Object.assign(attrsToSet, buildSourceLinkAttrs(input.sourceDocID || input.inPlaceDocID, input.sourceBlockID));
         }
         if (input.examAttrs && Object.keys(input.examAttrs).length > 0) {
-            Object.assign(attrsToSet, input.examAttrs);
+            for (const [k, v] of Object.entries(input.examAttrs)) {
+                attrsToSet[k] = typeof v === "string" ? v.replace(/[\r\n]+/g, " ").trim() : String(v ?? "");
+            }
         }
         if (Object.keys(attrsToSet).length > 0) {
             try {
@@ -127,6 +131,8 @@ export async function executeQuickCardCreation(
                 // 属性写入旁路容错
             }
         }
+
+        await addRiffCards(input.deckID, [blkId]);
         return blkId;
     });
 

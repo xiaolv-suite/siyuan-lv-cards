@@ -68,7 +68,7 @@ export const confirmDialog = (args: IConfirmDialogArgs) => {
 </div>
 <div class="b3-dialog__action">
     <button class="b3-button b3-button--cancel">${window.siyuan?.languages?.cancel ?? "取消"}</button><div class="fn__space"></div>
-    <button class="b3-button b3-button--text" id="confirmDialogConfirmBtn">${window.siyuan?.languages?.confirm ?? "确定"}</button>
+    <button class="b3-button lv-btn-primary" id="confirmDialogConfirmBtn">${window.siyuan?.languages?.confirm ?? "确定"}</button>
 </div>`,
         width: width,
         height: height,
@@ -80,7 +80,8 @@ export const confirmDialog = (args: IConfirmDialogArgs) => {
             }
         }
     });
-    dialog.element.classList.add("lv-dialog");
+    dialog.element.classList.add("lv-dialog", "lv-cards-dialog");
+    dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog", "lv-cards-dialog");
     // 点击遮罩背景快速关闭
     dialog.element.addEventListener("click", (e) => {
         if (e.target === dialog.element || (e.target as HTMLElement).classList?.contains("b3-dialog__scrim")) {

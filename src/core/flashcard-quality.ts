@@ -1,3 +1,5 @@
+import { hasDelimitedQa } from "./delimited-qa";
+
 export type QaDraftIssue = "empty-question" | "empty-answer" | "reserved-markup";
 
 const INLINE_OR_BLOCK_CODE = /```([\s\S]*?)```|`([^`\n]+)`/g;
@@ -129,8 +131,39 @@ export function parseSuperBlockMarkdown(markdown: string): { question: string; a
     return { question: blocks[0], answers: blocks.slice(1) };
 }
 
-export function validateFlashcardMarkdown(markdown: string): "empty-card" | "missing-answer" | "invalid-markup" | null {
+export function validateFlashcardMarkdown(
+    markdown: string,
+    attrs?: Record<string, string>,
+): "empty-card" | "missing-answer" | "invalid-markup" | null {
     const text = String(markdown ?? "").trim();
+    const a = attrs ?? {};
+    const customQ = String(a["custom-riff-title"] || a["custom-lv-question"] || a["custom-card-title"] || "").trim();
+    const customA = String(a["custom-riff-answer"] || a["custom-lv-answer"] || a["custom-exam-answer"] || "").trim();
+    if (!text && !customA) return "empty-card";
+
+    // 1. 免侵入属性问答 / 问答表达（题干在 custom-riff-title 等块属性，正文或 custom-riff-answer 为答案）
+    if (customQ && (hasMeaningfulPrompt(customQ) || hasImageContent(customQ))) {
+        if (hasMeaningfulPrompt(text) || hasImageContent(text) || hasMeaningfulPrompt(customA) || hasImageContent(customA)) {
+            return null;
+        }
+    }
+
+    // 2. 选择题 / 判断题 / 填空题（块属性 custom-exam-type 已定义题型）
+    if (a["custom-exam-type"] && (hasMeaningfulPrompt(text) || hasImageContent(text))) {
+        return null;
+    }
+
+    // 3. 阶梯列表卡（custom-lv-card-type="sequence"，含列表或要点内容）
+    if (a["custom-lv-card-type"] === "sequence" && (hasMeaningfulPrompt(text) || hasImageContent(text))) {
+        return null;
+    }
+
+    // 4. 思源块备注问答（memo / custom-memo）
+    const memo = String(a.memo ?? a["custom-memo"] ?? "").trim();
+    if (memo && (hasMeaningfulPrompt(text) || hasImageContent(text))) {
+        return null;
+    }
+
     if (!text) return "empty-card";
     const hasDelimiter = text.includes("==");
     if (hasDelimiter) {
@@ -138,6 +171,9 @@ export function validateFlashcardMarkdown(markdown: string): "empty-card" | "mis
     }
     const sb = parseSuperBlockMarkdown(text);
     if (sb && sb.answers.some(ans => hasMeaningfulPrompt(ans) || hasImageContent(ans))) {
+        return null;
+    }
+    if (hasDelimitedQa(text)) {
         return null;
     }
     return "missing-answer";

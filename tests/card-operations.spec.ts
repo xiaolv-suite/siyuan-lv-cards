@@ -225,6 +225,48 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
                 "custom-lv-source-doc": "20261031-doc-current",
             });
         });
+
+        it("7 种快速制卡表达均先落块属性再调用 addRiffCards 入组，且清洗属性换行", async () => {
+            const callOrder: string[] = [];
+            createDocWithMd.mockResolvedValue("doc-quick-7");
+            appendBlock.mockImplementation(async () => ["blk-7"]);
+            setBlockAttrs.mockImplementation(async () => { callOrder.push("setBlockAttrs"); });
+            addRiffCards.mockImplementation(async () => { callOrder.push("addRiffCards"); });
+
+            // 1. 问答表达 / 2. 属性问答 (含多行问题清洗)
+            await executeQuickCardCreation({
+                nbId: "nb-1",
+                deckID: "d1",
+                markdown: "问答表达答案",
+                examAttrs: { "custom-riff-title": "问答\n表达", "custom-lv-card-type": "qa" },
+            });
+            expect(setBlockAttrs).toHaveBeenCalledWith("blk-7", {
+                "custom-riff-title": "问答 表达",
+                "custom-lv-card-type": "qa",
+            });
+            expect(callOrder.slice(0, 2)).toEqual(["setBlockAttrs", "addRiffCards"]);
+
+            // 4. 阶梯列表
+            await executeQuickCardCreation({
+                nbId: "nb-1",
+                deckID: "d1",
+                markdown: "* 要点一\n* 要点二",
+                examAttrs: { "custom-lv-card-type": "sequence", "custom-riff-title": "列举要点" },
+            });
+            // 6. 选择题
+            await executeQuickCardCreation({
+                nbId: "nb-1",
+                deckID: "d1",
+                markdown: "选对的\nA. 1\nB. 2\n==正确答案：A==",
+                examAttrs: { "custom-exam-type": "single", "custom-exam-answer": "A" },
+            });
+            // 3. 挖空 / 5. 超级块 / 7. 公式推导
+            await executeQuickCardCreation({ nbId: "nb-1", deckID: "d1", markdown: "水是 ==H2O==" });
+            await executeQuickCardCreation({ nbId: "nb-1", deckID: "d1", markdown: "{{{col\n问题\n\n答案\n}}}" });
+            await executeQuickCardCreation({ nbId: "nb-1", deckID: "d1", markdown: "质能方程\n==$E=mc^2$==" });
+
+            expect(addRiffCards).toHaveBeenCalledTimes(6);
+        });
     });
 
     describe("extractMarkerCardItems 标记符解析", () => {
