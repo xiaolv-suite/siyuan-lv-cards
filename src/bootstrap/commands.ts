@@ -66,12 +66,12 @@ export function registerPluginCommands(host: CommandHost): void {
         hotkey: "⌥Q",
         callback: () => host.openCurrentBlockQuestionDialog?.(),
     });
-    // 块助手键盘直达（Alt+B：光标所在块直接展开块操作中心，无鼠标依赖）
+    // 块助手键盘直达（⌥B / Alt+B：光标所在块直接展开块操作中心，无鼠标依赖）
     if (typeof host.openBlockActionCenter === "function") {
         host.addCommand({
             langKey: "blockActionCenter",
             langText: host.i18n.cmdBlockActionCenter ?? "打开块助手操作中心（当前块）",
-            hotkey: "Alt+B",
+            hotkey: "⌥B",
             callback: () => host.openBlockActionCenter!(),
         });
     }

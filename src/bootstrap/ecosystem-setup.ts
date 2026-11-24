@@ -11,6 +11,7 @@ import {
     lvLaunchpad,
     lvOmnisearch,
     lvAutomation,
+    lvBlockAssistant,
     type LvSearchResultItem,
 } from "@/libs/notice";
 import { lvLog } from "@/libs/log";
@@ -321,6 +322,14 @@ export async function searchCardsForOmnisearch(plugin: any, keyword: string): Pr
 }
 
 export function setupEcosystemIntegrations(plugin: any): void {
+    if (typeof lvBlockAssistant?.ensureLeader === "function") {
+        plugin.disposerRegistry.register(
+            lvBlockAssistant.ensureLeader("siyuan-lv-cards", (blockID: string, anchor: HTMLElement) => {
+                void plugin.openBlockActionCenter(blockID, anchor || document.body);
+            }),
+        );
+    }
+
     plugin.disposerRegistry.register(mountCardsBridge({
         getStats: async () => {
             const day = plugin.revlog.days[todayDate()];
