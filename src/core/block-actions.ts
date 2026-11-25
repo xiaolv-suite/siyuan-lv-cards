@@ -260,10 +260,11 @@ export const BLOCK_ACTIONS: readonly BlockActionDescriptor[] = Object.freeze([
         subtitle: "转换为标题、列表、待办、引述或代码块",
         glyph: "🔄",
         singleOnly: true,
-        preferredBlockKinds: ["paragraph", "task", "heading", "list", "quote", "code", "math"],
+        preferredBlockKinds: ["paragraph", "task", "heading", "list", "quote", "math"],
         // 支持绝大部分文本与结构内容块互转（文档除外）。
-        // 2026-11-21 走查修复：排除表格——morph 会把整表压成 `* [ ] |a|b|` 单行列表，结构性破坏且无警告。
-        isAvailable: (s) => !s.isDocument && s.blockKind !== "table",
+        // 2026-11-21 走查修复：排除表格——morph 会把整表压成 `* [ ] |a|b|` 单行列表，结构性破坏且无警告；
+        // 2026-11-25 R6 走查修复：与 lv-kit 对齐排除代码块，避免代码语法结构被误转破坏。
+        isAvailable: (s) => !s.isDocument && s.blockKind !== "table" && s.blockKind !== "code",
     },
 
     // ── 知识流转（跨插件联动） ────────────────────────────────

@@ -12,7 +12,7 @@ export interface TopbarHost {
         modules: { review?: boolean };
         dailyReviewTarget: number;
     };
-    revlog: { days: Record<string, { review?: number }> };
+    revlog: { days: Record<string, { new?: number; review?: number }> };
     examPlans: { plans: any[] };
     addIcons: (svg: string) => void;
     addTopBar: (options: {
@@ -150,7 +150,7 @@ export class TopbarController {
                 count,
                 activeExamPlan: activePlan,
                 dailyReviewTarget: this.host.settings.dailyReviewTarget,
-                doneToday: todayStat?.review ?? 0,
+                doneToday: (todayStat?.new ?? 0) + (todayStat?.review ?? 0),
                 i18n: this.host.i18n,
             });
             this.renderBadge(descriptor, activePlan, topBar);

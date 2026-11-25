@@ -7,7 +7,7 @@ import {
     INBOX_DATA, LEARNING_GOALS_DATA, ENTRY_CONTEXTS_DATA, SESSION_STATE_DATA, CONTENT_LIFECYCLES_DATA,
     SOURCE_HEALTH_DATA, AI_KILL_SWITCH_DATA, TIER1_STORE_KEYS, TIER2_STORE_KEYS, ALL_STORE_KEYS,
 } from "@/bootstrap/storage-keys";
-import { TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars"; import type { TabHostPlugin } from "@/bootstrap/tab-host";
+import { TAB_DASHBOARD, TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars"; import type { TabHostPlugin } from "@/bootstrap/tab-host";
 import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback } from "@/bootstrap/chunk-loaders";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
 import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
@@ -16,7 +16,7 @@ import { createBadgeReminderService, type BadgeReminderService } from "@/bootstr
 import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAction, receiveCardsExtract, createCardsExternalAtomicCard, setupPluginMenusAndCommands, buildPluginTopbarMenuProps } from "@/bootstrap/ecosystem-setup";
 import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { TopbarController } from "@/bootstrap/topbar-controller"; import { appendPluginTopbarMenuItems } from "@/bootstrap/topbar-menu";
 import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex, reconcilePluginSourceHealthForScan, acknowledgePluginSourceHealth } from "@/bootstrap/maintenance-fallback";
-import { defaultSettings, normalizeSettings, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
+import { defaultSettings, normalizeSettings, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
 import { type SuspendTodayData } from "@/core/suspend-today"; import { type ExamPlansData } from "@/core/exam";
 import { type AIKillSwitchData, emptyKillSwitch } from "@/core/ai-kill-switch"; import { type KnowledgeObjectsData, emptyKnowledgeObjects } from "@/core/knowledge-objects";
 import { type CardRelationsData, emptyCardRelations } from "@/core/card-relations"; import { type ErrorTagsData, emptyErrorTags, type ErrorReason } from "@/core/error-reasons";
@@ -65,6 +65,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         saveSlot: (k, d) => this.storageCoordinator.save(k, d), saveSlotOnce: (k, id, d) => this.storageCoordinator.saveOnce(k, id, d),
         showNotice: (m, t, i) => this.showNotice(m, t, i), withDocLock: (d, a) => this.hostBridge.withDocLock(d, a),
         targetNotebook: () => this.targetNotebook(), rememberSourceFingerprint: (b, d, m) => this.rememberSourceFingerprint(b, d, m),
+        getSecret: (name: string) => (this as any).getSecret?.(name) ?? "",
         eventBus: this.eventBus, persistJobs: (p) => this.persistAIJobs(p), persistJobsOnce: (id) => this.persistAIJobsOnce(id),
     });
 
@@ -168,6 +169,14 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         this.addIcons(TopbarController.ICON_SVG);
 
         await this.applyTier1Stores(await this.readTier1Stores());
+        const readOnlyTier1 = this.storageCoordinator.getReadOnlySlots();
+        if (readOnlyTier1.length > 0) {
+            this.showNotice(
+                `读取本地存储失败（${readOnlyTier1.join(", ")}），已锁定只读防止覆盖原始数据`,
+                5000,
+                "error",
+            );
+        }
         safePerfMark("siyuan-lv-cards-tier1-ready");
         safePerfMeasure("siyuan-lv-cards-tier1-load", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-tier1-ready");
 
@@ -192,11 +201,6 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         safePerfMark("siyuan-lv-cards-layoutready-start");
         this.refreshDueBadge(); this.setupBadgeTimer();
         detectFlashcardV2().then(s => { this.flashcardV2 = s; }).catch(() => {});
-        if (!this.settings.onboarded) {
-            this.onboardingTimer = setTimeout(() => {
-                this.onboardingTimer = null; if (!this.settings.onboarded) void this.openOnboarding();
-            }, 3000);
-        }
         safePerfMark("siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-layoutready", "siyuan-lv-cards-layoutready-start", "siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-startup-total", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-layoutready-end");
@@ -211,6 +215,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
         if (this.saveRevlogTimer) { this.sessionService.flushRevlogSave(); }
         this.disposerRegistry.dispose();
+        if (typeof window !== "undefined" && (window as any).__lvCardsPlugin === this) {
+            delete (window as any).__lvCardsPlugin;
+        }
         try {
             await this.storageCoordinator.flush();
             lvLog("info", "[unload] storage flush done: " + (Date.now() - unloadStart) + "ms");
@@ -267,7 +274,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     async saveContentLifecycles() { await this.ensureTier2Loaded(); return this.storageCoordinator.save(CONTENT_LIFECYCLES_DATA, this.contentLifecycles); }
     async saveKillSwitch() { await this.ensureTier2Loaded(); return this.storageCoordinator.save(AI_KILL_SWITCH_DATA, this.killSwitch); }
     private async mutateKillSwitch(mutate: (next: AIKillSwitchData) => void): Promise<AIKillSwitchData> {
-        await this.ensureTier2Loaded(); mutate(this.killSwitch); await this.saveKillSwitch(); return this.killSwitch;
+        await this.ensureTier2Loaded(); return this.aiCardService.mutateKillSwitch(mutate);
     }
     public async clearSessionState(): Promise<void> {
         await this.ensureTier2Loaded();
@@ -305,10 +312,27 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         return this.aiJobsCoordinator.persistOnce(this, operationId);
     }
 
+    private autoOnboardingTriggered = false;
+    private maybeOpenOnboardingOnFlashcardsOpen(): void {
+        if (!this.settings.onboarded && !this.autoOnboardingTriggered && !this.isUnloading) {
+            this.autoOnboardingTriggered = true;
+            this.onboardingTimer = setTimeout(() => {
+                this.onboardingTimer = null;
+                if (!this.settings.onboarded && !this.isUnloading) {
+                    void this.openOnboarding();
+                }
+            }, 150);
+        }
+    }
+
     // 8 UI Entrance Guards
     public openTabOf(type: string, data?: Record<string, unknown>) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openTabOf failed: ${err}`); });
-        return openPluginTab(this, type, data);
+        const tab = openPluginTab(this, type, data);
+        if (type === TAB_DASHBOARD) {
+            this.maybeOpenOnboardingOnFlashcardsOpen();
+        }
+        return tab;
     }
     public openSetting(): void {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openSetting failed: ${err}`); });
@@ -336,7 +360,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public async openHubMobileDialog(tab?: string | Record<string, unknown>) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openHubMobileDialog failed: ${err}`); });
-        return this.mobileDialogController.openHubMobileDialog(tab);
+        const res = await this.mobileDialogController.openHubMobileDialog(tab);
+        this.maybeOpenOnboardingOnFlashcardsOpen();
+        return res;
     }
     public openReviewMobileDialog(data?: Record<string, unknown>) { return this.mobileDialogController.openReviewMobileDialog(data); }
 
@@ -367,10 +393,12 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         return added;
     }
     public async saveSettingsNow(): Promise<void> {
-        this.setupBadgeTimer(); const version = ++this.settingsMutationVersion; const next = normalizeSettings(cloneStore(this.settings));
+        this.setupBadgeTimer(); const version = ++this.settingsMutationVersion;
+        const runtimeNext = normalizeSettings(cloneStore(this.settings));
+        const persistedNext = stripSecretsForStorage(runtimeNext);
         try {
-            await this.storageCoordinator.save(SETTINGS_DATA, next);
-            if (version === this.settingsMutationVersion) this.persistedSettingsSnapshot = next;
+            await this.storageCoordinator.save(SETTINGS_DATA, persistedNext);
+            if (version === this.settingsMutationVersion) this.persistedSettingsSnapshot = cloneStore(runtimeNext);
             try { (this.eventBus as any).emit(LV_EVENTS.settingsChanged, settingsChangedEvent()); } catch {}
         } catch (e) {
             if (version === this.settingsMutationVersion && this.persistedSettingsSnapshot) {
@@ -401,7 +429,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public openBlockActionCenter(b: string, a: HTMLElement) { return openPluginBlockActionCenter(this, b, a); }
     public makeClozeCard(b: string, r?: Range | null, t?: string) { makePluginClozeCard(this, b, r, t); }
     public openOcclusionEditor(b: string, d: string) { return openPluginOcclusionEditor(this, b, d); }
-    public removeCardsFromDeck(ids: string[]) { return removePluginCardsFromDeck(this, ids); }
+    public removeCardsFromDeck(ids: string[], deckID?: string) { return removePluginCardsFromDeck(this, ids, deckID); }
     public addDocToReview(id: string) { return this.editorMenuListeners?.addDocToReview(id); }
     public removeDocFromReview(id: string) { return this.editorMenuListeners?.removeDocFromReview(id); }
     public openAIWizard(s = "", c?: () => void) { return openPluginAIWizard(this, s, c); }
@@ -412,7 +440,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public showTopbarMenu(menu: subMenu) {
         appendPluginTopbarMenuItems(buildPluginTopbarMenuProps(this), menu as any);
         const stat = this.revlog.days[localDate(Date.now())];
-        if (stat && this.settings.dailyReviewTarget > 0 && (stat.review ?? 0) >= this.settings.dailyReviewTarget) {
+        const doneToday = (stat?.new ?? 0) + (stat?.review ?? 0);
+        if (stat && this.settings.dailyReviewTarget > 0 && doneToday >= this.settings.dailyReviewTarget) {
             this.showNotice(String(this.i18n.dailyTargetReached ?? "今日复习目标已达成！"), 3000, "info");
         }
     }
@@ -423,8 +452,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public getUnfinishedAIJob() { return this.aiCardService.getUnfinishedAIJob(); }
     public aiProviderTargets(): string[] {
-        const targets = [`mode:${this.settings.aiMode}`]; if (this.settings.aiModel) targets.push(`model:${this.settings.aiModel}`);
-        return targets;
+        return this.aiCardService.aiProviderTargets();
     }
     private inboxListeners = new Set<() => void>();
     public subscribeInbox(cb: () => void): () => void { this.inboxListeners.add(cb); return () => { this.inboxListeners.delete(cb); }; }

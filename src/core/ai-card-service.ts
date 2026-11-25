@@ -66,6 +66,7 @@ import {
     AI_KILL_SWITCH_DATA,
 } from "@/bootstrap/storage-keys";
 import type { LvCardsSettings } from "./settings";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "./secrets";
 
 function cloneStore<T>(value: T): T {
     return JSON.parse(JSON.stringify(value));
@@ -92,6 +93,7 @@ export interface AICardServiceOptions {
     withDocLock: <T>(docId: string, action: () => Promise<T>) => Promise<T>;
     targetNotebook: () => Promise<{ id: string; name: string } | null>;
     rememberSourceFingerprint: (blockID: string, docID?: string, md?: string) => Promise<void>;
+    getSecret?: (name: string) => string;
     eventBus?: any;
     persistJobs?: (previous: AIJobsData) => Promise<void>;
     persistJobsOnce?: (operationId: string) => Promise<void>;
@@ -299,10 +301,13 @@ export class AICardService {
             ...(prov?.notebookIds ?? []).map(notebookId => ({ notebookId })),
         ].map(p => isDenied(denyList, p)).some(v => v.denied);
 
+        const resolvedAiKey = settings.aiKey || readCardsSecretSlot(this.options, CARDS_SECRET_SLOTS.aiKey);
+        const resolvedFallbackKey = settings.aiFallbackKey || readCardsSecretSlot(this.options, CARDS_SECRET_SLOTS.aiFallbackKey);
+
         // 3. 前置可用性检查
         const elig = checkEligibility({
             hasMaterial: source.trim().length > 0,
-            aiConfigured: settings.aiMode === "siyuan" || Boolean(settings.aiEndpoint && settings.aiKey),
+            aiConfigured: settings.aiMode === "siyuan" || Boolean(settings.aiEndpoint && (resolvedAiKey || settings.aiKeyConfigured)),
             online: typeof navigator !== "undefined" ? navigator.onLine : undefined,
             sensitive: denyHit,
             costExceeded: budget.exceeded,
@@ -356,10 +361,10 @@ export class AICardService {
                 {
                     mode: settings.aiMode,
                     endpoint: settings.aiEndpoint,
-                    apiKey: settings.aiKey,
+                    apiKey: resolvedAiKey,
                     model: settings.aiModel,
                     fallbackEndpoint: settings.aiFallbackEndpoint || undefined,
-                    fallbackApiKey: settings.aiFallbackKey || undefined,
+                    fallbackApiKey: resolvedFallbackKey || undefined,
                     fallbackModel: settings.aiFallbackModel || undefined,
                 },
                 system,

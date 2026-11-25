@@ -74,11 +74,13 @@
         /** BU-31：紧急停用/撤销同意（可选——旧宿主不传则不显示该行） */
         killswitch?: {
             snapshot: () => any;
-            stopCurrent: () => any;
-            resumeAll: () => any;
-            revoke: () => any;
-            grant: () => any;
+            stopCurrent: () => any | Promise<any>;
+            resumeAll: () => any | Promise<any>;
+            revoke: () => any | Promise<any>;
+            grant: () => any | Promise<any>;
         };
+        /** 安全密钥槽读取（避免明文写入 DOM / settings.json） */
+        resolveSecret?: (field: "aiKey" | "aiFallbackKey" | "ankiClientKey") => string;
         redetectV2: () => Promise<string>;
         getV2Status: () => string;
         getSuspendedCount: () => number;
@@ -111,10 +113,18 @@
     // BU-31：紧急停用/撤销同意（设置页本地镜像，操作后回读快照）
     // svelte-ignore state_referenced_locally -- 初值快照刻意的：操作经 applyKill 回读替换
     let ks = $state<any>(ctx.killswitch?.snapshot?.() ?? null);
-    function applyKill(action: "stopCurrent" | "resumeAll" | "revoke" | "grant") {
-        if (!ctx.killswitch) return;
-        ks = ctx.killswitch[action]();
-        showMessage(t.settings.aiKillApplied, 2000, "info");
+    let ksBusy = $state(false);
+    async function applyKill(action: "stopCurrent" | "resumeAll" | "revoke" | "grant") {
+        if (!ctx.killswitch || ksBusy) return;
+        ksBusy = true;
+        try {
+            ks = await ctx.killswitch[action]();
+            showMessage(t.settings.aiKillApplied, 2000, "info");
+        } catch (e: any) {
+            showMessage(e?.message || t.storageWriteFail || "操作失败，请重试", 3500, "error");
+        } finally {
+            ksBusy = false;
+        }
     }
     const providerDisabled = $derived(ks?.disabledTargets?.some((x: string) => x.startsWith("provider:")) ?? false);
     function lastEventText(): string {
@@ -123,9 +133,19 @@
         return `${ev.kind} · ${new Date(ev.at).toLocaleString()}`;
     }
 
-    // 初值语义：draft 是打开设置时的快照，保存前不随源变化
+    // 初值语义：draft 是打开设置时的快照，保存前不随源变化；密钥仅展示状态标记，不将明文写入 DOM value
     // svelte-ignore state_referenced_locally
-    let draft: LvCardsSettings = $state(JSON.parse(JSON.stringify(ctx.settings)));
+    const initialDraftSnapshot: LvCardsSettings = {
+        ...JSON.parse(JSON.stringify(ctx.settings)),
+        aiKey: "",
+        aiFallbackKey: "",
+        ankiClientKey: "",
+        aiKeyConfigured: Boolean(ctx.settings.aiKeyConfigured || ctx.settings.aiKey || ctx.resolveSecret?.("aiKey")),
+        aiFallbackKeyConfigured: Boolean(ctx.settings.aiFallbackKeyConfigured || ctx.settings.aiFallbackKey || ctx.resolveSecret?.("aiFallbackKey")),
+        ankiClientKeyConfigured: Boolean(ctx.settings.ankiClientKeyConfigured || ctx.settings.ankiClientKey || ctx.resolveSecret?.("ankiClientKey")),
+    };
+    let draft: LvCardsSettings = $state(JSON.parse(JSON.stringify(initialDraftSnapshot)));
+    let clearSecrets = $state<{ aiKey?: boolean; aiFallbackKey?: boolean; ankiClientKey?: boolean }>({});
     /** 外观预览里的自定义卡面 CSS，只作用于预览卡片，输错选择器也不会影响设置弹窗本身 */
     const previewCssTag = $derived.by(() => {
         const scoped = scopeCustomCardCss(draft.customCardCss, ".lv-settings-card-preview");
@@ -634,11 +654,14 @@
         } else if (sectionId === "aiSection") {
             draft.aiMode = defaults.aiMode;
             draft.aiEndpoint = defaults.aiEndpoint;
-            draft.aiKey = defaults.aiKey;
+            draft.aiKey = "";
+            draft.aiKeyConfigured = false;
             draft.aiModel = defaults.aiModel;
             draft.aiFallbackEndpoint = defaults.aiFallbackEndpoint;
-            draft.aiFallbackKey = defaults.aiFallbackKey;
+            draft.aiFallbackKey = "";
+            draft.aiFallbackKeyConfigured = false;
             draft.aiFallbackModel = defaults.aiFallbackModel;
+            clearSecrets = { ...clearSecrets, aiKey: true, aiFallbackKey: true };
             draft.aiSensitiveTerms = defaults.aiSensitiveTerms;
             draft.aiCostBudgetEnabled = defaults.aiCostBudgetEnabled;
             draft.aiCostMonthlyCap = defaults.aiCostMonthlyCap;
@@ -734,7 +757,8 @@
         ankiTestBusy = true;
         ankiLabel = "";
         try {
-            ankiLabel = await ctx.testAnkiClient(draft.ankiClientUrl, draft.ankiClientKey);
+            const effectiveKey = draft.ankiClientKey || (clearSecrets.ankiClientKey ? "" : (ctx.resolveSecret?.("ankiClientKey") ?? ""));
+            ankiLabel = await ctx.testAnkiClient(draft.ankiClientUrl, effectiveKey);
         } catch (e: any) {
             ankiLabel = `${t.settings.ankiTestFail ?? "Connection failed"}: ${e?.message ?? String(e)}`;
         } finally {
@@ -750,11 +774,12 @@
         aiTestingBusy = true;
         aiTestResult = null;
         try {
+            const effectiveKey = draft.aiKey || (clearSecrets.aiKey ? "" : (ctx.resolveSecret?.("aiKey") ?? ""));
             await aiChat(
                 {
                     mode: "custom",
                     endpoint: draft.aiEndpoint,
-                    apiKey: draft.aiKey,
+                    apiKey: effectiveKey,
                     model: draft.aiModel || "gpt-4o-mini",
                 },
                 "You are an AI connection tester.",
@@ -1091,9 +1116,14 @@
         }
     }
 
+    const isDirty = $derived(
+        JSON.stringify(draft) !== JSON.stringify(initialDraftSnapshot)
+        || Boolean(clearSecrets.aiKey || clearSecrets.aiFallbackKey || clearSecrets.ankiClientKey)
+    );
+
     function requestClose() {
         if (saveBusy) return;
-        if (JSON.stringify(draft) === JSON.stringify(ctx.settings)) {
+        if (!isDirty) {
             ctx.close();
             return;
         }
@@ -1114,7 +1144,10 @@
         saveBusy = true;
         saveError = "";
         try {
-            await ctx.save(draft);
+            const payload = (clearSecrets.aiKey || clearSecrets.aiFallbackKey || clearSecrets.ankiClientKey)
+                ? { ...draft, __clearSecrets: { ...clearSecrets } }
+                : draft;
+            await ctx.save(payload as LvCardsSettings);
             ctx.close();
         } catch (e: any) {
             saveError = e?.message || t.settings.saveFail || t.storageWriteFail || "Save failed, try again";
@@ -1122,8 +1155,6 @@
             saveBusy = false;
         }
     }
-
-    const isDirty = $derived(JSON.stringify(draft) !== JSON.stringify(ctx.settings));
 
     function onWindowKeydown(e: KeyboardEvent) {
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !saveBusy) {
@@ -1135,68 +1166,71 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="lv-settings b3-typography" use:trapFocus={{ onEscape: requestClose }}>
+<div class="lv-settings lv-cards-settings b3-typography" use:trapFocus={{ onEscape: requestClose }}>
 
-    <!-- T09 三件套（docs/40）：搜索定位 + 本地样例预览（虚构内容，不触真实卡片） -->
-    <div class="lv-searchbar">
-        <span class="lv-searchbar-icon"><LvIcon name="search" size={14} /></span>
-        <input
-            bind:this={searchInput}
-            class="b3-text-field fn__flex-1"
-            placeholder={t.settings.searchPlaceholder ?? "搜索配置项 (如: 快捷键 / 音效 / 目标 / AI / 导出)..."}
-            aria-label={t.settings.searchPlaceholder ?? "搜索配置项"}
-            spellcheck="false"
-            autocomplete="off"
-            bind:value={searchQuery}
-            onkeydown={(e) => { if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
-        />
-        {#if searchQuery.trim()}
-            <button
-                type="button"
-                class="b3-button b3-button--small b3-button--text lv-searchbar-clear"
-                title="清空搜索"
-                onclick={() => { searchQuery = ""; searchInput?.focus(); }}
-            >
-                <LvIcon name="close" size={13} />
-            </button>
+    <!-- T09 三件套（docs/40）：搜索定位 + 分类胶囊页签独立分行，零重叠裁切 -->
+    <div class="lv-settings-head">
+        <div class="lv-searchbar">
+            <span class="lv-searchbar-icon"><LvIcon name="search" size={14} /></span>
+            <input
+                bind:this={searchInput}
+                class="b3-text-field fn__flex-1"
+                placeholder={t.settings.searchPlaceholder ?? "搜索配置项 (如: 快捷键 / 音效 / 目标 / AI / 导出)..."}
+                aria-label={t.settings.searchPlaceholder ?? "搜索配置项"}
+                spellcheck="false"
+                autocomplete="off"
+                bind:value={searchQuery}
+                onkeydown={(e) => { if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
+            />
+            {#if searchQuery.trim()}
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--text lv-searchbar-clear"
+                    title="清空搜索"
+                    onclick={() => { searchQuery = ""; searchInput?.focus(); }}
+                >
+                    <LvIcon name="close" size={13} />
+                </button>
+            {/if}
+        </div>
+        {#if searchQuery.trim() && matchedSectionCount > 0}
+            <div class="lv-search-summary">
+                <span class="ft__smaller ft__on-surface">找到 {matchedSectionCount} 个匹配的设置分组 (按 Esc 清空)</span>
+            </div>
+        {/if}
+        {#if !searchQuery.trim() && sectionScope !== "imports"}
+            <nav class="lv-settings-nav-rail" aria-label="设置快速导航">
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-persona")}>
+                    <LvIcon name="target" size={13} /> <span>{t.settings.personaSection ?? "学习画像"}</span>
+                </button>
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-modules")}>
+                    <LvIcon name="cards" size={13} /> <span>{t.settings.modules ?? "功能模块"}</span>
+                </button>
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-studyRhythm")}>
+                    <LvIcon name="timer" size={13} /> <span>{t.settings.studyRhythm ?? "学习节奏"}</span>
+                </button>
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-studyAnswer")}>
+                    <LvIcon name="zap" size={13} /> <span>{t.settings.studyAnswer ?? "作答偏好"}</span>
+                </button>
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-studyVoice")}>
+                    <LvIcon name="bell" size={13} /> <span>{t.settings.studyVoice ?? "语音朗读"}</span>
+                </button>
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-appearance")}>
+                    <LvIcon name="image" size={13} /> <span>{t.settings.appearance ?? "外观卡面"}</span>
+                </button>
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-aiSection")}>
+                    <LvIcon name="cards" size={13} /> <span>{t.settings.aiSection ?? "AI服务商"}</span>
+                </button>
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-ankiSection")}>
+                    <LvIcon name="book" size={13} /> <span>{t.settings.ankiSection ?? "导入导出"}</span>
+                </button>
+                <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-dataSection")}>
+                    <LvIcon name="moon" size={13} /> <span>{t.settings.dataSection ?? "数据备份"}</span>
+                </button>
+            </nav>
         {/if}
     </div>
-    {#if searchQuery.trim() && matchedSectionCount > 0}
-        <div class="lv-search-summary">
-            <span class="ft__smaller ft__on-surface">找到 {matchedSectionCount} 个匹配的设置分组 (按 Esc 清空)</span>
-        </div>
-    {/if}
-    {#if !searchQuery.trim() && sectionScope !== "imports"}
-        <nav class="lv-settings-nav-rail" aria-label="设置快速导航">
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-persona")}>
-                <LvIcon name="target" size={13} /> <span>{t.settings.personaSection ?? "学习画像"}</span>
-            </button>
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-modules")}>
-                <LvIcon name="cards" size={13} /> <span>{t.settings.modules ?? "功能模块"}</span>
-            </button>
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-studyRhythm")}>
-                <LvIcon name="timer" size={13} /> <span>{t.settings.studyRhythm ?? "学习节奏"}</span>
-            </button>
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-studyAnswer")}>
-                <LvIcon name="zap" size={13} /> <span>{t.settings.studyAnswer ?? "作答偏好"}</span>
-            </button>
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-studyVoice")}>
-                <LvIcon name="bell" size={13} /> <span>{t.settings.studyVoice ?? "语音朗读"}</span>
-            </button>
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-appearance")}>
-                <LvIcon name="image" size={13} /> <span>{t.settings.appearance ?? "外观卡面"}</span>
-            </button>
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-aiSection")}>
-                <LvIcon name="cards" size={13} /> <span>{t.settings.aiSection ?? "AI服务商"}</span>
-            </button>
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-ankiSection")}>
-                <LvIcon name="book" size={13} /> <span>{t.settings.ankiSection ?? "导入导出"}</span>
-            </button>
-            <button type="button" class="lv-settings-nav-chip" onclick={() => scrollToSection("sec-dataSection")}>
-                <LvIcon name="moon" size={13} /> <span>{t.settings.dataSection ?? "数据备份"}</span>
-            </button>
-        </nav>
-    {/if}
+    <div class="lv-settings-body">
     {#if sectionScope === "imports"}
         <div class="lv-notice lv-import-scope">
             <strong>{t.settings.importsTitle}</strong>
@@ -1225,7 +1259,7 @@
                 <div class="ft__smaller ft__on-surface">{t.personaCustom_desc}</div>
             </div>
         </div>
-        <div class="fn__flex" style="gap: var(--lv-sp-2); margin-top: var(--lv-sp-2)">
+        <div class="fn__flex fn__flex-wrap" style="gap: var(--lv-sp-2); margin-top: var(--lv-sp-2)">
             <button class="b3-button b3-button--outline b3-button--small lv-btn-tool" onclick={exportPersona}>
                 <LvIcon name="book" size={12} />
                 <span>{t.settings.personaExport}</span>
@@ -1256,7 +1290,6 @@
         {#each MODULE_DEFS as m (m.id)}
             <LvRow label={t.modules[m.nameKey]} hint={m.locked ? t.settings.lockedModule : t.modules[m.descKey]}>
                 {#snippet children()}
-                    <LvChip tone={m.phase === "v0.1" ? "primary" : m.phase === "v0.9" ? "warn" : "default"}>{m.phase}</LvChip>
                     <LvSwitch
                         checked={m.locked ? true : Boolean(draft.modules[m.id])}
                         disabled={m.locked}
@@ -1559,7 +1592,7 @@
                                 if (p) {
                                     draft.aiEndpoint = p.apiBase;
                                     draft.aiModel = p.defaultModel;
-                                    if (p.isLocal && !draft.aiKey) {
+                                    if (p.isLocal && !draft.aiKey && !draft.aiKeyConfigured) {
                                         draft.aiKey = "ollama";
                                     }
                                 }
@@ -1599,7 +1632,24 @@
                 {/snippet}
             </LvRow>
             <LvRow label={t.settings.aiKey} hint={t.settings.aiKeyHint}>
-                <LvInput bind:value={draft.aiKey} type="password" width="200px" />
+                {#snippet children()}
+                    <div class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; flex-wrap: wrap">
+                        <LvInput
+                            bind:value={draft.aiKey}
+                            type="password"
+                            width="200px"
+                            placeholder={draft.aiKeyConfigured && !clearSecrets.aiKey ? "已绑定安全密钥（留空不变）" : "sk-..."}
+                        />
+                        {#if draft.aiKeyConfigured && !clearSecrets.aiKey && !draft.aiKey}
+                            <LvChip tone="primary">已绑定安全槽位</LvChip>
+                            <button
+                                type="button"
+                                class="b3-button b3-button--small b3-button--outline"
+                                onclick={() => { clearSecrets = { ...clearSecrets, aiKey: true }; draft.aiKeyConfigured = false; }}
+                            >清除密钥</button>
+                        {/if}
+                    </div>
+                {/snippet}
             </LvRow>
             <LvRow label="连通性测试" hint="向当前配置的自定义服务商端点发送测试消息以验证可用性">
                 {#snippet children()}
@@ -1629,7 +1679,24 @@
                     <LvInput bind:value={draft.aiFallbackModel} placeholder="gpt-4o-mini" width="200px" />
                 </LvRow>
                 <LvRow label={t.settings.aiFallbackKey}>
-                    <LvInput bind:value={draft.aiFallbackKey} type="password" width="200px" />
+                    {#snippet children()}
+                        <div class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; flex-wrap: wrap">
+                            <LvInput
+                                bind:value={draft.aiFallbackKey}
+                                type="password"
+                                width="200px"
+                                placeholder={draft.aiFallbackKeyConfigured && !clearSecrets.aiFallbackKey ? "已绑定安全密钥（留空不变）" : "sk-..."}
+                            />
+                            {#if draft.aiFallbackKeyConfigured && !clearSecrets.aiFallbackKey && !draft.aiFallbackKey}
+                                <LvChip tone="primary">已绑定安全槽位</LvChip>
+                                <button
+                                    type="button"
+                                    class="b3-button b3-button--small b3-button--outline"
+                                    onclick={() => { clearSecrets = { ...clearSecrets, aiFallbackKey: true }; draft.aiFallbackKeyConfigured = false; }}
+                                >清除密钥</button>
+                            {/if}
+                        </div>
+                    {/snippet}
                 </LvRow>
             {/if}
             <LvRow label={t.settings.aiPromptTemplate} hint={t.settings.aiPromptTemplateHint}>
@@ -1663,16 +1730,16 @@
                     {#snippet children()}
                         <div class="fn__flex fn__flex-wrap" style="gap: calc(var(--lv-space-unit) * 3); align-items: center">
                             {#if ks.revoked}
-                                <button class="b3-button b3-button--small" onclick={() => applyKill("grant")}>{t.settings.aiKillGrant}</button>
+                                <button class="b3-button b3-button--small" disabled={ksBusy} onclick={() => applyKill("grant")}>{t.settings.aiKillGrant}</button>
                                 <LvChip tone="error">{t.settings.aiKillRevokedChip}</LvChip>
                             {:else}
-                                <button class="b3-button b3-button--small" onclick={() => applyKill("revoke")}>{t.settings.aiKillRevoke}</button>
+                                <button class="b3-button b3-button--small" disabled={ksBusy} onclick={() => applyKill("revoke")}>{t.settings.aiKillRevoke}</button>
                             {/if}
                             {#if providerDisabled}
-                                <button class="b3-button b3-button--small" onclick={() => applyKill("resumeAll")}>{t.settings.aiKillResume}</button>
+                                <button class="b3-button b3-button--small" disabled={ksBusy} onclick={() => applyKill("resumeAll")}>{t.settings.aiKillResume}</button>
                                 <LvChip tone="warn">{t.settings.aiKillStoppedChip}</LvChip>
                             {:else}
-                                <button class="b3-button b3-button--small" onclick={() => applyKill("stopCurrent")}>{t.settings.aiKillStop}</button>
+                                <button class="b3-button b3-button--small" disabled={ksBusy} onclick={() => applyKill("stopCurrent")}>{t.settings.aiKillStop}</button>
                             {/if}
                         </div>
                         <div class="ft__smaller ft__on-surface" style="margin-top: calc(var(--lv-space-unit) * 2)">
@@ -1707,7 +1774,25 @@
             <input class="b3-text-field fn__size-200" aria-label={t.settings.ankiUrl} bind:value={draft.ankiClientUrl} />
         </LvRow>
         <LvRow label={t.settings.ankiKey}>
-            <input class="b3-text-field fn__size-200" type="password" aria-label={t.settings.ankiKey} bind:value={draft.ankiClientKey} />
+            {#snippet children()}
+                <div class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; flex-wrap: wrap">
+                    <input
+                        class="b3-text-field fn__size-200"
+                        type="password"
+                        aria-label={t.settings.ankiKey}
+                        placeholder={draft.ankiClientKeyConfigured && !clearSecrets.ankiClientKey ? "已绑定安全密钥（留空不变）" : ""}
+                        bind:value={draft.ankiClientKey}
+                    />
+                    {#if draft.ankiClientKeyConfigured && !clearSecrets.ankiClientKey && !draft.ankiClientKey}
+                        <LvChip tone="primary">已绑定安全槽位</LvChip>
+                        <button
+                            type="button"
+                            class="b3-button b3-button--small b3-button--outline"
+                            onclick={() => { clearSecrets = { ...clearSecrets, ankiClientKey: true }; draft.ankiClientKeyConfigured = false; }}
+                        >清除密钥</button>
+                    {/if}
+                </div>
+            {/snippet}
         </LvRow>
         <LvRow label={t.settings.ankiTest}>
             {#snippet children()}
@@ -2164,8 +2249,10 @@
     </LvSection>
     {/if}
 
+    </div>
+
     {#if saveError}
-        <div class="lv-notice lv-notice--warn" role="alert" aria-live="assertive" style="margin-bottom: var(--lv-sp-2)">{saveError}</div>
+        <div class="lv-notice lv-notice--warn" role="alert" aria-live="assertive" style="margin: var(--lv-sp-2) var(--lv-sp-4) 0">{saveError}</div>
     {/if}
     <div class="b3-dialog__action lv-settings-sticky-footer">
         {#if isDirty}
@@ -2193,27 +2280,52 @@
 </div>
 
 <style lang="scss">
-    .lv-settings {
-        padding: var(--lv-sp-4);
+    .lv-settings.lv-cards-settings {
+        display: flex;
+        flex-direction: column;
+        padding: 0;
         flex: 1 1 auto;
         min-width: 0;
         min-height: 0;
         width: 100%;
-        height: auto;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        scroll-padding-top: 52px;
+        height: 100%;
+        overflow: hidden;
         box-sizing: border-box;
         max-width: 720px;
         margin: 0 auto;
 
+        .lv-settings-head {
+            flex: 0 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: var(--lv-sp-2);
+            padding: var(--lv-sp-3) var(--lv-sp-4) var(--lv-sp-2);
+            background: var(--lv-color-surface);
+            border-bottom: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
+            z-index: var(--lv-z-elevated, 2);
+        }
+
+        .lv-settings-body {
+            flex: 1 1 0;
+            min-width: 0;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            overscroll-behavior: contain;
+            scroll-padding-top: var(--lv-sp-3);
+            padding: var(--lv-sp-3) var(--lv-sp-4);
+            box-sizing: border-box;
+        }
+
         .lv-settings-sticky-footer {
-            position: sticky;
-            bottom: 0;
+            flex: 0 0 auto;
+            position: static;
+            width: 100%;
+            box-sizing: border-box;
             z-index: var(--lv-z-sticky, 100);
             background: var(--lv-color-surface);
-            box-shadow: var(--lv-shadow-2);
-            margin: var(--lv-sp-4) calc(var(--lv-sp-4) * -1) calc(var(--lv-sp-4) * -1);
+            box-shadow: 0 -2px 10px color-mix(in srgb, black 6%, transparent);
+            margin: 0;
             padding: var(--lv-sp-3) var(--lv-sp-4);
             /* iOS 底部安全区：与键盘弹起时的 static 分支保持同等避让 */
             padding-bottom: max(var(--lv-sp-3), env(safe-area-inset-bottom, 0px));
@@ -2246,28 +2358,19 @@
 
         .b3-dialog__action { justify-content: flex-end; }
         .lv-settings-nav-rail {
-            position: sticky;
-            top: 0;
-            z-index: var(--lv-z-elevated, 2);
-            background: var(--lv-color-surface);
+            position: static;
+            background: transparent;
             display: flex;
             gap: var(--lv-sp-2);
-            /* 单行横向滚动：wrap 换行的 chips 会溢出 33px 高的 sticky 条、裸压在下方表格上（2026-11-17 走查） */
             flex-wrap: nowrap;
             overflow-x: auto;
             overflow-y: hidden;
             scrollbar-width: none;
-            margin: calc(var(--lv-sp-4) * -1) calc(var(--lv-sp-4) * -1) var(--lv-sp-3);
-            padding: var(--lv-sp-2) var(--lv-sp-4);
-            border-bottom: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
+            margin: 0;
+            padding: 2px 0;
+            border-bottom: none;
             &::-webkit-scrollbar {
                 display: none;
-            }
-
-            @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
-                background: color-mix(in srgb, var(--lv-color-surface) 95%, transparent);
-                backdrop-filter: blur(8px);
-                -webkit-backdrop-filter: blur(8px);
             }
         }
         .lv-settings-nav-chip {
@@ -2321,7 +2424,8 @@
             position: relative;
             display: flex;
             align-items: center;
-            margin-bottom: var(--lv-sp-2);
+            width: 100%;
+            margin: 0;
             .lv-searchbar-icon {
                 position: absolute;
                 left: 14px;
@@ -2331,8 +2435,12 @@
                 align-items: center;
             }
             .b3-text-field {
+                width: 100%;
+                min-height: 36px;
+                height: auto;
+                line-height: 1.4;
                 border-radius: var(--lv-r-pill);
-                padding: calc(var(--lv-space-unit) * 4) calc(var(--lv-space-unit) * 8) calc(var(--lv-space-unit) * 4) 36px;
+                padding: calc(var(--lv-space-unit) * 3) calc(var(--lv-space-unit) * 10) calc(var(--lv-space-unit) * 3) 36px;
                 box-shadow: var(--lv-shadow-1);
                 transition: border-color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-2) var(--lv-ease);
                 &:focus {
@@ -2358,7 +2466,7 @@
             }
         }
         .lv-search-summary {
-            margin: 0 0 var(--lv-sp-3) 8px;
+            margin: 0 0 0 8px;
         }
         .lv-import-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lv-sp-2); }
         .lv-import-scope > span { flex: 1 1 220px; }
@@ -2421,17 +2529,23 @@
         .lv-persona-name { font-weight: var(--lv-fw-semibold); margin-bottom: 2px; text-wrap: balance; }
 
         @media (max-width: 680px) {
-            padding: var(--lv-sp-3);
+            padding: 0;
             max-width: 100%;
 
+            .lv-settings-head {
+                padding: var(--lv-sp-2) calc(var(--lv-sp-3) + env(safe-area-inset-right, 0px)) var(--lv-sp-2) calc(var(--lv-sp-3) + env(safe-area-inset-left, 0px));
+            }
+            .lv-settings-body {
+                padding: var(--lv-sp-3);
+            }
             .lv-settings-nav-rail {
                 flex-wrap: nowrap;
                 overflow-x: auto;
                 -webkit-overflow-scrolling: touch;
                 touch-action: pan-x;
                 scrollbar-width: none;
-                margin: calc(var(--lv-sp-3) * -1) calc(var(--lv-sp-3) * -1) var(--lv-sp-3);
-                padding: var(--lv-sp-2) calc(var(--lv-sp-3) + env(safe-area-inset-right, 0px)) var(--lv-sp-2) calc(var(--lv-sp-3) + env(safe-area-inset-left, 0px));
+                margin: 0;
+                padding: 2px 0;
                 &::-webkit-scrollbar {
                     display: none;
                 }
@@ -2446,7 +2560,7 @@
                 }
             }
             .lv-settings-sticky-footer {
-                margin: var(--lv-sp-3) calc(var(--lv-sp-3) * -1) calc(var(--lv-sp-3) * -1);
+                margin: 0;
                 padding: var(--lv-sp-2) var(--lv-sp-3) max(var(--lv-sp-2), env(safe-area-inset-bottom, 0px));
                 flex-wrap: wrap;
             }

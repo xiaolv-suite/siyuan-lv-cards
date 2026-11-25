@@ -173,7 +173,7 @@
         /** BI-3：显式清除入口记录（取消/重开不丢——只有用户点 × 才删） */
         dismissEntry?: (entryKind: string, sourceID: string) => void;
         /** 汲取自番茄插件：复习端就地将卡片移出卡组（不伤正文） */
-        removeFromDeck?: (blockID: string) => Promise<{ success: boolean; removedCount?: number } | void>;
+        removeFromDeck?: (blockID: string, deckID?: string) => Promise<{ success: boolean; removedCount?: number; error?: string } | void>;
         /** 星标收藏卡片 ID 集合（与卡片管理器共享持久化状态） */
         getStarredCardIDs?: () => string[];
         toggleStarCard?: (id: string) => Promise<boolean> | boolean;
@@ -426,11 +426,14 @@
     // 撤销历史栈（M3·FR7，ZY 技法：快照恢复 + 内核重评时按官方缓存恢复原状态）
     let history = $state<ReviewHistorySnapshot<QueueCard>[]>([]);
 
+    /** 会话启动时锁死业务日期（防止跨午夜复习中途切日割裂进度快照） */
+    const sessionDate = todayKey();
+
     /** 会话快照统一出口（AQ-2）：计数与 skip 集合的当前值即时落盘；Cram 突击快刷模式不污染正式每日快照 */
     function persistSession() {
         if (cramActive) return;
         ctx.saveSessionState(createSessionSnapshot(
-            todayKey(),
+            sessionDate,
             reviewedIDs,
             sessionSkipped,
             { new: sessionNew, review: sessionReview, forget: sessionForget, skip: sessionSkip }
@@ -1161,7 +1164,7 @@
                         if (checkinItemId) autoMatched = true;
                     }
                     if (checkinItemId && reviewedCount > 0) {
-                        const today = todayKey();
+                        const today = sessionDate;
                         const accuracy = calculateReviewAccuracy({
                             newCount: sessionNew,
                             reviewCount: sessionReview,
@@ -1385,6 +1388,7 @@
                 removeFromDeck: ctx.removeFromDeck,
                 setBlockAttrs: siyuanApi.setBlockAttrs,
                 invalidateCache: invalidateDueCache,
+                deckID: card.deckID,
             });
             if (isDisposed) return;
             showMessage("✓ 已取消制卡，笔记正文完整保留", 3000, "info");
@@ -1711,6 +1715,7 @@
         sessionSkip = snap.counters.skip;
         persistSession(); // 撤销后的计数同样落盘（AQ-2）
         restartTimeout();
+        returnFocus();
         triggerHaptic(12); // Mobile Spec v1：撤销（含右滑撤销切卡）以触感确认生效
         showMessage(t.review.undoDone, 1500, "info");
     }
@@ -2113,8 +2118,16 @@
         if (!rootEl || !rootEl.isConnected || rootEl.offsetParent === null) {
             return;
         }
+        const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+        if (isInputOrEditable(e.target) || isInputOrEditable(activeEl)) {
+            return;
+        }
+        // 焦点位于其它面板/弹窗/编辑器内时不抢占全局键（例如在编辑器或罗盘搜索输入 '?'）
+        if (activeEl && activeEl !== document.body && activeEl !== document.documentElement && !isEventInsideContainer(rootEl, activeEl)) {
+            return;
+        }
         // CF-10: 长按 H 或 Alt+Space / Alt+H 临时透视答案
-        if (!showAnswer && current && faceReady && !isInputOrEditable(e.target)) {
+        if (!showAnswer && current && faceReady) {
             if (((e.key === "h" || e.key === "H") && (e.repeat || e.altKey)) || (e.code === "Space" && e.altKey)) {
                 isPeekingAnswer = true;
                 e.preventDefault();
@@ -2627,7 +2640,7 @@
         // 会话中断恢复（M3）：仅正式复习（非 Cram 突击快刷）恢复当日进度与已复习 ID
         if (!cramActive) {
             const ss = ctx.getSessionState();
-            const restored = restoreSessionProgress(ss, todayKey());
+            const restored = restoreSessionProgress(ss, sessionDate);
             if (restored) {
                 reviewedIDs = restored.reviewedIDs;
                 sessionSkipped = restored.skippedIDs;
@@ -3035,6 +3048,7 @@
                     <ReviewProgressHeader
                         {headScopeLabel}
                         {entryCtx}
+                        showReturnHome={false}
                         cramActive={cramActive || isCramMode}
                         {budgetMin}
                         {budgetExpired}

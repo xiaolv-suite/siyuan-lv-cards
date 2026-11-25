@@ -80,7 +80,7 @@
         <div class="lv-ready-header">
             <div class="lv-ready-title-group">
                 <span class="lv-ready-eyebrow">
-                    <LvIcon name="cards" size={13} /> REVIEW HUB · {headScopeLabel}
+                    <LvIcon name="cards" size={13} /> {t.review?.readyEyebrow ?? "复习准备"} · {headScopeLabel}
                 </span>
                 <h2 class="lv-ready-title">
                     {qualityExcludedCardIDs.length > 0

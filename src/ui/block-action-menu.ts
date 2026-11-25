@@ -132,8 +132,12 @@ function positionMenu(menu: HTMLElement, anchor: HTMLElement, estWidth: number):
         left = Math.max(margin, vw - margin - estWidth);
     }
 
+    const clampedEstHeight = Math.min(estHeight, maxHeight);
+    const maxAllowedTop = Math.max(margin, vh - margin - clampedEstHeight);
+    const clampedTop = Math.min(Math.max(margin, top), maxAllowedTop);
+
     menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(Math.max(margin, top))}px`;
+    menu.style.top = `${Math.round(clampedTop)}px`;
     menu.style.maxHeight = `${Math.round(maxHeight)}px`;
 
     // 随后在 rAF 微任务微调实际坐标（若有像素偏差）
@@ -164,8 +168,12 @@ function positionMenu(menu: HTMLElement, anchor: HTMLElement, estWidth: number):
                 exactLeft = Math.max(margin, vw - margin - actualRect.width);
             }
 
+            const clampedActualHeight = Math.min(actualHeight, exactMax);
+            const maxExactTop = Math.max(margin, vh - margin - clampedActualHeight);
+            const clampedExactTop = Math.min(Math.max(margin, exactTop), maxExactTop);
+
             menu.style.left = `${Math.round(exactLeft)}px`;
-            menu.style.top = `${Math.round(Math.max(margin, exactTop))}px`;
+            menu.style.top = `${Math.round(clampedExactTop)}px`;
             menu.style.maxHeight = `${Math.round(exactMax)}px`;
         });
     }

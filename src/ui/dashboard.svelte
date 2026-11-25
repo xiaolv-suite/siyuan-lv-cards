@@ -662,7 +662,8 @@
             streak = calcStreak(revlog);
             heat = lastNDays(revlog, Math.max(4, ctx.getHeatmapWeeks()) * 7);
             const todayKey = heat[heat.length - 1]?.date;
-            const reviewedToday = todayKey ? (revlog.days[todayKey]?.review ?? 0) : 0;
+            const todayStat = todayKey ? revlog.days[todayKey] : undefined;
+            const reviewedToday = (todayStat?.new ?? 0) + (todayStat?.review ?? 0);
             todayReview = reviewedToday;
             todayStudyMinutes = Math.round(studySecondsOn(revlog, localDate(Date.now())) / 60);
             coverage = coverageStats(revlog, totalCards || undefined);
@@ -784,7 +785,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<LvPage eyebrow={`TODAY / ${heroDateText()}`} title={t.dashboard.title}>
+<LvPage eyebrow={`今日概览 · ${heroDateText()}`} title={t.dashboard.title}>
     {#snippet actions()}
         <div class="lv-dashboard-action-group">
             <button
@@ -1077,7 +1078,7 @@
                 </div>
                 <div class="lv-today-week-summary">
                     <span>{t.dashboard.weekActiveDays.replace("${n}", String(currentWeek.activeDays))}</span>
-                    <strong>{currentWeek.reviews} <small>{t.dashboard.weekReviews}</small></strong>
+                    <strong>{(currentWeek as any).totalRatings ?? currentWeek.reviews} <small>{t.dashboard.weekReviews}</small></strong>
                 </div>
             </div>
         </div>
@@ -2225,7 +2226,9 @@
             align-items: center;
             gap: var(--lv-sp-2);
             margin-left: auto;
-            flex-shrink: 0;
+            min-width: 0;
+            max-width: 100%;
+            flex-shrink: 1;
         }
         .lv-deck-quick-btn {
             border-radius: var(--lv-r-pill);
@@ -2322,7 +2325,7 @@
                 gap: var(--lv-sp-1);
                 margin-left: 0;
                 width: 100%;
-                justify-content: flex-end;
+                justify-content: flex-start;
             }
         }
     }
@@ -2515,7 +2518,7 @@
                 gap: var(--lv-sp-1);
                 margin-left: 0;
                 width: 100%;
-                justify-content: flex-end;
+                justify-content: flex-start;
             }
         }
     }

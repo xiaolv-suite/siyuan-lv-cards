@@ -82,14 +82,14 @@ describe("block-actions 块操作中心动作注册表与块特化", () => {
         expect(withBoth).toContain("make-occlusion");
     });
 
-    it("类型门禁：morph 支持绝大部分内容块（标题/代码/任务/段落），排除文档级整体容器", () => {
+    it("类型门禁：morph 支持普通内容块（标题/任务/段落），排除表格、代码块与文档级整体容器", () => {
         const headingIds = resolveBlockActions({ ...plainBlock, blockKind: "heading" }, {}).map((a) => a.id);
         expect(headingIds).toContain("morph-block-type");
         expect(headingIds).not.toContain("speedswitch-workbench");
 
         const codeIds = resolveBlockActions({ ...plainBlock, blockKind: "code" }, {}).map((a) => a.id);
         expect(codeIds).toContain("speedswitch-workbench");
-        expect(codeIds).toContain("morph-block-type");
+        expect(codeIds).not.toContain("morph-block-type");
 
         const taskIds = resolveBlockActions({ ...plainBlock, blockKind: "task" }, {}).map((a) => a.id);
         expect(taskIds).toContain("morph-block-type");

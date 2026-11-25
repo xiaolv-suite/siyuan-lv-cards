@@ -268,6 +268,11 @@ describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
 
         const aiBtn = screen.getByText("✨ AI 拟题");
         await fireEvent.click(aiBtn);
+        // 隐私门禁：首次点击仅打开外发预检，未确认不发网络请求
+        expect(mockAiChat).not.toHaveBeenCalled();
+
+        const confirmAiBtn = screen.getByText("确认外发生成");
+        await fireEvent.click(confirmAiBtn);
 
         expect(mockAiChat).toHaveBeenCalled();
         const textarea = screen.getByPlaceholderText(/输入向自己提问的问题/) as HTMLTextAreaElement;

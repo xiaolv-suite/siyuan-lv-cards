@@ -32,6 +32,7 @@
         reviewedCount?: number;
         totalCount?: number;
         sessionForget?: number;
+        showReturnHome?: boolean;
         t: any;
         onOpenDashboard?: () => void;
         onReturnToEntry?: (point: any) => void;
@@ -65,6 +66,7 @@
         reviewedCount = 0,
         totalCount = 1,
         sessionForget = 0,
+        showReturnHome = true,
         t,
         onOpenDashboard = () => {},
         onReturnToEntry = () => {},
@@ -77,16 +79,18 @@
 
 <div class="lv-head-row" data-testid="review-head-row" data-prevent-swipe="true">
     <div class="lv-head-left" style="align-items: center; gap: var(--lv-sp-2); display: flex;">
-        <span class="lv-eyebrow">REVIEW / {headScopeLabel}</span>
-        <button
-            type="button"
-            class="b3-button b3-button--small lv-btn-ghost lv-review-return-home"
-            title={t?.review?.returnHome ?? "返回闪卡主页"}
-            onclick={onOpenDashboard}
-            data-testid="review-return-home-btn"
-        >
-            <LvIcon name="home" size={15} /> {t?.review?.returnHome ?? "返回主页"}
-        </button>
+        <span class="lv-eyebrow">{t?.review?.panelTitle ?? "复习"} · {headScopeLabel}</span>
+        {#if showReturnHome}
+            <button
+                type="button"
+                class="b3-button b3-button--small lv-btn-ghost lv-review-return-home"
+                title={t?.review?.returnHome ?? "返回闪卡主页"}
+                onclick={onOpenDashboard}
+                data-testid="review-return-home-btn"
+            >
+                <LvIcon name="home" size={15} /> {t?.review?.returnHome ?? "返回主页"}
+            </button>
+        {/if}
     </div>
     {#if entryCtx}
         <!-- BI-3：入口上下文条（来源保留；取消/重开不丢，仅 × 显式清除） -->

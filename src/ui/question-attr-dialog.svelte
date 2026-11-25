@@ -4,7 +4,10 @@
     import { showMessage } from "@/libs/notice";
     import { aiChat } from "@/api/ai";
     import type { RiffDeck } from "@/api/riff";
-    import type { AttrQaSubtype } from "@/core/block-attributes";
+    import { extractSuggestedQuestionFromAiResponse, type AttrQaSubtype } from "@/core/block-attributes";
+    import { killSwitchBlock } from "@/core/ai-kill-switch";
+    import { budgetState } from "@/core/ai-cost-ledger";
+    import { scanSensitive, maskSensitive } from "@/core/ai-sensitive";
 
     interface Props {
         blockID: string;
@@ -26,6 +29,12 @@
             aiEndpoint?: string;
             aiKey?: string;
             aiModel?: string;
+            aiSensitiveTerms?: string;
+            killSwitch?: any;
+            aiTargets?: string[];
+            costLedger?: any;
+            aiCostBudgetEnabled?: boolean;
+            aiCostMonthlyCap?: number;
         };
         onSave: (payload: { question: string; answer: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean }) => Promise<void>;
         onClear: () => Promise<void>;
@@ -153,12 +162,70 @@
         isAiGenerating = false;
     });
 
-    async function handleAiSuggest() {
+    let aiPreflightOpen = $state(false);
+    let aiPreflightMaskSensitive = $state(true);
+    let aiPreflightHits = $state<{ id: string; count: number; sample: string }[]>([]);
+    let aiPreflightTargetLabel = $state("");
+
+    function parseSensitiveList(): string[] {
+        return String(aiSettings.aiSensitiveTerms || "")
+            .split(/[,，\n]/)
+            .map(s => s.trim())
+            .filter(Boolean);
+    }
+
+    function requestAiSuggest() {
         const text = (previewText || "").trim();
         if (!text || text === "(空内容块)") {
             showMessage(t?.cardQuestionAiNoContent ?? "当前块无有效文本，无法拟题", 3000, "info");
             return;
         }
+        if (aiSettings.killSwitch) {
+            const targets = [...(aiSettings.aiTargets ?? []), "task:question-suggest"];
+            const killReason = killSwitchBlock(aiSettings.killSwitch, targets);
+            if (killReason) {
+                const msg = killReason === "consent-revoked"
+                    ? (t?.aiKill?.consentRevoked ?? "AI 使用同意已撤销，已阻断外发")
+                    : (t?.aiKill?.targetDisabled ?? "当前 AI 配置已紧急停用，已阻断外发");
+                showMessage(msg, 3500, "error");
+                return;
+            }
+        }
+        if (aiSettings.costLedger && aiSettings.aiCostBudgetEnabled) {
+            const b = budgetState(aiSettings.costLedger, {
+                enabled: Boolean(aiSettings.aiCostBudgetEnabled),
+                monthlyTokenCap: Number(aiSettings.aiCostMonthlyCap || 0),
+            });
+            if (b.exceeded) {
+                showMessage("本月 AI token 预算已达上限，已阻断外发", 3500, "error");
+                return;
+            }
+        }
+        const mode = (aiSettings.aiMode as "siyuan" | "custom") || "siyuan";
+        if (mode === "custom" && !String(aiSettings.aiEndpoint || "").trim()) {
+            showMessage("请先在设置中配置自定义 AI 端点，或切换为思源内置 AI", 3500, "error");
+            return;
+        }
+
+        aiPreflightHits = scanSensitive(text, parseSensitiveList());
+        aiPreflightMaskSensitive = true;
+        aiPreflightTargetLabel = mode === "custom"
+            ? `自定义端点 (${String(aiSettings.aiEndpoint || "").trim()})`
+            : "思源内置 AI";
+        aiPreflightOpen = true;
+    }
+
+    async function handleAiSuggest() {
+        const rawText = (previewText || "").trim();
+        if (!rawText || rawText === "(空内容块)") {
+            showMessage(t?.cardQuestionAiNoContent ?? "当前块无有效文本，无法拟题", 3000, "info");
+            return;
+        }
+
+        aiPreflightOpen = false;
+        const text = aiPreflightMaskSensitive
+            ? maskSensitive(rawText, parseSensitiveList()).masked
+            : rawText;
 
         isAiGenerating = true;
         aiElapsedSec = 0;
@@ -174,7 +241,7 @@
 
             const res = await aiChat(
                 {
-                    mode: (aiSettings.aiMode as "siyuan" | "custom") || "custom",
+                    mode: (aiSettings.aiMode as "siyuan" | "custom") || "siyuan",
                     endpoint: aiSettings.aiEndpoint || "",
                     apiKey: aiSettings.aiKey || "",
                     model: aiSettings.aiModel || "",
@@ -184,16 +251,14 @@
                 { timeoutMs: 25000, signal: ctrl.signal }
             );
 
-            let cleanQ = res.trim()
-                .replace(/^(?:问题|提问|Q|Question)[：:\s]+/i, "")
-                .replace(/^["'「]+|["'」]+$/g, "")
-                .trim();
-
-            if (cleanQ) {
-                question = cleanQ;
-                textareaEl?.focus();
-                showMessage(t?.cardQuestionAiSuccess ?? "AI 已生成推荐问题，右侧实时卡面已同步更新", 2000, "info");
+            const extracted = extractSuggestedQuestionFromAiResponse(res);
+            if (!extracted.ok) {
+                showMessage(extracted.reason || "AI 拟题返回无效内容，请检查 AI 配置", 3500, "error");
+                return;
             }
+            question = extracted.question;
+            textareaEl?.focus();
+            showMessage(t?.cardQuestionAiSuccess ?? "AI 已生成推荐问题，右侧实时卡面已同步更新", 2000, "info");
         } catch (err: any) {
             if (!ctrl.signal.aborted) {
                 showMessage(err?.message || "AI 拟题失败，请检查 AI 配置", 3000, "error");
@@ -432,7 +497,7 @@
                         type="button"
                         class="lv-qa-ai-btn"
                         disabled={isAiGenerating}
-                        onclick={handleAiSuggest}
+                        onclick={requestAiSuggest}
                         title="根据正文智能生成最适合主动回忆的核心提问"
                         aria-label="根据正文智能生成最适合主动回忆的核心提问"
                     >
@@ -447,6 +512,27 @@
                 </div>
 
                 <div class="lv-qa-textarea-wrap">
+                    {#if aiPreflightOpen}
+                        <div class="lv-qa-preflight" role="region" aria-label="确认本次 AI 拟题外发" style="padding: 10px 12px; border-radius: 10px; border: 1px solid var(--lv-primary-border, rgba(99,102,241,0.3)); background: var(--lv-primary-soft, rgba(99,102,241,0.06)); margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px;">
+                            <div style="font-weight: 600;">确认发送当前笔记片段至 AI 拟题</div>
+                            <div style="color: var(--lv-color-text-muted, #64748b);">
+                                目标：{aiPreflightTargetLabel} · 正文 {(previewText || "").trim().length} 字
+                            </div>
+                            {#if aiPreflightHits.length > 0}
+                                <div style="color: var(--lv-color-warning, #b45309);">
+                                    检测到 {aiPreflightHits.length} 类潜在敏感词（如 {aiPreflightHits[0].sample}），建议开启脱敏发送
+                                </div>
+                            {/if}
+                            <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                                <input type="checkbox" bind:checked={aiPreflightMaskSensitive} />
+                                <span>发送前自动脱敏敏感内容</span>
+                            </label>
+                            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px;">
+                                <button type="button" class="b3-button b3-button--small b3-button--cancel" onclick={() => { aiPreflightOpen = false; }}>取消</button>
+                                <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={handleAiSuggest}>确认外发生成</button>
+                            </div>
+                        </div>
+                    {/if}
                     {#if isAiGenerating}
                         <div class="lv-ai-thinking" role="status" aria-live="polite">
                             <div class="lv-ai-thinking__glow">

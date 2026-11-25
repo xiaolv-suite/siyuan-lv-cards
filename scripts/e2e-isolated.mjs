@@ -241,6 +241,17 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             JSON.stringify(firstOpenValid),
         );
 
+        // 首次开 Hub 会自动弹出新手指引弹窗，先关闭它再切换「今日」验证总览工作区
+        await sleep(300);
+        await page.evaluate(() => {
+            const cards = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+            cards?.markOnboarded?.();
+            document.querySelectorAll(".b3-dialog--open, .lv-cards-dialog").forEach((d) => {
+                if (d.querySelector(".lv-onboarding") || d.querySelector(".b3-dialog__scrim")) d.remove();
+            });
+        });
+        await sleep(150);
+
         // 显式点击「今日」验证总览工作区仍完整可用
         await page.locator(".lv-r54-sidebar [role='tab']", { hasText: "今日" }).first().click();
         await page.locator(".lv-pagehead, .lv-pagehead-title").first().waitFor({ state: "visible", timeout: 10000 });

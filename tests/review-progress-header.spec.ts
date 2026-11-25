@@ -56,7 +56,7 @@ describe("ReviewProgressHeader 复习顶栏元信息与进度条组件", () => {
             },
         });
 
-        expect(getByText("REVIEW / 全库总复习")).toBeTruthy();
+        expect(getByText("复习 · 全库总复习")).toBeTruthy();
         const homeBtn = getByTestId("review-return-home-btn");
         await fireEvent.click(homeBtn);
         expect(onOpenDashboard).toHaveBeenCalledTimes(1);

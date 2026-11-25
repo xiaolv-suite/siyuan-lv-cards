@@ -26,15 +26,112 @@ import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
 import { removeCardsFromDeckFlow } from "@/core/card-operations";
 import { svelteDialog } from "@/libs/dialog";
 import { buildOcclusionEditorDialogArgs } from "@/bootstrap/dialog-openers";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 import type { RiffDeck } from "@/api/riff";
 
+function isDocumentRootElement(el: Element | null): boolean {
+    if (!el) return true;
+    return el.classList.contains("protyle-wysiwyg")
+        || el.classList.contains("protyle-title")
+        || el.getAttribute("data-type") === "NodeDocument";
+}
+
+function findContentBlockFromNode(node: Node | null): HTMLElement | null {
+    const el = node instanceof HTMLElement ? node : node?.parentElement;
+    if (!el) return null;
+    const candidate = el.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
+    if (!candidate || isDocumentRootElement(candidate)) return null;
+    return candidate;
+}
+
+function resolveActiveEditorContentBlockId(options: { fallbackToFirstBlock?: boolean } = {}): string {
+    if (typeof document === "undefined") return "";
+    // 1. 优先从实时文本选区 / 光标（document.getSelection）解析正文块，彻底规避 activeElement 恒命中根文档 .protyle-wysiwyg[data-node-id]
+    const sel = document.getSelection();
+    if (sel && sel.rangeCount > 0) {
+        const fromAnchor = findContentBlockFromNode(sel.anchorNode);
+        if (fromAnchor) return fromAnchor.getAttribute("data-node-id") || "";
+        const range = sel.getRangeAt(0);
+        const fromRange = findContentBlockFromNode(range.commonAncestorContainer);
+        if (fromRange) return fromRange.getAttribute("data-node-id") || "";
+    }
+
+    // 2. 次优从 activeElement 向上寻找正文块（排除文档根节点与文档标题）
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLElement) {
+        const fromActive = findContentBlockFromNode(activeEl);
+        if (fromActive) return fromActive.getAttribute("data-node-id") || "";
+    }
+
+    // 3. 多选块选中态
+    const selectedEls = document.querySelectorAll(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
+    for (let i = 0; i < selectedEls.length; i++) {
+        const el = selectedEls[i];
+        if (!isDocumentRootElement(el)) {
+            const id = el.getAttribute("data-node-id") || "";
+            if (id) return id;
+        }
+    }
+
+    // 4. 若光标在文档标题或根编辑器游离态，回退当前活动编辑器内的首个正文块
+    const inTitleOrRoot = (activeEl instanceof HTMLElement && (
+        Boolean(activeEl.closest(".protyle-title"))
+        || activeEl.classList.contains("protyle-title__input")
+        || activeEl.classList.contains("protyle-wysiwyg")
+    ));
+    if (options.fallbackToFirstBlock || inTitleOrRoot) {
+        const activeProtyle = (activeEl instanceof HTMLElement ? activeEl.closest(".protyle") : null)
+            || document.querySelector(".layout__wnd--active .protyle:not(.fn__none)")
+            || document.querySelector(".protyle:not(.fn__none)");
+        const focusBlock = activeProtyle?.querySelector(".protyle-wysiwyg [data-node-id]:focus-within:not(.protyle-title)");
+        if (focusBlock && !isDocumentRootElement(focusBlock)) {
+            return focusBlock.getAttribute("data-node-id") || "";
+        }
+        const blocks = activeProtyle?.querySelectorAll(".protyle-wysiwyg > [data-node-id]") ?? [];
+        for (let i = 0; i < blocks.length; i++) {
+            const blk = blocks[i];
+            if (!isDocumentRootElement(blk)) {
+                const id = blk.getAttribute("data-node-id") || "";
+                if (id) return id;
+            }
+        }
+    }
+    return "";
+}
+
+function wrapBlockAssistantToggleHook(): void {
+    if (typeof window === "undefined") return;
+    try {
+        // 确保 window.LvBlockAssistant 已初始化
+        lvBlockAssistant.isEnabled();
+        const winBa = (window as any).LvBlockAssistant;
+        if (winBa && typeof winBa.setEnabled === "function" && !winBa.__lvCardsQaToggleHooked) {
+            const origSetEnabled = winBa.setEnabled.bind(winBa);
+            winBa.setEnabled = (next: boolean) => {
+                origSetEnabled(next);
+                try {
+                    window.dispatchEvent(new CustomEvent("lv-block-assistant-enabled-changed", {
+                        detail: { enabled: Boolean(next) },
+                    }));
+                } catch { /* ignore */ }
+            };
+            winBa.__lvCardsQaToggleHooked = true;
+        }
+    } catch { /* ignore */ }
+}
+
 export function setupEditorQaIntegration(plugin: any) {
+    wrapBlockAssistantToggleHook();
     const centerContainer = typeof document !== "undefined"
         ? (document.querySelector(".layout__center") || document.querySelector(".protyle-content") || document.querySelector("#layouts"))
         : null;
 
     const qaService = startEditorQaService({
         targetContainer: centerContainer as HTMLElement | undefined,
+        isEnabled: () => lvBlockAssistant.isEnabled(),
+        onDisableCleanup: () => {
+            closeBlockActionMenu();
+        },
         onEditQuestion: (blockID: string) => {
             setTimeout(() => { void openPluginCardQuestionDialog(plugin, blockID); }, 50);
         },
@@ -94,6 +191,10 @@ export function setupEditorQaIntegration(plugin: any) {
 }
 
 export async function openPluginBlockActionCenter(plugin: any, blockID: string, anchor: HTMLElement): Promise<void> {
+    if (!lvBlockAssistant.isEnabled()) {
+        closeBlockActionMenu();
+        return;
+    }
     try {
         const snapshot = await buildBlockSnapshot(blockID);
         const presence = probeEcosystemPresence();
@@ -109,7 +210,7 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
         try {
             const rawActions = (typeof lvBlockAssistant?.getActions === "function" ? lvBlockAssistant.getActions() : []) || [];
             externalActions = rawActions
-                .filter(a => a && a.id && !localActionIds.has(a.id))
+                .filter(a => a && a.id && !localActionIds.has(a.id) && (a as any).installed !== false)
                 .map(a => ({
                     id: a.id,
                     group: (a.group === "study" || a.group === "flashcard" ? "flashcard"
@@ -208,10 +309,14 @@ export async function runPluginBlockAction(
 export async function openPluginCardQuestionDialog(plugin: any, blockID?: string): Promise<void> {
     closeBlockActionMenu();
     let targetId = (blockID ?? "").trim();
+    if (targetId && typeof document !== "undefined") {
+        const explicitEl = document.querySelector(`[data-node-id="${targetId}"]`);
+        if (explicitEl && isDocumentRootElement(explicitEl)) {
+            targetId = "";
+        }
+    }
     if (!targetId) {
-        targetId = (document.activeElement?.closest?.("[data-node-id]") as HTMLElement)?.getAttribute?.("data-node-id")
-            || document.querySelector(".protyle-wysiwyg--select[data-node-id]")?.getAttribute("data-node-id")
-            || "";
+        targetId = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: false });
     }
     if (!targetId) {
         plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中", 2500, "info");
@@ -287,8 +392,14 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 aiSettings: {
                     aiMode: plugin.settings.aiMode,
                     aiEndpoint: plugin.settings.aiEndpoint,
-                    aiKey: plugin.settings.aiKey,
+                    aiKey: plugin.settings.aiKey || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey),
                     aiModel: plugin.settings.aiModel,
+                    aiSensitiveTerms: plugin.settings.aiSensitiveTerms,
+                    killSwitch: plugin.killSwitch,
+                    aiTargets: typeof plugin.aiProviderTargets === "function" ? plugin.aiProviderTargets() : [],
+                    costLedger: plugin.costLedger,
+                    aiCostBudgetEnabled: plugin.settings.aiCostBudgetEnabled,
+                    aiCostMonthlyCap: plugin.settings.aiCostMonthlyCap,
                 },
                 onSave: async (payload: { question: string; answer?: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean }) => {
                     const subtype: AttrQaSubtype = payload.subtype ?? (payload.question.trim() ? "recite" : "direct");
@@ -371,8 +482,11 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     blockEls.forEach((blockEl) => {
                         blockEl.removeAttribute("custom-riff-title");
                         blockEl.removeAttribute("custom-riff-answer");
+                        blockEl.removeAttribute("custom-lv-question");
                         blockEl.removeAttribute("custom-lv-answer");
+                        blockEl.removeAttribute("custom-card-title");
                         blockEl.removeAttribute("custom-card-answer");
+                        blockEl.removeAttribute("custom-lv-card-type");
                         blockEl.removeAttribute("custom-lv-attr-subtype");
                         blockEl.removeAttribute("custom-lv-hint");
                         blockEl.removeAttribute("custom-lv-bidi");
@@ -397,31 +511,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
 }
 
 export function openPluginActiveBlockQuestionDialog(plugin: any): void {
-    let blockID = "";
-    const activeEl = document.activeElement;
-    if (activeEl instanceof HTMLElement) {
-        const block = activeEl.closest("[data-node-id]");
-        if (block) blockID = block.getAttribute("data-node-id") || "";
-    }
-    if (!blockID) {
-        const sel = document.getSelection();
-        if (sel && sel.rangeCount > 0) {
-            const range = sel.getRangeAt(0);
-            const node = range.commonAncestorContainer;
-            const block = (node instanceof HTMLElement ? node : node?.parentElement)?.closest?.("[data-node-id]");
-            if (block) blockID = block.getAttribute("data-node-id") || "";
-        }
-    }
-    if (!blockID) {
-        const selectedBlock = document.querySelector(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
-        if (selectedBlock) blockID = selectedBlock.getAttribute("data-node-id") || "";
-    }
-    if (!blockID) {
-        const activeProtyle = document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
-        const focusBlock = activeProtyle?.querySelector(".protyle-wysiwyg [data-node-id]:focus-within")
-            || activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
-        if (focusBlock) blockID = focusBlock.getAttribute("data-node-id") || "";
-    }
+    const blockID = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: false });
 
     if (blockID) {
         setTimeout(() => { void openPluginCardQuestionDialog(plugin, blockID); }, 60);
@@ -432,49 +522,21 @@ export function openPluginActiveBlockQuestionDialog(plugin: any): void {
 }
 
 export function openPluginActiveBlockActionCenter(plugin: any): void {
-    let blockID = "";
-    const activeEl = document.activeElement;
-    if (activeEl instanceof HTMLElement) {
-        if (activeEl.closest(".protyle-title") || activeEl.classList.contains("protyle-title__input")) {
-            const activeProtyle = activeEl.closest(".protyle") || document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
-            const firstContentBlock = activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
-            if (firstContentBlock) blockID = firstContentBlock.getAttribute("data-node-id") || "";
-        } else {
-            blockID = activeEl.closest("[data-node-id]")?.getAttribute("data-node-id") || "";
-        }
+    if (!lvBlockAssistant.isEnabled()) {
+        closeBlockActionMenu();
+        return;
     }
-    if (!blockID) {
-        const sel = document.getSelection();
-        if (sel && sel.rangeCount > 0) {
-            const node = sel.getRangeAt(0).commonAncestorContainer;
-            const closestEl = node instanceof HTMLElement ? node : node?.parentElement;
-            if (closestEl?.closest?.(".protyle-title")) {
-                const activeProtyle = closestEl.closest(".protyle") || document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
-                const firstContentBlock = activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
-                if (firstContentBlock) blockID = firstContentBlock.getAttribute("data-node-id") || "";
-            } else {
-                blockID = closestEl?.closest?.("[data-node-id]")?.getAttribute?.("data-node-id") || "";
-            }
-        }
-    }
-    if (!blockID) {
-        blockID = document.querySelector(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]")?.getAttribute("data-node-id") || "";
-    }
-    if (!blockID) {
-        const activeProtyle = document.querySelector(".layout__wnd--active .protyle:not(.fn__none)");
-        const focusBlock = activeProtyle?.querySelector(".protyle-wysiwyg [data-node-id]:focus-within")
-            || activeProtyle?.querySelector(".protyle-wysiwyg > [data-node-id]");
-        if (focusBlock) blockID = focusBlock.getAttribute("data-node-id") || "";
-    }
+    const blockID = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: true });
 
     if (!blockID) {
         plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要操作的笔记块中", 2500, "info");
         return;
     }
 
-    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) as HTMLElement;
-    const anchor = (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null)
-        || targetEl
+    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) as HTMLElement | null;
+    const safeTarget = (targetEl && !isDocumentRootElement(targetEl)) ? targetEl : null;
+    const anchor = (safeTarget?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null)
+        || safeTarget
         || document.body;
     void openPluginBlockActionCenter(plugin, blockID, anchor);
 }
@@ -523,19 +585,28 @@ export async function openPluginOcclusionEditor(plugin: any, blockID: string, de
     }));
 }
 
-export async function removePluginCardsFromDeck(plugin: any, blockIDs: string[]): Promise<void> {
+export async function removePluginCardsFromDeck(
+    plugin: any,
+    blockIDs: string[],
+    deckID?: string,
+): Promise<{ success: boolean; removedCount: number; error?: string }> {
     try {
         const result = await removeCardsFromDeckFlow(
             blockIDs,
             plugin.cardRelations,
             (mutator) => plugin.cardRelationsMutations(mutator),
+            deckID ? { deckID } : undefined,
         );
         if (!result.hadCards) {
-            plugin.showNotice(plugin.i18n.deckNotCard, 2000, "info");
-            return;
+            const msg = plugin.i18n.deckNotCard ?? "该块还不是闪卡";
+            plugin.showNotice(msg, 2000, "info");
+            return { success: false, removedCount: 0, error: msg };
         }
         plugin.showNotice(plugin.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");
+        return { success: true, removedCount: result.removedCount };
     } catch (e: any) {
-        plugin.showNotice(formatRiffCardEntryError(e, plugin.i18n, e?.message ?? String(e)), 3000, "error");
+        const msg = formatRiffCardEntryError(e, plugin.i18n, e?.message ?? String(e));
+        plugin.showNotice(msg, 3000, "error");
+        return { success: false, removedCount: 0, error: msg };
     }
 }

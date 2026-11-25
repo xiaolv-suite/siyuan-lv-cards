@@ -594,7 +594,7 @@ describe("review async action guards", () => {
         const confirmBtn = screen.getByRole("button", { name: /t\.review\.retireCardConfirm/ });
         await fireEvent.click(confirmBtn);
 
-        expect(testCtx.removeFromDeck).toHaveBeenCalledWith("block-a");
+        expect(testCtx.removeFromDeck).toHaveBeenCalledWith("block-a", "deck-a");
         await screen.findByText("block-b body");
         view.unmount();
     });
@@ -658,7 +658,7 @@ describe("review async action guards", () => {
         await fireEvent.click(screen.getByRole("button", { name: /t\.review\.retireCard/ }));
         const dialog = await screen.findByRole("dialog", { name: "t.review.retireCardTitle" });
         await fireEvent.click(screen.getByRole("button", { name: "t.review.retireCardConfirm" }));
-        expect(testCtx.removeFromDeck).toHaveBeenCalledWith("block-a");
+        expect(testCtx.removeFromDeck).toHaveBeenCalledWith("block-a", "deck-a");
 
         const close = dialog.querySelector<HTMLButtonElement>("button[aria-label=Cancel]")!;
         expect(close.disabled).toBe(true);
@@ -751,8 +751,8 @@ describe("review async action guards", () => {
         const view = render(Review, { ctx: testCtx });
         await screen.findByText("block-a body");
 
-        // 顶栏常驻返回主页按钮
-        const homeBtn = screen.getByRole("button", { name: /(t\.review\.returnHome|返回主页|闪卡主页)/ });
+        // 顶栏常驻返回主页按钮（单返回路径，避免双返回按钮冗余）
+        const homeBtn = screen.getByRole("button", { name: /(t\.review\.backToHub|t\.review\.returnHome|返回闪卡中心|返回主页|闪卡主页)/ });
         expect(homeBtn).toBeTruthy();
         await fireEvent.click(homeBtn);
         expect(testCtx.openDashboard).toHaveBeenCalledOnce();

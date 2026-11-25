@@ -69,12 +69,23 @@ export class BadgeReminderService {
     }
 
     public checkBacklogWarn(): void {
-        const last = this.plugin.revlog.entries[this.plugin.revlog.entries.length - 1];
+        const entries = this.plugin.revlog?.entries;
+        if (!Array.isArray(entries) || entries.length === 0) return;
+        let lastValidTs = 0;
+        for (let i = entries.length - 1; i >= 0; i--) {
+            const ts = Number(entries[i]?.ts);
+            if (Number.isFinite(ts) && ts > 0) {
+                lastValidTs = ts;
+                break;
+            }
+        }
+        if (lastValidTs <= 0) return;
+
         const decision = decideBacklogWarning({
             reminderEnabled: this.plugin.settings.reminderEnabled,
             lastDue: this.plugin.lastDue,
             inQuiet: this.inQuietHours(),
-            lastRevlogTs: last?.ts ?? 0,
+            lastRevlogTs: lastValidTs,
             today: todayDate(),
             alreadyWarnedToday: this.backlogWarnedFor === todayDate(),
         });

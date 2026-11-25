@@ -266,13 +266,17 @@ export function computeWeekOverview(params: {
         };
     });
 
+    const totalReviews = days.reduce((sum, day) => sum + day.reviews, 0);
+    const totalNewCards = days.reduce((sum, day) => sum + day.newCards, 0);
     return {
         days,
         start: days[0].date,
         end: days[6].date,
         activeDays: days.filter(day => day.active).length,
-        reviews: days.reduce((sum, day) => sum + day.reviews, 0),
-    };
+        reviews: totalReviews,
+        newCards: totalNewCards,
+        totalRatings: totalReviews + totalNewCards,
+    } as WeekOverviewResult & { newCards: number; totalRatings: number };
 }
 
 /**

@@ -132,7 +132,7 @@ export interface TabRegistrarHost extends TabOpenerHost {
     appendRevlog(entry: any): void;
     rollbackRevlog(cardID?: string): unknown;
     tagErrorReason(cardID: string, reason: ErrorReason, blockID?: string): void;
-    removeCardsFromDeck(ids: string[]): Promise<{ success: boolean; removedCount?: number } | void>;
+    removeCardsFromDeck(ids: string[], deckID?: string): Promise<{ success: boolean; removedCount?: number; error?: string } | void>;
     saveEntryContexts(): Promise<void>;
     refreshDueBadge(): void;
     targetNotebook(): Promise<{ id: string; name: string } | null>;

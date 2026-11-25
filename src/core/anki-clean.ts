@@ -28,11 +28,11 @@ function decodeEntities(s: string): string {
         .replace(/&[a-z]+;/gi, (m) => ENTITIES[m.toLowerCase()] ?? m);
 }
 
-/** 完形填空：{{cN::答案(:提示)?}} → 答案；提示丢弃记损失 */
+/** 完形填空：{{cN::答案(::提示)?}} → ==答案==；提示丢弃记损失（允许答案内含单冒号如 09:30） */
 function stripCloze(html: string, losses: string[]): { text: string; cloze: boolean; ordinals: number[] } {
     let cloze = false;
     const ordinals = new Set<number>();
-    const text = html.replace(/\{\{c(\d+)::([^:{}]*?)(?::([^{}]*?))?\}\}/g, (_m, n, answer, hint) => {
+    const text = html.replace(/\{\{c(\d+)::([^{}]*?)(?:::([^{}]*?))?\}\}/g, (_m, n, answer, hint) => {
         cloze = true;
         ordinals.add(Number(n));
         if (hint) losses.push(`完形提示「${hint}」无法迁入普通问答，已丢弃`);

@@ -1067,11 +1067,17 @@
     }
     .lv-dm-card-actions {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 6px;
         margin-top: auto;
         padding-top: 6px;
         border-top: 1px solid var(--lv-border);
+
+        .b3-button {
+            flex: 0 0 auto;
+            white-space: nowrap;
+        }
     }
     .lv-dm-error-banner {
         display: flex;

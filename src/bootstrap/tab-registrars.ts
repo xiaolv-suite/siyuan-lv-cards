@@ -27,6 +27,7 @@ import { sourceHealthHistories } from "@/core/source-health-store";
 import { isSuspended } from "@/core/suspend-today";
 import { isContextFresh, removeContext, type EntryKind } from "@/core/entry-context";
 import { normalizeSettings } from "@/core/settings";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 import { normalizeSessionState, type SessionState } from "@/core/session-state";
 import { isGoalActive, daysUntilDeadline, type LearningGoal } from "@/core/learning-goal";
 import { LV_EVENTS, sessionFinishedEvent } from "@/libs/events";
@@ -111,7 +112,8 @@ export function buildHubMountProps(
         loadQuickCardView: () => createQuickCardView(plugin, true),
         openSettings: (onSaved?: () => void) => plugin.openSettingsDialog(onSaved),
         getSettingsHealth: () => ({
-            aiConfigured: plugin.settings.aiMode === "siyuan" || Boolean(plugin.settings.aiEndpoint && plugin.settings.aiKey),
+            aiConfigured: plugin.settings.aiMode === "siyuan"
+                || Boolean(plugin.settings.aiEndpoint && (plugin.settings.aiKey || plugin.settings.aiKeyConfigured || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey))),
         }),
         openPalette: () => plugin.openPalette(),
         onTabChange: (id: string) => {
@@ -159,7 +161,22 @@ export function buildHubMountProps(
                 const items = leechCards(plugin.revlog, plugin.settings.leechThreshold);
                 return items.map((i) => ({ blockID: i.blockID, lapses: i.lapses }));
             },
-            rewriteWithAI: (blockID: string) => plugin.openAIWizard(blockID),
+            rewriteWithAI: (blockID: string) => {
+                const safeId = String(blockID || "").replace(/'/g, "''");
+                if (!safeId) {
+                    void plugin.openAIWizard("");
+                    return;
+                }
+                void sqlQuery(`SELECT content, markdown FROM blocks WHERE id = '${safeId}' LIMIT 1`)
+                    .then((rows: any[]) => {
+                        const row = Array.isArray(rows) ? rows[0] : null;
+                        const material = String(row?.markdown || row?.content || "").trim();
+                        void plugin.openAIWizard(material);
+                    })
+                    .catch(() => {
+                        void plugin.openAIWizard("");
+                    });
+            },
             writeReportDoc: (md: string) => writeReportDoc(plugin, md),
             getExamCountdown: () => {
                 const plan = plugin.examPlans.plans.find((p) => p.enabled && p.examDate && !p.archived);
@@ -655,7 +672,7 @@ export function buildReviewMountProps(
             isSuspendedToday: (cardID: string) => isSuspended(plugin.suspendToday, cardID),
             suspendToday: (cardID: string) => plugin.suspendTodayMutations.suspend([cardID]),
             unsuspendToday: (cardID: string) => plugin.suspendTodayMutations.unsuspend([cardID]),
-            removeFromDeck: (blockID: string) => plugin.removeCardsFromDeck([blockID]),
+            removeFromDeck: (blockID: string, deckID?: string) => plugin.removeCardsFromDeck([blockID], deckID),
             openDashboard: (tab?: string) => {
                 if (hooks?.onOpenDashboard) {
                     hooks.onOpenDashboard(tab);
@@ -681,7 +698,7 @@ export function buildReviewMountProps(
             saveSessionState: (s: SessionState) => {
                 const previous = plugin.sessionState;
                 const version = ++plugin.sessionMutationVersion;
-                const next = normalizeSessionState(s, todayDate());
+                const next = normalizeSessionState(s, s?.date || todayDate());
                 plugin.sessionState = next;
                 void plugin.persist.save(SESSION_STATE_DATA, next).then(() => {
                     plugin.persistedSessionStateSnapshot = cloneStore(next);

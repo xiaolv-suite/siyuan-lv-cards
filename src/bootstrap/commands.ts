@@ -30,6 +30,8 @@ export interface CommandHost {
     openCurrentBlockQuestionDialog?: () => void;
     /** 键盘直达：光标所在块展开块助手操作中心（无鼠标依赖） */
     openBlockActionCenter?: () => void;
+    /** 块助手总开关状态校验（关闭态 Alt+B 绝不呼出菜单） */
+    isBlockAssistantEnabled?: () => boolean;
 }
 
 export const REGISTERED_COMMAND_KEYS = [
@@ -72,7 +74,12 @@ export function registerPluginCommands(host: CommandHost): void {
             langKey: "blockActionCenter",
             langText: host.i18n.cmdBlockActionCenter ?? "打开块助手操作中心（当前块）",
             hotkey: "⌥B",
-            callback: () => host.openBlockActionCenter!(),
+            callback: () => {
+                if (host.isBlockAssistantEnabled && !host.isBlockAssistantEnabled()) {
+                    return;
+                }
+                host.openBlockActionCenter!();
+            },
         });
     }
     host.addCommand({

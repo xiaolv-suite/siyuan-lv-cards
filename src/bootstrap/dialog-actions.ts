@@ -42,7 +42,8 @@ import { parseRevlogCsv } from "@/core/revlog-csv";
 import { buildBudgetPreview } from "@/core/ai-wizard-service";
 import { isSelectableModel } from "@/core/ai-model-registry";
 import { computeStorageStats, probeAnkiConnection } from "@/core/storage-diagnostics";
-import { normalizeSettings, type LvCardsSettings } from "@/core/settings";
+import { normalizeSettings, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField } from "@/core/secrets";
 import { normalizeRevlog, mergeRevlog, localDate } from "@/core/revlog";
 import { budgetState } from "@/core/ai-cost-ledger";
 import { normalizeObLedger, normalizeLedger } from "@/core/import-ledgers";
@@ -410,19 +411,60 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                     i18n: plugin.i18n,
                     settings: plugin.settings,
                     close: () => close(),
-                    save: async (s: LvCardsSettings) => {
+                    save: async (s: LvCardsSettings & { __clearSecrets?: Partial<Record<CardsSecretField, boolean>> }) => {
                         const previous = plugin.settings;
+                        const clearFlags = s.__clearSecrets || {};
+                        delete (s as any).__clearSecrets;
+
+                        const secretUpdates: Partial<Record<(typeof CARDS_SECRET_SLOTS)[CardsSecretField], string>> = {};
+                        const resolveNextSecret = (field: CardsSecretField): { key: string; configured: boolean } => {
+                            const slot = CARDS_SECRET_SLOTS[field];
+                            const typed = typeof s[field] === "string" ? s[field].trim() : "";
+                            if (clearFlags[field]) {
+                                secretUpdates[slot] = "";
+                                return { key: "", configured: false };
+                            }
+                            if (typed) {
+                                secretUpdates[slot] = typed;
+                                return { key: typed, configured: true };
+                            }
+                            const existing = readCardsSecretSlot(plugin, slot) || (typeof previous?.[field] === "string" ? previous[field] : "");
+                            return { key: existing, configured: Boolean(existing || previous?.[`${field}Configured`]) };
+                        };
+
+                        const nextAiKey = resolveNextSecret("aiKey");
+                        const nextFallbackKey = resolveNextSecret("aiFallbackKey");
+                        const nextAnkiKey = resolveNextSecret("ankiClientKey");
+
+                        if (Object.keys(secretUpdates).length > 0) {
+                            const bindRes = await bindCardsSecretSlots({ updates: secretUpdates });
+                            if (!bindRes.ok && !bindRes.readOnlyFallback) {
+                                throw new Error(`保存安全密钥失败：${bindRes.reason}`);
+                            }
+                        }
+
+                        s.aiKey = nextAiKey.key;
+                        s.aiKeyConfigured = nextAiKey.configured;
+                        s.aiFallbackKey = nextFallbackKey.key;
+                        s.aiFallbackKeyConfigured = nextFallbackKey.configured;
+                        s.ankiClientKey = nextAnkiKey.key;
+                        s.ankiClientKeyConfigured = nextAnkiKey.configured;
+
                         plugin.settings = s;
                         try {
                             await plugin.saveSettingsNow();
                             if (s.blockActionPreferences) {
                                 const curStoreCfg = lvBlockAssistant.getStoreConfig();
+                                const localIds = new Set(BLOCK_ACTIONS.map(a => a.id));
+                                const preservedExternalEnabled = (curStoreCfg.enabledActionIds || []).filter((id: string) => !localIds.has(id));
+                                const preservedExternalPinned = (curStoreCfg.pinnedActionIds || []).filter((id: string) => !localIds.has(id));
+                                const localEnabled = BLOCK_ACTIONS
+                                    .map(a => a.id)
+                                    .filter(id => !s.blockActionPreferences?.disabledActionIds?.includes(id));
                                 lvBlockAssistant.saveStoreConfig({
                                     ...curStoreCfg,
-                                    enabledActionIds: BLOCK_ACTIONS
-                                        .map(a => a.id)
-                                        .filter(id => !s.blockActionPreferences?.disabledActionIds?.includes(id)),
-                                    pinnedActionIds: [...(s.blockActionPreferences?.pinnedActionIds || [])],
+                                    enabledActionIds: Array.from(new Set([...localEnabled, ...preservedExternalEnabled])),
+                                    pinnedActionIds: Array.from(new Set([...(s.blockActionPreferences?.pinnedActionIds || []), ...preservedExternalPinned])),
                                 });
                             }
                         } catch (e) {
@@ -432,6 +474,10 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         }
                         plugin.showNotice(plugin.i18n.settingsSaved, 2000, "info");
                         onSaved?.();
+                    },
+                    resolveSecret: (field: CardsSecretField) => {
+                        const slot = CARDS_SECRET_SLOTS[field];
+                        return readCardsSecretSlot(plugin, slot) || String(plugin.settings?.[field] || "");
                     },
                     exportRevlog: () => exportRevlogJson(plugin.revlog, todayDate()),
                     clearRevlog: () => plugin.sessionService.clearRevlog(),
@@ -486,7 +532,7 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         snapshot: () => plugin.killSwitch,
                         stopCurrent: async () => {
                             const targets = plugin.aiProviderTargets();
-                            plugin.cancelPendingAiJobs();
+                            await plugin.cancelPendingAiJobs();
                             return plugin.mutateKillSwitch((next: any) => {
                                 for (const t of targets) disableTarget(next, t, Date.now());
                             });
@@ -494,11 +540,17 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         resumeAll: async () => {
                             const targets = plugin.aiProviderTargets();
                             return plugin.mutateKillSwitch((next: any) => {
-                                for (const t of targets) enableTarget(next, t, Date.now());
+                                const toEnable = new Set<string>(targets);
+                                for (const t of next.disabledTargets || []) {
+                                    if (typeof t === "string" && (t.startsWith("provider:") || t.startsWith("model:"))) {
+                                        toEnable.add(t);
+                                    }
+                                }
+                                for (const t of toEnable) enableTarget(next, t, Date.now());
                             });
                         },
                         revoke: async () => {
-                            plugin.cancelPendingAiJobs();
+                            await plugin.cancelPendingAiJobs();
                             return plugin.mutateKillSwitch((next: any) => revokeConsent(next, Date.now()));
                         },
                         grant: async () => {
@@ -527,7 +579,10 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                             plugin.toastStorageFail();
                         }
                     },
-                    testAnkiClient: (url?: string, key?: string) => probeAnkiConnection(url ?? plugin.settings.ankiClientUrl, key ?? plugin.settings.ankiClientKey, plugin.i18n),
+                    testAnkiClient: (url?: string, key?: string) => {
+                        const effectiveKey = key || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.ankiClientKey) || plugin.settings.ankiClientKey;
+                        return probeAnkiConnection(url ?? plugin.settings.ankiClientUrl, effectiveKey, plugin.i18n);
+                    },
                     storageStats: () => computeStorageStats({
                         settingsVersion: plugin.settings.version,
                         revlogCount: plugin.revlog.entries.length,
@@ -547,7 +602,7 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         storageLastWrite: plugin.storageLastWrite,
                     }),
                     generateExamReport: (plan: ExamPlan) => writeExamReportDoc(plugin, plan),
-                    exportSettings: () => exportSettingsJson(plugin.settings, todayDate()),
+                    exportSettings: () => exportSettingsJson(stripSecretsForStorage(plugin.settings), todayDate()),
                     getNotebooks: async () => {
                         try {
                             return await getNotebooks();

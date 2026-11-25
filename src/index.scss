@@ -964,6 +964,20 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
         min-width: 0;
         width: 100%;
     }
+
+    // 防止同屏多插件（如小驴管家全局 .lv-settings grid）污染小驴闪卡设置面板布局
+    .lv-settings.lv-cards-settings {
+        display: flex !important;
+        flex-direction: column !important;
+        grid-template-columns: none !important;
+        grid-template-rows: none !important;
+        gap: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+    }
 }
 
 // ══ 软键盘弹起时（bindMobileVisualViewport 标记 lv-vv-keyboard-open）：
@@ -3418,11 +3432,18 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 }
 
 .protyle-attr {
+    // 抬升包含块助手胶囊的属性栏层级与指针响应，防止在代码块/表格/超级块内被 .protyle-wysiwyg / .protyle-action 遮挡拦截点击
+    &:has(> .lv-card-badge-pill) {
+        z-index: 6 !important;
+        pointer-events: auto !important;
+    }
+
     // 一体化闪卡交互胶囊（序号标号 + 编辑修改集成按钮）
     .lv-card-badge-pill {
         order: 9999 !important;
         margin-left: 6px !important;
         position: relative;
+        z-index: 6;
         display: inline-flex;
         align-items: center;
         gap: 4px;
@@ -3433,6 +3454,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
         font-weight: 600;
         line-height: 1;
         cursor: pointer;
+        pointer-events: auto;
         touch-action: manipulation;
         user-select: none;
         -webkit-user-select: none;
@@ -3574,8 +3596,8 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
         // 「当前在操作哪类块」从胶囊到菜单视觉一体；段落/其它保持主题色基调。
         &--ordinary {
             --lv-pill-tint: var(--b3-theme-primary, #6366f1);
-            opacity: 0;
-            pointer-events: none;
+            opacity: 0.85;
+            pointer-events: auto;
             color: color-mix(in srgb, var(--lv-pill-tint) 62%, var(--b3-theme-on-surface, #1f1f1f));
             background: color-mix(in srgb, var(--lv-pill-tint) 7%, var(--b3-theme-surface, #ffffff));
             border: 1px solid color-mix(in srgb, var(--lv-pill-tint) 24%, transparent);
@@ -3692,10 +3714,22 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 }
 
 // 宿主未开启「显示书签/属性模式」时，原生 .protyle-attr 自身 opacity:0 会连累胶囊；
-// 仅在确实注入了胶囊的块上、悬浮/聚焦时抬升属性栏，避免影响原生属性显隐语义。
+// 仅在确实注入了胶囊的块上、悬浮/聚焦/包含普通块单例胶囊时抬升属性栏与 z-index，避免被代码块/表格/超级块内容层遮挡。
+.protyle-wysiwyg [data-node-id] > .protyle-attr:has(> .lv-card-badge-pill--ordinary),
 .protyle-wysiwyg [data-node-id]:hover > .protyle-attr:has(> .lv-card-badge-pill),
-.protyle-wysiwyg [data-node-id]:focus-within > .protyle-attr:has(> .lv-card-badge-pill) {
-    opacity: 1;
+.protyle-wysiwyg [data-node-id]:focus-within > .protyle-attr:has(> .lv-card-badge-pill),
+.protyle-wysiwyg [data-node-id][data-lv-bam-active="true"] > .protyle-attr:has(> .lv-card-badge-pill) {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    z-index: 6 !important;
+}
+
+// 代码块 / 表格 / 超级块内段落的属性栏定位修正：防止 top:-12px 偏移出块盒或被 .protyle-wysiwyg / .protyle-action 遮挡导致 ▾ 无法点击
+.protyle-wysiwyg :is([data-type="NodeCodeBlock"], [data-type="NodeTable"], [data-type="NodeSuperBlock"] [data-node-id]) > .protyle-attr:has(> .lv-card-badge-pill) {
+    top: 4px !important;
+    right: 6px !important;
+    z-index: 8 !important;
+    pointer-events: auto !important;
 }
 
 // 移动端激活守卫：仅在当前块处于选中态、聚焦编辑态、触碰激活态或菜单展开态时，抬升属性栏并显现胶囊

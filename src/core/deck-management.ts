@@ -282,31 +282,46 @@ export async function mergeRiffDecks(
     sourceDeckID: string,
     targetDeckID: string,
     helpers: DeckMergeHelpers,
-    options?: { deleteSourceDeck?: boolean },
-): Promise<{ mergedCount: number }> {
+    options?: { deleteSourceDeck?: boolean; maxPages?: number },
+): Promise<{ mergedCount: number; truncated?: boolean }> {
     if (!sourceDeckID || !targetDeckID || sourceDeckID === targetDeckID) {
         return { mergedCount: 0 };
     }
 
-    // 分页获取源卡包全部卡片（total 异常时按"页未满即最后一页"收敛，并设硬页上限防病态循环）
+    // 分页获取源卡包全部卡片（直到真实耗尽；若触及安全上限仍有剩余页，严禁删除源卡包）
     const allBlockIDs: string[] = [];
     const seenBlockIDs = new Set<string>();
     const PAGE_SIZE = 50;
-    const MAX_PAGES = 400;
+    const MAX_PAGES = Math.max(1, options?.maxPages ?? 10000);
     let page = 1;
+    let truncated = false;
     while (page <= MAX_PAGES) {
         const resp = await helpers.getRiffCards(sourceDeckID, page, PAGE_SIZE);
         if (!resp || !resp.blocks || resp.blocks.length === 0) break;
+        let addedThisPage = 0;
         for (const b of resp.blocks) {
             if (b.id && !seenBlockIDs.has(b.id)) {
                 seenBlockIDs.add(b.id);
                 allBlockIDs.push(b.id);
+                addedThisPage++;
             }
         }
         const total = Number(resp.total);
         if (Number.isFinite(total) && total > 0) {
             if (allBlockIDs.length >= total) break;
         } else if (resp.blocks.length < PAGE_SIZE) {
+            break;
+        }
+        if (addedThisPage === 0) {
+            break;
+        }
+        if (page === MAX_PAGES) {
+            const hasMore = (Number.isFinite(total) && total > 0)
+                ? allBlockIDs.length < total
+                : resp.blocks.length >= PAGE_SIZE;
+            if (hasMore) {
+                truncated = true;
+            }
             break;
         }
         page++;
@@ -317,11 +332,11 @@ export async function mergeRiffDecks(
         mergedCount = await addRiffCardsChunked(helpers.addRiffCards, targetDeckID, allBlockIDs);
     }
 
-    if (options?.deleteSourceDeck && helpers.removeRiffDeck) {
+    if (options?.deleteSourceDeck && helpers.removeRiffDeck && !truncated && mergedCount === allBlockIDs.length) {
         await helpers.removeRiffDeck(sourceDeckID);
     }
 
-    return { mergedCount };
+    return { mergedCount, ...(truncated ? { truncated: true } : {}) };
 }
 
 /**

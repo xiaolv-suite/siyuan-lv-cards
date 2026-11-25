@@ -215,10 +215,64 @@ export function buildAttrQaClearAttrs(): Record<string, null> {
         [ATTR_LV_ANSWER]: null,
         [ATTR_CARD_TITLE]: null,
         [ATTR_CARD_ANSWER]: null,
+        [ATTR_LV_CARD_TYPE]: null,
         [ATTR_LV_ATTR_SUBTYPE]: null,
         [ATTR_LV_HINT]: null,
         [ATTR_LV_BIDI]: null,
     };
+}
+
+/**
+ * 清洗并校验 AI 拟题响应，严禁把裸 JSON 或系统提示词回显填入问题输入框。
+ */
+export function extractSuggestedQuestionFromAiResponse(raw: string): { ok: boolean; question: string; reason?: string } {
+    const trimmed = String(raw ?? "").trim();
+    if (!trimmed) {
+        return { ok: false, question: "", reason: "AI 未返回有效问题" };
+    }
+    // 拦截提示词回显或离线启发式回显
+    if (
+        trimmed.includes("请为以下学习笔记内容提炼")
+        || trimmed.includes("只输出问题本身，不要输出任何前缀")
+        || trimmed.includes("[离线启发式回复]")
+        || /^\[问\][\s\S]*\[答\]\s*请为以下学习笔记内容提炼/.test(trimmed)
+    ) {
+        return { ok: false, question: "", reason: "AI 服务未配置或返回了提示词回显，请先检查 AI 配置" };
+    }
+
+    // 剥离 markdown 代码块外壳
+    let candidate = trimmed;
+    const fenceMatch = candidate.match(/^```(?:json|text)?\s*\r?\n([\s\S]*?)\r?\n```$/i);
+    if (fenceMatch) {
+        candidate = fenceMatch[1].trim();
+    }
+
+    // 若返回 JSON 对象或数组，尝试提取其中明确的问题字段；解析失败或无问题字段则绝不回填裸 JSON
+    if (candidate.startsWith("{") || candidate.startsWith("[")) {
+        try {
+            const parsed = JSON.parse(candidate);
+            const firstObj = Array.isArray(parsed) ? parsed.find(item => item && typeof item === "object") : parsed;
+            const extracted = firstObj && typeof firstObj === "object"
+                ? String((firstObj as any).q ?? (firstObj as any).question ?? (firstObj as any).front ?? "").trim()
+                : "";
+            if (!extracted) {
+                return { ok: false, question: "", reason: "AI 返回了非纯文本格式且缺少问题字段" };
+            }
+            candidate = extracted;
+        } catch {
+            return { ok: false, question: "", reason: "AI 返回了无效 JSON 格式，已拦截以免污染题干" };
+        }
+    }
+
+    const cleanQ = candidate
+        .replace(/^(?:问题|提问|Q|Question)[：:\s]+/i, "")
+        .replace(/^["'「]+|["'」]+$/g, "")
+        .trim();
+
+    if (!cleanQ) {
+        return { ok: false, question: "", reason: "AI 未生成有效提问" };
+    }
+    return { ok: true, question: cleanQ };
 }
 
 /**

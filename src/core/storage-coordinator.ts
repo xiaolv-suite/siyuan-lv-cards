@@ -13,7 +13,7 @@ import { withExternalIntakeLock } from "@/libs/external-intake-lock";
 import { readPluginJsonFile, writePluginJsonFile } from "@/api/plugin-json-file";
 import { INTAKE_JOURNAL, assertSafeIntakeRestore } from "@/core/external-card-intake";
 import { applyRestoreTransaction } from "@/core/data-transfer";
-import { ALL_STORE_KEYS } from "@/bootstrap/storage-keys";
+import { ALL_STORE_KEYS, TIER1_STORE_KEYS } from "@/bootstrap/storage-keys";
 import {
     readAllPluginStores,
     readTier1PluginStores,
@@ -61,6 +61,8 @@ export class StorageCoordinator {
     private readonly saveChains = new Map<string, Promise<void>>();
     /** 标识当前是否正处于 flush 排空周期中 */
     private isFlushing = false;
+    /** Tier 1 读取失败的只读保护槽位（key -> 失败原因），阻断以空默认值覆写原数据 */
+    private readonly readOnlySlots = new Map<string, string>();
 
     constructor(options: StorageCoordinatorOptions) {
         this.options = options;
@@ -87,12 +89,41 @@ export class StorageCoordinator {
         return ++this.tier2LoadGeneration;
     }
 
+    public markSlotReadOnly(key: string, reason: string): void {
+        this.readOnlySlots.set(key, reason || "read failed");
+    }
+
+    public clearSlotReadOnly(key: string): void {
+        this.readOnlySlots.delete(key);
+    }
+
+    public isSlotReadOnly(key: string): boolean {
+        return this.readOnlySlots.has(key);
+    }
+
+    public getReadOnlySlots(): string[] {
+        return Array.from(this.readOnlySlots.keys());
+    }
+
     // =========================================================================
     // 1. 分级装载调度 (Tier 1 & Tier 2)
     // =========================================================================
 
     public async readTier1Stores(): Promise<Record<string, unknown>> {
-        return readTier1PluginStores((key) => this.options.loadData(key));
+        const failed = new Set<string>();
+        const loaded = await readTier1PluginStores(
+            (key) => this.options.loadData(key),
+            (key, err) => {
+                failed.add(key);
+                this.markSlotReadOnly(key, err instanceof Error ? err.message : String(err));
+            },
+        );
+        for (const key of TIER1_STORE_KEYS) {
+            if (!failed.has(key)) {
+                this.clearSlotReadOnly(key);
+            }
+        }
+        return loaded;
     }
 
     public async readTier2Stores(): Promise<Record<string, unknown>> {
@@ -229,10 +260,18 @@ export class StorageCoordinator {
     }
 
     public save(key: string, data: unknown): Promise<void> {
+        if (this.readOnlySlots.has(key)) {
+            const reason = this.readOnlySlots.get(key) || "read failed";
+            return Promise.reject(new Error(`[storage] slot "${key}" is read-only after Tier 1 load failure (${reason}); write blocked`));
+        }
         return this.queueSave(key, data);
     }
 
     public saveOnce(key: string, operationId: string, data: unknown): Promise<void> {
+        if (this.readOnlySlots.has(key)) {
+            const reason = this.readOnlySlots.get(key) || "read failed";
+            return Promise.reject(new Error(`[storage] slot "${key}" is read-only after Tier 1 load failure (${reason}); write blocked`));
+        }
         const opKey = `${key}:${operationId}`;
         const prev = this.saveChains.get(opKey) || Promise.resolve();
         const currentSave = prev.then(

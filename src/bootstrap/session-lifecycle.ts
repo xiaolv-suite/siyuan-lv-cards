@@ -118,7 +118,7 @@ export class SessionLifecycleService {
         }
         this.plugin.revlogMutationVersion += 1;
         const today = todayDate();
-        const prevCount = this.plugin.revlog.days[today]?.review ?? 0;
+        const prevCount = (this.plugin.revlog.days[today]?.new ?? 0) + (this.plugin.revlog.days[today]?.review ?? 0);
         const streakBefore = calcStreak(this.plugin.revlog);
         doAppendRevlog(this.plugin.revlog, { ts: entry.ts ?? Date.now(), ...entry } as RevlogEntry);
         const streakAfter = calcStreak(this.plugin.revlog);
@@ -138,7 +138,8 @@ export class SessionLifecycleService {
         this.plugin.refreshDueBadge();
 
         const target = this.plugin.settings.dailyReviewTarget;
-        if (target > 0 && prevCount < target && (this.plugin.revlog.days[today]?.review ?? 0) >= target && !this.plugin.inQuietHours()) {
+        const nextCount = (this.plugin.revlog.days[today]?.new ?? 0) + (this.plugin.revlog.days[today]?.review ?? 0);
+        if (target > 0 && prevCount < target && nextCount >= target && !this.plugin.inQuietHours()) {
             this.plugin.showNotice(this.plugin.i18n.dailyTargetReached, 3000, "info");
         }
         try {

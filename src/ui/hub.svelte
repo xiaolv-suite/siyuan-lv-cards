@@ -773,6 +773,7 @@
         display: flex;
         flex-direction: column;
         position: relative;
+        overflow-x: hidden;
         container: lv-hub / inline-size;
     }
 
@@ -1261,7 +1262,7 @@
             font-weight: var(--lv-fw-heading);
         }
         .lv-hub-mobile-icon { position: relative; display: grid; width: 24px; height: 24px; place-items: center; }
-        .lv-hub-mobile-count { position: absolute; top: -4px; right: -13px; display: grid; min-width: 16px; height: 16px; place-items: center; padding: 0 3px; border: 1px solid var(--lv-color-surface); border-radius: var(--lv-r-pill); background: var(--lv-color-brand); color: var(--lv-color-on-brand); font-size: var(--lv-type-micro-size); font-variant-numeric: tabular-nums; line-height: var(--lv-lh-tight); }
+        .lv-hub-mobile-count { position: absolute; top: -4px; right: -8px; display: grid; min-width: 16px; height: 16px; place-items: center; padding: 0 3px; border: 1px solid var(--lv-color-surface); border-radius: var(--lv-r-pill); background: var(--lv-color-brand); color: var(--lv-color-on-brand); font-size: var(--lv-type-micro-size); font-variant-numeric: tabular-nums; line-height: var(--lv-lh-tight); }
         .lv-hub-mobile-label { line-height: var(--lv-lh-icon); }
     }
 

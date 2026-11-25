@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onMount, tick, untrack } from "svelte";
     import { openTab } from "siyuan";
-    import { sqlQuery } from "@/api/siyuan";
+    import { getBlockAttrs, sqlQuery } from "@/api/siyuan";
+    import { extractDecksFromIal } from "@/core/deck-management";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { showMessage } from "@/libs/notice";
     import { getRiffCards, getRiffCardsByBlockIDs, getRiffDecks, createRiffDeck, removeRiffCards, resetRiffCards, type SearchBlock, type RiffDeck } from "@/api/riff";
@@ -737,7 +738,24 @@
                 batchBusy = "remove";
                 batchError = "";
                 try {
-                    await removeRiffCards("", [b.id]);
+                    const deckIDs = new Set<string>();
+                    if (deckScope?.id) deckIDs.add(deckScope.id);
+                    if (b.ial) {
+                        for (const d of extractDecksFromIal(String(b.ial))) deckIDs.add(d);
+                    }
+                    if (deckIDs.size === 0) {
+                        const attrs = await getBlockAttrs(b.id).catch(() => ({} as Record<string, string>));
+                        for (const d of String(attrs?.["custom-riff-decks"] || "").split(",").map(s => s.trim()).filter(Boolean)) {
+                            deckIDs.add(d);
+                        }
+                    }
+                    if (deckIDs.size > 0) {
+                        for (const deckID of deckIDs) {
+                            await removeRiffCards(deckID, [b.id]);
+                        }
+                    } else {
+                        await removeRiffCards("", [b.id]);
+                    }
                     if (ctx.detachCards) {
                         await ctx.detachCards([b.id]);
                     }
@@ -1031,7 +1049,7 @@
     pageId="lv-manager-page"
     onscroll={capturePageScroll}
     onfocusin={capturePageFocus}
-    eyebrow="OBJECT / MAINTAIN"
+    eyebrow="卡片管理"
     title={t.manager.title}
     subtitle={t.manager.scopeNote}
 >

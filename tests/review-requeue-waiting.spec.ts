@@ -30,7 +30,7 @@ describe("ReviewRequeueWaiting 短暂重考倒计时等待面板", () => {
             },
         });
 
-        expect(getByText("REVIEW / 默认牌组")).toBeTruthy();
+        expect(getByText("复习 · 默认牌组")).toBeTruthy();
         expect(getByText("等待重考中")).toBeTruthy();
         expect(getByText("卡片已暂存，15 秒后重新出题")).toBeTruthy();
 

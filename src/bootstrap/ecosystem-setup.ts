@@ -345,7 +345,8 @@ export function setupEcosystemIntegrations(plugin: any): void {
         getDueSummary: async () => {
             const d = await dueCache.get("").catch(() => null);
             const today = todayDate();
-            const todayReviewed = plugin.revlog?.days?.[today]?.review ?? 0;
+            const dayStat = plugin.revlog?.days?.[today];
+            const todayReviewed = (dayStat?.new ?? 0) + (dayStat?.review ?? 0);
             return {
                 unreviewedCount: d?.unreviewedCount ?? 0,
                 unreviewedNewCardCount: d?.unreviewedNewCardCount ?? 0,
@@ -530,6 +531,7 @@ export function setupPluginMenusAndCommands(plugin: any): void {
         openHelpDoc: () => plugin.openHelpDoc(), createSampleWorkspace: () => plugin.createSampleWorkspace(),
         openDynamicBoard: () => plugin.openOrCreateDynamicBoardDoc(), togglePresentationPrivacy: () => plugin.togglePresentationPrivacy(),
         openCurrentBlockQuestionDialog: () => plugin.openActiveBlockQuestionDialog(), openBlockActionCenter: () => plugin.openActiveBlockActionCenter(),
+        isBlockAssistantEnabled: () => lvBlockAssistant.isEnabled(),
     });
 
     plugin.eventBus.on("click-flashcard-action", plugin.sessionService.onNativeCardAction);

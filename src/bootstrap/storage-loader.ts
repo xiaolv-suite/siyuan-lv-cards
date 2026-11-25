@@ -12,6 +12,7 @@ import { lvLog } from "@/libs/log";
 import { zipLoaded, loadStore } from "@/libs/store";
 import { localDate } from "@/core/revlog";
 import { normalizeSettings } from "@/core/settings";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 import { normalizeRevlog } from "@/core/revlog";
 import { normalizeSuspendToday } from "@/core/suspend-today";
 import { normalizeKillSwitch } from "@/core/ai-kill-switch";
@@ -69,19 +70,49 @@ function createEmptyRepairJournal() {
 
 const todayDate = () => localDate(Date.now());
 
+export function isExplicitNotFoundError(err: unknown): boolean {
+    if (!err || typeof err !== "object") {
+        const msg = String(err ?? "").toLowerCase();
+        return msg.includes("404") || msg.includes("enoent") || msg.includes("not found") || msg.includes("no such file") || msg.includes("not exist");
+    }
+    const obj = err as { code?: unknown; status?: unknown; message?: unknown; msg?: unknown };
+    if (obj.code === 404 || obj.status === 404 || obj.code === "ENOENT") return true;
+    const msg = `${String(obj.message ?? "")} ${String(obj.msg ?? "")}`.toLowerCase();
+    return msg.includes("404") || msg.includes("enoent") || msg.includes("not found") || msg.includes("no such file") || msg.includes("not exist") || msg.includes("不存在");
+}
+
 /**
- * 并发读取所有持久化存储文件，单槽损坏不阻断其余槽位
+ * 并发读取所有持久化存储文件，单槽损坏不阻断其余槽位；
+ * 若显式传入 onSlotReadError，则在非 404 异常（I/O、权限、JSON 解析损坏）时上报失败槽位。
  */
 export async function readAllPluginStores(
     dataLoader: (key: string) => Promise<unknown>,
     keys: readonly string[] = ALL_STORE_KEYS,
+    onSlotReadError?: (key: string, err: unknown) => void,
 ): Promise<Record<string, unknown>> {
     const values = await Promise.all(
         keys.map(async (key) => {
             try {
-                return await dataLoader(key);
+                const raw = await dataLoader(key);
+                if (typeof raw === "string") {
+                    const trimmed = raw.trim();
+                    if (!trimmed) return null;
+                    if (key.endsWith(".json")) {
+                        try {
+                            return JSON.parse(trimmed);
+                        } catch (parseErr) {
+                            lvLog("error", `parse ${key} failed: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`);
+                            onSlotReadError?.(key, parseErr);
+                            return undefined;
+                        }
+                    }
+                }
+                return raw;
             } catch (e) {
                 lvLog("error", `load ${key} failed: ${e instanceof Error ? e.message : String(e)}`);
+                if (!isExplicitNotFoundError(e)) {
+                    onSlotReadError?.(key, e);
+                }
                 return undefined;
             }
         }),
@@ -94,8 +125,9 @@ export async function readAllPluginStores(
  */
 export async function readTier1PluginStores(
     dataLoader: (key: string) => Promise<unknown>,
+    onSlotReadError?: (key: string, err: unknown) => void,
 ): Promise<Record<string, unknown>> {
-    return readAllPluginStores(dataLoader, TIER1_STORE_KEYS);
+    return readAllPluginStores(dataLoader, TIER1_STORE_KEYS, onSlotReadError);
 }
 
 /**
@@ -124,7 +156,23 @@ export async function applyTier1PluginStores(
     plugin: any,
     loaded: Record<string, unknown>,
 ): Promise<void> {
-    plugin.settings = normalizeSettings(loaded[SETTINGS_DATA]);
+    const settings = normalizeSettings(loaded[SETTINGS_DATA]);
+    const slotAiKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey);
+    const slotFallbackKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiFallbackKey);
+    const slotAnkiKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.ankiClientKey);
+    if (slotAiKey) {
+        settings.aiKey = slotAiKey;
+        settings.aiKeyConfigured = true;
+    }
+    if (slotFallbackKey) {
+        settings.aiFallbackKey = slotFallbackKey;
+        settings.aiFallbackKeyConfigured = true;
+    }
+    if (slotAnkiKey) {
+        settings.ankiClientKey = slotAnkiKey;
+        settings.ankiClientKeyConfigured = true;
+    }
+    plugin.settings = settings;
     plugin.revlog = normalizeRevlog(loaded[REVLOG_DATA]);
     plugin.revlogMutationVersion = (plugin.revlogMutationVersion ?? 0) + 1;
     plugin.suspendToday = normalizeSuspendToday(loaded[SUSPEND_TODAY_DATA]);
