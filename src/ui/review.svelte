@@ -1520,6 +1520,11 @@
 
     function onCardContentClick(e: MouseEvent) {
         const allowClozeReveal = !interactiveQuiz || interactiveQuiz.kind === "free-recall";
+        if (!showAnswer && !allowClozeReveal && e.target instanceof Element && e.target.closest("span[data-type='mark'], mark.lv-masked, [data-cloze-idx]")) {
+            // 交互题型禁用逐空揭晓时，阻止点击不可点遮罩冒泡到外层容器意外翻出整卡答案
+            e.stopPropagation();
+            return;
+        }
         const act = handleCardContentClick(e.target, showAnswer, cardEl, allowClozeReveal);
         if (!act) return;
         e.stopPropagation();

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import Review from "../src/ui/review.svelte";
 import ReviewCardBody from "../src/ui/review/ReviewCardBody.svelte";
+import { startEditorQaService } from "../src/core/editor-qa-service";
 
 vi.mock("svelte/transition", () => ({ fade: () => ({ duration: 0, css: () => "" }) }));
 
@@ -419,5 +420,123 @@ describe("R9 review.svelte 专项回归 (P0-R9-CARDS-2 / P1-R9-CARDS-1 / msg#389
         const choiceEl = choiceView.container.querySelector(".lv-card-content")!;
         expect(choiceEl.classList.contains("lv-masked")).toBe(true);
         expect(choiceEl.classList.contains("lv-cloze-clickable")).toBe(false);
+    });
+
+    it("[msg#3892/msg#3893 闭环] 真实渲染含 [data-node-id][custom-riff-decks] 与普通 <mark>/delimited-qa 的复习卡，单次 pointerdown/mousedown/click 即时揭晓且绝不触发块助手或 MorphPicker", async () => {
+        const onEditQuestion = vi.fn();
+        const onOpenBlockActions = vi.fn();
+        const morphSpy = vi.fn();
+        (window as any).lvOpenBlockTypeMorphPicker = morphSpy;
+        const qaSvc = startEditorQaService({
+            targetContainer: document.body,
+            onEditQuestion,
+            onOpenBlockActions,
+            isEnabled: () => true,
+        });
+
+        try {
+            // 1. 普通 <span data-type="mark"> 挖空卡（带 data-node-id 与 custom-riff-decks 及 .protyle-attr）
+            const card0 = makeCard(0);
+            getRiffDueCardsForScope.mockResolvedValue({ cards: [card0] });
+            getBlockDOM.mockResolvedValue(
+                '<div data-node-id="2026111323-real" data-type="NodeParagraph" class="p" custom-riff-decks="deck-1">先合上笔记，核心作用是 <span data-type="mark">强化提取路径</span>。<div class="protyle-attr">&#8203;</div></div>',
+            );
+
+            const ctx1 = makeCtx();
+            const view1 = render(Review, { ctx: ctx1, initialScope: "deck:deck-1" });
+            await waitFor(() => expect(getBlockDOM).toHaveBeenCalledWith("blk-0"));
+            await waitFor(() => expect((screen.getByTestId("review-reveal-btn") as HTMLButtonElement).disabled).toBe(false));
+
+            qaSvc.scan(document);
+
+            const content1 = view1.container.querySelector(".lv-review .lv-card-content") as HTMLElement;
+            expect(content1).toBeTruthy();
+            expect(content1.classList.contains("lv-masked")).toBe(true);
+            expect(content1.classList.contains("lv-cloze-clickable")).toBe(true);
+            expect(view1.container.querySelectorAll(".lv-review .lv-card-badge-pill")).toHaveLength(0);
+            expect(content1.querySelectorAll(".protyle-attr")).toHaveLength(0);
+
+            const mark1 = content1.querySelector('span[data-type="mark"]') as HTMLElement;
+            expect(mark1).toBeTruthy();
+            mark1.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+            mark1.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+            mark1.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+            await waitFor(() => expect(content1.textContent).toContain("强化提取路径"));
+            expect(view1.container.querySelectorAll(".lv-review .lv-card-badge-pill")).toHaveLength(0);
+            expect(document.querySelectorAll(".lv-bam")).toHaveLength(0);
+            expect(onOpenBlockActions).not.toHaveBeenCalled();
+            expect(onEditQuestion).not.toHaveBeenCalled();
+            expect(morphSpy).not.toHaveBeenCalled();
+            cleanup();
+
+            // 2. delimited-qa Anki Cloze 挖空卡（带 data-node-id 与 custom-riff-decks）
+            const card1 = makeCard(1);
+            getRiffDueCardsForScope.mockResolvedValue({ cards: [card1] });
+            getBlockDOM.mockResolvedValue(
+                '<div data-node-id="2026111323-anki" data-type="NodeParagraph" class="p" custom-riff-decks="deck-1">法国首都是 {{c1::巴黎::首都}}。<div class="protyle-attr">&#8203;</div></div>',
+            );
+
+            const ctx2 = makeCtx();
+            const view2 = render(Review, { ctx: ctx2, initialScope: "deck:deck-1" });
+            await waitFor(() => expect(getBlockDOM).toHaveBeenCalledWith("blk-1"));
+            await waitFor(() => expect((screen.getByTestId("review-reveal-btn") as HTMLButtonElement).disabled).toBe(false));
+
+            qaSvc.scan(document);
+
+            const content2 = view2.container.querySelector(".lv-review .lv-card-content") as HTMLElement;
+            expect(content2.classList.contains("lv-cloze-clickable")).toBe(true);
+            expect(view2.container.querySelectorAll(".lv-review .lv-card-badge-pill")).toHaveLength(0);
+
+            const mark2 = content2.querySelector("mark.lv-masked") as HTMLElement;
+            expect(mark2).toBeTruthy();
+            expect(mark2.getAttribute("data-cloze-idx")).toBe("1");
+            expect(mark2.getAttribute("data-real-answer")).toBe("巴黎");
+            mark2.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+            mark2.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+            mark2.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+            await waitFor(() => expect(content2.textContent).toContain("巴黎"));
+            expect(document.querySelectorAll(".lv-bam")).toHaveLength(0);
+            expect(onOpenBlockActions).not.toHaveBeenCalled();
+            expect(morphSpy).not.toHaveBeenCalled();
+            cleanup();
+
+            // 3. allowClozeReveal = false（交互式选择题含 mark）时不展示可点揭晓态，点击不揭晓也不触发块助手
+            const card2 = makeCard(2);
+            getRiffDueCardsForScope.mockResolvedValue({ cards: [card2] });
+            getBlockAttrs.mockResolvedValue({ "custom-exam-type": "single", "custom-exam-answer": "A" });
+            getBlockDOM.mockResolvedValue(
+                '<div data-node-id="2026111323-choice" data-type="NodeList" class="list" custom-riff-decks="deck-1"><div class="p">题干 <span data-type="mark">不可点答案</span></div><div data-type="NodeListItem" class="li"><div class="p">A. 选项一</div></div><div data-type="NodeListItem" class="li"><div class="p">B. 选项二</div></div><div class="protyle-attr">&#8203;</div></div>',
+            );
+
+            const ctx3 = makeCtx();
+            const view3 = render(Review, { ctx: ctx3, initialScope: "deck:deck-1" });
+            await waitFor(() => expect(getBlockDOM).toHaveBeenCalledWith("blk-2"));
+            await waitFor(() => expect((screen.getByTestId("review-reveal-btn") as HTMLButtonElement).disabled).toBe(false));
+
+            qaSvc.scan(document);
+
+            const content3 = view3.container.querySelector(".lv-review .lv-card-content") as HTMLElement;
+            expect(content3.classList.contains("lv-masked")).toBe(true);
+            expect(content3.classList.contains("lv-cloze-clickable")).toBe(false);
+            expect(view3.container.querySelectorAll(".lv-review .lv-card-badge-pill")).toHaveLength(0);
+
+            const mark3 = content3.querySelector('span[data-type="mark"]') as HTMLElement;
+            expect(mark3).toBeTruthy();
+            mark3.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+            mark3.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+            mark3.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+            expect(mark3.classList.contains("lv-step-revealed")).toBe(false);
+            expect(content3.textContent).not.toContain("不可点答案");
+            expect(screen.queryByRole("button", { name: /t\.review\.good/ })).toBeNull();
+            expect(document.querySelectorAll(".lv-bam")).toHaveLength(0);
+            expect(onOpenBlockActions).not.toHaveBeenCalled();
+            expect(morphSpy).not.toHaveBeenCalled();
+        } finally {
+            qaSvc.dispose();
+            delete (window as any).lvOpenBlockTypeMorphPicker;
+        }
     });
 });

@@ -90,6 +90,8 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         hasExamPlugin = false,
         scratchDeckId = "",
         scratchDocId = "",
+        clozeVerifyDeckId = "",
+        clozeLockedDeckId = "",
         browserProfileDir = "",
         chromePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
         markBrowserLaunchStarted = null,
@@ -612,6 +614,114 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             check("属性问答 3 子型复习闭环（直接问答正反分离 / 背诵自测提示展开 / 双面对照方向切换 / 反向正文只读点题干按Space揭晓）", seenDirect && seenReciteHint && seenDualToggle && seenDualBodySpaceReveal, `direct=${seenDirect}, reciteHint=${seenReciteHint}, dual=${seenDualToggle}, dualBodySpace=${seenDualBodySpaceReveal}, visited=${JSON.stringify(visitedCards)}`);
         }
 
+        if (clozeVerifyDeckId) {
+            await page.evaluate((did) => {
+                const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                p?.openReviewScope?.("deck", did);
+            }, clozeVerifyDeckId);
+
+            // 验证 Card 1（普通挖空卡）：0 块助手胶囊 / 0 .protyle-attr / 带 lv-cloze-clickable，点击 💭点击揭晓 直接揭晓且不触发块助手/MorphPicker
+            await page.locator('.lv-review .lv-card-content.lv-masked.lv-cloze-clickable span[data-type="mark"]').first().waitFor({ state: "attached", timeout: 15000 });
+            await sleep(250);
+            const preCloze = await page.evaluate(() => {
+                window.__r9MorphCalls = 0;
+                const origMorph = window.lvOpenBlockTypeMorphPicker;
+                window.__r9OrigMorph = origMorph;
+                window.lvOpenBlockTypeMorphPicker = function (...args) {
+                    window.__r9MorphCalls += 1;
+                    if (typeof origMorph === "function") return origMorph.apply(this, args);
+                };
+                const content = document.querySelector(".lv-review .lv-card-content");
+                const mark = content?.querySelector('span[data-type="mark"], mark');
+                const markStyle = mark ? getComputedStyle(mark) : null;
+                const afterStyle = mark ? getComputedStyle(mark, "::after") : null;
+                return {
+                    pillsInReview: document.querySelectorAll(".lv-review .lv-card-badge-pill").length,
+                    attrsInContent: content ? content.querySelectorAll(".protyle-attr").length : -1,
+                    clickable: Boolean(content?.classList.contains("lv-cloze-clickable")),
+                    cursor: markStyle?.cursor || "",
+                    afterContent: afterStyle?.content || "",
+                    expectedAnswer: mark?.getAttribute("data-real-answer") || "",
+                };
+            });
+            await page.locator('.lv-review .lv-card-content span[data-type="mark"], .lv-review .lv-card-content mark').first().click();
+            await sleep(250);
+            const postCloze = await page.evaluate(() => {
+                const content = document.querySelector(".lv-review .lv-card-content");
+                return {
+                    text: content?.textContent || "",
+                    bamCount: document.querySelectorAll(".lv-bam").length,
+                    pillsInReview: document.querySelectorAll(".lv-review .lv-card-badge-pill").length,
+                    morphCalls: window.__r9MorphCalls || 0,
+                };
+            });
+            check(
+                "msg#3892/3893 闭环：普通挖空单次点击「💭点击揭晓」直接揭晓且零块助手/MorphPicker误弹",
+                preCloze.pillsInReview === 0
+                    && preCloze.attrsInContent === 0
+                    && preCloze.clickable === true
+                    && preCloze.cursor === "pointer"
+                    && preCloze.afterContent.includes("点击揭晓")
+                    && Boolean(preCloze.expectedAnswer)
+                    && postCloze.text.includes(preCloze.expectedAnswer)
+                    && postCloze.bamCount === 0
+                    && postCloze.pillsInReview === 0
+                    && postCloze.morphCalls === 0,
+                `pre=${JSON.stringify(preCloze)}, post=${JSON.stringify(postCloze)}`,
+            );
+
+            // 评 Card 1 完成后，切入 Card 2（交互式单选+mark，allowClozeReveal = false）
+            if (clozeLockedDeckId) {
+                await page.evaluate((did) => {
+                    const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                    p?.openReviewScope?.("deck", did);
+                }, clozeLockedDeckId);
+                await page.locator('.lv-review .lv-card-content.lv-masked:not(.lv-cloze-clickable) span[data-type="mark"]').first().waitFor({ state: "attached", timeout: 15000 });
+                await sleep(250);
+            }
+            const choiceWithMarkReady = await page.locator('.lv-review .lv-card-content.lv-masked:not(.lv-cloze-clickable) span[data-type="mark"]').count();
+            let choiceCheckOk = false;
+            let choiceDebug = {};
+            if (choiceWithMarkReady > 0) {
+                const preChoiceMark = await page.evaluate(() => {
+                    const content = document.querySelector(".lv-review .lv-card-content");
+                    const mark = content?.querySelector('span[data-type="mark"], mark');
+                    return {
+                        clickable: Boolean(content?.classList.contains("lv-cloze-clickable")),
+                        cursor: mark ? getComputedStyle(mark).cursor : "",
+                        afterContent: mark ? getComputedStyle(mark, "::after").content : "",
+                    };
+                });
+                await page.locator('.lv-review .lv-card-content span[data-type="mark"]').first().click();
+                await sleep(200);
+                const postChoiceMark = await page.evaluate(() => {
+                    const content = document.querySelector(".lv-review .lv-card-content");
+                    const mark = content?.querySelector('span[data-type="mark"], mark');
+                    const out = {
+                        revealed: Boolean(mark?.classList.contains("lv-step-revealed")),
+                        text: content?.textContent || "",
+                        bamCount: document.querySelectorAll(".lv-bam").length,
+                        morphCalls: window.__r9MorphCalls || 0,
+                    };
+                    if (window.__r9OrigMorph) window.lvOpenBlockTypeMorphPicker = window.__r9OrigMorph;
+                    return out;
+                });
+                choiceCheckOk = !preChoiceMark.clickable
+                    && preChoiceMark.cursor !== "pointer"
+                    && !preChoiceMark.afterContent.includes("点击揭晓")
+                    && !postChoiceMark.revealed
+                    && !postChoiceMark.text.includes("不可点挖空")
+                    && postChoiceMark.bamCount === 0
+                    && postChoiceMark.morphCalls === 0;
+                choiceDebug = { preChoiceMark, postChoiceMark };
+            }
+            check(
+                "msg#3893 禁点态：allowClozeReveal=false 时不展示「💭点击揭晓」且点击不揭晓、不弹块助手",
+                choiceCheckOk,
+                JSON.stringify(choiceDebug),
+            );
+        }
+
         // 实测 Chunk 3: review.js / review.css (复习面板挂载与交互，专属选择器 .lv-review/.lv-flashcard-stage)
         console.log("📍 [Chunk 3: review] 呼出复习面板并验证工作台挂载...");
         await page.evaluate(() => {
@@ -1124,6 +1234,8 @@ async function main() {
         let scratchDeckId = "";
         let scratchDocId = "";
         let examDeckId = "";
+        let clozeVerifyDeckId = "";
+        let clozeLockedDeckId = "";
         const nb = await api("/api/notebook/createNotebook", { name: SCRATCH_NB });
         check("创建测试笔记本", nb.code === 0, SCRATCH_NB);
 
@@ -1240,6 +1352,46 @@ async function main() {
                         }
                     }
                 }
+                const clozeDoc = await api("/api/filetree/createDocWithMd", {
+                    notebook: scratchNbId,
+                    path: "/R9点击揭晓闭环验证",
+                    markdown: [
+                        "主动回忆 ==强化记忆连接== 的核心机制。",
+                        "",
+                        "【单选示例】测验 ==不可点挖空== 题干：\nA. 选项甲\nB. 选项乙",
+                    ].join("\n"),
+                });
+                const clozeDocId = typeof clozeDoc.data === "string" ? clozeDoc.data : clozeDoc.data?.id;
+                if (clozeDocId) {
+                    await sleep(600);
+                    await api("/api/sqlite/flushTransaction", {});
+                    const cChildren = await api("/api/block/getChildBlocks", { id: clozeDocId });
+                    const cBlocks = (cChildren.data || []).map((b) => b.id).filter(Boolean);
+                    if (cBlocks[1]) {
+                        await api("/api/attr/setBlockAttrs", {
+                            id: cBlocks[1],
+                            attrs: { "custom-exam-type": "single", "custom-exam-answer": "A" },
+                        });
+                    }
+                    const cDeck = await api("/api/riff/createRiffDeck", { name: `R9点击揭晓验证-${Date.now()}` });
+                    clozeVerifyDeckId = cDeck.data?.id ?? cDeck.data?.deck?.id ?? "";
+                    if (clozeVerifyDeckId && cBlocks[0]) {
+                        for (let retry = 0; retry < 5; retry++) {
+                            const r = await api("/api/riff/addRiffCards", { deckID: clozeVerifyDeckId, blockIDs: [cBlocks[0]] });
+                            if (r.code === 0) break;
+                            await sleep(500);
+                        }
+                    }
+                    const cDeck2 = await api("/api/riff/createRiffDeck", { name: `R9禁点挖空验证-${Date.now()}` });
+                    clozeLockedDeckId = cDeck2.data?.id ?? cDeck2.data?.deck?.id ?? "";
+                    if (clozeLockedDeckId && cBlocks[1]) {
+                        for (let retry = 0; retry < 5; retry++) {
+                            const r = await api("/api/riff/addRiffCards", { deckID: clozeLockedDeckId, blockIDs: [cBlocks[1]] });
+                            if (r.code === 0) break;
+                            await sleep(500);
+                        }
+                    }
+                }
             }
         }
 
@@ -1251,6 +1403,8 @@ async function main() {
                 hasExamPlugin,
                 scratchDeckId,
                 scratchDocId,
+                clozeVerifyDeckId,
+                clozeLockedDeckId,
                 browserProfileDir: run.browserProfileDir,
                 chromePath: shared.CHROME_PATH,
                 markBrowserLaunchStarted,
@@ -1261,6 +1415,12 @@ async function main() {
         }
 
         // 清理临时测试笔记本与卡组
+        if (clozeLockedDeckId) {
+            try { await api("/api/riff/removeRiffDeck", { deck: clozeLockedDeckId }); } catch {}
+        }
+        if (clozeVerifyDeckId) {
+            try { await api("/api/riff/removeRiffDeck", { deck: clozeVerifyDeckId }); } catch {}
+        }
         if (examDeckId) {
             try { await api("/api/riff/removeRiffDeck", { deck: examDeckId }); } catch {}
         }
