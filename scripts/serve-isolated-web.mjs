@@ -29,6 +29,23 @@ export const OWNER_MARKER_NAME = "siyuan-lv-cards-serve-isolated";
 export const INSTANCE_META_FILE = "instance.json";
 const SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+export class OwnershipViolationError extends Error {
+    constructor(message, options) {
+        super(message, options);
+        this.name = "OwnershipViolationError";
+        this.isOwnershipViolation = true;
+    }
+}
+
+export function isOwnershipViolationError(err) {
+    return Boolean(
+        err &&
+        (err instanceof OwnershipViolationError ||
+            err.isOwnershipViolation === true ||
+            err.name === "OwnershipViolationError"),
+    );
+}
+
 export const FORBIDDEN_PORTS = new Set([6806, 6807, 6808, 3727, 14680, 2727]);
 export const FORBIDDEN_ROOTS = [
     "D:\\SIYUAN",
@@ -943,7 +960,7 @@ async function fetchRealToken(ws, { fsImpl = fs, sleepFn = SLEEP } = {}) {
                 if (conf?.api?.token) return conf.api.token;
             }
         } catch (err) {
-            if (err instanceof Error && err.message.includes("[ISOLATED-SECURITY]")) {
+            if (isOwnershipViolationError(err) || (err instanceof Error && err.message.includes("[ISOLATED-SECURITY]"))) {
                 throw err;
             }
             /* file write in flight */
@@ -952,8 +969,17 @@ async function fetchRealToken(ws, { fsImpl = fs, sleepFn = SLEEP } = {}) {
     return "";
 }
 
-async function apiCall(base, token, route, body = {}, { fetchFn = globalThis.fetch, sleepFn = SLEEP } = {}) {
+async function apiCall(
+    base,
+    token,
+    route,
+    body = {},
+    { fetchFn = globalThis.fetch, sleepFn = SLEEP, verifyListenerFn = null } = {},
+) {
     for (let i = 0; i < 15; i++) {
+        if (verifyListenerFn) {
+            verifyListenerFn();
+        }
         try {
             const res = await fetchFn(`${base}${route}`, {
                 method: "POST",
@@ -972,6 +998,9 @@ async function apiCall(base, token, route, body = {}, { fetchFn = globalThis.fet
             }
             throw new Error(`${route} failed: ${data.msg || JSON.stringify(data)}`);
         } catch (e) {
+            if (isOwnershipViolationError(e)) {
+                throw e;
+            }
             if (i >= 14) throw e;
             await sleepFn(800);
         }
@@ -1020,7 +1049,10 @@ async function seedTestFixtureData(base, token, opts = {}) {
             notebook: nbId,
             path: boardPath,
             markdown: boardMarkdown,
-        }, opts).catch(() => { /* 若已存在则忽略 */ });
+        }, opts).catch((err) => {
+            if (isOwnershipViolationError(err)) throw err;
+            /* 若已存在则忽略 */
+        });
 
         // 2. 创建《生物与英语闪卡》
         const sampleDocPath = "/生物与英语闪卡";
@@ -1028,7 +1060,10 @@ async function seedTestFixtureData(base, token, opts = {}) {
             notebook: nbId,
             path: sampleDocPath,
             markdown: "# 快速体验 · 闪卡原位制卡与复习走查\n\n> 提示：本页包含预先制备的挖空卡、问答卡与错题卡，已关联到小驴闪卡复习系统。",
-        }, opts).catch(() => null);
+        }, opts).catch((err) => {
+            if (isOwnershipViolationError(err)) throw err;
+            return null;
+        });
 
         const sampleDocID = sampleDoc?.id || (typeof sampleDoc === "string" ? sampleDoc : "");
 
@@ -1053,7 +1088,9 @@ async function seedTestFixtureData(base, token, opts = {}) {
                 if (id) {
                     createdBlockIds.push(id);
                     if (Object.keys(b.attrs).length > 0) {
-                        await apiCall(base, token, "/api/attr/setBlockAttrs", { id, attrs: b.attrs }, opts).catch(() => {});
+                        await apiCall(base, token, "/api/attr/setBlockAttrs", { id, attrs: b.attrs }, opts).catch((err) => {
+                            if (isOwnershipViolationError(err)) throw err;
+                        });
                     }
                 }
             }
@@ -1068,7 +1105,9 @@ async function seedTestFixtureData(base, token, opts = {}) {
             }
 
             if (deckID && createdBlockIds.length > 0) {
-                await apiCall(base, token, "/api/riff/addRiffCards", { deckID, blockIDs: createdBlockIds }, opts).catch(() => {});
+                await apiCall(base, token, "/api/riff/addRiffCards", { deckID, blockIDs: createdBlockIds }, opts).catch((err) => {
+                    if (isOwnershipViolationError(err)) throw err;
+                });
             }
         }
 
@@ -1076,6 +1115,9 @@ async function seedTestFixtureData(base, token, opts = {}) {
         await seedAllCardTypesDemo(base, token, nbId, opts);
         console.log("  [数据装载] 演示卡片与动态看板配置完成。");
     } catch (e) {
+        if (isOwnershipViolationError(e)) {
+            throw e;
+        }
         console.log(`  [数据装载提示] 预置数据生成跳过或部分完成: ${e.message}`);
     }
 }
@@ -1086,12 +1128,15 @@ async function seedTestFixtureData(base, token, opts = {}) {
  * 只新增不删除：重复运行时按文档存在性跳过。
  */
 async function seedAllCardTypesDemo(base, token, nbId, opts = {}) {
-    const { fetchFn = globalThis.fetch, sleepFn = SLEEP } = opts;
+    const { fetchFn = globalThis.fetch, sleepFn = SLEEP, verifyListenerFn = null } = opts;
     const docPath = "/闪卡类型全覆盖示例";
     const existing = await apiCall(base, token, "/api/filetree/getHPathByPath", {
         notebook: nbId,
         path: docPath,
-    }, opts).catch(() => null);
+    }, opts).catch((err) => {
+        if (isOwnershipViolationError(err)) throw err;
+        return null;
+    });
     if (existing?.id) {
         console.log("  [数据装载] 《闪卡类型全覆盖示例》已存在，跳过。");
         return;
@@ -1124,7 +1169,10 @@ async function seedAllCardTypesDemo(base, token, nbId, opts = {}) {
             "14. 图片卡（普通含图卡面）",
             "",
         ].join("\n"),
-    }, opts).catch(() => null);
+    }, opts).catch((err) => {
+        if (isOwnershipViolationError(err)) throw err;
+        return null;
+    });
 
     const docID = typeof doc === "string" ? doc : doc?.id;
     if (!docID) {
@@ -1227,7 +1275,9 @@ async function seedAllCardTypesDemo(base, token, nbId, opts = {}) {
         if (id) {
             createdIds.push(id);
             if (Object.keys(b.attrs).length > 0) {
-                await apiCall(base, token, "/api/attr/setBlockAttrs", { id, attrs: b.attrs }, opts).catch(() => {});
+                await apiCall(base, token, "/api/attr/setBlockAttrs", { id, attrs: b.attrs }, opts).catch((err) => {
+                    if (isOwnershipViolationError(err)) throw err;
+                });
             }
         }
     }
@@ -1239,6 +1289,9 @@ async function seedAllCardTypesDemo(base, token, nbId, opts = {}) {
             const form = new FormData();
             form.append("assetsDirPath", "/assets/");
             form.append("file[]", new Blob([fs.readFileSync(iconPath)], { type: "image/png" }), "all-card-types-occlusion.png");
+            if (verifyListenerFn) {
+                verifyListenerFn();
+            }
             const up = await fetchFn(base + "/api/asset/upload", {
                 method: "POST",
                 headers: { Authorization: `Token ${token}` },
@@ -1274,7 +1327,10 @@ async function seedAllCardTypesDemo(base, token, nbId, opts = {}) {
                 if (picId) createdIds.push(picId);
             }
         }
-    } catch { /* 遮挡/图片卡失败不阻塞其余卡型 */ }
+    } catch (err) {
+        if (isOwnershipViolationError(err)) throw err;
+        /* 遮挡/图片卡失败不阻塞其余卡型 */
+    }
 
     // 收录进独立卡组「全部卡型示例组」
     if (createdIds.length > 0) {
@@ -1286,7 +1342,10 @@ async function seedAllCardTypesDemo(base, token, nbId, opts = {}) {
         }
         if (deckID) {
             for (let retry = 0; retry < 5; retry++) {
-                const added = await apiCall(base, token, "/api/riff/addRiffCards", { deckID, blockIDs: createdIds }, opts).catch(() => null);
+                const added = await apiCall(base, token, "/api/riff/addRiffCards", { deckID, blockIDs: createdIds }, opts).catch((err) => {
+                    if (isOwnershipViolationError(err)) throw err;
+                    return null;
+                });
                 if (added) break;
                 await sleepFn(700);
             }
@@ -1417,46 +1476,56 @@ export function verifySpawnedKernelListener(ws, port, spawnedPid, deps = {}) {
         getListeningPidsFn = getListeningPidsForPort,
     } = deps;
 
-    if (!Number.isInteger(spawnedPid) || spawnedPid <= 0) {
-        throw new Error(`[ISOLATED-SECURITY] 本次启动内核 PID 无效 (${spawnedPid})，拒绝后续 HTTP 写入`);
-    }
-    const resolvedWs = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
-    const marker = verifyOwnerMarker(resolvedWs, { expectedPort: port, managedRoot, fsImpl });
-    if (marker.pid !== spawnedPid) {
-        throw new Error(
-            `[ISOLATED-SECURITY] owner marker PID (${marker.pid}) 与本次启动内核 PID (${spawnedPid}) 不一致，拒绝后续 HTTP 写入`,
+    try {
+        if (!Number.isInteger(spawnedPid) || spawnedPid <= 0) {
+            throw new OwnershipViolationError(`[ISOLATED-SECURITY] 本次启动内核 PID 无效 (${spawnedPid})，拒绝后续 HTTP 写入`);
+        }
+        const resolvedWs = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
+        const marker = verifyOwnerMarker(resolvedWs, { expectedPort: port, managedRoot, fsImpl });
+        if (marker.pid !== spawnedPid) {
+            throw new OwnershipViolationError(
+                `[ISOLATED-SECURITY] owner marker PID (${marker.pid}) 与本次启动内核 PID (${spawnedPid}) 不一致，拒绝后续 HTTP 写入`,
+            );
+        }
+        const listeningPids = getListeningPidsFn(port);
+        if (listeningPids.length === 0) {
+            throw new OwnershipViolationError(
+                `[ISOLATED-SECURITY] 端口 ${port} 未检测到本次启动内核 (pid=${spawnedPid}) 监听，拒绝后续 HTTP 写入`,
+            );
+        }
+        for (const pid of listeningPids) {
+            if (pid !== spawnedPid) {
+                throw new OwnershipViolationError(
+                    `[ISOLATED-SECURITY] 端口 ${port} 监听 PID (${pid}) 与本次启动内核 PID (${spawnedPid}) 不匹配，拒绝后续 HTTP 写入`,
+                );
+            }
+            const proc = inspectProcessFn(pid);
+            if (!proc) {
+                throw new OwnershipViolationError(
+                    `[ISOLATED-SECURITY] 端口 ${port} 监听 PID (${pid}) 进程身份无法核验，拒绝后续 HTTP 写入`,
+                );
+            }
+            if (!isOwnedIsolatedKernelProcess(proc, resolvedWs, port, { fsImpl })) {
+                throw new OwnershipViolationError(
+                    `[ISOLATED-SECURITY] 端口 ${port} 监听进程 (pid=${pid}) 非本隔离工作区 SiYuan-Kernel.exe，拒绝后续 HTTP 写入`,
+                );
+            }
+        }
+        return {
+            pid: spawnedPid,
+            port,
+            workspace: resolvedWs,
+            canonicalWorkspace: marker.canonicalWorkspace,
+        };
+    } catch (err) {
+        if (isOwnershipViolationError(err)) {
+            throw err;
+        }
+        throw new OwnershipViolationError(
+            err instanceof Error ? err.message : String(err),
+            { cause: err },
         );
     }
-    const listeningPids = getListeningPidsFn(port);
-    if (listeningPids.length === 0) {
-        throw new Error(
-            `[ISOLATED-SECURITY] 端口 ${port} 未检测到本次启动内核 (pid=${spawnedPid}) 监听，拒绝后续 HTTP 写入`,
-        );
-    }
-    for (const pid of listeningPids) {
-        if (pid !== spawnedPid) {
-            throw new Error(
-                `[ISOLATED-SECURITY] 端口 ${port} 监听 PID (${pid}) 与本次启动内核 PID (${spawnedPid}) 不匹配，拒绝后续 HTTP 写入`,
-            );
-        }
-        const proc = inspectProcessFn(pid);
-        if (!proc) {
-            throw new Error(
-                `[ISOLATED-SECURITY] 端口 ${port} 监听 PID (${pid}) 进程身份无法核验，拒绝后续 HTTP 写入`,
-            );
-        }
-        if (!isOwnedIsolatedKernelProcess(proc, resolvedWs, port, { fsImpl })) {
-            throw new Error(
-                `[ISOLATED-SECURITY] 端口 ${port} 监听进程 (pid=${pid}) 非本隔离工作区 SiYuan-Kernel.exe，拒绝后续 HTTP 写入`,
-            );
-        }
-    }
-    return {
-        pid: spawnedPid,
-        port,
-        workspace: resolvedWs,
-        canonicalWorkspace: marker.canonicalWorkspace,
-    };
 }
 
 export async function finalizeBootedKernel(ws, port, spawnedPid, version, startedAt, deps = {}) {
@@ -1472,28 +1541,41 @@ export async function finalizeBootedKernel(ws, port, spawnedPid, version, starte
         seedFixtureFn = seedTestFixtureData,
     } = deps;
 
+    const verifyListener = () =>
+        verifySpawnedKernelListener(ws, port, spawnedPid, {
+            managedRoot,
+            fsImpl,
+            inspectProcessFn,
+            getListeningPidsFn,
+        });
+
     const base = `http://127.0.0.1:${port}`;
     await waitKernelReadyFn(base, { fetchFn, sleepFn });
 
-    verifySpawnedKernelListener(ws, port, spawnedPid, {
-        managedRoot,
-        fsImpl,
-        inspectProcessFn,
-        getListeningPidsFn,
-    });
+    verifyListener();
 
     const token = await fetchRealTokenFn(ws, { fsImpl, sleepFn });
+    // 取 token 期间可能耗时数秒乃至 20s，取完 token 后必须再次核验回环监听归属
+    verifyListener();
     console.log(`      内核已成功应答！Token: ${token ? token.slice(0, 6) + "..." : "自动生成"}`);
 
-    // 确保集市信任与插件启用生效
+    const apiOpts = { fetchFn, sleepFn, verifyListenerFn: verifyListener };
+
+    // 确保集市信任与插件启用生效（归属校验失败必须直接上抛终止，严禁被吞掉）
     try {
-        await apiCall(base, token, "/api/setting/setBazaar", { trust: true, petal: true }, { fetchFn, sleepFn });
-        await apiCall(base, token, "/api/petal/setPetalEnabled", { frontend: "desktop", packageName: PLUGIN_ID, enabled: true }, { fetchFn, sleepFn });
-    } catch { /* ignore */ }
+        await apiCall(base, token, "/api/setting/setBazaar", { trust: true, petal: true }, apiOpts);
+        await apiCall(base, token, "/api/petal/setPetalEnabled", { frontend: "desktop", packageName: PLUGIN_ID, enabled: true }, apiOpts);
+    } catch (err) {
+        if (isOwnershipViolationError(err)) {
+            throw err;
+        }
+        /* ignore non-security transient setting errors */
+    }
 
     // 装载测试演练卡与动态看板
     console.log(`[4/4] 灌入走查演练卡与《闪卡动态看板与错题本》...`);
-    await seedFixtureFn(base, token, { fetchFn, sleepFn });
+    verifyListener();
+    await seedFixtureFn(base, token, apiOpts);
 
     // 保存运行时元数据
     const appUrl = `${base}/stage/build/desktop/`;

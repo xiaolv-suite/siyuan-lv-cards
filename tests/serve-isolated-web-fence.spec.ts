@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     OWNER_MARKER_FILE,
     OWNER_MARKER_NAME,
+    OwnershipViolationError,
     PLUGIN_ID,
     assertSafeIsolatedTarget,
     assertSafeManagedWritePath,
@@ -12,6 +13,7 @@ import {
     deployPluginPackage,
     finalizeBootedKernel,
     isOwnedIsolatedKernelProcess,
+    isOwnershipViolationError,
     parseKernelCliArgs,
     prepareIsolatedWorkspace,
     reloadIsolatedPlugin,
@@ -626,5 +628,228 @@ describe("serve-isolated-web 全链路 fail-closed 归属围栏", () => {
         ).rejects.toThrow(/非本隔离工作区/);
 
         expect(httpCalls).toEqual(["http://127.0.0.1:43930/api/system/bootProgress"]);
+    });
+
+    it("场景 A（纯 mock 负测）：初始监听为 spawnedPid，在 fetchRealToken 期间端口更换归属 -> 0 次设置写/启用/seed 并显式抛错", async () => {
+        const managedRoot = makeTempManagedRoot();
+        const ws = path.join(managedRoot, "toktou-token-ws");
+        const startedAt = new Date().toISOString();
+        const spawnedPid = 8201;
+        const hijackedPid = 9201;
+        writeOwnerMarker(ws, { pid: spawnedPid, port: 43930, startedAt }, { managedRoot });
+
+        let currentListeningPid = spawnedPid;
+        const getListeningPidsFn = vi.fn(() => [currentListeningPid]);
+        const inspectProcessFn = vi.fn((pid: number) => ({
+            ProcessId: pid,
+            Name: "SiYuan-Kernel.exe",
+            ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+            CommandLine:
+                pid === spawnedPid
+                    ? `"SiYuan-Kernel.exe" serve --workspace "${ws}" --port 43930`
+                    : `"SiYuan-Kernel.exe" serve --workspace "D:\\SIYUAN" --port 43930`,
+        }));
+
+        const httpCalls: string[] = [];
+        const mockFetch = vi.fn(async (url: string) => {
+            httpCalls.push(String(url));
+            if (String(url).endsWith("/api/system/bootProgress")) {
+                return new Response(JSON.stringify({ code: 0, data: { progress: 100 } }), { status: 200 });
+            }
+            return new Response(JSON.stringify({ code: 0, data: null }), { status: 200 });
+        });
+
+        let caught: unknown;
+        try {
+            await finalizeBootedKernel(ws, 43930, spawnedPid, "0.233.6", startedAt, {
+                managedRoot,
+                fetchFn: mockFetch as unknown as typeof fetch,
+                sleepFn: async () => {},
+                getListeningPidsFn,
+                inspectProcessFn,
+                fetchRealTokenFn: async () => {
+                    // 模拟等待 token 期间端口监听被外部内核接管
+                    currentListeningPid = hijackedPid;
+                    return "mock-token-after-hijack";
+                },
+            });
+        } catch (err) {
+            caught = err;
+        }
+
+        expect(caught).toBeInstanceOf(OwnershipViolationError);
+        expect(isOwnershipViolationError(caught)).toBe(true);
+        expect((caught as Error).message).toMatch(/不匹配/);
+        // 仅允许探活 bootProgress；0 次设置写、0 次启用、0 次 seed
+        expect(httpCalls).toEqual(["http://127.0.0.1:43930/api/system/bootProgress"]);
+        expect(getListeningPidsFn.mock.calls.length).toBeGreaterThanOrEqual(2);
+        expect(fs.existsSync(path.join(ws, "instance.json"))).toBe(false);
+    });
+
+    it("场景 B（纯 mock 负测）：连续两次 HTTP 写之间及重试期间端口更换归属 -> 下一次写/重试前拦截且严禁被 try/catch 吞掉", async () => {
+        const managedRoot = makeTempManagedRoot();
+
+        // B-1：setBazaar 成功后、setPetalEnabled 写入前端口更换归属
+        {
+            const ws = path.join(managedRoot, "toktou-between-writes-ws");
+            const startedAt = new Date().toISOString();
+            const spawnedPid = 8202;
+            const hijackedPid = 9202;
+            writeOwnerMarker(ws, { pid: spawnedPid, port: 43930, startedAt }, { managedRoot });
+
+            let currentListeningPid = spawnedPid;
+            const httpCalls: string[] = [];
+            const mockFetch = vi.fn(async (url: string) => {
+                const target = String(url);
+                httpCalls.push(target);
+                if (target.endsWith("/api/system/bootProgress")) {
+                    return new Response(JSON.stringify({ code: 0, data: { progress: 100 } }), { status: 200 });
+                }
+                if (target.endsWith("/api/setting/setBazaar")) {
+                    // 第 1 次 mutating 写完成后端口换主
+                    currentListeningPid = hijackedPid;
+                    return new Response(JSON.stringify({ code: 0, data: null }), { status: 200 });
+                }
+                return new Response(JSON.stringify({ code: 0, data: null }), { status: 200 });
+            });
+
+            let caught: unknown;
+            try {
+                await finalizeBootedKernel(ws, 43930, spawnedPid, "0.233.6", startedAt, {
+                    managedRoot,
+                    fetchFn: mockFetch as unknown as typeof fetch,
+                    sleepFn: async () => {},
+                    getListeningPidsFn: () => [currentListeningPid],
+                    inspectProcessFn: (pid: number) => ({
+                        ProcessId: pid,
+                        Name: "SiYuan-Kernel.exe",
+                        ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+                        CommandLine:
+                            pid === spawnedPid
+                                ? `"SiYuan-Kernel.exe" serve --workspace "${ws}" --port 43930`
+                                : `"SiYuan-Kernel.exe" serve --workspace "D:\\SIYUAN" --port 43930`,
+                    }),
+                    fetchRealTokenFn: async () => "mock-token",
+                });
+            } catch (err) {
+                caught = err;
+            }
+
+            expect(caught).toBeInstanceOf(OwnershipViolationError);
+            expect((caught as Error).message).toMatch(/不匹配/);
+            expect(httpCalls).toEqual([
+                "http://127.0.0.1:43930/api/system/bootProgress",
+                "http://127.0.0.1:43930/api/setting/setBazaar",
+            ]);
+            expect(fs.existsSync(path.join(ws, "instance.json"))).toBe(false);
+        }
+
+        // B-2：apiCall 重试前端口更换归属 -> 0 次重试写入，显式抛错不被吞掉
+        {
+            const ws = path.join(managedRoot, "toktou-retry-ws");
+            const startedAt = new Date().toISOString();
+            const spawnedPid = 8203;
+            writeOwnerMarker(ws, { pid: spawnedPid, port: 43930, startedAt }, { managedRoot });
+
+            let ownedWorkspace = ws;
+            const httpCalls: string[] = [];
+            const mockFetch = vi.fn(async (url: string) => {
+                const target = String(url);
+                httpCalls.push(target);
+                if (target.endsWith("/api/system/bootProgress")) {
+                    return new Response(JSON.stringify({ code: 0, data: { progress: 100 } }), { status: 200 });
+                }
+                if (target.endsWith("/api/setting/setBazaar")) {
+                    // 触发重试，同时模拟监听进程工作区已漂移到宿主目录
+                    ownedWorkspace = "D:\\SIYUAN";
+                    return new Response(JSON.stringify({ code: -1, msg: "not ready" }), { status: 200 });
+                }
+                return new Response(JSON.stringify({ code: 0, data: null }), { status: 200 });
+            });
+
+            let caught: unknown;
+            try {
+                await finalizeBootedKernel(ws, 43930, spawnedPid, "0.233.6", startedAt, {
+                    managedRoot,
+                    fetchFn: mockFetch as unknown as typeof fetch,
+                    sleepFn: async () => {},
+                    getListeningPidsFn: () => [spawnedPid],
+                    inspectProcessFn: () => ({
+                        ProcessId: spawnedPid,
+                        Name: "SiYuan-Kernel.exe",
+                        ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+                        CommandLine: `"SiYuan-Kernel.exe" serve --workspace "${ownedWorkspace}" --port 43930`,
+                    }),
+                    fetchRealTokenFn: async () => "mock-token",
+                });
+            } catch (err) {
+                caught = err;
+            }
+
+            expect(caught).toBeInstanceOf(OwnershipViolationError);
+            expect((caught as Error).message).toMatch(/非本隔离工作区/);
+            expect(httpCalls).toEqual([
+                "http://127.0.0.1:43930/api/system/bootProgress",
+                "http://127.0.0.1:43930/api/setting/setBazaar",
+            ]);
+            expect(fs.existsSync(path.join(ws, "instance.json"))).toBe(false);
+        }
+
+        // B-3：seed 连续写入之间端口更换归属 -> 第 2 次 seed 写前拦截且不被 seedTestFixtureData 的 catch 吞掉
+        {
+            const ws = path.join(managedRoot, "toktou-seed-ws");
+            const startedAt = new Date().toISOString();
+            const spawnedPid = 8204;
+            const hijackedPid = 9204;
+            writeOwnerMarker(ws, { pid: spawnedPid, port: 43930, startedAt }, { managedRoot });
+
+            let currentListeningPid = spawnedPid;
+            const httpCalls: string[] = [];
+            const mockFetch = vi.fn(async (url: string) => {
+                const target = String(url);
+                httpCalls.push(target);
+                if (target.endsWith("/api/system/bootProgress")) {
+                    return new Response(JSON.stringify({ code: 0, data: { progress: 100 } }), { status: 200 });
+                }
+                if (target.endsWith("/api/notebook/lsNotebooks")) {
+                    // seed 首次查询后、createNotebook 写之前换主
+                    currentListeningPid = hijackedPid;
+                    return new Response(JSON.stringify({ code: 0, data: { notebooks: [] } }), { status: 200 });
+                }
+                return new Response(JSON.stringify({ code: 0, data: null }), { status: 200 });
+            });
+
+            let caught: unknown;
+            try {
+                await finalizeBootedKernel(ws, 43930, spawnedPid, "0.233.6", startedAt, {
+                    managedRoot,
+                    fetchFn: mockFetch as unknown as typeof fetch,
+                    sleepFn: async () => {},
+                    getListeningPidsFn: () => [currentListeningPid],
+                    inspectProcessFn: (pid: number) => ({
+                        ProcessId: pid,
+                        Name: "SiYuan-Kernel.exe",
+                        ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+                        CommandLine:
+                            pid === spawnedPid
+                                ? `"SiYuan-Kernel.exe" serve --workspace "${ws}" --port 43930`
+                                : `"SiYuan-Kernel.exe" serve --workspace "D:\\SIYUAN" --port 43930`,
+                    }),
+                    fetchRealTokenFn: async () => "mock-token",
+                });
+            } catch (err) {
+                caught = err;
+            }
+
+            expect(caught).toBeInstanceOf(OwnershipViolationError);
+            expect((caught as Error).message).toMatch(/不匹配/);
+            expect(httpCalls).toEqual([
+                "http://127.0.0.1:43930/api/system/bootProgress",
+                "http://127.0.0.1:43930/api/setting/setBazaar",
+                "http://127.0.0.1:43930/api/petal/setPetalEnabled",
+                "http://127.0.0.1:43930/api/notebook/lsNotebooks",
+            ]);
+            expect(fs.existsSync(path.join(ws, "instance.json"))).toBe(false);
+        }
     });
 });
