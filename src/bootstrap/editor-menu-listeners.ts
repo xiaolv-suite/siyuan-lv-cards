@@ -7,7 +7,7 @@ import { setBlockAttrs, getBlockAttrs } from "@/api/siyuan";
 import { buildDocInitialAttrs, buildDocRemoveAttrs } from "@/core/document-review";
 import { extractBlockIDs, computeBlockMenuItems, addBlockMenuItems, BLOCK_MENU_ICON_CLASS } from "@/bootstrap/block-menu";
 import { openBlockTypeMorphPicker, morphBlockTypeTo } from "@/libs/lv-notice-kit";
-import { findActiveProtyleBlockElement } from "@/core/block-action-executor";
+import { findActiveProtyleBlockElement } from "@/core/block-dom-utils";
 
 export function createEditorMenuListeners(plugin: any) {
     const addDocToReview = async (docId: string) => {

@@ -3,7 +3,7 @@
  * 统管 hub / review / dialogs 三大 chunk 的动态 script 注入、组件加载与失败兜底。
  */
 
-import { loadChunk, invalidateChunk, type ChunkMount } from "@/libs/chunk-loader";
+import { loadChunk, invalidateChunk, type ChunkMount, type BlockActionRuntime } from "@/libs/chunk-loader";
 import { setDialogMounter } from "@/libs/dialog";
 import type { HubServices } from "@/core/hub-services";
 import * as siyuanNamespace from "siyuan";
@@ -109,6 +109,33 @@ export const loadPaletteView: () => Promise<typeof import("@/ui/palette-view").c
     }
     return module.createPaletteView;
 };
+
+export const loadBlockActionRuntime: () => Promise<BlockActionRuntime> = (process.env.DEV_MODE || process.env.NODE_ENV === "test")
+    ? async () => {
+        const [menu, exec] = await Promise.all([
+            import("@/ui/block-action-menu"),
+            import("@/core/block-action-executor"),
+        ]);
+        return {
+            openBlockActionMenu: menu.openBlockActionMenu,
+            closeBlockActionMenu: menu.closeBlockActionMenu,
+            buildBlockSnapshot: exec.buildBlockSnapshot,
+            probeEcosystemPresence: exec.probeEcosystemPresence,
+            executeBlockAction: exec.executeBlockAction,
+        };
+    }
+    : async () => {
+        let module = await loadDialogsModule();
+        if (!module.blockActionRuntime) {
+            dialogsChunkReady = null;
+            invalidateChunk("dialogs");
+            module = await loadDialogsModule();
+        }
+        if (!module.blockActionRuntime) {
+            throw new Error("lv dialogs chunk missing blockActionRuntime");
+        }
+        return module.blockActionRuntime as BlockActionRuntime;
+    };
 
 export const loadAIWizardEmbedded = loadDialogsEmbeddedView("AIWizard");
 export const loadQuickCardEmbedded = loadDialogsEmbeddedView("QuickCard");

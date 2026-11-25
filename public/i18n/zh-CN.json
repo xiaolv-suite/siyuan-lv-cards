@@ -257,7 +257,7 @@
     "stateOff": "关",
     "forecast7TotalDue": "总预计到期 ${n} 张",
     "smoothLoadBadge": "削峰填谷已优化",
-    "cramAll": "Cram 突击快刷（不改排期）",
+    "cramAll": "突击快刷（不改排期）",
     "cramDeck": "突击",
     "cramDeckTip": "突击快刷此卡组（不改排期）",
     "todayLabel": "今天",

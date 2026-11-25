@@ -16,6 +16,8 @@ import Drill from "@/ui/repair-drill.svelte"; // T10 修卡演练
 import LvPalette from "@/ui/kit/LvPalette.svelte"; // T13 ⌘K 命令面板（docs/41 P0）
 import QuestionAttrDialog from "@/ui/question-attr-dialog.svelte";
 import { createPaletteView } from "@/ui/palette-view";
+import { openBlockActionMenu, closeBlockActionMenu } from "@/ui/block-action-menu";
+import { buildBlockSnapshot, probeEcosystemPresence, executeBlockAction } from "@/core/block-action-executor";
 import type { DialogsChunkModule } from "@/libs/chunk-loader";
 
 type Props = Record<string, any>;
@@ -43,6 +45,13 @@ const dialogsModule: DialogsChunkModule = {
     },
     mountDialogComponent,
     createPaletteView,
+    blockActionRuntime: {
+        openBlockActionMenu,
+        closeBlockActionMenu,
+        buildBlockSnapshot,
+        probeEcosystemPresence,
+        executeBlockAction,
+    },
 };
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };

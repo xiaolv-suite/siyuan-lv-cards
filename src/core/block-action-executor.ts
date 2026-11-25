@@ -15,31 +15,10 @@ import { lvLog } from "../libs/log";
 import { callBridgeOutcome, getBridgeSafely, captureQuoteToCommonSafely, type BridgeCallOutcome, type ContactsBridgeApi, type RaikiriBridgeApi } from "../libs/ecosystem-bridge-kit";
 import { getBlockAttrs, getBlockMarkdown, setBlockAttrs, updateBlock } from "../api/siyuan";
 import { inferBlockKindFromElement, isBlockElementReadOnly, recordActionUsage, WRITE_BLOCK_ACTION_IDS, type BlockActionDescriptor, type BlockSnapshot, type EcosystemPresence } from "./block-actions";
-import { openBlockTypeMorphPicker, morphBlockTypeTo, queryBlockElementById } from "../libs/lv-notice-kit";
+import { openBlockTypeMorphPicker, morphBlockTypeTo } from "../libs/lv-notice-kit";
+import { findActiveProtyleBlockElement } from "./block-dom-utils";
 
-/**
- * 双分屏同文档优先级解析：优先当前锚点所属 Protyle / 激活分屏 `.layout__wnd--active .protyle:not(.fn__none)`，
- * 再回退到普通可见 Protyle，最后兜底 queryBlockElementById。
- */
-export function findActiveProtyleBlockElement(blockID: string, anchor?: Element | null): HTMLElement | null {
-    if (typeof document === "undefined" || !blockID) return null;
-    const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
-        ? CSS.escape(blockID)
-        : blockID.replace(/"/g, '\\"');
-    if (anchor) {
-        const anchorProtyle = anchor.closest?.(".protyle");
-        if (anchorProtyle) {
-            const inSameProtyle = anchorProtyle.querySelector(`.protyle-wysiwyg [data-node-id="${escaped}"]`) as HTMLElement | null;
-            if (inSameProtyle) return inSameProtyle;
-        }
-    }
-    const activeEl = document.querySelector(`.layout__wnd--active .protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${escaped}"]`) as HTMLElement | null;
-    if (activeEl) return activeEl;
-    const visibleEl = document.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${escaped}"]`) as HTMLElement | null;
-    if (visibleEl) return visibleEl;
-    return (document.querySelector(`.protyle-wysiwyg [data-node-id="${escaped}"]`) as HTMLElement | null)
-        || (queryBlockElementById(blockID) as HTMLElement | null);
-}
+export { findActiveProtyleBlockElement };
 
 /** 执行器需要宿主注入的本仓能力（避免本文件反向依赖 index.ts 造成循环） */
 export interface BlockActionHost {

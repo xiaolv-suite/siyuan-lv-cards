@@ -37,7 +37,8 @@
     import { planObsidianImport, composeObsidianImportMarkdown, deckNameFor, groupByDeckHint, partitionByLedger, normalizeObLedger, mergeObLedger, type ObLedgerEntry } from "@/core/obsidian-import";
     import { getBridgeSafely, type CheckinBridgeApi, type CheckinItem } from "@/libs/ecosystem-bridge-kit";
     import { localDate } from "@/core/revlog";
-    import { aiChat } from "@/api/ai";
+    import { aiChat, isAICanceled } from "@/api/ai";
+    import { createLvAiProgressTracker, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
 
     export interface SettingsCtx {
         i18n: any;
@@ -794,6 +795,11 @@
         }
         voiceSynthesis = null;
         onVoicesChanged = null;
+        aiTestSeq += 1;
+        aiTestCtrl?.abort();
+        aiTestCtrl = null;
+        aiTestTracker?.dispose();
+        aiTestTracker = null;
     });
     let ankiLabel = $state("");
 
@@ -813,9 +819,52 @@
 
     let aiTestingBusy = $state(false);
     let aiTestResult = $state<{ ok: boolean; msg: string } | null>(null);
+    let aiTestSeq = 0;
+    let aiTestCtrl: AbortController | null = null;
+    let aiTestTracker: LvAiProgressTracker | null = null;
+    let aiTestProgress = $state<{ elapsedSec: number; stageText: string; stageIcon: string }>({
+        elapsedSec: 0,
+        stageText: "🔍 正在建立连接并探测模型可用性…",
+        stageIcon: "🔍",
+    });
+
+    function cancelCustomAiTest() {
+        aiTestSeq += 1;
+        aiTestCtrl?.abort();
+        aiTestCtrl = null;
+        aiTestTracker?.dispose();
+        aiTestTracker = null;
+        aiTestingBusy = false;
+    }
 
     async function testCustomAi() {
         if (aiTestingBusy || !draft.aiEndpoint) return;
+        const seq = ++aiTestSeq;
+        const ctrl = new AbortController();
+        aiTestCtrl = ctrl;
+        aiTestTracker?.dispose();
+        aiTestTracker = createLvAiProgressTracker({
+            stages: [
+                { afterSec: 0, text: "🔍 正在建立连接并校验自定义端点…", icon: "🔍" },
+                { afterSec: 3, text: "📡 正在等待模型响应（ping 探测中）…", icon: "📡" },
+                { afterSec: 8, text: "⏳ 响应较慢，仍在探测连通性（可随时取消）…", icon: "⏳" },
+            ],
+            onUpdate: (st) => {
+                if (seq === aiTestSeq) {
+                    aiTestProgress = {
+                        elapsedSec: st.elapsedSec,
+                        stageText: st.stageText,
+                        stageIcon: st.stageIcon,
+                    };
+                }
+            },
+        });
+        const initProgress = aiTestTracker.getState();
+        aiTestProgress = {
+            elapsedSec: initProgress.elapsedSec,
+            stageText: initProgress.stageText,
+            stageIcon: initProgress.stageIcon,
+        };
         aiTestingBusy = true;
         aiTestResult = null;
         try {
@@ -829,13 +878,22 @@
                 },
                 "You are an AI connection tester.",
                 "ping",
-                { timeoutMs: 10000 }
+                { timeoutMs: 10000, signal: ctrl.signal }
             );
+            if (seq !== aiTestSeq) return;
             aiTestResult = { ok: true, msg: "连接成功：服务商响应正常" };
         } catch (e: any) {
+            if (seq !== aiTestSeq || ctrl.signal.aborted || isAICanceled(e)) {
+                return;
+            }
             aiTestResult = { ok: false, msg: `连接失败: ${e?.message ?? String(e)}` };
         } finally {
-            aiTestingBusy = false;
+            if (seq === aiTestSeq) {
+                aiTestCtrl = null;
+                aiTestTracker?.dispose();
+                aiTestTracker = null;
+                aiTestingBusy = false;
+            }
         }
     }
 
@@ -1704,20 +1762,35 @@
             </LvRow>
             <LvRow label="连通性测试" hint="向当前配置的自定义服务商端点发送测试消息以验证可用性">
                 {#snippet children()}
-                    <div class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; flex-wrap: wrap">
-                        <button
-                            type="button"
-                            class="b3-button b3-button--outline lv-btn-tool"
-                            disabled={aiTestingBusy || !draft.aiEndpoint}
-                            onclick={testCustomAi}
-                        >
-                            <LvIcon name="zap" size={13} />
-                            <span>{aiTestingBusy ? "测试中…" : "测试 AI 连接"}</span>
-                        </button>
-                        {#if aiTestResult}
-                            <span class="ft__smaller" style={aiTestResult.ok ? "color: var(--lv-color-success)" : "color: var(--lv-color-danger)"}>
-                                {aiTestResult.msg}
-                            </span>
+                    <div style="display: flex; flex-direction: column; gap: var(--lv-sp-2); width: 100%;">
+                        <div class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; flex-wrap: wrap">
+                            <button
+                                type="button"
+                                class="b3-button b3-button--outline lv-btn-tool"
+                                disabled={aiTestingBusy || !draft.aiEndpoint}
+                                onclick={testCustomAi}
+                            >
+                                <LvIcon name="zap" size={13} />
+                                <span>{aiTestingBusy ? "测试中…" : "测试 AI 连接"}</span>
+                            </button>
+                            {#if aiTestResult}
+                                <span class="ft__smaller" style={aiTestResult.ok ? "color: var(--lv-color-success)" : "color: var(--lv-color-danger)"}>
+                                    {aiTestResult.msg}
+                                </span>
+                            {/if}
+                        </div>
+                        {#if aiTestingBusy}
+                            <div class="lv-ai-thinking lv-ai-thinking--compact" role="status" aria-live="polite" style="background: color-mix(in srgb, var(--b3-theme-surface) 95%, transparent); border: 1px solid var(--lv-border); border-radius: var(--lv-r-card, 12px);">
+                                <div class="lv-ai-thinking__glow">
+                                    <span class="lv-ai-thinking__icon">{aiTestProgress.stageIcon}</span>
+                                </div>
+                                <div class="lv-ai-thinking__stage">{aiTestProgress.stageText}</div>
+                                <div class="lv-ai-thinking__timer">已思考 <b>{aiTestProgress.elapsedSec}</b> 秒</div>
+                                <div class="lv-ai-thinking__progress"><div class="lv-ai-thinking__bar"></div></div>
+                                <button type="button" class="b3-button b3-button--cancel lv-ai-thinking__cancel" onclick={cancelCustomAiTest}>
+                                    取消测试
+                                </button>
+                            </div>
                         {/if}
                     </div>
                 {/snippet}

@@ -23,10 +23,19 @@ export interface HubChunkModule extends ChunkMount {
 
 export interface ReviewChunkModule extends ChunkMount {}
 
+export interface BlockActionRuntime {
+    openBlockActionMenu: (opts: any) => void;
+    closeBlockActionMenu: () => void;
+    buildBlockSnapshot: (blockID: string, batchBlockIDs?: string[], anchor?: Element | null) => Promise<any>;
+    probeEcosystemPresence: () => any;
+    executeBlockAction: (action: any, blockID: string, host: any, batchBlockIDs?: string[], snapshot?: any, options?: { anchor?: Element | null }) => Promise<void>;
+}
+
 export interface DialogsChunkModule {
     components: Record<string, any>;
     mountDialogComponent(comp: any, target: HTMLElement, props: Record<string, any>): { destroy(): void };
     createPaletteView: any;
+    blockActionRuntime?: BlockActionRuntime;
 }
 
 export interface ChunkModuleMap {

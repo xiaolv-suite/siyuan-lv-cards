@@ -31,7 +31,7 @@ import { storesChangedEvent, LV_EVENTS } from "@/libs/events";
 import { SUSPEND_TODAY_DATA, INBOX_DATA } from "@/bootstrap/storage-keys";
 import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-registrars";
 import { registerPluginCommands } from "@/bootstrap/commands";
-import { findActiveProtyleBlockElement } from "@/core/block-action-executor";
+import { findActiveProtyleBlockElement } from "@/core/block-dom-utils";
 
 const todayDate = () => localDate(Date.now());
 

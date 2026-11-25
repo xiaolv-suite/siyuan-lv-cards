@@ -15,6 +15,7 @@
     import { getMotionDuration } from "./kit/motion";
     import LvIcon from "./kit/LvIcon.svelte";
     import { extractDroppedBlockText } from "@/core/drag-drop";
+    import { createLvAiProgressTracker, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
 
     /** BU-36 分层预算报告（宿主 assembleGeneratePrompt 纯函数产出） */
     interface BudgetPreview {
@@ -665,11 +666,23 @@ TCP 建立连接需要进行三次握手：
     // 生成请求守卫（AQ-14）：换源/重生/关闭向导即取消旧请求；晚到响应只接受最后一次
     let genSeq = 0;
     let genCtrl: AbortController | null = null;
+    let regenTracker: LvAiProgressTracker | null = null;
+    let regenProgress = $state<{ elapsedSec: number; stageText: string; stageIcon: string }>({
+        elapsedSec: 0,
+        stageText: "📖 正在快速阅读与理解笔记素材上下文…",
+        stageIcon: "📖",
+    });
 
     function cancelGeneration() {
         genSeq += 1; // 使在途响应失效
         genCtrl?.abort();
         genCtrl = null;
+        if (aiProgressTimer) {
+            clearInterval(aiProgressTimer);
+            aiProgressTimer = null;
+        }
+        regenTracker?.dispose();
+        regenTracker = null;
         busy = false;
         regenBusy = null;
     }
@@ -682,6 +695,8 @@ TCP 建立连接需要进行三次握手：
             clearInterval(aiProgressTimer);
             aiProgressTimer = null;
         }
+        regenTracker?.dispose();
+        regenTracker = null;
         genCtrl?.abort();
         genCtrl = null;
     });
@@ -775,6 +790,25 @@ TCP 建立连接需要进行三次握手：
         const seq = ++genSeq;
         genCtrl = new AbortController();
         const myCtrl = genCtrl;
+        regenTracker?.dispose();
+        regenTracker = createLvAiProgressTracker({
+            scenario: "question-gen",
+            onUpdate: (st) => {
+                if (!disposed && seq === genSeq) {
+                    regenProgress = {
+                        elapsedSec: st.elapsedSec,
+                        stageText: st.stageText,
+                        stageIcon: st.stageIcon,
+                    };
+                }
+            },
+        });
+        const initProgress = regenTracker.getState();
+        regenProgress = {
+            elapsedSec: initProgress.elapsedSec,
+            stageText: initProgress.stageText,
+            stageIcon: initProgress.stageIcon,
+        };
         regenBusy = i;
         errorMsg = "";
         recordUserVersion(i); // BU-15：重生前留痕当前文本（用户改过未接受也不丢）
@@ -813,9 +847,11 @@ TCP 建立连接需要进行三次握手：
         } finally {
             if (seq === genSeq) {
                 genCtrl = null;
-            }
-            if (!disposed) {
-                regenBusy = null;
+                regenTracker?.dispose();
+                regenTracker = null;
+                if (!disposed) {
+                    regenBusy = null;
+                }
             }
         }
     }
@@ -1380,9 +1416,23 @@ TCP 建立连接需要进行三次握手：
                             {/if}
                             {#if gateIssues[candIndex].length > 0}<LvChip tone="error">{t.aiWizard.qualityBlockStatus}</LvChip>{:else if c.review === "accepted"}<LvChip tone="primary">{t.aiWizard.reviewAccepted}</LvChip>{:else if c.review === "verified"}<LvChip tone="primary">{t.aiWizard.reviewVerified}</LvChip>{:else if c.review === "needsCheck"}<LvChip tone="warn">{t.aiWizard.reviewNeedsCheck}</LvChip>{:else if c.edited}<LvChip tone="warn">{t.aiWizard.editedReaccept}</LvChip>{/if}
                             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.cardPreview} onclick={() => (previewIdx = previewIdx === candIndex ? null : candIndex)}><LvIcon name="eye" size={12} /> <span>{t.aiWizard.cardPreview}</span></button>
-                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} aria-label={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} disabled={creating || regenBusy !== null || restoredCandidates} onclick={() => regenerateCard(candIndex)}><LvIcon name="refresh" size={13} /></button>
+                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" class:lv-aiwiz-regen-spinning={regenBusy === candIndex} title={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} aria-label={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} disabled={creating || regenBusy !== null || restoredCandidates} onclick={() => regenerateCard(candIndex)}><span class:lv-aiwiz-regen-spin={regenBusy === candIndex}><LvIcon name="refresh" size={13} /></span></button>
                             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.removeCandidate} aria-label={t.aiWizard.removeCandidate} disabled={creating || regenBusy !== null} onclick={() => removeCandidate(candIndex)}><LvIcon name="close" size={13} /></button>
                         </label>
+                        {#if regenBusy === candIndex}
+                            <div class="lv-ai-thinking lv-ai-thinking--compact" role="status" aria-live="polite" style="margin: var(--lv-sp-2) 0; background: color-mix(in srgb, var(--b3-theme-surface) 95%, transparent); border: 1px solid var(--lv-border); border-radius: var(--lv-r-card, 12px);">
+                                <div class="lv-ai-thinking__title">正在重新生成 #{candIndex + 1}</div>
+                                <div class="lv-ai-thinking__glow">
+                                    <span class="lv-ai-thinking__icon">{regenProgress.stageIcon}</span>
+                                </div>
+                                <div class="lv-ai-thinking__stage">{regenProgress.stageText}</div>
+                                <div class="lv-ai-thinking__timer">已思考 <b>{regenProgress.elapsedSec}</b> 秒</div>
+                                <div class="lv-ai-thinking__progress"><div class="lv-ai-thinking__bar"></div></div>
+                                <button type="button" class="b3-button b3-button--cancel lv-ai-thinking__cancel" onclick={cancelGeneration}>
+                                    取消生成
+                                </button>
+                            </div>
+                        {/if}
                         <textarea class="b3-text-field fn__block" rows="2" bind:value={c.q} oninput={() => touchCandidate(candIndex)} disabled={creating || regenBusy !== null} placeholder={t.quickCardQ} aria-label={t.quickCardQ} spellcheck="false"></textarea>
                         <textarea class="b3-text-field fn__block" rows="2" bind:value={c.a} oninput={() => touchCandidate(candIndex)} disabled={creating || regenBusy !== null} placeholder={t.quickCardA} aria-label={t.quickCardA} spellcheck="false"></textarea>
                         {#if scorecards[candIndex]?.assertionReport && scorecards[candIndex].assertionReport.unsupportedCount > 0}
@@ -1965,6 +2015,21 @@ TCP 建立连接需要进行三次握手：
     .lv-candidate-search-input {
         height: 28px;
         font-size: var(--lv-type-smaller-size);
+    }
+    .lv-aiwiz-regen-spin {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        animation: lvAiWizSpin 1s linear infinite;
+    }
+    @keyframes lvAiWizSpin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .lv-aiwiz-regen-spin {
+            animation: none;
+        }
     }
 
     @media (max-width: 640px) {

@@ -950,7 +950,7 @@
                         <span class="lv-chip2 lv-chip2--warn" style="font-size: 11px;">{dueCount} 张待刷</span>
                     </div>
                     <div class="banner-desc">
-                        根据 FSRS 记忆曲线算法，今日有 <strong class="num" style="color: var(--lv-color-warning);">{dueCount}</strong> 张卡片到达最佳复习时点{#if newCount > 0}（含 <strong class="num">{newCount}</strong> 张新卡）{/if}，可随时开始
+                        根据智能记忆曲线算法，今日有 <strong class="num" style="color: var(--lv-color-warning);">{dueCount}</strong> 张卡片到达最佳复习时点{#if newCount > 0}（含 <strong class="num">{newCount}</strong> 张新卡）{/if}，可随时开始
                     </div>
                 </div>
                 <div class="banner-actions">
@@ -1190,7 +1190,7 @@
                         <button
                             type="button"
                             class="b3-button b3-button--small b3-button--outline lv-btn-tool"
-                            title={t.dashboard.cramAll ?? "Cram 考前突击快刷（不改排期）"}
+                            title={t.dashboard.cramAll ?? "考前突击快刷（不改排期）"}
                             onclick={startGlobalCram}
                             data-testid="dashboard-start-cram-btn"
                         >

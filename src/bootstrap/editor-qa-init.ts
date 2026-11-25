@@ -4,11 +4,10 @@
  */
 
 import { startEditorQaService, decorateEditorBlock } from "@/core/editor-qa-service";
-import { loadQuestionAttrDialog, loadOcclusionEditor } from "@/bootstrap/chunk-loaders";
+import { loadQuestionAttrDialog, loadOcclusionEditor, loadBlockActionRuntime } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
 import { BLOCK_ACTIONS, isBlockElementReadOnly } from "@/core/block-actions";
-import { buildBlockSnapshot, findActiveProtyleBlockElement, probeEcosystemPresence, executeBlockAction } from "@/core/block-action-executor";
-import { openBlockActionMenu, closeBlockActionMenu } from "@/ui/block-action-menu";
+import { findActiveProtyleBlockElement } from "@/core/block-dom-utils";
 import { lvLog } from "@/libs/log";
 import { sqlQuery, setBlockAttrs } from "@/api/siyuan";
 import { getRiffDecks, createRiffDeck } from "@/api/riff";
@@ -134,6 +133,18 @@ function wrapBlockAssistantToggleHook(): () => void {
     return () => {};
 }
 
+let loadedBlockActionCloser: (() => void) | null = null;
+
+function closeLoadedBlockActionMenu(): void {
+    loadedBlockActionCloser?.();
+}
+
+async function getBlockActionRuntime() {
+    const runtime = await loadBlockActionRuntime();
+    loadedBlockActionCloser = runtime.closeBlockActionMenu;
+    return runtime;
+}
+
 export function setupEditorQaIntegration(plugin: any) {
     const unwrapToggleHook = wrapBlockAssistantToggleHook();
     const centerContainer = typeof document !== "undefined"
@@ -144,7 +155,7 @@ export function setupEditorQaIntegration(plugin: any) {
         targetContainer: centerContainer as HTMLElement | undefined,
         isEnabled: () => lvBlockAssistant.isEnabled(),
         onDisableCleanup: () => {
-            closeBlockActionMenu();
+            closeLoadedBlockActionMenu();
         },
         onEditQuestion: (blockID: string) => {
             setTimeout(() => { void openPluginCardQuestionDialog(plugin, blockID); }, 50);
@@ -195,6 +206,7 @@ export function setupEditorQaIntegration(plugin: any) {
             const allActions = lvBlockAssistant.getActions();
             const matched = allActions.find(a => a.id === actionId);
             if (matched) {
+                const { buildBlockSnapshot } = await getBlockActionRuntime();
                 const snap = await buildBlockSnapshot(blockID, batchIDs, anchor);
                 if (snap.isReadOnly && ((matched as any).mutatesBlock === true || (matched as any).readonlySafe === false)) {
                     plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
@@ -216,9 +228,10 @@ export function setupEditorQaIntegration(plugin: any) {
 
 export async function openPluginBlockActionCenter(plugin: any, blockID: string, anchor: HTMLElement): Promise<void> {
     if (!lvBlockAssistant.isEnabled()) {
-        closeBlockActionMenu();
+        closeLoadedBlockActionMenu();
         return;
     }
+    const { openBlockActionMenu, buildBlockSnapshot, probeEcosystemPresence } = await getBlockActionRuntime();
     try {
         const snapshot = await buildBlockSnapshot(blockID, undefined, anchor);
         const presence = probeEcosystemPresence();
@@ -306,6 +319,7 @@ export async function runPluginBlockAction(
     snapshot?: any,
     anchor?: HTMLElement,
 ): Promise<void> {
+    const { executeBlockAction } = await getBlockActionRuntime();
     await executeBlockAction(
         action,
         blockID,
@@ -331,7 +345,7 @@ export async function runPluginBlockAction(
 }
 
 export async function openPluginCardQuestionDialog(plugin: any, blockID?: string): Promise<void> {
-    closeBlockActionMenu();
+    closeLoadedBlockActionMenu();
     let targetId = (blockID ?? "").trim();
     if (targetId && typeof document !== "undefined") {
         const explicitEl = document.querySelector(`[data-node-id="${targetId}"]`);
@@ -553,7 +567,7 @@ export function openPluginActiveBlockQuestionDialog(plugin: any): void {
 
 export function openPluginActiveBlockActionCenter(plugin: any): void {
     if (!lvBlockAssistant.isEnabled()) {
-        closeBlockActionMenu();
+        closeLoadedBlockActionMenu();
         return;
     }
     const blockID = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: true });
