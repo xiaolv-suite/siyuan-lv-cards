@@ -39,10 +39,11 @@ export interface StorageCoordinatorOptions {
     saveOnce?: (key: string, operationId: string, data: unknown) => Promise<void>;
     applyTier1Stores?: (loaded: Record<string, unknown>) => Promise<void> | void;
     applyTier2Stores?: (loaded: Record<string, unknown>) => Promise<void> | void;
-    reloadLocalStoresBounded?: (keys: string[]) => Promise<void>;
+    reloadLocalStoresBounded?: (keys: string[], options?: { discardPending?: boolean }) => Promise<void>;
     getIsUnloading: () => boolean;
     triggerRevlogSave?: () => void;
     triggerSettingsSave?: () => Promise<void>;
+    discardPendingTimers?: () => void;
     hasPendingTimers?: () => boolean;
     loadHubServices?: () => Promise<any>;
 }
@@ -388,12 +389,22 @@ export class StorageCoordinator {
 
     private async restoreDataLocked(data: Record<string, unknown>): Promise<boolean> {
         await this.ensureTier2Loaded();
-        if (!data || typeof data !== "object") return false;
-        const restoreFiles = {
-            ...(data.stores && typeof data.stores === "object" ? data.stores : data),
-        } as Record<string, unknown>;
+        if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+        const rawRestore = data.stores && typeof data.stores === "object" && !Array.isArray(data.stores)
+            ? (data.stores as Record<string, unknown>)
+            : data;
+        const allowedKeys = new Set<string>(ALL_STORE_KEYS);
+        const restoreFiles: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(rawRestore)) {
+            if (allowedKeys.has(k)) {
+                restoreFiles[k] = v;
+            }
+        }
+        if (Object.keys(restoreFiles).length === 0) return false;
 
         try {
+            // 还原前先取消并丢弃内存中的防抖待写定时器，严禁在写盘后把旧内存覆写回刚还原的磁盘文件
+            this.options.discardPendingTimers?.();
             const currentFiles = await this.readAllStores();
             if (Object.prototype.hasOwnProperty.call(restoreFiles, INTAKE_JOURNAL)) {
                 assertSafeIntakeRestore(currentFiles[INTAKE_JOURNAL], restoreFiles[INTAKE_JOURNAL]);
@@ -423,8 +434,12 @@ export class StorageCoordinator {
                 }
             }
 
+            for (const key of Object.keys(restoreFiles)) {
+                this.clearSlotReadOnly(key);
+            }
+            this.options.discardPendingTimers?.();
             if (this.options.reloadLocalStoresBounded) {
-                await this.options.reloadLocalStoresBounded(Object.keys(restoreFiles));
+                await this.options.reloadLocalStoresBounded(Object.keys(restoreFiles), { discardPending: true });
             }
             return true;
         } catch (e) {

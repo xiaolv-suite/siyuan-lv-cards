@@ -9,8 +9,24 @@
  * 5. 100% 互通：兼容闪卡工具箱（sy-flashcard-toolbox-plugin）的 custom-riff-title 属性与 flashcard-title-edit 事件。
  */
 
-import { inferBlockKindFromElement, BLOCK_KIND_LABELS, type SiYuanBlockKind } from "./block-actions";
+import { inferBlockKindFromElement, isBlockElementReadOnly, BLOCK_KIND_LABELS, type SiYuanBlockKind } from "./block-actions";
 import { openBlockTypeMorphPicker, morphBlockTypeTo } from "../libs/lv-notice-kit";
+
+const PLUGIN_REVIEW_OR_PREVIEW_SELECTOR = ".lv-review, .lv-cards-root, .lv-card-content, .lv-peek-body, .lv-detail-preview, .lv-cards-dialog, .lv-bam";
+
+export function isInsidePluginReviewOrPreview(el: Element | null | undefined): boolean {
+    if (!el || typeof el.closest !== "function") return false;
+    return Boolean(el.closest(PLUGIN_REVIEW_OR_PREVIEW_SELECTOR));
+}
+
+export function isValidEditorBlock(el: Element | null | undefined): el is HTMLElement {
+    if (!(el instanceof HTMLElement)) return false;
+    if (!el.closest(".protyle-wysiwyg")) return false;
+    if (el.classList.contains("protyle-wysiwyg") || el.classList.contains("protyle-title") || el.getAttribute("data-type") === "NodeDocument") {
+        return false;
+    }
+    return !isInsidePluginReviewOrPreview(el);
+}
 
 export interface PinnedQuickActionItem {
     id: string;
@@ -110,6 +126,7 @@ export function decorateEditorBlock(
     getPinnedActions?: () => PinnedQuickActionItem[],
     onRunAction?: (actionId: string, blockID: string, anchor?: HTMLElement) => void | Promise<void>,
 ): boolean {
+    if (isInsidePluginReviewOrPreview(blockEl)) return false;
     const blockID = blockEl.getAttribute("data-node-id");
     if (!blockID) return false;
 
@@ -164,10 +181,15 @@ export function decorateEditorBlock(
     }
 
     const cachedPill = (lastAttr as any).__lvPill as HTMLButtonElement | null;
-    const existingPill = (cachedPill && cachedPill.isConnected)
+    const existingPill = (cachedPill && cachedPill.isConnected && cachedPill.parentElement === lastAttr)
         ? cachedPill
         : (lastAttr.querySelector(".lv-card-badge-pill") as HTMLButtonElement | null);
-    if (existingPill) (lastAttr as any).__lvPill = existingPill;
+    if (existingPill) {
+        (lastAttr as any).__lvPill = existingPill;
+        lastAttr.querySelectorAll(".lv-card-badge-pill").forEach((pill) => {
+            if (pill !== existingPill) pill.remove();
+        });
+    }
 
     const tooltipText = isCard
         ? (title ? `✦ 闪卡「${title.slice(0, 16)}${title.length > 16 ? '…' : ''}」· 块助手：单击展开操作中心 (双击快捷转换块类型 · Alt+Q 编辑问答)` : "✦ 闪卡 · 块助手：单击展开操作中心 (双击快捷转换块类型 · Alt+Q 编辑问答)")
@@ -250,10 +272,11 @@ export function decorateEditorBlock(
             triggerAction(e);
         }, { passive: false });
 
-        // 双击胶囊默认：【快捷转换块类型】（弹出全生态块类型选择器浮层）
+        // 双击胶囊默认：【快捷转换块类型】（弹出全生态块类型选择器浮层；只读文档拦截）
         btn.addEventListener("dblclick", (e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (isBlockElementReadOnly(blockEl)) return;
             const currentBlockID = btn.getAttribute("data-block-id") || blockID;
             const runner = (btn as any).__lvRunAction || onRunAction;
             if (runner) {
@@ -478,10 +501,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
     };
 
     const decorateOrMountBlock = (blockEl: HTMLElement): boolean => {
-        if (!checkEnabled()) return false;
-        if (blockEl.classList.contains("protyle-title") || blockEl.getAttribute("data-type") === "NodeDocument" || blockEl.classList.contains("protyle-wysiwyg")) {
-            return false;
-        }
+        if (!checkEnabled() || !isValidEditorBlock(blockEl)) return false;
         if (isCardEditorBlock(blockEl)) {
             if (activeOrdinaryBlock === blockEl) {
                 activeOrdinaryBlock = null;
@@ -495,7 +515,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         }
 
         // 普通块：单例复用胶囊，离开即卸载，避免 500 块文档永久堆积 DOM 节点与监听器
-        if (activeOrdinaryBlock === blockEl && activeOrdinaryPill?.isConnected) {
+        if (activeOrdinaryBlock === blockEl && activeOrdinaryPill?.isConnected && !activeOrdinaryPill.classList.contains("lv-card-badge-pill--card")) {
             return true;
         }
         unmountOrdinaryPill(true);
@@ -505,6 +525,16 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             ? lastChild
             : (blockEl.querySelector(":scope > .protyle-attr") as HTMLElement | null);
         if (!lastAttr) return false;
+
+        // 卡块退化为普通块时，先移除残留的旧 .lv-card-badge-pill--card，杜绝双胶囊僵尸
+        lastAttr.querySelectorAll(".lv-card-badge-pill").forEach((stale) => {
+            if (stale !== activeOrdinaryPill || stale.classList.contains("lv-card-badge-pill--card")) {
+                if ((lastAttr as any).__lvPill === stale) {
+                    (lastAttr as any).__lvPill = null;
+                }
+                stale.remove();
+            }
+        });
 
         if (activeOrdinaryPill) {
             lastAttr.appendChild(activeOrdinaryPill);
@@ -554,7 +584,15 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         }
     };
 
-    const selector = '.protyle-wysiwyg [custom-riff-decks], .protyle-wysiwyg [custom-riff-title], .protyle-wysiwyg [custom-lv-answer], .protyle-wysiwyg [custom-card-answer], [custom-riff-decks], [custom-riff-title], [custom-lv-answer], [custom-card-answer]';
+    const selector = [
+        ".protyle-wysiwyg [custom-riff-decks]",
+        ".protyle-wysiwyg [custom-riff-title]",
+        ".protyle-wysiwyg [custom-lv-question]",
+        ".protyle-wysiwyg [custom-lv-answer]",
+        ".protyle-wysiwyg [custom-card-answer]",
+        ".protyle-wysiwyg [custom-riff-answer]",
+        ".protyle-wysiwyg [custom-lv-attr-subtype]",
+    ].join(", ");
 
     const scan = (root: HTMLElement | Document = document) => {
         if (disposed) return;
@@ -562,12 +600,15 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             cleanupBlockAssistantDom();
             return;
         }
-        if (root instanceof HTMLElement && isCardEditorBlock(root) && root.hasAttribute("data-node-id")) {
+        if (root instanceof HTMLElement && isInsidePluginReviewOrPreview(root)) {
+            return;
+        }
+        if (root instanceof HTMLElement && isCardEditorBlock(root) && isValidEditorBlock(root) && root.hasAttribute("data-node-id")) {
             decorateOrMountBlock(root);
         }
         const blocks = root.querySelectorAll?.(selector) ?? [];
         blocks.forEach((el) => {
-            if (el instanceof HTMLElement) {
+            if (el instanceof HTMLElement && isValidEditorBlock(el)) {
                 decorateOrMountBlock(el);
             }
         });
@@ -618,6 +659,9 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             if (!checkEnabled()) return;
             let hasPending = false;
             for (const m of mutations) {
+                if (m.target instanceof Element && isInsidePluginReviewOrPreview(m.target)) {
+                    continue;
+                }
                 // 打字极速早退路径：无新增节点或正在正文编辑区（含行内加粗/链接/高亮等容器）输入普通文字时，零开销跳过
                 if (m.type === "childList") {
                     if (m.addedNodes.length === 0) continue;
@@ -626,7 +670,16 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                         let hasCardCandidate = false;
                         for (let i = 0; i < m.addedNodes.length; i++) {
                             const n = m.addedNodes[i];
-                            if (n instanceof Element && (n.hasAttribute("data-node-id") || n.hasAttribute("custom-riff-decks") || n.hasAttribute("custom-riff-title"))) {
+                            if (n instanceof Element && (
+                                n.hasAttribute("data-node-id")
+                                || n.hasAttribute("custom-riff-decks")
+                                || n.hasAttribute("custom-riff-title")
+                                || n.hasAttribute("custom-lv-question")
+                                || n.hasAttribute("custom-lv-answer")
+                                || n.hasAttribute("custom-card-answer")
+                                || n.hasAttribute("custom-riff-answer")
+                                || n.hasAttribute("custom-lv-attr-subtype")
+                            )) {
                                 hasCardCandidate = true;
                                 break;
                             }
@@ -645,16 +698,20 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                     for (let i = 0; i < m.addedNodes.length; i++) {
                         const node = m.addedNodes[i];
                         if (node instanceof HTMLElement) {
-                            if (node.classList.contains("lv-card-badge-pill") || node.hasAttribute("data-lv-card-attr-btn") || node.classList.contains("ft-editor-edit-btn")) {
+                            if (
+                                node.classList.contains("lv-card-badge-pill")
+                                || node.hasAttribute("data-lv-card-attr-btn")
+                                || node.classList.contains("ft-editor-edit-btn")
+                                || isInsidePluginReviewOrPreview(node)
+                            ) {
                                 continue;
                             }
+                            const inEditorTree = Boolean(node.closest(".protyle-wysiwyg") || node.querySelector(".protyle-wysiwyg"));
+                            if (!inEditorTree) continue;
                             // 仅将包含卡片的新增节点纳入增量扫描，不再全局扫描全文档
                             if (
-                                node.hasAttribute("custom-riff-decks") ||
-                                node.hasAttribute("custom-riff-title") ||
-                                node.hasAttribute("custom-lv-answer") ||
-                                node.hasAttribute("custom-card-answer") ||
-                                Boolean(node.querySelector("[custom-riff-decks], [custom-riff-title], [custom-lv-answer], [custom-card-answer]"))
+                                isCardEditorBlock(node)
+                                || Boolean(node.querySelector("[custom-riff-decks], [custom-riff-title], [custom-lv-question], [custom-lv-answer], [custom-card-answer], [custom-riff-answer], [custom-lv-attr-subtype]"))
                             ) {
                                 pendingRoots.add(node);
                                 hasPending = true;
@@ -663,7 +720,10 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                     }
                 } else if (m.type === "attributes" && m.target instanceof HTMLElement) {
                     const attr = m.attributeName;
-                    if (attr === "custom-riff-decks" || attr === "custom-riff-title" || attr === "custom-lv-question" || attr === "custom-lv-answer" || attr === "custom-card-answer" || attr === "custom-riff-answer" || attr === "custom-lv-attr-subtype") {
+                    if (
+                        (attr === "custom-riff-decks" || attr === "custom-riff-title" || attr === "custom-lv-question" || attr === "custom-lv-answer" || attr === "custom-card-answer" || attr === "custom-riff-answer" || attr === "custom-lv-attr-subtype")
+                        && isValidEditorBlock(m.target)
+                    ) {
                         pendingBlocks.add(m.target);
                         hasPending = true;
                     }
@@ -695,6 +755,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
 
     // 2. 外部闪卡工具箱事件兼容监听 (flashcard-title-edit) 与 资产库快捷槽配置热更事件
     const onTitleEditEvent = (e: Event) => {
+        if (disposed || !checkEnabled()) return;
         const detail = (e as CustomEvent)?.detail;
         const blockId = detail?.blockId || detail?.id;
         if (blockId && typeof blockId === "string") {
@@ -753,13 +814,11 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             return;
         }
         const eventTarget = e.target as HTMLElement | null;
-        if (eventTarget?.closest?.(".lv-bam")) {
+        if (eventTarget?.closest?.(".lv-bam") || isInsidePluginReviewOrPreview(eventTarget)) {
             return;
         }
         const rawTarget = eventTarget?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
-        const target = (rawTarget && !rawTarget.classList.contains("protyle-wysiwyg") && rawTarget.getAttribute("data-type") !== "NodeDocument")
-            ? rawTarget
-            : null;
+        const target = isValidEditorBlock(rawTarget) ? rawTarget : null;
         // 移出块区域：立即卸载普通块单例胶囊
         if (!target) {
             if (lastHoveredBlock !== null) {
@@ -838,7 +897,8 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             touchStartY = 0;
         }
         isTouchScrolling = false;
-        const target = (e.target as HTMLElement)?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
+        const rawTouchTarget = (e.target as HTMLElement)?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
+        const target = isValidEditorBlock(rawTouchTarget) ? rawTouchTarget : null;
         touchTargetBlock = target;
         if (!target) {
             const insideMenu = (e.target as HTMLElement)?.closest?.(".lv-bam, .b3-dialog, .b3-menu");
@@ -848,7 +908,6 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             }
             return;
         }
-        if (target.classList.contains("protyle-title")) return;
 
         decorateOrMountBlock(target);
         setActiveSelectedBlock(target);
@@ -873,7 +932,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             return;
         }
         const target = touchTargetBlock;
-        if (!target) {
+        if (!target || !isValidEditorBlock(target)) {
             const insideMenu = (e.target as HTMLElement)?.closest?.(".lv-bam, .b3-dialog, .b3-menu");
             if (!insideMenu) {
                 setActiveSelectedBlock(null);
@@ -881,7 +940,6 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             }
             return;
         }
-        if (target.classList.contains("protyle-title")) return;
 
         decorateOrMountBlock(target);
         setActiveSelectedBlock(target);
@@ -891,7 +949,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         if (disposed) return;
         if (!checkEnabled()) return;
         const block = (e.target as HTMLElement)?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
-        if (block && !block.classList.contains("protyle-title") && !block.classList.contains("protyle-wysiwyg")) {
+        if (isValidEditorBlock(block)) {
             decorateOrMountBlock(block);
             setActiveSelectedBlock(block);
         }
@@ -905,7 +963,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         const anchor = sel.anchorNode;
         const anchorEl = anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
         const block = anchorEl?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
-        if (block && !block.classList.contains("protyle-title") && !block.classList.contains("protyle-wysiwyg")) {
+        if (isValidEditorBlock(block)) {
             decorateOrMountBlock(block);
             setActiveSelectedBlock(block);
         }

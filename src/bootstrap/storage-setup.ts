@@ -94,7 +94,7 @@ export function setupStorageInfrastructure(plugin: any) {
         saveOnce: (k, id, d) => persist.saveOnce(k, id, d),
         applyTier1Stores: (l) => plugin.applyTier1Stores(l),
         applyTier2Stores: (l) => plugin.applyTier2Stores(l),
-        reloadLocalStoresBounded: (k) => plugin.reloadLocalStoresBounded(k),
+        reloadLocalStoresBounded: (k, opts) => plugin.reloadLocalStoresBounded(k, opts),
         getIsUnloading: () => plugin.isUnloading,
         triggerRevlogSave: () => { if (plugin.saveRevlogTimer) plugin.flushRevlogSave(); },
         triggerSettingsSave: async () => {
@@ -102,6 +102,16 @@ export function setupStorageInfrastructure(plugin: any) {
                 clearTimeout(plugin.settingsSaveTimer);
                 plugin.settingsSaveTimer = null;
                 await plugin.saveSettingsNow();
+            }
+        },
+        discardPendingTimers: () => {
+            if (plugin.saveRevlogTimer) {
+                clearTimeout(plugin.saveRevlogTimer);
+                plugin.saveRevlogTimer = null;
+            }
+            if (plugin.settingsSaveTimer) {
+                clearTimeout(plugin.settingsSaveTimer);
+                plugin.settingsSaveTimer = null;
             }
         },
         hasPendingTimers: () => Boolean(plugin.saveRevlogTimer || plugin.settingsSaveTimer),

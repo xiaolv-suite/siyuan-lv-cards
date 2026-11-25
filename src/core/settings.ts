@@ -371,19 +371,51 @@ export function normalizeSettings(raw: unknown): LvCardsSettings {
     return merged;
 }
 
+export interface StripSecretsOptions {
+    /**
+     * 显式指定各密钥槽是否已确认成功写入思源 setSecrets。
+     * 仅当对应槽位确认为 true 时才剥离明文并置 *Configured = true；
+     * 若明确为 false 且仍存在明文（写入 setSecrets 失败），保留明文且不假报已绑定。
+     */
+    boundFields?: Partial<Record<"aiKey" | "aiFallbackKey" | "ankiClientKey", boolean>>;
+}
+
 /**
- * 持久化脱敏：写盘/导出 settings.json 前强制剥离明文密钥，仅保留是否已配置状态标记。
+ * 持久化脱敏：写盘/导出 settings.json 前按槽位绑定状态剥离明文密钥，仅保留是否已配置状态标记。
  */
-export function stripSecretsForStorage(settings: LvCardsSettings): LvCardsSettings {
+export function stripSecretsForStorage(settings: LvCardsSettings, options?: StripSecretsOptions): LvCardsSettings {
     const normalized = normalizeSettings(settings);
+    const bound = options?.boundFields;
+    const processSecretField = (
+        field: "aiKey" | "aiFallbackKey" | "ankiClientKey",
+        configuredField: "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured",
+    ): { val: string; configured: boolean } => {
+        const val = normalized[field];
+        const flag = bound?.[field];
+        if (flag === true) {
+            return { val: "", configured: true };
+        }
+        if (flag === false) {
+            return val
+                ? { val, configured: false }
+                : { val: "", configured: false };
+        }
+        return {
+            val: "",
+            configured: Boolean(normalized[configuredField] || val),
+        };
+    };
+    const ai = processSecretField("aiKey", "aiKeyConfigured");
+    const fb = processSecretField("aiFallbackKey", "aiFallbackKeyConfigured");
+    const anki = processSecretField("ankiClientKey", "ankiClientKeyConfigured");
     return {
         ...normalized,
-        aiKeyConfigured: Boolean(normalized.aiKeyConfigured || normalized.aiKey),
-        aiFallbackKeyConfigured: Boolean(normalized.aiFallbackKeyConfigured || normalized.aiFallbackKey),
-        ankiClientKeyConfigured: Boolean(normalized.ankiClientKeyConfigured || normalized.ankiClientKey),
-        aiKey: "",
-        aiFallbackKey: "",
-        ankiClientKey: "",
+        aiKeyConfigured: ai.configured,
+        aiFallbackKeyConfigured: fb.configured,
+        ankiClientKeyConfigured: anki.configured,
+        aiKey: ai.val,
+        aiFallbackKey: fb.val,
+        ankiClientKey: anki.val,
     };
 }
 

@@ -4363,4 +4363,14 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 }
 }
 
+@media print {
+    .lv-card-badge-pill,
+    .lv-bam,
+    .lv-bam-mobile-mask,
+    .lv-cards-tooltip {
+        display: none !important;
+    }
+}
+
+
 

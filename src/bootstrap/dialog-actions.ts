@@ -391,10 +391,61 @@ export async function createSampleCards(plugin: any, nbId: string): Promise<stri
     }
 }
 
+function readLatestBlockActionStore(): { version: number; enabledActionIds: string[]; pinnedActionIds: string[]; updatedAt?: number; [k: string]: any } {
+    try {
+        if (typeof localStorage !== "undefined") {
+            const raw = localStorage.getItem("lv_block_action_store_v1");
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === "object") {
+                    return {
+                        ...parsed,
+                        version: typeof parsed.version === "number" ? parsed.version : 1,
+                        enabledActionIds: Array.isArray(parsed.enabledActionIds) ? parsed.enabledActionIds : [],
+                        pinnedActionIds: Array.isArray(parsed.pinnedActionIds) ? parsed.pinnedActionIds : [],
+                    };
+                }
+            }
+        }
+    } catch {}
+    const fallback = lvBlockAssistant.getStoreConfig();
+    return {
+        ...fallback,
+        version: typeof fallback?.version === "number" ? fallback.version : 1,
+        enabledActionIds: Array.isArray(fallback?.enabledActionIds) ? fallback.enabledActionIds : [],
+        pinnedActionIds: Array.isArray(fallback?.pinnedActionIds) ? fallback.pinnedActionIds : [],
+    };
+}
+
+function mergePrefsFromStoreCfg(
+    curStoreCfg: { enabledActionIds?: string[]; pinnedActionIds?: string[] } | null | undefined,
+    fallbackPrefs?: { disabledActionIds?: string[]; pinnedActionIds?: string[] },
+): { disabledActionIds: string[]; pinnedActionIds: string[] } {
+    const localIds = new Set(BLOCK_ACTIONS.map(a => a.id));
+    if (!curStoreCfg || !Array.isArray(curStoreCfg.enabledActionIds)) {
+        return {
+            disabledActionIds: [...(fallbackPrefs?.disabledActionIds ?? [])],
+            pinnedActionIds: [...(fallbackPrefs?.pinnedActionIds ?? [])],
+        };
+    }
+    const enabledSet = new Set(curStoreCfg.enabledActionIds);
+    const disabledActionIds = BLOCK_ACTIONS.map(a => a.id).filter(id => !enabledSet.has(id));
+    const pinnedActionIds = Array.isArray(curStoreCfg.pinnedActionIds)
+        ? curStoreCfg.pinnedActionIds.filter((id: string) => localIds.has(id))
+        : [...(fallbackPrefs?.pinnedActionIds ?? [])];
+    return { disabledActionIds, pinnedActionIds };
+}
+
 export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void, initialSection?: "imports"): Promise<void> {
     try {
         const mobile = plugin.isMobileHost();
         const SettingsPanel = await loadSettingsPanel();
+        const latestStoreOnOpen = readLatestBlockActionStore();
+        if ((latestStoreOnOpen.updatedAt ?? 0) > 0 && plugin.settings) {
+            plugin.settings.blockActionPreferences = mergePrefsFromStoreCfg(latestStoreOnOpen, plugin.settings.blockActionPreferences);
+        }
+        const openedPrefsJson = JSON.stringify(plugin.settings?.blockActionPreferences ?? { disabledActionIds: [], pinnedActionIds: [] });
+
         let unbindVv: (() => void) | null = null;
         const { close, dialog } = svelteDialog({
             title: plugin.i18n.settingsTitle,
@@ -436,10 +487,21 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         const nextFallbackKey = resolveNextSecret("aiFallbackKey");
                         const nextAnkiKey = resolveNextSecret("ankiClientKey");
 
+                        let bindOk = false;
                         if (Object.keys(secretUpdates).length > 0) {
                             const bindRes = await bindCardsSecretSlots({ updates: secretUpdates });
                             if (!bindRes.ok && !bindRes.readOnlyFallback) {
                                 throw new Error(`保存安全密钥失败：${bindRes.reason}`);
+                            }
+                            bindOk = bindRes.ok;
+                        }
+
+                        if (!plugin.secretSlotBound) plugin.secretSlotBound = {};
+                        for (const field of ["aiKey", "aiFallbackKey", "ankiClientKey"] as const) {
+                            if (clearFlags[field]) {
+                                plugin.secretSlotBound[field] = false;
+                            } else if (secretUpdates[CARDS_SECRET_SLOTS[field]]) {
+                                plugin.secretSlotBound[field] = bindOk;
                             }
                         }
 
@@ -450,19 +512,27 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         s.ankiClientKey = nextAnkiKey.key;
                         s.ankiClientKeyConfigured = nextAnkiKey.configured;
 
+                        // 保存闪卡设置前同步读取最新 lv_block_action_store_v1，避免覆写资产库刚刚修改的同仓配置
+                        const curStoreCfg = readLatestBlockActionStore();
+                        const submittedPrefsJson = JSON.stringify(s.blockActionPreferences ?? { disabledActionIds: [], pinnedActionIds: [] });
+                        const prefsModifiedInSettings = submittedPrefsJson !== openedPrefsJson;
+                        if (!prefsModifiedInSettings && (curStoreCfg.updatedAt ?? 0) > 0) {
+                            s.blockActionPreferences = mergePrefsFromStoreCfg(curStoreCfg, s.blockActionPreferences);
+                        }
+
                         plugin.settings = s;
                         try {
                             await plugin.saveSettingsNow();
-                            if (s.blockActionPreferences) {
-                                const curStoreCfg = lvBlockAssistant.getStoreConfig();
+                            if (prefsModifiedInSettings && s.blockActionPreferences) {
+                                const latestBeforeWrite = readLatestBlockActionStore();
                                 const localIds = new Set(BLOCK_ACTIONS.map(a => a.id));
-                                const preservedExternalEnabled = (curStoreCfg.enabledActionIds || []).filter((id: string) => !localIds.has(id));
-                                const preservedExternalPinned = (curStoreCfg.pinnedActionIds || []).filter((id: string) => !localIds.has(id));
+                                const preservedExternalEnabled = (latestBeforeWrite.enabledActionIds || []).filter((id: string) => !localIds.has(id));
+                                const preservedExternalPinned = (latestBeforeWrite.pinnedActionIds || []).filter((id: string) => !localIds.has(id));
                                 const localEnabled = BLOCK_ACTIONS
                                     .map(a => a.id)
                                     .filter(id => !s.blockActionPreferences?.disabledActionIds?.includes(id));
                                 lvBlockAssistant.saveStoreConfig({
-                                    ...curStoreCfg,
+                                    ...latestBeforeWrite,
                                     enabledActionIds: Array.from(new Set([...localEnabled, ...preservedExternalEnabled])),
                                     pinnedActionIds: Array.from(new Set([...(s.blockActionPreferences?.pinnedActionIds || []), ...preservedExternalPinned])),
                                 });
@@ -682,6 +752,24 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
             dialog.element.querySelector(".b3-dialog")?.classList.add("lv-mobile-sheet-dialog");
             unbindVv = bindMobileVisualViewport(dialog.element);
         }
+        const ensureSettingsFocused = () => {
+            if (!dialog.element.isConnected) return;
+            const openDialogs = document.querySelectorAll(".b3-dialog--open");
+            if (openDialogs.length > 0 && openDialogs[openDialogs.length - 1] !== dialog.element && !dialog.element.contains(openDialogs[openDialogs.length - 1])) {
+                return;
+            }
+            if (dialog.element.contains(document.activeElement)) return;
+            const target = (dialog.element.querySelector(
+                ".lv-settings input:not([disabled]):not([type='hidden']), .lv-settings button:not([disabled]), .b3-dialog__close, button:not([disabled]), [tabindex]:not([tabindex='-1'])",
+            ) as HTMLElement | null) ?? dialog.element;
+            if (target === dialog.element && dialog.element.tabIndex < 0) {
+                dialog.element.tabIndex = -1;
+            }
+            try { target.focus({ preventScroll: true }); } catch {}
+        };
+        ensureSettingsFocused();
+        if (typeof queueMicrotask === "function") queueMicrotask(ensureSettingsFocused);
+        if (typeof requestAnimationFrame === "function") requestAnimationFrame(ensureSettingsFocused);
     } catch (e) {
         reportDialogOpenFailure(plugin, plugin.i18n.settingsTitle, e);
     }

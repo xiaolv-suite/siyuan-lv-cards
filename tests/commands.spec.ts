@@ -50,9 +50,9 @@ describe("registerPluginCommands 命令注册", () => {
         const keys = registered.map(c => c.langKey);
         expect(keys).toEqual([...REGISTERED_COMMAND_KEYS]);
 
-        // 验证特定快捷键绑定（Alt+K 与 Alt+Q）
+        // 验证特定快捷键绑定（⌥K 与 ⌥Q）
         const paletteCmd = registered.find(c => c.langKey === "palette");
-        expect(paletteCmd?.hotkey).toBe("Alt+K");
+        expect(paletteCmd?.hotkey).toBe("⌥K");
 
         const setCardQuestionCmd = registered.find(c => c.langKey === "setCardQuestion");
         expect(setCardQuestionCmd?.hotkey).toBe("⌥Q");

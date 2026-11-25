@@ -241,7 +241,18 @@ export class SessionLifecycleService {
         }, 2000);
     }
 
-    public async reloadLocalStoresBounded(files: string[] = []): Promise<void> {
+    public discardPendingSaveTimers(): void {
+        if (this.plugin.saveRevlogTimer) {
+            clearTimeout(this.plugin.saveRevlogTimer);
+            this.plugin.saveRevlogTimer = null;
+        }
+        if (this.plugin.settingsSaveTimer) {
+            clearTimeout(this.plugin.settingsSaveTimer);
+            this.plugin.settingsSaveTimer = null;
+        }
+    }
+
+    public async reloadLocalStoresBounded(files: string[] = [], options?: { discardPending?: boolean }): Promise<void> {
         if (this.plugin.isUnloading) return;
         if (this.plugin.reloadInFlight) {
             this.plugin.reloadQueued = true;
@@ -249,15 +260,20 @@ export class SessionLifecycleService {
         }
         this.plugin.reloadInFlight = true;
         try {
-            if (this.plugin.saveRevlogTimer) {
-                this.flushRevlogSave();
+            if (options?.discardPending) {
+                // 灾备还原路径：先取消并丢弃挂起的内存脏缓冲，绝不用旧内存覆写刚还原的磁盘文件
+                this.discardPendingSaveTimers();
+            } else {
+                if (this.plugin.saveRevlogTimer) {
+                    this.flushRevlogSave();
+                }
+                if (this.plugin.settingsSaveTimer) {
+                    clearTimeout(this.plugin.settingsSaveTimer);
+                    this.plugin.settingsSaveTimer = null;
+                    await this.plugin.saveSettingsNow();
+                }
             }
-            if (this.plugin.settingsSaveTimer) {
-                clearTimeout(this.plugin.settingsSaveTimer);
-                this.plugin.settingsSaveTimer = null;
-                await this.plugin.saveSettingsNow();
-            }
-            await this.plugin.persist.waitAll(3000);
+            await this.plugin.persist?.waitAll?.(3000);
             if (this.plugin.isUnloading) return;
             const loaded = await this.plugin.readAllStores();
             if (this.plugin.isUnloading) return;
@@ -329,12 +345,14 @@ export class SessionLifecycleService {
         });
         if (!ok) return;
 
+        this.discardPendingSaveTimers();
         await applyRestoreTransaction({
             restoreFiles: preview.files,
             currentFiles: current,
             saveFile: (key, data) => this.plugin.storageCoordinator.save(key, cloneStore(data)),
             logError: (msg) => lvLog("error", msg),
         });
+        this.discardPendingSaveTimers();
         await this.plugin.applyLoadedStores(await this.plugin.readAllStores());
         this.plugin.refreshDueBadge();
         this.plugin.showNotice(dict.restoreDone ?? "restored", 2500, "info");

@@ -11,8 +11,8 @@
 import { lvLog } from "@/libs/log";
 import { zipLoaded, loadStore } from "@/libs/store";
 import { localDate } from "@/core/revlog";
-import { normalizeSettings } from "@/core/settings";
-import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
+import { normalizeSettings, stripSecretsForStorage } from "@/core/settings";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
 import { normalizeRevlog } from "@/core/revlog";
 import { normalizeSuspendToday } from "@/core/suspend-today";
 import { normalizeKillSwitch } from "@/core/ai-kill-switch";
@@ -160,18 +160,60 @@ export async function applyTier1PluginStores(
     const slotAiKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey);
     const slotFallbackKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiFallbackKey);
     const slotAnkiKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.ankiClientKey);
-    if (slotAiKey) {
-        settings.aiKey = slotAiKey;
-        settings.aiKeyConfigured = true;
+
+    const boundFields: Partial<Record<CardsSecretField, boolean>> = {};
+    const legacyFields: CardsSecretField[] = [];
+    const migrationUpdates: Partial<Record<CardsSecretSlot, string>> = {};
+
+    const syncSecretSlot = (
+        field: CardsSecretField,
+        configuredField: "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured",
+        slotVal: string,
+    ) => {
+        if (slotVal) {
+            settings[field] = slotVal;
+            settings[configuredField] = true;
+            boundFields[field] = true;
+            return;
+        }
+        const legacyVal = typeof settings[field] === "string" ? settings[field].trim() : "";
+        if (legacyVal) {
+            legacyFields.push(field);
+            migrationUpdates[CARDS_SECRET_SLOTS[field]] = legacyVal;
+        }
+    };
+
+    syncSecretSlot("aiKey", "aiKeyConfigured", slotAiKey);
+    syncSecretSlot("aiFallbackKey", "aiFallbackKeyConfigured", slotFallbackKey);
+    syncSecretSlot("ankiClientKey", "ankiClientKeyConfigured", slotAnkiKey);
+
+    if (legacyFields.length > 0) {
+        const bindRes = await bindCardsSecretSlots({
+            updates: migrationUpdates,
+            host: plugin?.secretHost ?? plugin?.host,
+            fetchFn: plugin?.secretFetchFn ?? plugin?.fetchFn,
+        });
+        for (const field of legacyFields) {
+            const configuredField = `${field}Configured` as "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured";
+            if (bindRes.ok) {
+                boundFields[field] = true;
+                settings[configuredField] = true;
+            } else {
+                boundFields[field] = false;
+                settings[configuredField] = false;
+            }
+        }
+        if (
+            bindRes.ok
+            && typeof plugin?.storageCoordinator?.save === "function"
+            && !plugin.storageCoordinator.isSlotReadOnly?.(SETTINGS_DATA)
+        ) {
+            const stripped = stripSecretsForStorage(settings, { boundFields });
+            void plugin.storageCoordinator.save(SETTINGS_DATA, stripped).catch(() => {});
+        }
     }
-    if (slotFallbackKey) {
-        settings.aiFallbackKey = slotFallbackKey;
-        settings.aiFallbackKeyConfigured = true;
-    }
-    if (slotAnkiKey) {
-        settings.ankiClientKey = slotAnkiKey;
-        settings.ankiClientKeyConfigured = true;
-    }
+
+    plugin.secretSlotBound = boundFields;
     plugin.settings = settings;
     plugin.revlog = normalizeRevlog(loaded[REVLOG_DATA]);
     plugin.revlogMutationVersion = (plugin.revlogMutationVersion ?? 0) + 1;

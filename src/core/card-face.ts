@@ -188,6 +188,10 @@ export function isAttrQaCard(
     }
     if (!q && !a) return false;
     if (isSuperBlockHtml(raw)) return false;
+    // 图片遮挡卡需保留原图供遮罩图层定位，不转为文本型属性问答卡
+    if (/(?:custom-lv-occlusion|lv-occlusion|custom-riff-occlusion)=/i.test(raw)) {
+        return false;
+    }
     // 存在挖空标记（mark 或 span[data-type=mark] 或 ==）时为挖空卡
     if (/(?:data-type=["']mark["']|<mark\b|(?<!=)==(?!=))/i.test(raw)) {
         return false;
@@ -351,6 +355,38 @@ export function sanitizeBlockBodyHtmlForFace(html: string): string {
 }
 
 /**
+ * 清理复习卡面/预览 DOM 中携带的编辑器装饰与可编辑/制卡属性：
+ * 剥离 .protyle-attr / .protyle-action / .protyle-gutters / .lv-card-badge-pill、
+ * contenteditable / spellcheck / draggable 与 custom-* 属性，严防块助手侵入复习区。
+ */
+export function stripEditorDecorationsFromReviewFragment(root: ParentNode): void {
+    root.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
+    root.querySelectorAll("*").forEach((el) => {
+        el.removeAttribute("contenteditable");
+        el.removeAttribute("spellcheck");
+        el.removeAttribute("draggable");
+        for (const attr of Array.from(el.attributes)) {
+            if (attr.name.startsWith("custom-")) {
+                el.removeAttribute(attr.name);
+            }
+        }
+    });
+}
+
+export function sanitizeReviewCardDomHtml(html: string): string {
+    const raw = String(html ?? "");
+    if (!raw) return "";
+    if (typeof document !== "undefined") {
+        const template = document.createElement("template");
+        template.innerHTML = raw;
+        stripEditorDecorationsFromReviewFragment(template.content);
+        return template.innerHTML;
+    }
+    return stripAnswerAttrsFromHtml(raw)
+        .replace(/\s+(?:custom-[a-z0-9_-]+)=(?:"[^"]*"|'[^']*')/gi, "");
+}
+
+/**
  * Create a display-only question-side copy: marked answers remain the same
  * approximate width, while their text/media are absent from selection and the
  * accessibility tree. Keep the original HTML for answer reveal and scoring.
@@ -401,17 +437,29 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
 
     const template = document.createElement("template");
     template.innerHTML = String(html ?? "");
+    stripEditorDecorationsFromReviewFragment(template.content);
     const marks = Array.from(template.content.querySelectorAll(MARK_SELECTOR));
     if (marks.length > 0) {
         let idx = 0;
         for (const mark of marks) {
             idx++;
-            const originalText = (mark.textContent ?? "").trim();
-            const length = Math.max(1, Array.from(mark.textContent ?? "").length);
+            const rawText = (mark.textContent ?? "").trim();
+            const richChild = mark.querySelector('img, svg, canvas, [data-type="inline-math"], .katex, .language-math');
+            const fallbackAnswer = rawText
+                || mark.querySelector('[data-content]')?.getAttribute('data-content')?.trim()
+                || mark.querySelector('img')?.getAttribute('alt')?.trim()
+                || (mark.querySelector('img') ? '[图片]' : mark.querySelector('[data-type="inline-math"], .katex, .language-math') ? '[公式]' : '');
+            if (richChild) {
+                const safeInner = mark.innerHTML
+                    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+                    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+                mark.setAttribute("data-real-html", safeInner);
+            }
+            const length = Math.max(1, Array.from(mark.textContent || fallbackAnswer).length);
             mark.textContent = "\u00a0".repeat(length);
             mark.setAttribute("aria-hidden", "true");
             mark.setAttribute("data-cloze-idx", String(idx));
-            mark.setAttribute("data-real-answer", originalText);
+            mark.setAttribute("data-real-answer", fallbackAnswer);
             mark.setAttribute("title", marks.length > 1 ? `第 ${idx} 空（点击揭晓）` : "答案遮蔽（点击揭晓）");
         }
         return template.innerHTML;
@@ -554,9 +602,21 @@ export function renderUnifiedCardFace(input: {
     }
 
     const extractedAnswers: string[] = [];
+    // 先掩码围栏代码块与行内代码，防止代码里的 `==`（如 `a == b`）被误判为挖空定界符
+    let codeTokenPrefix = "@@LV_CODE_TOKEN_";
+    while (md.includes(codeTokenPrefix)) codeTokenPrefix += "_";
+    const protectedCodes: string[] = [];
+    const mdForCloze = md.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+?`/g, (m) => {
+        return `${codeTokenPrefix}${protectedCodes.push(m) - 1}@@`;
+    });
+    const restoreProtectedCodes = (s: string) =>
+        protectedCodes.length > 0
+            ? s.replace(new RegExp(`${codeTokenPrefix}(\\d+)@@`, "g"), (_m, i) => protectedCodes[Number(i)] ?? "")
+            : s;
+
     // 单个等号属于答案内容（常见于公式/代码），只有连续两个等号才是挖空边界。
     const clozePattern = /(?<!=)==((?:[^=]|=(?!=))+)==(?!=)/g;
-    const answerMatches = [...md.matchAll(clozePattern)];
+    const answerMatches = [...mdForCloze.matchAll(clozePattern)];
     const hasCloze = answerMatches.length > 0;
 
     let questionHtml = "";
@@ -565,35 +625,35 @@ export function renderUnifiedCardFace(input: {
     if (hasCloze) {
         // 提取所有被 == 包裹的挖空答案
         for (const m of answerMatches) {
-            const val = m[1]?.trim();
+            const val = restoreProtectedCodes(m[1] ?? "").trim();
             if (val) extractedAnswers.push(val);
         }
 
         const isMulti = answerMatches.length > 1;
 
-        // 问题态：将 ==答案== 替换为语义化的遮蔽占位符（多空自动标号）
+        // 问题态：将 ==答案== 替换为语义化的遮蔽占位符（多空自动标号，不泄漏答案明文）
         let qIdx = 0;
-        const qMd = md.replace(clozePattern, (_m, _ans) => {
+        const qMd = restoreProtectedCodes(mdForCloze.replace(clozePattern, (_m, _ans) => {
             qIdx++;
             return isMulti ? `@@MASKED_SLOT_${qIdx}@@` : `@@MASKED_SLOT@@`;
-        });
+        }));
         const formattedQ = formatMarkdownToSafeHtml(qMd);
         questionHtml = isMulti
             ? formattedQ.replace(
                 /@@MASKED_SLOT_(\d+)@@/g,
-                (_m, n) => `<mark class="lv-masked" data-type="mark" aria-hidden="true" title="答案遮蔽第 ${n} 空"><span class="lv-mask-slot">［ ${n}: 回忆这里 ］</span></mark>`
+                (_m, n) => `<mark class="lv-masked" data-type="mark" aria-hidden="true" data-cloze-idx="${n}" title="答案遮蔽第 ${n} 空"><span class="lv-mask-slot">［ ${n}: 回忆这里 ］</span></mark>`
             )
             : formattedQ.replace(
                 /@@MASKED_SLOT@@/g,
-                `<mark class="lv-masked" data-type="mark" aria-hidden="true" title="答案遮蔽"><span class="lv-mask-slot">［ 回忆这里 ］</span></mark>`
+                `<mark class="lv-masked" data-type="mark" aria-hidden="true" data-cloze-idx="1" title="答案遮蔽"><span class="lv-mask-slot">［ 回忆这里 ］</span></mark>`
             );
 
         // 答案态：将 ==答案== 替换为高亮揭晓标记（多空带微徽标）
         let aIdx = 0;
-        const aMd = md.replace(clozePattern, (_m, ans) => {
+        const aMd = restoreProtectedCodes(mdForCloze.replace(clozePattern, (_m, ans) => {
             aIdx++;
             return isMulti ? `@@REVEALED_START_${aIdx}@@${ans}@@REVEALED_END@@` : `@@REVEALED_START@@${ans}@@REVEALED_END@@`;
-        });
+        }));
         const formattedA = formatMarkdownToSafeHtml(aMd);
         answerHtml = isMulti
             ? formattedA

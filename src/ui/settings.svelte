@@ -529,25 +529,45 @@
             if (blockIDs.some(id => validateFlashcardMarkdown(markdownByID.get(id) ?? "") !== null)) {
                 throw new Error(t.settings.ankiImportInvalidCard ?? "导入内容未生成有效答案标记，已停止入组");
             }
-            // 2026-11-21 走查修复：同名卡包先查复用（对照 marketplace-service/quick-card 的先查后建模式），
-            // 分批重导同一 apkg 时不再堆积重名内核卡包
-            let deck: any = null;
-            const wantedDeckName = `Anki: ${base}`;
-            try {
-                const existingDecks = await getRiffDecks();
-                deck = (existingDecks ?? []).find((d: { name?: string }) => d.name === wantedDeckName) ?? null;
-            } catch { /* 查询失败走新建兜底 */ }
-            if (!deck) deck = await createRiffDeck(wantedDeckName) as any;
-            const deckID = deck?.id ?? deck?.deck?.id ?? "";
-            await addRiffCards(deckID, blockIDs);
-            await Promise.all(blockIDs.map(id => ctx.rememberSourceFingerprint?.(id, docID, markdownByID.get(id))));
+            // 2026-11-21 走查修复：同名卡包先查复用；保留 Anki `::` 层级卡组结构
+            const existingDecks = await getRiffDecks().catch(() => []);
+            const deckIdByName = new Map<string, string>();
+            for (const d of existingDecks ?? []) {
+                if (d?.name && d?.id) deckIdByName.set(d.name, d.id);
+            }
+            const deckGroups = new Map<string, typeof fresh>();
+            for (const c of fresh) {
+                const rawDeckName = String(c.deckName || "").trim();
+                const wantedDeckName = rawDeckName && rawDeckName !== "Default" && rawDeckName !== "默认"
+                    ? `Anki: ${rawDeckName}`
+                    : `Anki: ${base}`;
+                const arr = deckGroups.get(wantedDeckName) ?? [];
+                arr.push(c);
+                deckGroups.set(wantedDeckName, arr);
+            }
+            const enrolledBlockIDs: string[] = [];
             const now = Date.now();
-            if (ctx.ankiLedger) {
-                await ctx.ankiLedger.save(mergeLedger(rawLedger, fresh.map((c) => ({ guid: c.guid, deckID, blockID: byGuid.get(c.guid) ?? "", importedAt: now }))));
+            let ledgerState = normalizeLedger(rawLedger);
+            for (const [wantedDeckName, groupCards] of deckGroups) {
+                let deckID = deckIdByName.get(wantedDeckName) ?? "";
+                if (!deckID) {
+                    const created = await createRiffDeck(wantedDeckName) as any;
+                    deckID = created?.id ?? created?.deck?.id ?? "";
+                    if (deckID) deckIdByName.set(wantedDeckName, deckID);
+                }
+                const groupBlockIDs = groupCards.map((c) => byGuid.get(c.guid)).filter((x): x is string => Boolean(x));
+                if (groupBlockIDs.length === 0) continue;
+                await addRiffCards(deckID, groupBlockIDs);
+                await Promise.all(groupBlockIDs.map(id => ctx.rememberSourceFingerprint?.(id, docID, markdownByID.get(id))));
+                enrolledBlockIDs.push(...groupBlockIDs);
+                if (ctx.ankiLedger) {
+                    ledgerState = mergeLedger(ledgerState, groupCards.map((c) => ({ guid: c.guid, deckID, blockID: byGuid.get(c.guid) ?? "", importedAt: now })));
+                    await ctx.ankiLedger.save(ledgerState);
+                }
             }
             ankiStatus = {
                 kind: "warn",
-                text: t.settings.ankiImportDone.replace("${ok}", String(blockIDs.length)).replace("${skip}", String(already.length)).replace("${loss}", String(preview.losses.length)),
+                text: t.settings.ankiImportDone.replace("${ok}", String(enrolledBlockIDs.length)).replace("${skip}", String(already.length)).replace("${loss}", String(preview.losses.length)),
             };
             if (preview.losses.length > 0) {
                 ankiLosses = preview.losses.map((l) => `[${l.guid}] ${l.reason}`);
@@ -725,6 +745,16 @@
     let onVoicesChanged: (() => void) | null = null;
 
     onMount(() => {
+        if (typeof queueMicrotask === "function") {
+            queueMicrotask(() => {
+                if (searchInput && document.contains(searchInput)) {
+                    const active = document.activeElement;
+                    if (!active || active === document.body || !searchInput.closest(".lv-settings")?.contains(active)) {
+                        try { searchInput.focus({ preventScroll: true }); } catch {}
+                    }
+                }
+            });
+        }
         try {
             if ("speechSynthesis" in window) {
                 voiceSynthesis = window.speechSynthesis;

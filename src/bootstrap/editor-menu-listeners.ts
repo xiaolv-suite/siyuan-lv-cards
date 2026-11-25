@@ -7,6 +7,7 @@ import { setBlockAttrs, getBlockAttrs } from "@/api/siyuan";
 import { buildDocInitialAttrs, buildDocRemoveAttrs } from "@/core/document-review";
 import { extractBlockIDs, computeBlockMenuItems, addBlockMenuItems, BLOCK_MENU_ICON_CLASS } from "@/bootstrap/block-menu";
 import { openBlockTypeMorphPicker, morphBlockTypeTo } from "@/libs/lv-notice-kit";
+import { findActiveProtyleBlockElement } from "@/core/block-action-executor";
 
 export function createEditorMenuListeners(plugin: any) {
     const addDocToReview = async (docId: string) => {
@@ -86,12 +87,12 @@ export function createEditorMenuListeners(plugin: any) {
                     addToDeck: (ids) => plugin.openDeckPicker(ids),
                     openBlockActionCenter: (ids) => {
                         const targetId = ids[0];
-                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (targetId ? document.querySelector(`[data-node-id="${targetId}"]`) : undefined)) as HTMLElement | undefined;
+                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (targetId ? findActiveProtyleBlockElement(targetId) : undefined)) as HTMLElement | undefined;
                         const anchor = (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null) || targetEl || document.body;
                         void plugin.openBlockActionCenter(targetId, anchor);
                     },
                     morphBlockType: (id) => {
-                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (id ? document.querySelector(`[data-node-id="${id}"]`) : undefined)) as HTMLElement | undefined;
+                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (id ? findActiveProtyleBlockElement(id) : undefined)) as HTMLElement | undefined;
                         const anchor = (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null) || targetEl || document.body;
                         openBlockTypeMorphPicker(id, anchor, async (targetType) => {
                             await morphBlockTypeTo(id, targetType);

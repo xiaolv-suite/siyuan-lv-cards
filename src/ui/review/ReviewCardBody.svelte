@@ -1,6 +1,6 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, sanitizeBlockBodyHtmlForFace, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
+    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, sanitizeBlockBodyHtmlForFace, sanitizeReviewCardDomHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
     import { isMeaningfulCardAnswerAttr } from "@/core/flashcard-quality";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
@@ -96,8 +96,11 @@
         }
     });
 
-    /** 判断当前卡片是否为属性问答卡（涵盖直接问答 / 背诵自测 / 双面对照 3 子型，正文无挖空标记） */
-    const isQaCard = $derived(isAttrQaCard(cardHtml, customRiffTitle, customRiffAnswer));
+    /** 判断当前卡片是否为属性问答卡（涵盖直接问答 / 背诵自测 / 双面对照 3 子型；遮挡卡须保留原图不走纯文本替换） */
+    const hasOcclusionAttr = $derived(Boolean(
+        cardAttrs?.["custom-lv-occlusion"] || cardAttrs?.["lv-occlusion"] || cardAttrs?.["custom-riff-occlusion"],
+    ));
+    const isQaCard = $derived(!hasOcclusionAttr && isAttrQaCard(cardHtml, customRiffTitle, customRiffAnswer));
     const attrQaSubtype = $derived(
         isQaCard ? (resolveAttrQaSubtype(cardAttrs, cardHtml, customRiffTitle, customRiffAnswer) ?? "recite") : null
     );
@@ -183,7 +186,9 @@
         return renderAttrQaQuestionFace(customRiffTitle, { subtype: attrQaSubtype });
     });
 
-    let displayHtml = $derived(
+    const canClickCloze = $derived(!interactiveQuiz || interactiveQuiz.kind === "free-recall");
+
+    let rawDisplayHtml = $derived(
         interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2
             ? cleanChoiceHtml(
                   showAnswer
@@ -211,6 +216,7 @@
             ? attrQaQuestionHtml
             : maskedCardHtml
     );
+    let displayHtml = $derived(sanitizeReviewCardDomHtml(rawDisplayHtml));
 
     let contentEl = $state<HTMLDivElement | null>(null);
 
@@ -293,6 +299,7 @@
                 bind:this={contentEl}
                 class:has-interactive-choice={interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2}
                 class:lv-masked={!showAnswer}
+                class:lv-cloze-clickable={!showAnswer && canClickCloze}
                 onclick={onCardContentClick}
                 ondblclick={onCardContentDblClick}
                 style={`font-size: ${cardFontScale || 1}em`}
@@ -406,25 +413,48 @@
                 align-items: center !important;
                 justify-content: center !important;
                 vertical-align: baseline;
-                cursor: pointer !important;
+                cursor: default;
                 user-select: none !important;
                 -webkit-user-select: none !important;
                 transition: all 0.15s ease-out;
+            }
 
-                &::after {
-                    content: "💭点击揭晓";
-                    font-size: 11px;
-                    opacity: 0.85;
-                    font-weight: 500;
-                    margin-left: 2px;
-                    pointer-events: none;
+            &.lv-cloze-clickable {
+                :global(mark:not(.lv-step-revealed)),
+                :global(span[data-type="mark"]:not(.lv-step-revealed)) {
+                    cursor: pointer !important;
+
+                    &::after {
+                        content: "💭点击揭晓";
+                        font-size: 11px;
+                        opacity: 0.85;
+                        font-weight: 500;
+                        margin-left: 2px;
+                        pointer-events: none;
+                    }
+
+                    &:hover {
+                        background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 22%, var(--lv-color-surface)) !important;
+                        border-color: var(--lv-color-brand, #5E59CB) !important;
+                        transform: translateY(-1px);
+                        box-shadow: 0 2px 6px color-mix(in srgb, var(--lv-color-brand, #5E59CB) 25%, transparent) !important;
+                    }
                 }
+            }
 
-                &:hover {
-                    background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 22%, var(--lv-color-surface)) !important;
-                    border-color: var(--lv-color-brand, #5E59CB) !important;
-                    transform: translateY(-1px);
-                    box-shadow: 0 2px 6px color-mix(in srgb, var(--lv-color-brand, #5E59CB) 25%, transparent) !important;
+            &:not(.lv-cloze-clickable) {
+                :global(mark:not(.lv-step-revealed)),
+                :global(span[data-type="mark"]:not(.lv-step-revealed)) {
+                    cursor: default !important;
+
+                    &::after {
+                        content: "［ ？ ］";
+                        font-size: 11px;
+                        opacity: 0.72;
+                        font-weight: 500;
+                        margin-left: 2px;
+                        pointer-events: none;
+                    }
                 }
             }
         }

@@ -201,12 +201,12 @@ async function chatCompletions(cfg: AIConfig, system: string, user: string, opts
                         model: cfg.model || "gpt-4o-mini",
                     });
                 } else {
-                    const shared = lvAi.getConfig();
-                    if (shared?.apiKey) {
+                    const shared = lvAi.getConfig() as (ReturnType<typeof lvAi.getConfig> & { hasSecret?: boolean; apiKey?: string }) | null;
+                    if (shared && (shared.apiKey || shared.hasSecret)) {
                         cfg = {
                             ...cfg,
                             endpoint: cfg.endpoint || shared.endpoint,
-                            apiKey: shared.apiKey,
+                            apiKey: shared.apiKey || "",
                             model: cfg.model || shared.model,
                         };
                     }

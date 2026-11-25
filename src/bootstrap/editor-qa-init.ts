@@ -6,8 +6,8 @@
 import { startEditorQaService, decorateEditorBlock } from "@/core/editor-qa-service";
 import { loadQuestionAttrDialog, loadOcclusionEditor } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
-import { BLOCK_ACTIONS } from "@/core/block-actions";
-import { buildBlockSnapshot, probeEcosystemPresence, executeBlockAction } from "@/core/block-action-executor";
+import { BLOCK_ACTIONS, isBlockElementReadOnly } from "@/core/block-actions";
+import { buildBlockSnapshot, findActiveProtyleBlockElement, probeEcosystemPresence, executeBlockAction } from "@/core/block-action-executor";
 import { openBlockActionMenu, closeBlockActionMenu } from "@/ui/block-action-menu";
 import { lvLog } from "@/libs/log";
 import { sqlQuery, setBlockAttrs } from "@/api/siyuan";
@@ -63,8 +63,11 @@ function resolveActiveEditorContentBlockId(options: { fallbackToFirstBlock?: boo
         if (fromActive) return fromActive.getAttribute("data-node-id") || "";
     }
 
-    // 3. 多选块选中态
-    const selectedEls = document.querySelectorAll(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
+    // 3. 多选块选中态（优先激活分屏）
+    const activeSelectedEls = document.querySelectorAll(".layout__wnd--active .protyle:not(.fn__none) .protyle-wysiwyg--select[data-node-id]");
+    const selectedEls = activeSelectedEls.length > 0
+        ? activeSelectedEls
+        : document.querySelectorAll(".protyle-wysiwyg--select[data-node-id]");
     for (let i = 0; i < selectedEls.length; i++) {
         const el = selectedEls[i];
         if (!isDocumentRootElement(el)) {
@@ -99,29 +102,40 @@ function resolveActiveEditorContentBlockId(options: { fallbackToFirstBlock?: boo
     return "";
 }
 
-function wrapBlockAssistantToggleHook(): void {
-    if (typeof window === "undefined") return;
+function wrapBlockAssistantToggleHook(): () => void {
+    if (typeof window === "undefined") return () => {};
     try {
         // 确保 window.LvBlockAssistant 已初始化
         lvBlockAssistant.isEnabled();
         const winBa = (window as any).LvBlockAssistant;
         if (winBa && typeof winBa.setEnabled === "function" && !winBa.__lvCardsQaToggleHooked) {
-            const origSetEnabled = winBa.setEnabled.bind(winBa);
-            winBa.setEnabled = (next: boolean) => {
-                origSetEnabled(next);
+            const origSetEnabled = winBa.setEnabled;
+            const boundOrig = origSetEnabled.bind(winBa);
+            const wrapped = (next: boolean) => {
+                boundOrig(next);
                 try {
                     window.dispatchEvent(new CustomEvent("lv-block-assistant-enabled-changed", {
                         detail: { enabled: Boolean(next) },
                     }));
                 } catch { /* ignore */ }
             };
+            winBa.setEnabled = wrapped;
             winBa.__lvCardsQaToggleHooked = true;
+            return () => {
+                try {
+                    if (winBa.setEnabled === wrapped) {
+                        winBa.setEnabled = origSetEnabled;
+                    }
+                    delete winBa.__lvCardsQaToggleHooked;
+                } catch { /* ignore */ }
+            };
         }
     } catch { /* ignore */ }
+    return () => {};
 }
 
 export function setupEditorQaIntegration(plugin: any) {
-    wrapBlockAssistantToggleHook();
+    const unwrapToggleHook = wrapBlockAssistantToggleHook();
     const centerContainer = typeof document !== "undefined"
         ? (document.querySelector(".layout__center") || document.querySelector(".protyle-content") || document.querySelector("#layouts"))
         : null;
@@ -170,7 +184,7 @@ export function setupEditorQaIntegration(plugin: any) {
             if (localAction) {
                 if (batchIDs && localAction.singleOnly) {
                     plugin.showNotice("该快捷动作仅限单块操作，已为您展开批量操作中心", 2400, "info");
-                    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) as HTMLElement;
+                    const targetEl = findActiveProtyleBlockElement(blockID, anchor);
                     const fallbackAnchor = anchor || (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null) || targetEl || document.body;
                     void openPluginBlockActionCenter(plugin, blockID, fallbackAnchor);
                     return;
@@ -181,13 +195,23 @@ export function setupEditorQaIntegration(plugin: any) {
             const allActions = lvBlockAssistant.getActions();
             const matched = allActions.find(a => a.id === actionId);
             if (matched) {
-                const snap = await buildBlockSnapshot(blockID, batchIDs);
+                const snap = await buildBlockSnapshot(blockID, batchIDs, anchor);
+                if (snap.isReadOnly && ((matched as any).mutatesBlock === true || (matched as any).readonlySafe === false)) {
+                    plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+                    return;
+                }
                 await matched.execute(blockID, snap, batchIDs);
             }
         },
     });
 
-    return qaService;
+    return {
+        scan: qaService.scan,
+        dispose: () => {
+            unwrapToggleHook();
+            qaService.dispose();
+        },
+    };
 }
 
 export async function openPluginBlockActionCenter(plugin: any, blockID: string, anchor: HTMLElement): Promise<void> {
@@ -196,7 +220,7 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
         return;
     }
     try {
-        const snapshot = await buildBlockSnapshot(blockID);
+        const snapshot = await buildBlockSnapshot(blockID, undefined, anchor);
         const presence = probeEcosystemPresence();
         let storeConfig: any = { version: 1, enabledActionIds: [], pinnedActionIds: [] };
         try {
@@ -323,6 +347,12 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         return;
     }
 
+    const activeBlockForGuard = typeof document !== "undefined" ? findActiveProtyleBlockElement(targetId) : null;
+    if (isBlockElementReadOnly(activeBlockForGuard)) {
+        plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+        return;
+    }
+
     lvLog("info", `[attr-qa] opening question dialog for block: ${targetId}`);
 
     try {
@@ -330,7 +360,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         let previewText = "";
         const domAttrs: Record<string, string> = {};
         try {
-            const activeBlockEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${targetId}"]`)
+            const activeBlockEl = findActiveProtyleBlockElement(targetId)
                 || document.querySelector(`[data-node-id="${targetId}"]`);
             if (activeBlockEl) {
                 const editable = activeBlockEl.querySelector('[contenteditable="true"]');
@@ -533,7 +563,7 @@ export function openPluginActiveBlockActionCenter(plugin: any): void {
         return;
     }
 
-    const targetEl = document.querySelector(`.protyle-wysiwyg [data-node-id="${blockID}"]`) as HTMLElement | null;
+    const targetEl = findActiveProtyleBlockElement(blockID);
     const safeTarget = (targetEl && !isDocumentRootElement(targetEl)) ? targetEl : null;
     const anchor = (safeTarget?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null)
         || safeTarget
@@ -542,6 +572,11 @@ export function openPluginActiveBlockActionCenter(plugin: any): void {
 }
 
 export function makePluginClozeCard(plugin: any, blockID: string, range?: Range | null, text?: string): void {
+    const targetEl = typeof document !== "undefined" ? findActiveProtyleBlockElement(blockID) : null;
+    if (isBlockElementReadOnly(targetEl)) {
+        plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+        return;
+    }
     let useRange = range ?? null;
     let useText = (text ?? "").trim();
     if (!useRange || !useText) {
@@ -577,6 +612,11 @@ export function makePluginClozeCard(plugin: any, blockID: string, range?: Range 
 }
 
 export async function openPluginOcclusionEditor(plugin: any, blockID: string, deckID: string): Promise<void> {
+    const targetEl = typeof document !== "undefined" ? findActiveProtyleBlockElement(blockID) : null;
+    if (isBlockElementReadOnly(targetEl)) {
+        plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+        return;
+    }
     const OcclusionEditor = await loadOcclusionEditor();
     svelteDialog(buildOcclusionEditorDialogArgs(plugin.i18n, OcclusionEditor, blockID, async () => {
         await addRiffCards(deckID, [blockID]);

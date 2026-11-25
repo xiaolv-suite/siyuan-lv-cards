@@ -1517,6 +1517,7 @@ TCP 建立连接需要进行三次握手：
                     spellcheck="false"
                     autocomplete="off"
                     onkeydown={(e) => {
+                        if (e.isComposing || e.keyCode === 229) return;
                         if (e.key === "Enter" && canImport && !creating && regenBusy === null) {
                             e.preventDefault();
                             importCards();

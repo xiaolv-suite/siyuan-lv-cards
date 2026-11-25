@@ -17,6 +17,7 @@ import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAct
 import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { TopbarController } from "@/bootstrap/topbar-controller"; import { appendPluginTopbarMenuItems } from "@/bootstrap/topbar-menu";
 import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex, reconcilePluginSourceHealthForScan, acknowledgePluginSourceHealth } from "@/bootstrap/maintenance-fallback";
 import { defaultSettings, normalizeSettings, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
 import { type SuspendTodayData } from "@/core/suspend-today"; import { type ExamPlansData } from "@/core/exam";
 import { type AIKillSwitchData, emptyKillSwitch } from "@/core/ai-kill-switch"; import { type KnowledgeObjectsData, emptyKnowledgeObjects } from "@/core/knowledge-objects";
 import { type CardRelationsData, emptyCardRelations } from "@/core/card-relations"; import { type ErrorTagsData, emptyErrorTags, type ErrorReason } from "@/core/error-reasons";
@@ -56,7 +57,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public readonly storageCoordinator: StorageCoordinator = this.storageInfra.storageCoordinator;
     private readonly aiJobsCoordinator = new AiJobsPersistenceCoordinator();
 
-    public readonly disposerRegistry: DisposerRegistry = createDisposerRegistry();
+    public disposerRegistry: DisposerRegistry = createDisposerRegistry();
     public readonly aiCardService: AICardService = createAICardService({
         getSettings: () => this.settings, getI18n: () => this.i18n, getKillSwitch: () => this.killSwitch,
         setKillSwitch: (v) => { this.killSwitch = v; }, getCostLedger: () => this.costLedger, setCostLedger: (v) => { this.costLedger = v; },
@@ -125,7 +126,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public inbox: InboxData = emptyInbox(); public learningGoals: LearningGoalsData = emptyGoals();
     public entryContexts: EntryContextData = emptyEntryContexts(); public contentLifecycles: ContentLifecyclesData = emptyLifecycles();
     public sourceHealth: SourceHealthData = emptySourceHealth(); public repairJournal: MaintenanceRepairJournal = { schema: 1, entries: [] };
-    public isUnloading = false; public lastDue = 0; public reloadTimer: ReturnType<typeof setTimeout> | null = null;
+    public isUnloading = false; public isUnloaded = false; public lastDue = 0; public reloadTimer: ReturnType<typeof setTimeout> | null = null;
+    public secretSlotBound: Partial<Record<CardsSecretField, boolean>> = {};
     public reloadInFlight = false; public reloadQueued = false; public storageLastWrite: Record<string, number> = {};
 
     public sourceHealthMutations = createSnapshotMutationQueue<SourceHealthData>(() => this.sourceHealth, current => cloneStore(current), next => this.storageCoordinator.save(SOURCE_HEALTH_DATA, next), next => { this.sourceHealth = next; });
@@ -158,7 +160,18 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
 
     public async onload(): Promise<void> {
         safePerfMark("siyuan-lv-cards-onload-start");
-        this.disposerRegistry.register(() => { this.isUnloading = true; });
+        this.isUnloading = false;
+        this.isUnloaded = false;
+        this.autoOnboardingTriggered = false;
+        this.isEditorQaServiceStarted = false;
+        if (this.disposerRegistry.isDisposed) {
+            this.disposerRegistry = createDisposerRegistry();
+            this.initLifecycleDisposers();
+        }
+        this.disposerRegistry.register(() => {
+            this.isUnloading = true;
+            this.isUnloaded = true;
+        });
         this.topbarController = new TopbarController({
             i18n: this.i18n, settings: this.settings, revlog: this.revlog, examPlans: this.examPlans,
             addIcons: (svg) => this.addIcons(svg), addTopBar: (opts) => this.addTopBar(opts),
@@ -212,9 +225,11 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         this.storageCoordinator.incrementLoadGeneration();
         this.cancelTier2Schedule();
         if (this.editorQaService) { this.editorQaService.dispose(); this.editorQaService = undefined; }
+        this.isEditorQaServiceStarted = false;
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
         if (this.saveRevlogTimer) { this.sessionService.flushRevlogSave(); }
         this.disposerRegistry.dispose();
+        this.isUnloaded = true;
         if (typeof window !== "undefined" && (window as any).__lvCardsPlugin === this) {
             delete (window as any).__lvCardsPlugin;
         }
@@ -227,7 +242,14 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
 
     public onDataChanged(files?: unknown): void { this.sessionService.handleDataChanged(files); }
-    public async uninstall(): Promise<void> { this.onunload(); }
+    public async uninstall(): Promise<void> {
+        await this.onunload();
+        try {
+            if (typeof localStorage !== "undefined") {
+                localStorage.removeItem("lv_cards_block_action_usage");
+            }
+        } catch {}
+    }
 
     public get tier2Ready(): boolean { return this.storageCoordinator.isTier2Ready; }
     public set tier2Ready(val: boolean) { this.storageCoordinator.setTier2Ready(val); }
@@ -395,10 +417,53 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public async saveSettingsNow(): Promise<void> {
         this.setupBadgeTimer(); const version = ++this.settingsMutationVersion;
         const runtimeNext = normalizeSettings(cloneStore(this.settings));
-        const persistedNext = stripSecretsForStorage(runtimeNext);
+        const boundFields: Partial<Record<CardsSecretField, boolean>> = {};
+        const pendingUpdates: Partial<Record<CardsSecretSlot, string>> = {};
+        const pendingFields: CardsSecretField[] = [];
+
+        for (const field of ["aiKey", "aiFallbackKey", "ankiClientKey"] as const) {
+            const slot = CARDS_SECRET_SLOTS[field];
+            const val = typeof runtimeNext[field] === "string" ? runtimeNext[field].trim() : "";
+            const inSlot = readCardsSecretSlot(this, slot);
+            if (val) {
+                if (inSlot === val || this.secretSlotBound[field] === true) {
+                    boundFields[field] = true;
+                } else {
+                    pendingFields.push(field);
+                    pendingUpdates[slot] = val;
+                }
+            } else if (this.secretSlotBound[field] === false && !runtimeNext[`${field}Configured`]) {
+                boundFields[field] = false;
+            }
+        }
+
+        if (pendingFields.length > 0) {
+            const bindRes = await bindCardsSecretSlots({
+                updates: pendingUpdates,
+                host: (this as any).secretHost ?? (this as any).host,
+                fetchFn: (this as any).secretFetchFn ?? (this as any).fetchFn,
+            });
+            for (const field of pendingFields) {
+                const configuredField = `${field}Configured` as "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured";
+                if (bindRes.ok) {
+                    boundFields[field] = true;
+                    this.secretSlotBound[field] = true;
+                    runtimeNext[configuredField] = true;
+                } else {
+                    boundFields[field] = false;
+                    this.secretSlotBound[field] = false;
+                    runtimeNext[configuredField] = false;
+                }
+            }
+        }
+
+        const persistedNext = stripSecretsForStorage(runtimeNext, { boundFields });
         try {
             await this.storageCoordinator.save(SETTINGS_DATA, persistedNext);
-            if (version === this.settingsMutationVersion) this.persistedSettingsSnapshot = cloneStore(runtimeNext);
+            if (version === this.settingsMutationVersion) {
+                this.settings = normalizeSettings(cloneStore(runtimeNext));
+                this.persistedSettingsSnapshot = cloneStore(runtimeNext);
+            }
             try { (this.eventBus as any).emit(LV_EVENTS.settingsChanged, settingsChangedEvent()); } catch {}
         } catch (e) {
             if (version === this.settingsMutationVersion && this.persistedSettingsSnapshot) {
@@ -463,7 +528,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public async addInboxItems(docIDs: string[]) { await this.mutateInbox(inbox => { for (const id of docIDs) addInboxItem(inbox, id); }); this.notifyInboxChanged(); }
     public toastStorageFail(): never { this.showStorageFail(); throw new Error(String(this.i18n.storageWriteFail ?? "存储写入失败")); }
     public showStorageFail() { this.showNotice(String(this.i18n.storageWriteFail ?? "存储写入失败"), 3500, "error"); }
-    public reloadLocalStoresBounded(files: string[] = []) { return this.sessionService.reloadLocalStoresBounded(files); }
+    public reloadLocalStoresBounded(files: string[] = [], options?: { discardPending?: boolean }) { return this.sessionService.reloadLocalStoresBounded(files, options); }
     public bindExamPlansSync() { this.deckExamSyncService.bind(); } public unbindExamPlansSync() { this.deckExamSyncService.unbind(); }
     public initEditorQaService(): void {
         if (this.isEditorQaServiceStarted) return;

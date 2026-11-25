@@ -119,11 +119,11 @@ export function registerPluginCommands(host: CommandHost): void {
         hotkey: "",
         callback: () => host.openRepairDrill(),
     });
-    // T13 命令面板：动作+导航键盘直达（默认 Alt+K，规避思源富文本插入超链接冲突）
+    // T13 命令面板：动作+导航键盘直达（思源标准 ⌥K，规避思源富文本插入超链接冲突）
     host.addCommand({
         langKey: "palette",
         langText: host.i18n.cmdPalette,
-        hotkey: "Alt+K",
+        hotkey: "⌥K",
         callback: () => host.openPalette(),
     });
     host.addCommand({
