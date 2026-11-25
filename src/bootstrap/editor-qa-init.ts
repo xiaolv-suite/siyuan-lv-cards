@@ -145,6 +145,33 @@ async function getBlockActionRuntime() {
     return runtime;
 }
 
+function isBlockActionPluginAlive(plugin: any): boolean {
+    return Boolean(plugin)
+        && !plugin.isUnloaded
+        && !plugin.isUnloading
+        && !plugin.disposerRegistry?.isDisposed;
+}
+
+function isBlockActionAnchorConnected(anchor: HTMLElement | null | undefined, allowMissingAnchor = false): boolean {
+    if (!anchor) return allowMissingAnchor;
+    if (typeof (anchor as any).isConnected === "boolean") {
+        return (anchor as any).isConnected;
+    }
+    return true;
+}
+
+function canProceedBlockAction(
+    plugin: any,
+    anchor?: HTMLElement | null,
+    options: { allowMissingAnchor?: boolean } = {},
+): boolean {
+    if (!lvBlockAssistant.isEnabled() || !isBlockActionPluginAlive(plugin)) {
+        closeLoadedBlockActionMenu();
+        return false;
+    }
+    return isBlockActionAnchorConnected(anchor, options.allowMissingAnchor);
+}
+
 export function setupEditorQaIntegration(plugin: any) {
     const unwrapToggleHook = wrapBlockAssistantToggleHook();
     const centerContainer = typeof document !== "undefined"
@@ -182,6 +209,9 @@ export function setupEditorQaIntegration(plugin: any) {
             return result;
         },
         onRunAction: async (actionId: string, blockID: string, anchor?: HTMLElement) => {
+            if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
+                return;
+            }
             let batchIDs: string[] | undefined;
             if (typeof document !== "undefined") {
                 const activeSelected = document.querySelectorAll(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
@@ -206,13 +236,26 @@ export function setupEditorQaIntegration(plugin: any) {
             const allActions = lvBlockAssistant.getActions();
             const matched = allActions.find(a => a.id === actionId);
             if (matched) {
-                const { buildBlockSnapshot } = await getBlockActionRuntime();
-                const snap = await buildBlockSnapshot(blockID, batchIDs, anchor);
-                if (snap.isReadOnly && ((matched as any).mutatesBlock === true || (matched as any).readonlySafe === false)) {
-                    plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
-                    return;
+                try {
+                    const { buildBlockSnapshot } = await getBlockActionRuntime();
+                    if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
+                        return;
+                    }
+                    const snap = await buildBlockSnapshot(blockID, batchIDs, anchor);
+                    if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
+                        return;
+                    }
+                    if (snap.isReadOnly && ((matched as any).mutatesBlock === true || (matched as any).readonlySafe === false)) {
+                        plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+                        return;
+                    }
+                    await matched.execute(blockID, snap, batchIDs);
+                } catch (err: any) {
+                    lvLog("error", `[block-action] run external action failed: ${err?.message || String(err)}`);
+                    if (isBlockActionPluginAlive(plugin)) {
+                        plugin.showNotice("执行块操作失败，请稍后重试", 2600, "info");
+                    }
                 }
-                await matched.execute(blockID, snap, batchIDs);
             }
         },
     });
@@ -227,13 +270,20 @@ export function setupEditorQaIntegration(plugin: any) {
 }
 
 export async function openPluginBlockActionCenter(plugin: any, blockID: string, anchor: HTMLElement): Promise<void> {
-    if (!lvBlockAssistant.isEnabled()) {
-        closeLoadedBlockActionMenu();
+    if (!canProceedBlockAction(plugin, anchor)) {
         return;
     }
-    const { openBlockActionMenu, buildBlockSnapshot, probeEcosystemPresence } = await getBlockActionRuntime();
+    let runtime: Awaited<ReturnType<typeof getBlockActionRuntime>> | null = null;
     try {
+        runtime = await getBlockActionRuntime();
+        if (!canProceedBlockAction(plugin, anchor)) {
+            return;
+        }
+        const { openBlockActionMenu, buildBlockSnapshot, probeEcosystemPresence } = runtime;
         const snapshot = await buildBlockSnapshot(blockID, undefined, anchor);
+        if (!canProceedBlockAction(plugin, anchor)) {
+            return;
+        }
         const presence = probeEcosystemPresence();
         let storeConfig: any = { version: 1, enabledActionIds: [], pinnedActionIds: [] };
         try {
@@ -277,13 +327,16 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
         if (Array.isArray(storeConfig?.enabledActionIds) && storeConfig.enabledActionIds.length > 0) {
             effectiveDisabled = allAvailableIds.filter(id => !storeConfig.enabledActionIds.includes(id));
         } else {
-            effectiveDisabled = plugin.settings.blockActionPreferences?.disabledActionIds ?? [];
+            effectiveDisabled = plugin.settings?.blockActionPreferences?.disabledActionIds ?? [];
         }
 
         const combinedPinned = (Array.isArray(storeConfig?.pinnedActionIds) && storeConfig.pinnedActionIds.length > 0)
             ? storeConfig.pinnedActionIds
-            : (plugin.settings.blockActionPreferences?.pinnedActionIds ?? []);
+            : (plugin.settings?.blockActionPreferences?.pinnedActionIds ?? []);
 
+        if (!canProceedBlockAction(plugin, anchor)) {
+            return;
+        }
         openBlockActionMenu({
             snapshot,
             presence,
@@ -295,9 +348,19 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
         });
     } catch (err: any) {
         lvLog("error", `[block-action] open center failed: ${err?.message || String(err)}`);
+        if (!canProceedBlockAction(plugin, anchor)) {
+            return;
+        }
+        if (!runtime) {
+            plugin.showNotice("打开块操作中心失败，请稍后重试", 2600, "info");
+            return;
+        }
         try {
-            const fallbackSnapshot = await buildBlockSnapshot(blockID);
-            openBlockActionMenu({
+            const fallbackSnapshot = await runtime.buildBlockSnapshot(blockID);
+            if (!canProceedBlockAction(plugin, anchor)) {
+                return;
+            }
+            runtime.openBlockActionMenu({
                 snapshot: fallbackSnapshot,
                 presence: {},
                 i18n: plugin.i18n,
@@ -306,7 +369,9 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
             });
         } catch (fatalErr: any) {
             lvLog("error", `[block-action] fallback failed: ${fatalErr?.message || String(fatalErr)}`);
-            plugin.showNotice("打开块操作中心失败，请稍后重试", 2600, "info");
+            if (isBlockActionPluginAlive(plugin)) {
+                plugin.showNotice("打开块操作中心失败，请稍后重试", 2600, "info");
+            }
         }
     }
 }
@@ -319,29 +384,42 @@ export async function runPluginBlockAction(
     snapshot?: any,
     anchor?: HTMLElement,
 ): Promise<void> {
-    const { executeBlockAction } = await getBlockActionRuntime();
-    await executeBlockAction(
-        action,
-        blockID,
-        {
-            i18n: plugin.i18n,
-            openCardQuestionDialog: (id: string) => void openPluginCardQuestionDialog(plugin, id),
-            openDeckPicker: (ids: string[], opts?: any) => plugin.openDeckPicker(ids, opts),
-            makeClozeCard: (id: string) => makePluginClozeCard(plugin, id),
-            openOcclusionFlow: (id: string) => plugin.openDeckPicker([id], {
-                skipAdd: true,
-                onPicked: (deckID: string) => void openPluginOcclusionEditor(plugin, id, deckID),
-            }),
-            addInboxItems: (ids: string[]) => plugin.addInboxItems(ids),
-            removeCardsFromDeck: (ids: string[]) => void removePluginCardsFromDeck(plugin, ids),
-            addDocToReview: (id: string) => void plugin.addDocToReview(id),
-            removeDocFromReview: (id: string) => void plugin.removeDocFromReview(id),
-            openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
-        },
-        batchBlockIDs,
-        snapshot,
-        { anchor },
-    );
+    if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
+        return;
+    }
+    try {
+        const { executeBlockAction } = await getBlockActionRuntime();
+        if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
+            return;
+        }
+        await executeBlockAction(
+            action,
+            blockID,
+            {
+                i18n: plugin.i18n,
+                openCardQuestionDialog: (id: string) => void openPluginCardQuestionDialog(plugin, id),
+                openDeckPicker: (ids: string[], opts?: any) => plugin.openDeckPicker(ids, opts),
+                makeClozeCard: (id: string) => makePluginClozeCard(plugin, id),
+                openOcclusionFlow: (id: string) => plugin.openDeckPicker([id], {
+                    skipAdd: true,
+                    onPicked: (deckID: string) => void openPluginOcclusionEditor(plugin, id, deckID),
+                }),
+                addInboxItems: (ids: string[]) => plugin.addInboxItems(ids),
+                removeCardsFromDeck: (ids: string[]) => void removePluginCardsFromDeck(plugin, ids),
+                addDocToReview: (id: string) => void plugin.addDocToReview(id),
+                removeDocFromReview: (id: string) => void plugin.removeDocFromReview(id),
+                openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
+            },
+            batchBlockIDs,
+            snapshot,
+            { anchor },
+        );
+    } catch (err: any) {
+        lvLog("error", `[block-action] run action failed: ${err?.message || String(err)}`);
+        if (isBlockActionPluginAlive(plugin)) {
+            plugin.showNotice("执行块操作失败，请稍后重试", 2600, "info");
+        }
+    }
 }
 
 export async function openPluginCardQuestionDialog(plugin: any, blockID?: string): Promise<void> {
