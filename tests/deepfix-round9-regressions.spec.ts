@@ -521,6 +521,15 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             expect(enUS.settings.ttsVoiceDefaultPlaceholder.length).toBeGreaterThan(0);
             expect(zhCN.review.suspendedToast).not.toContain("FSRS");
             expect(zhCN.review.retireCardDesc).not.toContain("FSRS");
+            expect(zhCN.review.retireCardDone).not.toContain("FSRS");
+            expect(zhCN.review.cardDismissed).not.toContain("FSRS");
+            expect(enUS.review.suspendedToast).not.toContain("FSRS");
+            expect(enUS.review.retireCardDesc).not.toContain("FSRS");
+            expect(enUS.review.retireCardDone).not.toContain("FSRS");
+            expect(enUS.review.cardDismissed).not.toContain("FSRS");
+            const reviewSvelte = fs.readFileSync(path.resolve(__dirname, "..", "src", "ui", "review.svelte"), "utf-8");
+            expect(reviewSvelte).not.toContain("FSRS 进度");
+            expect(reviewSvelte).not.toContain("FSRS 排期");
         });
 
         it("aiChat 在 lvAi.getConfig() 已剥离明文 apiKey 且 hasSecret=true 时仍可正常发起请求", async () => {

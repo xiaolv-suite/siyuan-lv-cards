@@ -172,8 +172,8 @@
             {#if isCramMode}
                 突击中
             {:else}
-                <span class="lv-cram-label-full">⚡ 考前突击快刷</span>
-                <span class="lv-cram-label-short">⚡ 快刷</span>
+                <span class="lv-cram-label-full">考前突击快刷</span>
+                <span class="lv-cram-label-short">快刷</span>
             {/if}
         </span>
     </button>
@@ -197,7 +197,7 @@
     <button
         type="button"
         class="b3-button b3-button--small lv-btn-ghost lv-tool-btn"
-        title={`${t.review?.skip ?? "跳过"} (X) · 仅本场顺延，不影响 FSRS 记忆排期`}
+        title={`${t.review?.skip ?? "跳过"} (X) · 仅本场顺延，不影响智能记忆算法排期`}
         aria-label={t.review?.skip ?? "跳过"}
         aria-keyshortcuts="x 0"
         disabled={actionBusy}
@@ -286,7 +286,7 @@
                     data-testid="review-menu-cram-btn"
                 >
                     <span class="lv-menu-icon"><LvIcon name="zap" size={16} /></span>
-                    <span>{isCramMode ? "⚡ 突击快刷中（排期保护）" : "⚡ 考前突击快刷…"}</span>
+                    <span>{isCramMode ? "突击快刷中（排期保护）" : "考前突击快刷…"}</span>
                 </button>
 
                 <button

@@ -8,7 +8,7 @@
  * 彻底根治“在问题态把背面所有答案块也当成问题提前曝光”的严重问题。
  */
 
-import { MARK_SELECTOR } from "./card-face";
+import { MARK_SELECTOR } from "./card-selectors";
 
 /**
  * 判定给定的 HTML 是否包含思源超级块结构

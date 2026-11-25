@@ -10,6 +10,7 @@
 import { parseDelimitedQa, maskDelimitedQaInHtml } from "./delimited-qa";
 import { extractCardQuestionAttr, type AttrQaSubtype } from "./block-attributes";
 import { extractValidCardAnswerAttr, isMeaningfulCardAnswerAttr } from "./flashcard-quality";
+import { MARK_SELECTOR } from "./card-selectors";
 import {
     isSuperBlockHtml,
     maskSuperBlockForQuestion,
@@ -97,9 +98,8 @@ export function isCardFaceReady(cardHtml: string | undefined | null, faceError: 
     return Boolean(cardHtml) && !faceError;
 }
 
-/** 挖空（高亮）段选择器：内核 getBlockDOM 把 ==text== 渲染为 span[data-type=mark]（3.8.x 实测），
- * HTML 导出/其他来源可能是 <mark>；两态都要覆盖，否则问题态遮罩失效、答案明文泄露 */
-export const MARK_SELECTOR = "mark, span[data-type='mark']";
+/** 挖空（高亮）段选择器（自叶子模块 card-selectors 重导出，避免运行时循环依赖） */
+export { MARK_SELECTOR } from "./card-selectors";
 
 /** 提取卡面挖空文本合集（去空白），供打字判分/干扰项采样/配对游戏 */
 export function extractMarkTexts(holder: HTMLElement): string[] {

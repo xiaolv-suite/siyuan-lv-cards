@@ -9,9 +9,10 @@
  * 5. 支持随时重载最新构建（--reload）、查询状态（--status）与安全停止（--stop）。
  */
 
-import { execSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,6 +25,48 @@ const DEFAULT_PORT = 43930;
 const DEFAULT_WORKSPACE = "D:/siyuan-isolated-lv-cards";
 const INSTANCE_META_FILE = "instance.json";
 const SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const FORBIDDEN_PORTS = new Set([6806, 6807, 6808, 3727, 14680, 2727]);
+const FORBIDDEN_ROOTS = [
+    "D:\\SIYUAN",
+    "C:\\SIYUAN",
+    "D:\\思源插件",
+    "D:\\小飞驴的SIYUAN",
+    "xiaolv-mobile-review",
+];
+
+function normalizePath(p) {
+    return path.resolve(p).toLowerCase().replace(/\\/g, "/");
+}
+
+function isPathInside(parent, child) {
+    const p = normalizePath(parent);
+    const c = normalizePath(child);
+    if (p === c) return true;
+    const rel = path.relative(p, c).replace(/\\/g, "/");
+    return !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function assertSafeIsolatedTarget(port, ws) {
+    if (!Number.isInteger(port) || port < 1024 || port > 65535 || FORBIDDEN_PORTS.has(port)) {
+        throw new Error(`[ISOLATED-SECURITY] 拒绝危险或宿主保留端口: ${port}`);
+    }
+    const resolved = path.resolve(ws);
+    const norm = normalizePath(resolved);
+    const parsed = path.parse(resolved);
+    if (norm === normalizePath(parsed.root) || norm === normalizePath(os.homedir())) {
+        throw new Error(`[ISOLATED-SECURITY] 拒绝盘符根目录或用户主目录作为隔离工作区: ${resolved}`);
+    }
+    for (const forb of FORBIDDEN_ROOTS) {
+        if (forb.includes(":") || forb.includes("\\")) {
+            if (isPathInside(forb, resolved)) {
+                throw new Error(`[ISOLATED-SECURITY] 隔离工作区禁止位于受保护路径内 (${forb}): ${resolved}`);
+            }
+        } else if (norm.includes(forb.toLowerCase())) {
+            throw new Error(`[ISOLATED-SECURITY] 隔离工作区禁止命中保留关键字 (${forb}): ${resolved}`);
+        }
+    }
+}
 
 // 解析命令行参数
 const argv = process.argv.slice(2);
@@ -40,6 +83,8 @@ const STATUS_ONLY = hasFlag("--status");
 const RELOAD_ONLY = hasFlag("--reload");
 const CLEAN_BOOT = hasFlag("--clean");
 
+assertSafeIsolatedTarget(PORT, WORKSPACE);
+
 function checkPortFree(port) {
     return new Promise((resolve, reject) => {
         const srv = net.createServer();
@@ -52,7 +97,6 @@ function resolveKernel() {
     const candidates = [
         process.env.SIYUAN_KERNEL,
         "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
-        "D:\\biji\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
         path.join(process.env.ProgramFiles || "C:\\Program Files", "SiYuan", "resources", "kernel", "SiYuan-Kernel.exe"),
     ].filter(Boolean);
     const kernel = candidates.find((c) => fs.existsSync(c));
@@ -106,36 +150,100 @@ async function isKernelAlive(port, token = "") {
     return { alive: false };
 }
 
-function killProcessTree(pid) {
-    if (!pid) return;
+function inspectProcessIdentity(pid) {
+    if (!Number.isInteger(pid) || pid <= 0) return null;
     try {
-        execSync(`powershell.exe -NoProfile -Command "Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue"`, { stdio: "ignore" });
-    } catch { /* ignore */ }
+        const cmd = `Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}" -ErrorAction Stop | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress`;
+        const out = execFileSync("powershell.exe", ["-NoProfile", "-Command", cmd], {
+            encoding: "utf8",
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
+        if (!out) return null;
+        return JSON.parse(out);
+    } catch {
+        return null;
+    }
+}
+
+function isOwnedIsolatedKernelProcess(proc, ws, port) {
+    if (!proc) return false;
+    const exe = String(proc.ExecutablePath || "").toLowerCase();
+    const name = String(proc.Name || "").toLowerCase();
+    if (name !== "siyuan-kernel.exe" && !exe.endsWith("siyuan-kernel.exe")) {
+        return false;
+    }
+    const cmd = String(proc.CommandLine || "");
+    const normWs = normalizePath(ws);
+    const normCmd = cmd.toLowerCase().replace(/\\/g, "/");
+    return normCmd.includes("--workspace") && normCmd.includes(normWs) && normCmd.includes(`--port ${port}`);
+}
+
+function getListeningPidsForPort(port) {
+    if (!Number.isInteger(port) || port <= 0) return [];
+    try {
+        const cmd = `Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess`;
+        const out = execFileSync("powershell.exe", ["-NoProfile", "-Command", cmd], {
+            encoding: "utf8",
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
+        if (!out) return [];
+        return [...new Set(out.split(/\r?\n/).map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0))];
+    } catch {
+        return [];
+    }
+}
+
+function stopVerifiedKernelPid(pid, ws, port) {
+    const proc = inspectProcessIdentity(pid);
+    if (!proc) return false;
+    if (!isOwnedIsolatedKernelProcess(proc, ws, port)) {
+        throw new Error(
+            `[ISOLATED-SECURITY] 拒绝终止非本隔离工作区进程 (pid=${pid}, exe=${proc.ExecutablePath || proc.Name || "unknown"})`,
+        );
+    }
+    execFileSync("powershell.exe", [
+        "-NoProfile",
+        "-Command",
+        `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`,
+    ], { stdio: "ignore", windowsHide: true });
+    return true;
 }
 
 async function stopRunningKernel(ws, port) {
+    assertSafeIsolatedTarget(port, ws);
     const meta = readInstanceMeta(ws);
     let stopped = false;
 
-    // 1. 根据 PID 强制关闭
-    if (meta?.pid) {
-        killProcessTree(meta.pid);
-        stopped = true;
+    // 1. 优先尝试向已核验的本隔离实例发送优雅退出请求
+    if (meta?.pid && isOwnedIsolatedKernelProcess(inspectProcessIdentity(meta.pid), ws, port)) {
+        try {
+            const headers = { "Content-Type": "application/json" };
+            if (meta.token) headers.Authorization = `Token ${meta.token}`;
+            await fetch(`http://127.0.0.1:${port}/api/system/exit`, {
+                method: "POST",
+                headers,
+                body: "{}",
+                signal: AbortSignal.timeout(2500),
+            });
+            await SLEEP(800);
+            stopped = true;
+        } catch { /* fallback to verified stop */ }
+
+        if (stopVerifiedKernelPid(meta.pid, ws, port)) {
+            stopped = true;
+        }
     }
 
-    // 2. 检查端口是否有其他占用进程并清理
-    try {
-        const out = execSync(`powershell.exe -NoProfile -Command "Get-NetTCPConnection -LocalPort ${port} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess"`, { encoding: "utf8" }).trim();
-        for (const line of out.split(/\r?\n/)) {
-            const pid = Number(line.trim());
-            if (pid && pid > 0) {
-                killProcessTree(pid);
-                stopped = true;
-            }
+    // 2. 检查端口监听进程：仅当严格核验为本隔离工作区 SiYuan-Kernel.exe 时才允许停止；外部进程一律拒杀
+    for (const pid of getListeningPidsForPort(port)) {
+        if (stopVerifiedKernelPid(pid, ws, port)) {
+            stopped = true;
         }
-    } catch { /* ignore */ }
+    }
 
-    await SLEEP(1000);
+    await SLEEP(800);
     return stopped;
 }
 
@@ -604,12 +712,13 @@ async function main() {
         return;
     }
 
-    // 5. 若端口被占但非正常内核，尝试清理
+    // 5. 若端口被占，仅停止已核验的本隔离工作区残留内核；外部进程绝不强杀并阻断启动
     try {
         await checkPortFree(PORT);
     } catch {
-        console.log(`⚠️ 端口 ${PORT} 被占用，尝试关闭既有残留进程...`);
+        console.log(`⚠️ 端口 ${PORT} 被占用，核验归属后仅清理本隔离工作区残留内核...`);
         await stopRunningKernel(WORKSPACE, PORT);
+        await checkPortFree(PORT);
     }
 
     // 6. 准备工作区与部署插件

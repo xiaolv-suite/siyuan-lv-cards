@@ -698,7 +698,7 @@
                                 class="b3-button b3-button--small b3-button--outline"
                                 disabled={(deck.size ?? 0) === 0}
                                 onclick={() => openReviewScope?.(`deck:${deck.id}`, true)}
-                                title="突击练习（全量刷题，不记入正式 FSRS 遗忘惩罚）"
+                                title="突击练习（全量刷题，不记入正式智能记忆算法遗忘惩罚）"
                             >
                                 <LvIcon name="zap" size={13} /> <span>突击</span>
                             </button>

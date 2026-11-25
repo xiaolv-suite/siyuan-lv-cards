@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import ts from "typescript";
 import {
     TIER1_STORE_KEYS,
     TIER2_STORE_KEYS,
@@ -89,9 +90,8 @@ describe("S0 基准固化与自动化防腐门禁 (Baseline Invariants & Guards)
                 cycles = [];
             }
 
-            // 已知基线环签名集合（两两无序对）
+            // 已知基线环签名集合（仅保留纯 import type 类型引用环，运行时值环必须为 0）
             const knownPairs = [
-                ["core/card-face.ts", "core/superblock-qa.ts"].sort().join(" <-> "),
                 ["core/heading-hierarchy.ts", "core/review-breadcrumbs.ts"].sort().join(" <-> "),
             ];
 
@@ -104,9 +104,135 @@ describe("S0 基准固化与自动化防腐门禁 (Baseline Invariants & Guards)
                 }
             }
 
-            expect(cycles.length).toBeLessThanOrEqual(2);
+            expect(cycles.length).toBeLessThanOrEqual(1);
             expect(unknownCycles, `检测到非预期的全新循环依赖！\n${unknownCycles.join("\n")}`).toEqual([]);
         }, 180000);
+
+        it("严格零运行时值级循环依赖（0 Runtime Value Cycles）", () => {
+            const srcRoot = path.join(root, "src");
+            const files: string[] = [];
+            const walk = (dir: string) => {
+                for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                    const full = path.join(dir, entry.name);
+                    if (entry.isDirectory()) walk(full);
+                    else if (/\.(ts|js|svelte)$/.test(entry.name)) files.push(full);
+                }
+            };
+            walk(srcRoot);
+
+            const fileSet = new Set(files.map(f => path.resolve(f)));
+            const resolveImport = (fromFile: string, spec: string): string | null => {
+                let basePath: string;
+                if (spec.startsWith("@/")) {
+                    basePath = path.join(srcRoot, spec.slice(2));
+                } else if (spec.startsWith(".")) {
+                    basePath = path.resolve(path.dirname(fromFile), spec);
+                } else {
+                    return null;
+                }
+                const candidates = [
+                    basePath,
+                    `${basePath}.ts`,
+                    `${basePath}.js`,
+                    `${basePath}.svelte`,
+                    path.join(basePath, "index.ts"),
+                    path.join(basePath, "index.js"),
+                ];
+                for (const c of candidates) {
+                    const resolved = path.resolve(c);
+                    if (fileSet.has(resolved)) return resolved;
+                }
+                return null;
+            };
+
+            const extractValueDeps = (filePath: string): string[] => {
+                const raw = fs.readFileSync(filePath, "utf8");
+                let code = raw;
+                if (filePath.endsWith(".svelte")) {
+                    const scripts: string[] = [];
+                    const re = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+                    let m: RegExpExecArray | null;
+                    while ((m = re.exec(raw)) !== null) scripts.push(m[1]);
+                    code = scripts.join("\n");
+                }
+                const sf = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+                const deps = new Set<string>();
+                for (const stmt of sf.statements) {
+                    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+                        const clause = stmt.importClause;
+                        if (clause) {
+                            if (clause.isTypeOnly) continue;
+                            const hasDefault = Boolean(clause.name);
+                            const named = clause.namedBindings;
+                            const hasRuntimeNamed = named
+                                ? ts.isNamespaceImport(named) ||
+                                  (ts.isNamedImports(named) && named.elements.some(el => !el.isTypeOnly))
+                                : false;
+                            if (!hasDefault && !hasRuntimeNamed) continue;
+                        }
+                        const target = resolveImport(filePath, stmt.moduleSpecifier.text);
+                        if (target) deps.add(target);
+                    } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+                        if (stmt.isTypeOnly) continue;
+                        if (stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
+                            if (!stmt.exportClause.elements.some(el => !el.isTypeOnly)) continue;
+                        }
+                        const target = resolveImport(filePath, stmt.moduleSpecifier.text);
+                        if (target) deps.add(target);
+                    }
+                }
+                return Array.from(deps);
+            };
+
+            const adj = new Map<string, string[]>();
+            for (const f of files) {
+                adj.set(path.resolve(f), extractValueDeps(path.resolve(f)));
+            }
+
+            // Tarjan SCC 检测所有运行时值级环
+            let index = 0;
+            const indices = new Map<string, number>();
+            const lowlink = new Map<string, number>();
+            const onStack = new Set<string>();
+            const stack: string[] = [];
+            const runtimeCycles: string[][] = [];
+
+            const strongConnect = (v: string) => {
+                indices.set(v, index);
+                lowlink.set(v, index);
+                index++;
+                stack.push(v);
+                onStack.add(v);
+
+                for (const w of adj.get(v) ?? []) {
+                    if (!indices.has(w)) {
+                        strongConnect(w);
+                        lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!));
+                    } else if (onStack.has(w)) {
+                        lowlink.set(v, Math.min(lowlink.get(v)!, indices.get(w)!));
+                    }
+                }
+
+                if (lowlink.get(v) === indices.get(v)) {
+                    const scc: string[] = [];
+                    while (true) {
+                        const w = stack.pop()!;
+                        onStack.delete(w);
+                        scc.push(path.relative(srcRoot, w).replace(/\\/g, "/"));
+                        if (w === v) break;
+                    }
+                    if (scc.length > 1) {
+                        runtimeCycles.push(scc.sort());
+                    }
+                }
+            };
+
+            for (const f of adj.keys()) {
+                if (!indices.has(f)) strongConnect(f);
+            }
+
+            expect(runtimeCycles, `检测到运行时值级循环依赖：\n${runtimeCycles.map(c => c.join(" <-> ")).join("\n")}`).toEqual([]);
+        });
     });
 
     describe("3. 产物体积与发布包预算门禁 (Volume Budget)", () => {

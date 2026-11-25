@@ -71,7 +71,7 @@ function makeI18n(): any {
         "t.review.pauseTitle": "暂停这场复习",
         "t.review.retireCard": "移出复习…",
         "t.review.retireCardTitle": "将此卡移出复习",
-        "t.review.retireCardDesc": "从思源卡组彻底移除并清空内核 FSRS 进度。",
+        "t.review.retireCardDesc": "从思源卡组彻底移除并清空内核智能记忆算法进度。",
         "t.review.retireCardConfirm": "确认移出",
         "t.review.suspendToday": "今天不学",
         "t.review.undoNone": "没有可撤销的操作",
@@ -202,7 +202,7 @@ describe("review-remove-semantics 暂缓/隐藏/移出语义与撤销闭环", ()
         });
         const host = document.getElementById("lv-notice-host");
         expect(host?.textContent).toContain("今天不学");
-        expect(host?.textContent).toContain("保留 FSRS 进度");
+        expect(host?.textContent).toContain("保留智能记忆算法进度");
 
         await fireEvent.click(undoPillBtn);
         await waitFor(() => expect(unsuspendToday).toHaveBeenCalledWith("card-a"));

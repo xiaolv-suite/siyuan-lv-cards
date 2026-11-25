@@ -172,6 +172,7 @@ describe("ReviewToolbar 复习顶栏与更多命令气泡组件", () => {
         const cramBtn = getByTestId("review-tb-cram-btn");
         expect(cramBtn).toBeTruthy();
         expect(cramBtn.textContent).toContain("考前突击快刷");
+        expect(cramBtn.textContent).not.toContain("⚡");
 
         await fireEvent.click(cramBtn);
         expect(onOpenCramModal).toHaveBeenCalledOnce();

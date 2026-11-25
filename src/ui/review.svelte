@@ -646,7 +646,9 @@
             attrWritten = true;
             reviewedIDs = [...reviewedIDs, cardID];
             persistSession();
-            const hiddenMsg = "已归档隐藏（保留 FSRS 进度，可在「卡组 → 已隐藏」恢复）";
+            const hiddenMsg = typeof t?.review?.cardDismissed === "string"
+                ? t.review.cardDismissed
+                : "已归档隐藏（保留智能记忆算法进度，可在「卡组 → 已隐藏」恢复）";
             announce(hiddenMsg, "polite");
             await next();
             dismissBusy = false;
@@ -1930,7 +1932,7 @@
             submitting = false;
             lvNotify.undo({
                 source: "闪卡",
-                message: isCram ? "仅本场跳过（突击快刷不改动 FSRS 排期）" : "仅本场跳过：今日顺延，不影响 FSRS 排期",
+                message: isCram ? "仅本场跳过（突击快刷不改动智能记忆算法排期）" : "仅本场跳过：今日顺延，不影响智能记忆算法排期",
                 undoLabel: "撤销",
                 duration: 4000,
                 onUndo: () => triggerUndoForSnapshot(undoSnap),
@@ -1957,7 +1959,9 @@
         try {
             await Promise.resolve(ctx.suspendToday(cardID));
             persisted = true;
-            const suspendedMsg = "今天不学：仅今日暂缓，明日自动恢复（保留 FSRS 进度）";
+            const suspendedMsg = typeof t?.review?.suspendedToast === "string"
+                ? t.review.suspendedToast
+                : "今天不学：仅今日暂缓，明日自动恢复（保留智能记忆算法进度）";
             announce(suspendedMsg, "polite");
             await next();
             submitting = false;

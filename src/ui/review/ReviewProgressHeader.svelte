@@ -126,7 +126,7 @@
         {#if cramActive}
             <span class="lv-chip2 lv-cram-golden-chip" data-testid="review-cram-chip" data-test-badge="cram-golden" title="突击快刷模式：不更新排期参数，不写 revlog">
                 <LvIcon name="zap" size={12} />
-                <span>⚡ 突击快刷模式</span>
+                <span>突击快刷模式</span>
             </span>
         {/if}
         {#if budgetMin > 0}
