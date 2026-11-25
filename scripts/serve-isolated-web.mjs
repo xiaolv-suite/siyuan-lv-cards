@@ -65,6 +65,16 @@ export function assertNoReparsePointAncestors(targetPath, fsImpl = fs) {
     }
 }
 
+function pathExistsIncludingBrokenLink(targetPath, fsImpl = fs) {
+    if (fsImpl.existsSync(targetPath)) return true;
+    try {
+        fsImpl.lstatSync(targetPath);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 function findDeepestExistingAncestor(targetPath, fsImpl = fs) {
     let cur = path.resolve(targetPath);
     while (!fsImpl.existsSync(cur)) {
@@ -73,6 +83,97 @@ function findDeepestExistingAncestor(targetPath, fsImpl = fs) {
         cur = parent;
     }
     return cur;
+}
+
+function assertSafeExistingTree(dirPath, realWorkspace, fsImpl = fs) {
+    if (typeof fsImpl.readdirSync !== "function") return;
+    let entries;
+    try {
+        entries = fsImpl.readdirSync(dirPath);
+    } catch (err) {
+        if (err && err.code === "ENOENT") return;
+        throw err;
+    }
+    for (const name of entries) {
+        const child = path.join(dirPath, name);
+        const st = fsImpl.lstatSync(child);
+        if (st.isSymbolicLink()) {
+            throw new Error(`[ISOLATED-SECURITY] 写入目录内部存在符号链接或重解析点: ${child}`);
+        }
+        const realChild = fsImpl.realpathSync(child);
+        if (!isPathInside(realWorkspace, realChild) || normalizePath(realChild) === normalizePath(realWorkspace)) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 写入目录内部 realpath 越界受管工作区 (${realWorkspace}): ${realChild}`,
+            );
+        }
+        if (st.isDirectory()) {
+            assertSafeExistingTree(child, realWorkspace, fsImpl);
+        }
+    }
+}
+
+export function assertSafeManagedWritePath(
+    targetPath,
+    canonicalWorkspace,
+    { fsImpl = fs, checkExistingTree = false } = {},
+) {
+    if (!canonicalWorkspace || typeof canonicalWorkspace !== "string" || !canonicalWorkspace.trim() || canonicalWorkspace.includes("\0")) {
+        throw new Error("[ISOLATED-SECURITY] 受管工作区路径无效");
+    }
+    if (!targetPath || typeof targetPath !== "string" || !targetPath.trim() || targetPath.includes("\0")) {
+        throw new Error("[ISOLATED-SECURITY] 写入目标路径无效");
+    }
+    const resolvedWs = path.resolve(canonicalWorkspace);
+    if (!pathExistsIncludingBrokenLink(resolvedWs, fsImpl)) {
+        throw new Error(`[ISOLATED-SECURITY] 受管工作区不存在: ${resolvedWs}`);
+    }
+    const wsStat = fsImpl.lstatSync(resolvedWs);
+    if (wsStat.isSymbolicLink() || !wsStat.isDirectory()) {
+        throw new Error(`[ISOLATED-SECURITY] 受管工作区非普通目录或存在重解析点: ${resolvedWs}`);
+    }
+    const realWs = fsImpl.realpathSync(resolvedWs);
+    if (normalizePath(realWs) !== normalizePath(resolvedWs)) {
+        throw new Error(`[ISOLATED-SECURITY] 受管工作区非规范实路径 (${realWs} !== ${resolvedWs})`);
+    }
+
+    const resolvedTarget = path.resolve(targetPath);
+    if (!isPathInside(realWs, resolvedTarget) || normalizePath(resolvedTarget) === normalizePath(realWs)) {
+        throw new Error(`[ISOLATED-SECURITY] 写入目标越界受管工作区 (${realWs}): ${resolvedTarget}`);
+    }
+
+    const rel = path.relative(realWs, resolvedTarget);
+    const segments = rel.split(/[\\/]+/).filter(Boolean);
+    if (segments.length === 0) {
+        throw new Error(`[ISOLATED-SECURITY] 写入目标不能是受管工作区根目录本身: ${resolvedTarget}`);
+    }
+
+    let cur = realWs;
+    for (const seg of segments) {
+        if (seg === "." || seg === "..") {
+            throw new Error(`[ISOLATED-SECURITY] 写入目标包含非法路径片段: ${targetPath}`);
+        }
+        cur = path.join(cur, seg);
+        if (pathExistsIncludingBrokenLink(cur, fsImpl)) {
+            const st = fsImpl.lstatSync(cur);
+            if (st.isSymbolicLink()) {
+                throw new Error(`[ISOLATED-SECURITY] 写入路径包含符号链接或重解析点: ${cur}`);
+            }
+            const realCur = fsImpl.realpathSync(cur);
+            if (!isPathInside(realWs, realCur) || normalizePath(realCur) === normalizePath(realWs)) {
+                throw new Error(
+                    `[ISOLATED-SECURITY] 写入路径 realpath 越界受管工作区 (${realWs}): ${realCur}`,
+                );
+            }
+        }
+    }
+
+    if (checkExistingTree && pathExistsIncludingBrokenLink(resolvedTarget, fsImpl)) {
+        const targetStat = fsImpl.lstatSync(resolvedTarget);
+        if (targetStat.isDirectory()) {
+            assertSafeExistingTree(resolvedTarget, realWs, fsImpl);
+        }
+    }
+    return resolvedTarget;
 }
 
 export function assertSafeIsolatedTarget(
@@ -151,13 +252,15 @@ export function assertSafeIsolatedTarget(
 export function writeOwnerMarker(
     ws,
     { pid, port, startedAt = new Date().toISOString() },
-    { managedRoot = MANAGED_SANDBOX_ROOT, fsImpl = fs } = {},
+    { managedRoot = MANAGED_SANDBOX_ROOT, fsImpl = fs, exclusive = false } = {},
 ) {
     if (!Number.isInteger(pid) || pid <= 0) {
         throw new Error(`[ISOLATED-SECURITY] 写入 owner marker 需要合法正整数 PID: ${pid}`);
     }
     const resolved = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
-    fsImpl.mkdirSync(resolved, { recursive: true });
+    if (!pathExistsIncludingBrokenLink(resolved, fsImpl)) {
+        fsImpl.mkdirSync(resolved, { recursive: true });
+    }
     assertSafeIsolatedTarget(port, resolved, { managedRoot, fsImpl });
     const canonicalWorkspace = fsImpl.realpathSync(resolved);
     const marker = {
@@ -168,8 +271,15 @@ export function writeOwnerMarker(
         port,
         startedAt,
     };
-    const markerPath = path.join(resolved, OWNER_MARKER_FILE);
-    fsImpl.writeFileSync(markerPath, JSON.stringify(marker, null, 2), "utf8");
+    const markerPath = assertSafeManagedWritePath(
+        path.join(resolved, OWNER_MARKER_FILE),
+        canonicalWorkspace,
+        { fsImpl },
+    );
+    fsImpl.writeFileSync(markerPath, JSON.stringify(marker, null, 2), {
+        encoding: "utf8",
+        flag: exclusive ? "wx" : "w",
+    });
     return marker;
 }
 
@@ -276,16 +386,32 @@ function resolveKernel() {
     return { kernel, appDir };
 }
 
-function saveInstanceMeta(ws, meta) {
-    fs.mkdirSync(ws, { recursive: true });
-    fs.writeFileSync(path.join(ws, INSTANCE_META_FILE), JSON.stringify(meta, null, 2), "utf8");
+function saveInstanceMeta(ws, meta, { managedRoot = MANAGED_SANDBOX_ROOT, fsImpl = fs } = {}) {
+    const resolved = assertSafeIsolatedTarget(meta?.port ?? DEFAULT_PORT, ws, { managedRoot, fsImpl });
+    verifyOwnerMarker(resolved, { expectedPort: meta?.port ?? DEFAULT_PORT, managedRoot, fsImpl });
+    const canonicalWorkspace = fsImpl.realpathSync(resolved);
+    const metaPath = assertSafeManagedWritePath(
+        path.join(resolved, INSTANCE_META_FILE),
+        canonicalWorkspace,
+        { fsImpl },
+    );
+    fsImpl.writeFileSync(metaPath, JSON.stringify(meta, null, 2), "utf8");
 }
 
-function readToken(ws) {
+function readToken(ws, { fsImpl = fs } = {}) {
     try {
-        const confPath = path.join(ws, "conf", "conf.json");
-        if (fs.existsSync(confPath)) {
-            const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
+        const resolved = path.resolve(ws);
+        if (!pathExistsIncludingBrokenLink(resolved, fsImpl)) return "";
+        const wsStat = fsImpl.lstatSync(resolved);
+        if (wsStat.isSymbolicLink() || !wsStat.isDirectory()) return "";
+        const canonicalWorkspace = fsImpl.realpathSync(resolved);
+        const confPath = assertSafeManagedWritePath(
+            path.join(resolved, "conf", "conf.json"),
+            canonicalWorkspace,
+            { fsImpl },
+        );
+        if (fsImpl.existsSync(confPath)) {
+            const conf = JSON.parse(fsImpl.readFileSync(confPath, "utf8"));
             return conf?.api?.token || "";
         }
     } catch { /* ignore */ }
@@ -688,24 +814,60 @@ export async function reloadIsolatedPlugin(ws, port, deps = {}) {
             );
         }
     }
-    const version = deployFn(resolvedWs);
+
+    assertSafeManagedWritePath(path.join(resolvedWs, "data", "plugins", PLUGIN_ID), marker.canonicalWorkspace, {
+        fsImpl,
+        checkExistingTree: true,
+    });
+    assertSafeManagedWritePath(path.join(resolvedWs, "data", "storage", "petal", "petals.json"), marker.canonicalWorkspace, {
+        fsImpl,
+    });
+    assertSafeManagedWritePath(path.join(resolvedWs, "conf", "conf.json"), marker.canonicalWorkspace, {
+        fsImpl,
+    });
+
+    const version = deployFn === deployPluginPackage
+        ? deployFn(resolvedWs, { fsImpl, managedRoot, canonicalWorkspace: marker.canonicalWorkspace, port })
+        : deployFn(resolvedWs);
     return { reloaded: true, pid: marker.pid, port, workspace: resolvedWs, version };
 }
 
-function deployPluginPackage(ws) {
-    if (!fs.existsSync(path.join(DIST, "index.js"))) {
+export function deployPluginPackage(
+    ws,
+    {
+        fsImpl = fs,
+        distDir = DIST,
+        managedRoot = MANAGED_SANDBOX_ROOT,
+        canonicalWorkspace = null,
+        port = DEFAULT_PORT,
+    } = {},
+) {
+    if (!fsImpl.existsSync(path.join(distDir, "index.js"))) {
         throw new Error("dist/index.js 不存在，请先执行 pnpm run build");
     }
-    const pluginDst = path.join(ws, "data", "plugins", PLUGIN_ID);
-    fs.mkdirSync(pluginDst, { recursive: true });
+    const resolvedWs = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
+    const canonicalWs = canonicalWorkspace || fsImpl.realpathSync(resolvedWs);
+
+    const pluginDst = assertSafeManagedWritePath(
+        path.join(resolvedWs, "data", "plugins", PLUGIN_ID),
+        canonicalWs,
+        { fsImpl, checkExistingTree: true },
+    );
+    fsImpl.mkdirSync(pluginDst, { recursive: true });
+    assertSafeManagedWritePath(pluginDst, canonicalWs, { fsImpl, checkExistingTree: true });
 
     // 拷贝核心产物与 chunk 模块
-    fs.cpSync(DIST, pluginDst, { recursive: true });
+    fsImpl.cpSync(distDir, pluginDst, { recursive: true });
 
     // 写入 petals.json 确保冷启动时思源内核与网页端直接加载插件
-    const manifest = JSON.parse(fs.readFileSync(path.join(DIST, "plugin.json"), "utf8"));
-    const petalsPath = path.join(ws, "data", "storage", "petal", "petals.json");
-    fs.mkdirSync(path.dirname(petalsPath), { recursive: true });
+    const manifest = JSON.parse(fsImpl.readFileSync(path.join(distDir, "plugin.json"), "utf8"));
+    const petalsPath = assertSafeManagedWritePath(
+        path.join(resolvedWs, "data", "storage", "petal", "petals.json"),
+        canonicalWs,
+        { fsImpl },
+    );
+    fsImpl.mkdirSync(path.dirname(petalsPath), { recursive: true });
+    assertSafeManagedWritePath(petalsPath, canonicalWs, { fsImpl });
 
     const petals = [
         {
@@ -723,26 +885,32 @@ function deployPluginPackage(ws) {
             kernel: { js: "", existed: false, incompatible: false },
         },
     ];
-    fs.writeFileSync(petalsPath, JSON.stringify(petals, null, "\t"), "utf8");
+    fsImpl.writeFileSync(petalsPath, JSON.stringify(petals, null, "\t"), "utf8");
 
     // 若已有 conf/conf.json 则确保 bazaar.trust = true
-    const confPath = path.join(ws, "conf", "conf.json");
-    if (fs.existsSync(confPath)) {
+    const confPath = assertSafeManagedWritePath(
+        path.join(resolvedWs, "conf", "conf.json"),
+        canonicalWs,
+        { fsImpl },
+    );
+    if (pathExistsIncludingBrokenLink(confPath, fsImpl)) {
+        assertSafeManagedWritePath(confPath, canonicalWs, { fsImpl });
         try {
-            const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
+            const conf = JSON.parse(fsImpl.readFileSync(confPath, "utf8"));
             conf.bazaar = { ...conf.bazaar, trust: true, petalDisabled: false };
-            fs.writeFileSync(confPath, JSON.stringify(conf, null, "\t"), "utf8");
+            assertSafeManagedWritePath(confPath, canonicalWs, { fsImpl });
+            fsImpl.writeFileSync(confPath, JSON.stringify(conf, null, "\t"), "utf8");
         } catch { /* ignore */ }
     }
 
     return manifest.version || "0.225.0";
 }
 
-async function waitKernelReady(base) {
+async function waitKernelReady(base, { fetchFn = globalThis.fetch, sleepFn = SLEEP } = {}) {
     const deadline = Date.now() + 60000;
     while (Date.now() < deadline) {
         try {
-            const res = await fetch(`${base}/api/system/bootProgress`, {
+            const res = await fetchFn(`${base}/api/system/bootProgress`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: "{}",
@@ -753,29 +921,41 @@ async function waitKernelReady(base) {
                 if (j?.code === 0 && Number(j?.data?.progress) >= 100) return true;
             }
         } catch { /* kernel is still booting */ }
-        await SLEEP(400);
+        await sleepFn(400);
     }
     throw new Error(`隔离思源内核启动超时: ${base}`);
 }
 
-async function fetchRealToken(ws) {
-    const confPath = path.join(ws, "conf", "conf.json");
+async function fetchRealToken(ws, { fsImpl = fs, sleepFn = SLEEP } = {}) {
+    const resolvedWs = path.resolve(ws);
+    const canonicalWs = fsImpl.realpathSync(resolvedWs);
+    const confPath = assertSafeManagedWritePath(
+        path.join(resolvedWs, "conf", "conf.json"),
+        canonicalWs,
+        { fsImpl },
+    );
     for (let i = 0; i < 40; i++) {
-        await SLEEP(500);
+        await sleepFn(500);
         try {
-            if (fs.existsSync(confPath)) {
-                const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
+            assertSafeManagedWritePath(confPath, canonicalWs, { fsImpl });
+            if (fsImpl.existsSync(confPath)) {
+                const conf = JSON.parse(fsImpl.readFileSync(confPath, "utf8"));
                 if (conf?.api?.token) return conf.api.token;
             }
-        } catch { /* file write in flight */ }
+        } catch (err) {
+            if (err instanceof Error && err.message.includes("[ISOLATED-SECURITY]")) {
+                throw err;
+            }
+            /* file write in flight */
+        }
     }
     return "";
 }
 
-async function apiCall(base, token, route, body = {}) {
+async function apiCall(base, token, route, body = {}, { fetchFn = globalThis.fetch, sleepFn = SLEEP } = {}) {
     for (let i = 0; i < 15; i++) {
         try {
-            const res = await fetch(`${base}${route}`, {
+            const res = await fetchFn(`${base}${route}`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -787,27 +967,27 @@ async function apiCall(base, token, route, body = {}) {
             const data = await res.json();
             if (data.code === 0) return data.data;
             if (/not ready|Access is denied/i.test(String(data.msg)) && i < 14) {
-                await SLEEP(800);
+                await sleepFn(800);
                 continue;
             }
             throw new Error(`${route} failed: ${data.msg || JSON.stringify(data)}`);
         } catch (e) {
             if (i >= 14) throw e;
-            await SLEEP(800);
+            await sleepFn(800);
         }
     }
 }
 
-async function seedTestFixtureData(base, token) {
+async function seedTestFixtureData(base, token, opts = {}) {
     console.log("  [数据装载] 检查并装载演练笔记本、演示闪卡与原生动态看板...");
     try {
-        const ls = await apiCall(base, token, "/api/notebook/lsNotebooks");
+        const ls = await apiCall(base, token, "/api/notebook/lsNotebooks", {}, opts);
         const notebooks = ls?.notebooks || [];
         let nb = notebooks.find((n) => n.name === "小驴闪卡演练本");
         let nbId = nb?.id;
 
         if (!nbId) {
-            const created = await apiCall(base, token, "/api/notebook/createNotebook", { name: "小驴闪卡演练本" });
+            const created = await apiCall(base, token, "/api/notebook/createNotebook", { name: "小驴闪卡演练本" }, opts);
             nbId = created?.notebook?.id || created?.id || (typeof created === "string" ? created : "");
         }
 
@@ -840,7 +1020,7 @@ async function seedTestFixtureData(base, token) {
             notebook: nbId,
             path: boardPath,
             markdown: boardMarkdown,
-        }).catch(() => { /* 若已存在则忽略 */ });
+        }, opts).catch(() => { /* 若已存在则忽略 */ });
 
         // 2. 创建《生物与英语闪卡》
         const sampleDocPath = "/生物与英语闪卡";
@@ -848,7 +1028,7 @@ async function seedTestFixtureData(base, token) {
             notebook: nbId,
             path: sampleDocPath,
             markdown: "# 快速体验 · 闪卡原位制卡与复习走查\n\n> 提示：本页包含预先制备的挖空卡、问答卡与错题卡，已关联到小驴闪卡复习系统。",
-        }).catch(() => null);
+        }, opts).catch(() => null);
 
         const sampleDocID = sampleDoc?.id || (typeof sampleDoc === "string" ? sampleDoc : "");
 
@@ -868,32 +1048,32 @@ async function seedTestFixtureData(base, token) {
                     dataType: "markdown",
                     data: b.md,
                     parentID: sampleDocID,
-                });
+                }, opts);
                 const id = res?.[0]?.doOperations?.[0]?.id;
                 if (id) {
                     createdBlockIds.push(id);
                     if (Object.keys(b.attrs).length > 0) {
-                        await apiCall(base, token, "/api/attr/setBlockAttrs", { id, attrs: b.attrs }).catch(() => {});
+                        await apiCall(base, token, "/api/attr/setBlockAttrs", { id, attrs: b.attrs }, opts).catch(() => {});
                     }
                 }
             }
 
             // 3. 加入 Riff 卡组以便打开复习时立即可复习
-            const decks = (await apiCall(base, token, "/api/riff/getRiffDecks")) || [];
+            const decks = (await apiCall(base, token, "/api/riff/getRiffDecks", {}, opts)) || [];
             let demoDeck = decks.find((d) => d.name === "小驴闪卡演练组");
             let deckID = demoDeck?.id;
             if (!deckID) {
-                const cDeck = await apiCall(base, token, "/api/riff/createRiffDeck", { name: "小驴闪卡演练组" });
+                const cDeck = await apiCall(base, token, "/api/riff/createRiffDeck", { name: "小驴闪卡演练组" }, opts);
                 deckID = cDeck?.id || cDeck?.deck?.id;
             }
 
             if (deckID && createdBlockIds.length > 0) {
-                await apiCall(base, token, "/api/riff/addRiffCards", { deckID, blockIDs: createdBlockIds }).catch(() => {});
+                await apiCall(base, token, "/api/riff/addRiffCards", { deckID, blockIDs: createdBlockIds }, opts).catch(() => {});
             }
         }
 
         // 4. 《闪卡类型全覆盖示例》：把插件支持的每一类卡面形态各造一张演示卡
-        await seedAllCardTypesDemo(base, token, nbId);
+        await seedAllCardTypesDemo(base, token, nbId, opts);
         console.log("  [数据装载] 演示卡片与动态看板配置完成。");
     } catch (e) {
         console.log(`  [数据装载提示] 预置数据生成跳过或部分完成: ${e.message}`);
@@ -905,12 +1085,13 @@ async function seedTestFixtureData(base, token) {
  * 单选 / 多选 / 判断 / 填空 / 代码 / 公式 / 表格 / 图片 —— 每类至少一张。
  * 只新增不删除：重复运行时按文档存在性跳过。
  */
-async function seedAllCardTypesDemo(base, token, nbId) {
+async function seedAllCardTypesDemo(base, token, nbId, opts = {}) {
+    const { fetchFn = globalThis.fetch, sleepFn = SLEEP } = opts;
     const docPath = "/闪卡类型全覆盖示例";
     const existing = await apiCall(base, token, "/api/filetree/getHPathByPath", {
         notebook: nbId,
         path: docPath,
-    }).catch(() => null);
+    }, opts).catch(() => null);
     if (existing?.id) {
         console.log("  [数据装载] 《闪卡类型全覆盖示例》已存在，跳过。");
         return;
@@ -943,7 +1124,7 @@ async function seedAllCardTypesDemo(base, token, nbId) {
             "14. 图片卡（普通含图卡面）",
             "",
         ].join("\n"),
-    }).catch(() => null);
+    }, opts).catch(() => null);
 
     const docID = typeof doc === "string" ? doc : doc?.id;
     if (!docID) {
@@ -1041,12 +1222,12 @@ async function seedAllCardTypesDemo(base, token, nbId) {
             dataType: "markdown",
             data: b.md,
             parentID: docID,
-        });
+        }, opts);
         const id = res?.[0]?.doOperations?.[0]?.id;
         if (id) {
             createdIds.push(id);
             if (Object.keys(b.attrs).length > 0) {
-                await apiCall(base, token, "/api/attr/setBlockAttrs", { id, attrs: b.attrs }).catch(() => {});
+                await apiCall(base, token, "/api/attr/setBlockAttrs", { id, attrs: b.attrs }, opts).catch(() => {});
             }
         }
     }
@@ -1058,7 +1239,7 @@ async function seedAllCardTypesDemo(base, token, nbId) {
             const form = new FormData();
             form.append("assetsDirPath", "/assets/");
             form.append("file[]", new Blob([fs.readFileSync(iconPath)], { type: "image/png" }), "all-card-types-occlusion.png");
-            const up = await fetch(base + "/api/asset/upload", {
+            const up = await fetchFn(base + "/api/asset/upload", {
                 method: "POST",
                 headers: { Authorization: `Token ${token}` },
                 body: form,
@@ -1069,7 +1250,7 @@ async function seedAllCardTypesDemo(base, token, nbId) {
                     dataType: "markdown",
                     data: `![遮挡示例（点击块菜单可编辑遮挡框）](${assetPath})`,
                     parentID: docID,
-                });
+                }, opts);
                 const imgId = imgRes?.[0]?.doOperations?.[0]?.id;
                 if (imgId) {
                     const occl = JSON.stringify({
@@ -1079,7 +1260,7 @@ async function seedAllCardTypesDemo(base, token, nbId) {
                             { x: 0.55, y: 0.55, w: 0.3, h: 0.24 },
                         ],
                     });
-                    await apiCall(base, token, "/api/attr/setBlockAttrs", { id: imgId, attrs: { "lv-occlusion": occl } });
+                    await apiCall(base, token, "/api/attr/setBlockAttrs", { id: imgId, attrs: { "lv-occlusion": occl } }, opts);
                     createdIds.push(imgId);
                 }
 
@@ -1088,7 +1269,7 @@ async function seedAllCardTypesDemo(base, token, nbId) {
                     dataType: "markdown",
                     data: `下面这张图是哪个插件的图标？ ==小驴闪卡==\n![](${assetPath})`,
                     parentID: docID,
-                });
+                }, opts);
                 const picId = picRes?.[0]?.doOperations?.[0]?.id;
                 if (picId) createdIds.push(picId);
             }
@@ -1097,21 +1278,236 @@ async function seedAllCardTypesDemo(base, token, nbId) {
 
     // 收录进独立卡组「全部卡型示例组」
     if (createdIds.length > 0) {
-        const decks = (await apiCall(base, token, "/api/riff/getRiffDecks")) || [];
+        const decks = (await apiCall(base, token, "/api/riff/getRiffDecks", {}, opts)) || [];
         let deckID = decks.find((d) => d.name === "全部卡型示例组")?.id;
         if (!deckID) {
-            const cDeck = await apiCall(base, token, "/api/riff/createRiffDeck", { name: "全部卡型示例组" });
+            const cDeck = await apiCall(base, token, "/api/riff/createRiffDeck", { name: "全部卡型示例组" }, opts);
             deckID = cDeck?.id || cDeck?.deck?.id;
         }
         if (deckID) {
             for (let retry = 0; retry < 5; retry++) {
-                const added = await apiCall(base, token, "/api/riff/addRiffCards", { deckID, blockIDs: createdIds }).catch(() => null);
+                const added = await apiCall(base, token, "/api/riff/addRiffCards", { deckID, blockIDs: createdIds }, opts).catch(() => null);
                 if (added) break;
-                await SLEEP(700);
+                await sleepFn(700);
             }
         }
         console.log(`  [数据装载] 全卡型示例：${createdIds.length} 张卡已入组「全部卡型示例组」。`);
     }
+}
+
+export function prepareIsolatedWorkspace(ws, port, deps = {}) {
+    const {
+        managedRoot = MANAGED_SANDBOX_ROOT,
+        fsImpl = fs,
+        distDir = DIST,
+        deployFn = deployPluginPackage,
+        startedAt = new Date().toISOString(),
+        bootstrapPid = process.pid,
+    } = deps;
+
+    const resolvedWs = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
+    const resolvedRoot = path.resolve(managedRoot);
+
+    if (pathExistsIncludingBrokenLink(resolvedWs, fsImpl)) {
+        // 已存在目录：在任何写子目录/部署/写 marker 之前先核验合法 owner marker，普通未登记目录直接 fail-closed 拒绝
+        verifyOwnerMarker(resolvedWs, { expectedPort: port, managedRoot, fsImpl });
+    } else {
+        assertNoReparsePointAncestors(resolvedRoot, fsImpl);
+        if (!pathExistsIncludingBrokenLink(resolvedRoot, fsImpl)) {
+            fsImpl.mkdirSync(resolvedRoot, { recursive: true });
+        }
+        const rootStat = fsImpl.lstatSync(resolvedRoot);
+        if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+            throw new Error(`[ISOLATED-SECURITY] 受管沙箱根目录非普通目录或存在重解析点: ${resolvedRoot}`);
+        }
+        const realRoot = fsImpl.realpathSync(resolvedRoot);
+
+        // 若目标位于受管根的多级子目录内，逐层安全创建父目录
+        const parentDir = path.dirname(resolvedWs);
+        if (normalizePath(parentDir) !== normalizePath(resolvedRoot)) {
+            const relParent = path.relative(resolvedRoot, parentDir);
+            let cur = resolvedRoot;
+            for (const seg of relParent.split(/[\\/]+/).filter(Boolean)) {
+                cur = path.join(cur, seg);
+                if (!pathExistsIncludingBrokenLink(cur, fsImpl)) {
+                    try {
+                        fsImpl.mkdirSync(cur, { recursive: false });
+                    } catch (err) {
+                        if (err?.code !== "EEXIST") throw err;
+                    }
+                }
+                const st = fsImpl.lstatSync(cur);
+                if (st.isSymbolicLink() || !st.isDirectory()) {
+                    throw new Error(`[ISOLATED-SECURITY] 受管父目录非普通目录或存在重解析点: ${cur}`);
+                }
+                const realCur = fsImpl.realpathSync(cur);
+                if (!isPathInside(realRoot, realCur)) {
+                    throw new Error(`[ISOLATED-SECURITY] 受管父目录 realpath 越界 (${realRoot}): ${realCur}`);
+                }
+            }
+        }
+
+        let createdNow = false;
+        try {
+            fsImpl.mkdirSync(resolvedWs, { recursive: false });
+            createdNow = true;
+        } catch (err) {
+            if (err?.code === "EEXIST") {
+                // 并发或抢先出现：立即走先验属核验
+                verifyOwnerMarker(resolvedWs, { expectedPort: port, managedRoot, fsImpl });
+            } else {
+                throw err;
+            }
+        }
+        assertSafeIsolatedTarget(port, resolvedWs, { managedRoot, fsImpl });
+        if (createdNow) {
+            writeOwnerMarker(resolvedWs, { pid: bootstrapPid, port, startedAt }, {
+                managedRoot,
+                fsImpl,
+                exclusive: true,
+            });
+        }
+    }
+
+    const canonicalWorkspace = fsImpl.realpathSync(resolvedWs);
+    const sandboxHome = assertSafeManagedWritePath(path.join(resolvedWs, ".sandbox-home"), canonicalWorkspace, { fsImpl });
+    const homeConfig = assertSafeManagedWritePath(path.join(sandboxHome, ".config"), canonicalWorkspace, { fsImpl });
+    const homeRoaming = assertSafeManagedWritePath(path.join(sandboxHome, "AppData", "Roaming"), canonicalWorkspace, { fsImpl });
+    const homeLocal = assertSafeManagedWritePath(path.join(sandboxHome, "AppData", "Local"), canonicalWorkspace, { fsImpl });
+    const sandboxTmp = assertSafeManagedWritePath(path.join(resolvedWs, ".sandbox-tmp"), canonicalWorkspace, { fsImpl });
+    const logFile = assertSafeManagedWritePath(path.join(resolvedWs, "kernel.log"), canonicalWorkspace, { fsImpl });
+    assertSafeManagedWritePath(path.join(resolvedWs, INSTANCE_META_FILE), canonicalWorkspace, { fsImpl });
+
+    for (const dir of [sandboxHome, homeConfig, homeRoaming, homeLocal, sandboxTmp]) {
+        assertSafeManagedWritePath(dir, canonicalWorkspace, { fsImpl });
+        fsImpl.mkdirSync(dir, { recursive: true });
+        assertSafeManagedWritePath(dir, canonicalWorkspace, { fsImpl });
+    }
+
+    assertSafeManagedWritePath(path.join(resolvedWs, "data", "plugins", PLUGIN_ID), canonicalWorkspace, {
+        fsImpl,
+        checkExistingTree: true,
+    });
+    assertSafeManagedWritePath(path.join(resolvedWs, "data", "storage", "petal", "petals.json"), canonicalWorkspace, {
+        fsImpl,
+    });
+    assertSafeManagedWritePath(path.join(resolvedWs, "conf", "conf.json"), canonicalWorkspace, {
+        fsImpl,
+    });
+
+    const version = deployFn === deployPluginPackage
+        ? deployFn(resolvedWs, { fsImpl, distDir, managedRoot, canonicalWorkspace, port })
+        : deployFn(resolvedWs);
+
+    return {
+        workspace: resolvedWs,
+        canonicalWorkspace,
+        sandboxHome,
+        sandboxTmp,
+        logFile,
+        version,
+    };
+}
+
+export function verifySpawnedKernelListener(ws, port, spawnedPid, deps = {}) {
+    const {
+        managedRoot = MANAGED_SANDBOX_ROOT,
+        fsImpl = fs,
+        inspectProcessFn = inspectProcessIdentity,
+        getListeningPidsFn = getListeningPidsForPort,
+    } = deps;
+
+    if (!Number.isInteger(spawnedPid) || spawnedPid <= 0) {
+        throw new Error(`[ISOLATED-SECURITY] 本次启动内核 PID 无效 (${spawnedPid})，拒绝后续 HTTP 写入`);
+    }
+    const resolvedWs = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
+    const marker = verifyOwnerMarker(resolvedWs, { expectedPort: port, managedRoot, fsImpl });
+    if (marker.pid !== spawnedPid) {
+        throw new Error(
+            `[ISOLATED-SECURITY] owner marker PID (${marker.pid}) 与本次启动内核 PID (${spawnedPid}) 不一致，拒绝后续 HTTP 写入`,
+        );
+    }
+    const listeningPids = getListeningPidsFn(port);
+    if (listeningPids.length === 0) {
+        throw new Error(
+            `[ISOLATED-SECURITY] 端口 ${port} 未检测到本次启动内核 (pid=${spawnedPid}) 监听，拒绝后续 HTTP 写入`,
+        );
+    }
+    for (const pid of listeningPids) {
+        if (pid !== spawnedPid) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 端口 ${port} 监听 PID (${pid}) 与本次启动内核 PID (${spawnedPid}) 不匹配，拒绝后续 HTTP 写入`,
+            );
+        }
+        const proc = inspectProcessFn(pid);
+        if (!proc) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 端口 ${port} 监听 PID (${pid}) 进程身份无法核验，拒绝后续 HTTP 写入`,
+            );
+        }
+        if (!isOwnedIsolatedKernelProcess(proc, resolvedWs, port, { fsImpl })) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 端口 ${port} 监听进程 (pid=${pid}) 非本隔离工作区 SiYuan-Kernel.exe，拒绝后续 HTTP 写入`,
+            );
+        }
+    }
+    return {
+        pid: spawnedPid,
+        port,
+        workspace: resolvedWs,
+        canonicalWorkspace: marker.canonicalWorkspace,
+    };
+}
+
+export async function finalizeBootedKernel(ws, port, spawnedPid, version, startedAt, deps = {}) {
+    const {
+        managedRoot = MANAGED_SANDBOX_ROOT,
+        fsImpl = fs,
+        inspectProcessFn = inspectProcessIdentity,
+        getListeningPidsFn = getListeningPidsForPort,
+        fetchFn = globalThis.fetch,
+        sleepFn = SLEEP,
+        waitKernelReadyFn = waitKernelReady,
+        fetchRealTokenFn = fetchRealToken,
+        seedFixtureFn = seedTestFixtureData,
+    } = deps;
+
+    const base = `http://127.0.0.1:${port}`;
+    await waitKernelReadyFn(base, { fetchFn, sleepFn });
+
+    verifySpawnedKernelListener(ws, port, spawnedPid, {
+        managedRoot,
+        fsImpl,
+        inspectProcessFn,
+        getListeningPidsFn,
+    });
+
+    const token = await fetchRealTokenFn(ws, { fsImpl, sleepFn });
+    console.log(`      内核已成功应答！Token: ${token ? token.slice(0, 6) + "..." : "自动生成"}`);
+
+    // 确保集市信任与插件启用生效
+    try {
+        await apiCall(base, token, "/api/setting/setBazaar", { trust: true, petal: true }, { fetchFn, sleepFn });
+        await apiCall(base, token, "/api/petal/setPetalEnabled", { frontend: "desktop", packageName: PLUGIN_ID, enabled: true }, { fetchFn, sleepFn });
+    } catch { /* ignore */ }
+
+    // 装载测试演练卡与动态看板
+    console.log(`[4/4] 灌入走查演练卡与《闪卡动态看板与错题本》...`);
+    await seedFixtureFn(base, token, { fetchFn, sleepFn });
+
+    // 保存运行时元数据
+    const appUrl = `${base}/stage/build/desktop/`;
+    saveInstanceMeta(ws, {
+        pid: spawnedPid,
+        port,
+        workspace: ws,
+        url: appUrl,
+        token,
+        version,
+        startedAt,
+    }, { managedRoot, fsImpl });
+
+    return { base, appUrl, token };
 }
 
 async function main() {
@@ -1193,18 +1589,11 @@ async function main() {
         await checkPortFree(PORT);
     }
 
-    // 6. 准备工作区与部署插件
+    // 6. 准备工作区与部署插件（已有目录先验 owner marker；新建目录原子创建并立即写 marker）
     console.log(`[1/4] 初始化受管隔离工作区: ${WORKSPACE}`);
-    fs.mkdirSync(WORKSPACE, { recursive: true });
-    assertSafeIsolatedTarget(PORT, WORKSPACE);
-    const sandboxHome = path.join(WORKSPACE, ".sandbox-home");
-    const sandboxTmp = path.join(WORKSPACE, ".sandbox-tmp");
-    fs.mkdirSync(path.join(sandboxHome, ".config"), { recursive: true });
-    fs.mkdirSync(path.join(sandboxHome, "AppData", "Roaming"), { recursive: true });
-    fs.mkdirSync(path.join(sandboxHome, "AppData", "Local"), { recursive: true });
-    fs.mkdirSync(sandboxTmp, { recursive: true });
-    const version = deployPluginPackage(WORKSPACE);
-    console.log(`      已部署插件产物: ${PLUGIN_ID} v${version}`);
+    const startedAt = new Date().toISOString();
+    const prep = prepareIsolatedWorkspace(WORKSPACE, PORT, { startedAt });
+    console.log(`      已部署插件产物: ${PLUGIN_ID} v${prep.version}`);
 
     // 7. 解析内核执行文件
     const { kernel, appDir } = resolveKernel();
@@ -1212,14 +1601,13 @@ async function main() {
     console.log(`      Kernel 路径: ${kernel}`);
     console.log(`      静态资源 wd: ${appDir}`);
 
-    const logFile = path.join(WORKSPACE, "kernel.log");
+    const logFile = assertSafeManagedWritePath(prep.logFile, prep.canonicalWorkspace);
     const outLog = fs.openSync(logFile, "a");
-    const startedAt = new Date().toISOString();
 
     const kproc = spawn(kernel, [
         "serve",
-        "--workspace", WORKSPACE,
-        "--home-dir", sandboxHome,
+        "--workspace", prep.workspace,
+        "--home-dir", prep.sandboxHome,
         "--wd", appDir,
         "--port", String(PORT),
         "--fixed-port=false",
@@ -1230,54 +1618,28 @@ async function main() {
         windowsHide: true,
         env: {
             ...process.env,
-            HOME: sandboxHome,
-            USERPROFILE: sandboxHome,
-            XDG_CONFIG_HOME: path.join(sandboxHome, ".config"),
-            APPDATA: path.join(sandboxHome, "AppData", "Roaming"),
-            LOCALAPPDATA: path.join(sandboxHome, "AppData", "Local"),
-            TEMP: sandboxTmp,
-            TMP: sandboxTmp,
-            TMPDIR: sandboxTmp,
-            SIYUAN_WORKSPACE_PATH: WORKSPACE,
+            HOME: prep.sandboxHome,
+            USERPROFILE: prep.sandboxHome,
+            XDG_CONFIG_HOME: path.join(prep.sandboxHome, ".config"),
+            APPDATA: path.join(prep.sandboxHome, "AppData", "Roaming"),
+            LOCALAPPDATA: path.join(prep.sandboxHome, "AppData", "Local"),
+            TEMP: prep.sandboxTmp,
+            TMP: prep.sandboxTmp,
+            TMPDIR: prep.sandboxTmp,
+            SIYUAN_WORKSPACE_PATH: prep.workspace,
         },
     });
     if (!kproc.pid) {
         throw new Error("[ISOLATED-BOOT-FAILED] 隔离内核未返回有效 PID");
     }
-    writeOwnerMarker(WORKSPACE, { pid: kproc.pid, port: PORT, startedAt });
+    writeOwnerMarker(prep.workspace, { pid: kproc.pid, port: PORT, startedAt });
     kproc.unref();
 
     console.log(`      内核后台启动中，PID: ${kproc.pid}，日志: ${logFile}`);
 
-    // 8. 等待内核准备就绪并读取真实 token
-    console.log(`[3/4] 等待内核就绪与集市信任放行...`);
-    const base = `http://127.0.0.1:${PORT}`;
-    await waitKernelReady(base);
-
-    const token = await fetchRealToken(WORKSPACE);
-    console.log(`      内核已成功应答！Token: ${token ? token.slice(0, 6) + "..." : "自动生成"}`);
-
-    // 确保集市信任与插件启用生效
-    try {
-        await apiCall(base, token, "/api/setting/setBazaar", { trust: true, petal: true });
-        await apiCall(base, token, "/api/petal/setPetalEnabled", { frontend: "desktop", packageName: PLUGIN_ID, enabled: true });
-    } catch { /* ignore */ }
-
-    // 9. 装载测试演练卡与动态看板
-    console.log(`[4/4] 灌入走查演练卡与《闪卡动态看板与错题本》...`);
-    await seedTestFixtureData(base, token);
-
-    // 10. 保存运行时元数据
-    const appUrl = `${base}/stage/build/desktop/`;
-    saveInstanceMeta(WORKSPACE, {
-        pid: kproc.pid,
-        port: PORT,
-        workspace: WORKSPACE,
-        url: appUrl,
-        token,
-        version,
-        startedAt,
-    });
+    // 8-10. 等待内核就绪 -> 核验回环监听 PID === kproc.pid -> 仅核验通过后才发配置/fixture HTTP 写入
+    console.log(`[3/4] 等待内核就绪与回环监听归属核验...`);
+    const { appUrl } = await finalizeBootedKernel(prep.workspace, PORT, kproc.pid, prep.version, startedAt);
 
     console.log("==================================================================");
     console.log("🎉 小驴闪卡隔离环境已成功启动！");
@@ -1287,9 +1649,9 @@ async function main() {
     console.log(``);
     console.log(`📌 核心信息备忘：`);
     console.log(`   - 隔离端口：   ${PORT}（区别于小驴管家 43919 与系统日常 6806）`);
-    console.log(`   - 受管工作区： ${WORKSPACE}`);
+    console.log(`   - 受管工作区： ${prep.workspace}`);
     console.log(`   - 内核 PID：   ${kproc.pid}`);
-    console.log(`   - 插件版本：   v${version}`);
+    console.log(`   - 插件版本：   v${prep.version}`);
     console.log(``);
     console.log(`💡 测试操作指引：`);
     console.log(`   1. 用 Chrome / Edge 浏览器直接打开上面的链接；`);

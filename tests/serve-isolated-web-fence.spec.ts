@@ -5,14 +5,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     OWNER_MARKER_FILE,
     OWNER_MARKER_NAME,
+    PLUGIN_ID,
     assertSafeIsolatedTarget,
+    assertSafeManagedWritePath,
     cleanIsolatedWorkspace,
+    deployPluginPackage,
+    finalizeBootedKernel,
     isOwnedIsolatedKernelProcess,
     parseKernelCliArgs,
+    prepareIsolatedWorkspace,
     reloadIsolatedPlugin,
     stopRunningKernel,
     tokenizeCommandLine,
     verifyOwnerMarker,
+    verifySpawnedKernelListener,
     writeOwnerMarker,
 } from "../scripts/serve-isolated-web.mjs";
 
@@ -385,5 +391,240 @@ describe("serve-isolated-web 全链路 fail-closed 归属围栏", () => {
 
         expect(fetchFn).not.toHaveBeenCalled();
         expect(terminatePidFn).not.toHaveBeenCalled();
+    });
+
+    it("默认启动目录围栏：受管根下无 marker 普通目录直接 fail-closed 拒绝写，新建目录原子创建并先落 marker 再部署", () => {
+        const managedRoot = makeTempManagedRoot();
+
+        // 1. 受管根下已存在普通未登记目录（无 owner marker）-> 拒绝启动写与接管
+        const ordinaryBootWs = path.join(managedRoot, "ordinary-boot-ws");
+        fs.mkdirSync(ordinaryBootWs, { recursive: true });
+        const keepFile = path.join(ordinaryBootWs, "user-note.txt");
+        fs.writeFileSync(keepFile, "important-user-data", "utf8");
+        const deployFn = vi.fn(() => "0.233.6");
+
+        expect(() =>
+            prepareIsolatedWorkspace(ordinaryBootWs, 43930, {
+                managedRoot,
+                deployFn,
+                bootstrapPid: 4321,
+            }),
+        ).toThrow(/owner marker/i);
+
+        expect(deployFn).not.toHaveBeenCalled();
+        expect(fs.existsSync(path.join(ordinaryBootWs, OWNER_MARKER_FILE))).toBe(false);
+        expect(fs.existsSync(path.join(ordinaryBootWs, ".sandbox-home"))).toBe(false);
+        expect(fs.existsSync(path.join(ordinaryBootWs, ".sandbox-tmp"))).toBe(false);
+        expect(fs.existsSync(path.join(ordinaryBootWs, "data"))).toBe(false);
+        expect(fs.existsSync(keepFile)).toBe(true);
+
+        // 2. 不存在的目录 -> 仅在受管根内原子新建并第一时间写入 owner marker 后，才允许创建子目录与部署
+        const freshWs = path.join(managedRoot, "fresh-boot-ws");
+        let markerVerifiedBeforeDeploy = false;
+        const orderDeployFn = vi.fn((targetWs: string) => {
+            const m = verifyOwnerMarker(targetWs, { expectedPort: 43930, managedRoot });
+            markerVerifiedBeforeDeploy = m.pid === 4322;
+            return "0.233.6";
+        });
+
+        const prep = prepareIsolatedWorkspace(freshWs, 43930, {
+            managedRoot,
+            deployFn: orderDeployFn,
+            bootstrapPid: 4322,
+        });
+        expect(markerVerifiedBeforeDeploy).toBe(true);
+        expect(orderDeployFn).toHaveBeenCalledTimes(1);
+        expect(fs.existsSync(path.join(freshWs, OWNER_MARKER_FILE))).toBe(true);
+        expect(fs.existsSync(prep.sandboxHome)).toBe(true);
+        expect(fs.existsSync(prep.sandboxTmp)).toBe(true);
+    });
+
+    it("全部写目的地重解析点围栏：沙箱内 data/plugins、conf、petals、隔离 HOME 与日志指向外部 junction 时绝不写入", async () => {
+        const managedRoot = makeTempManagedRoot();
+        const ws = path.join(managedRoot, "junction-ws");
+        writeOwnerMarker(ws, { pid: 7100, port: 43930 }, { managedRoot });
+        const canonicalWs = fs.realpathSync(ws);
+        const outsideTarget = path.join(os.tmpdir(), "outside-junction-escape");
+
+        const createJunctionMockFs = (trapPaths: string[]) => {
+            const normalizedTraps = new Set(trapPaths.map((p) => path.resolve(p).toLowerCase()));
+            return {
+                ...fs,
+                existsSync: (p: fs.PathLike) => normalizedTraps.has(path.resolve(String(p)).toLowerCase()) || fs.existsSync(p),
+                lstatSync: (p: fs.PathLike) => {
+                    if (normalizedTraps.has(path.resolve(String(p)).toLowerCase())) {
+                        return { isSymbolicLink: () => true, isDirectory: () => true, isFile: () => false } as fs.Stats;
+                    }
+                    return fs.lstatSync(p);
+                },
+                realpathSync: (p: fs.PathLike) => {
+                    if (normalizedTraps.has(path.resolve(String(p)).toLowerCase())) {
+                        return outsideTarget;
+                    }
+                    return fs.realpathSync(p);
+                },
+            } as unknown as typeof fs;
+        };
+
+        // 1. assertSafeManagedWritePath 拦截 data/plugins、data/storage/petal、conf、.sandbox-home、kernel.log 及目录内子文件重解析点
+        const pluginParentTrapFs = createJunctionMockFs([path.join(ws, "data", "plugins")]);
+        expect(() =>
+            assertSafeManagedWritePath(path.join(ws, "data", "plugins", PLUGIN_ID), canonicalWs, {
+                fsImpl: pluginParentTrapFs,
+            }),
+        ).toThrow(/ISOLATED-SECURITY/);
+
+        const confTrapFs = createJunctionMockFs([path.join(ws, "conf")]);
+        expect(() =>
+            assertSafeManagedWritePath(path.join(ws, "conf", "conf.json"), canonicalWs, {
+                fsImpl: confTrapFs,
+            }),
+        ).toThrow(/ISOLATED-SECURITY/);
+
+        const homeTrapFs = createJunctionMockFs([path.join(ws, ".sandbox-home")]);
+        expect(() =>
+            assertSafeManagedWritePath(path.join(ws, ".sandbox-home", "AppData", "Roaming"), canonicalWs, {
+                fsImpl: homeTrapFs,
+            }),
+        ).toThrow(/ISOLATED-SECURITY/);
+
+        const logTrapFs = createJunctionMockFs([path.join(ws, "kernel.log")]);
+        expect(() =>
+            assertSafeManagedWritePath(path.join(ws, "kernel.log"), canonicalWs, {
+                fsImpl: logTrapFs,
+            }),
+        ).toThrow(/ISOLATED-SECURITY/);
+
+        // 已存在目录内部嵌套的 symlink 文件（checkExistingTree）
+        const existingPluginDir = path.join(ws, "data", "plugins", PLUGIN_ID);
+        fs.mkdirSync(existingPluginDir, { recursive: true });
+        const innerFile = path.join(existingPluginDir, "index.js");
+        fs.writeFileSync(innerFile, "// ok", "utf8");
+        const innerTrapFs = createJunctionMockFs([innerFile]);
+        expect(() =>
+            assertSafeManagedWritePath(existingPluginDir, canonicalWs, {
+                fsImpl: innerTrapFs,
+                checkExistingTree: true,
+            }),
+        ).toThrow(/ISOLATED-SECURITY/);
+
+        // 2. --reload 场景：marker 与监听 PID 均合法，但 data/plugins 或 conf 指向外部 junction -> 拒绝部署
+        const deployFn = vi.fn(() => "0.233.6");
+        await expect(
+            reloadIsolatedPlugin(ws, 43930, {
+                managedRoot,
+                fsImpl: pluginParentTrapFs,
+                getListeningPidsFn: () => [7100],
+                inspectProcessFn: () => ({
+                    ProcessId: 7100,
+                    Name: "SiYuan-Kernel.exe",
+                    ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+                    CommandLine: `"SiYuan-Kernel.exe" serve --workspace "${ws}" --port 43930`,
+                }),
+                deployFn,
+            }),
+        ).rejects.toThrow(/ISOLATED-SECURITY/);
+        expect(deployFn).not.toHaveBeenCalled();
+
+        await expect(
+            reloadIsolatedPlugin(ws, 43930, {
+                managedRoot,
+                fsImpl: confTrapFs,
+                getListeningPidsFn: () => [7100],
+                inspectProcessFn: () => ({
+                    ProcessId: 7100,
+                    Name: "SiYuan-Kernel.exe",
+                    ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+                    CommandLine: `"SiYuan-Kernel.exe" serve --workspace "${ws}" --port 43930`,
+                }),
+                deployFn,
+            }),
+        ).rejects.toThrow(/ISOLATED-SECURITY/);
+        expect(deployFn).not.toHaveBeenCalled();
+
+        // 3. 启动阶段 deployPluginPackage 直接调用时遇到 conf junction 同样拒绝写
+        const fakeDist = path.join(managedRoot, "fake-dist");
+        fs.mkdirSync(fakeDist, { recursive: true });
+        fs.writeFileSync(path.join(fakeDist, "index.js"), "console.log(1);", "utf8");
+        fs.writeFileSync(path.join(fakeDist, "plugin.json"), JSON.stringify({ version: "0.233.6" }), "utf8");
+        expect(() =>
+            deployPluginPackage(ws, {
+                fsImpl: confTrapFs,
+                distDir: fakeDist,
+                managedRoot,
+                canonicalWorkspace: canonicalWs,
+                port: 43930,
+            }),
+        ).toThrow(/ISOLATED-SECURITY/);
+    });
+
+    it("启动后 HTTP 写入围栏：探活 bootProgress 后监听 PID !== spawnedChild.pid 或进程身份不匹配时绝不发任何 HTTP 写入", async () => {
+        const managedRoot = makeTempManagedRoot();
+        const ws = path.join(managedRoot, "boot-listener-ws");
+        const startedAt = new Date().toISOString();
+        const spawnedPid = 8123;
+        writeOwnerMarker(ws, { pid: spawnedPid, port: 43930, startedAt }, { managedRoot });
+
+        // 1. 监听 PID (9999) !== spawnedChild.pid (8123)
+        const httpCalls: string[] = [];
+        const mockFetch = vi.fn(async (url: string) => {
+            httpCalls.push(String(url));
+            if (String(url).endsWith("/api/system/bootProgress")) {
+                return new Response(JSON.stringify({ code: 0, data: { progress: 100 } }), { status: 200 });
+            }
+            return new Response(JSON.stringify({ code: 0, data: null }), { status: 200 });
+        });
+
+        await expect(
+            finalizeBootedKernel(ws, 43930, spawnedPid, "0.233.6", startedAt, {
+                managedRoot,
+                fetchFn: mockFetch as unknown as typeof fetch,
+                sleepFn: async () => {},
+                getListeningPidsFn: () => [9999],
+                inspectProcessFn: () => ({
+                    ProcessId: 9999,
+                    Name: "SiYuan-Kernel.exe",
+                    ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+                    CommandLine: `"SiYuan-Kernel.exe" serve --workspace "${ws}" --port 43930`,
+                }),
+                fetchRealTokenFn: async () => "test-token",
+            }),
+        ).rejects.toThrow(/不匹配/);
+
+        expect(httpCalls).toEqual(["http://127.0.0.1:43930/api/system/bootProgress"]);
+        expect(fs.existsSync(path.join(ws, "instance.json"))).toBe(false);
+
+        // 2. 监听 PID === spawnedPid，但进程映像/工作区命令行不匹配 -> 同样拒绝一切 HTTP 写入
+        httpCalls.length = 0;
+        expect(() =>
+            verifySpawnedKernelListener(ws, 43930, spawnedPid, {
+                managedRoot,
+                getListeningPidsFn: () => [spawnedPid],
+                inspectProcessFn: () => ({
+                    ProcessId: spawnedPid,
+                    Name: "SiYuan-Kernel.exe",
+                    ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+                    CommandLine: `"SiYuan-Kernel.exe" serve --workspace "D:\\SIYUAN" --port 43930`,
+                }),
+            }),
+        ).toThrow(/非本隔离工作区/);
+
+        await expect(
+            finalizeBootedKernel(ws, 43930, spawnedPid, "0.233.6", startedAt, {
+                managedRoot,
+                fetchFn: mockFetch as unknown as typeof fetch,
+                sleepFn: async () => {},
+                getListeningPidsFn: () => [spawnedPid],
+                inspectProcessFn: () => ({
+                    ProcessId: spawnedPid,
+                    Name: "SiYuan-Kernel.exe",
+                    ExecutablePath: "D:\\RJ\\SiYuan\\resources\\kernel\\SiYuan-Kernel.exe",
+                    CommandLine: `"SiYuan-Kernel.exe" serve --workspace "D:\\SIYUAN" --port 43930`,
+                }),
+                fetchRealTokenFn: async () => "test-token",
+            }),
+        ).rejects.toThrow(/非本隔离工作区/);
+
+        expect(httpCalls).toEqual(["http://127.0.0.1:43930/api/system/bootProgress"]);
     });
 });
