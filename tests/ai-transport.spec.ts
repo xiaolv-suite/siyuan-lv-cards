@@ -16,6 +16,9 @@ afterEach(() => {
 describe("aiChat custom transport", () => {
     it("uses the shared request policy and parses a successful completion", async () => {
         const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+            if (url === "/api/setting/setSecrets") {
+                return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+            }
             expect(url).toBe("https://primary.example/v1/chat/completions");
             expect(init.method).toBe("POST");
             expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-key");
@@ -24,14 +27,20 @@ describe("aiChat custom transport", () => {
         vi.stubGlobal("fetch", fetchMock);
 
         await expect(aiChat(cfg(), "system", "user")).resolves.toBe("answer");
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const chatCalls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("https://primary.example"));
+        expect(chatCalls).toHaveLength(1);
     });
 
     it("keeps safe HTTP classification and does not expose response details", async () => {
-        vi.stubGlobal("fetch", vi.fn(async () => new Response(
-            JSON.stringify({ error: { code: "invalid_api_key", message: "secret material" } }),
-            { status: 401 },
-        )));
+        vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+            if (url === "/api/setting/setSecrets") {
+                return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+            }
+            return new Response(
+                JSON.stringify({ error: { code: "invalid_api_key", message: "secret material" } }),
+                { status: 401 },
+            );
+        }));
 
         const error = await aiChat(cfg(), "system", "user").catch(e => e);
         expect(error).toBeInstanceOf(AIHttpError);
@@ -42,7 +51,10 @@ describe("aiChat custom transport", () => {
 
     it("aborts the underlying fetch when the shared deadline expires", async () => {
         let signal: AbortSignal | undefined;
-        vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => {
+        vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
+            if (url === "/api/setting/setSecrets") {
+                return Promise.resolve(new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 }));
+            }
             signal = init.signal as AbortSignal;
             return new Promise<Response>((_, reject) => {
                 const abort = () => {
@@ -62,7 +74,10 @@ describe("aiChat custom transport", () => {
 
     it("turns caller cancellation into AICanceledError and does not fallback", async () => {
         const controller = new AbortController();
-        const fetchMock = vi.fn((_url: string, init: RequestInit) => {
+        const fetchMock = vi.fn((url: string, init: RequestInit) => {
+            if (url === "/api/setting/setSecrets") {
+                return Promise.resolve(new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 }));
+            }
             (init.signal as AbortSignal).addEventListener("abort", () => undefined);
             return new Promise<Response>(() => undefined);
         });
@@ -72,12 +87,16 @@ describe("aiChat custom transport", () => {
         await Promise.resolve();
         controller.abort();
         await expect(result).rejects.toBeInstanceOf(AICanceledError);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const chatCalls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("https://"));
+        expect(chatCalls).toHaveLength(1);
     });
 
     it("falls back to secondary endpoint on recoverable server error (500) and notifies callbacks (AQ-15)", async () => {
         let attempts = 0;
         const fetchMock = vi.fn(async (url: string) => {
+            if (url === "/api/setting/setSecrets") {
+                return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+            }
             attempts++;
             if (url.startsWith("https://primary.example")) {
                 return new Response(JSON.stringify({ error: { message: "internal error" } }), { status: 500 });
@@ -109,7 +128,10 @@ describe("aiChat custom transport", () => {
 
     it("refuses to fallback on non-recoverable client/auth error (401) and fails fast (AQ-15)", async () => {
         let attempts = 0;
-        const fetchMock = vi.fn(async () => {
+        const fetchMock = vi.fn(async (url: string) => {
+            if (url === "/api/setting/setSecrets") {
+                return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+            }
             attempts++;
             return new Response(JSON.stringify({ error: { code: "invalid_api_key" } }), { status: 401 });
         });
@@ -131,7 +153,10 @@ describe("aiChat custom transport", () => {
 
     it("normalizes endpoints and refuses to fallback if secondary is identical modulo trailing slashes (AQ-15)", async () => {
         let attempts = 0;
-        const fetchMock = vi.fn(async () => {
+        const fetchMock = vi.fn(async (url: string) => {
+            if (url === "/api/setting/setSecrets") {
+                return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+            }
             attempts++;
             return new Response(JSON.stringify({ error: { message: "server down" } }), { status: 503 });
         });
@@ -151,6 +176,9 @@ describe("aiChat custom transport", () => {
 
     it("combines both errors into descriptive message when both endpoints fail (AQ-15)", async () => {
         const fetchMock = vi.fn(async (url: string) => {
+            if (url === "/api/setting/setSecrets") {
+                return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+            }
             if (url.startsWith("https://primary.example")) {
                 return new Response(JSON.stringify({ error: { message: "primary unavailable" } }), { status: 502 });
             }

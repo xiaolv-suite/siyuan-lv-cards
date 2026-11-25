@@ -340,8 +340,11 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
             });
 
             const cfg = lvAi.getConfig();
-            expect(cfg?.apiKey).toBe("sk-shared-test-key");
+            expect(cfg?.apiKey).toBeUndefined();
+            expect(cfg?.hasSecret).toBe(true);
+            expect(cfg?.secretSlot).toBe("lv_ai_secret_tier2_apikey");
             expect(cfg?.model).toBe("deepseek-chat");
+            expect(localStorage.getItem("lv_ai_shared_config") || "").not.toContain("sk-shared-test-key");
         });
 
         it("lvAi.chat：正常发起对话请求并正确解析返回", async () => {
