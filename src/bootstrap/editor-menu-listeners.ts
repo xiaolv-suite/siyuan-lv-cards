@@ -37,6 +37,7 @@ export function createEditorMenuListeners(plugin: any) {
             const isAlready = attrs?.["custom-lv-note-review"] === "true";
             event.detail.menu.addItem({
                 icon: "iconLvCards",
+                iconClass: BLOCK_MENU_ICON_CLASS,
                 label: isAlready ? (plugin.i18n.menuRemoveDocReview ?? "移出文档温故排期") : (plugin.i18n.menuAddDocReview ?? "✦ 加入文档温故排期"),
                 click: () => {
                     if (isAlready) void removeDocFromReview(docId);

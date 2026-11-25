@@ -16,8 +16,6 @@
     import LvSwitch from "./kit/LvSwitch.svelte";
     import LvSelect from "./kit/LvSelect.svelte";
     import LvInput from "./kit/LvInput.svelte";
-    // DL2 阶段0：生态统一「外观与动效」偏好分组（庆祝/吉祥物/光效可关）
-    import { createLvUiPrefsSection } from "../libs/lv-ui-prefs";
     import LvIcon from "./kit/LvIcon.svelte";
     import { PROMPT_TEMPLATES } from "@/core/prompt-templates";
     // BU-18 模型能力注册表：快选列表 + 登记状态提示 + 端点预设
@@ -98,10 +96,27 @@
 
     let { ctx, initialSection }: { ctx: SettingsCtx; initialSection?: "imports" } = $props();
 
-    /** DL2 阶段0：挂载生态外观偏好分组（svelte action） */
-    function mountLvUiPrefsSectionAction(node: HTMLElement) {
-        node.appendChild(createLvUiPrefsSection());
-        return {};
+    let inputFocused = $state(false);
+    function syncSettingsInputFocus(e: FocusEvent) {
+        const root = e.currentTarget as HTMLElement | null;
+        if (e.type === "focusin") {
+            const target = e.target as HTMLElement | null;
+            if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+                inputFocused = true;
+            }
+            return;
+        }
+        const next = e.relatedTarget as HTMLElement | null;
+        if (next && root?.contains(next) && (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement)) {
+            inputFocused = true;
+            return;
+        }
+        const active = typeof document !== "undefined" ? document.activeElement : null;
+        inputFocused = Boolean(
+            active
+            && root?.contains(active)
+            && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement),
+        );
     }
     const t = $derived(ctx.i18n);
     let searchInput: HTMLInputElement;
@@ -1196,7 +1211,13 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="lv-settings lv-cards-settings b3-typography" use:trapFocus={{ onEscape: requestClose }}>
+<div
+    class="lv-settings lv-cards-settings b3-typography"
+    class:lv-settings--input-focused={inputFocused}
+    onfocusin={syncSettingsInputFocus}
+    onfocusout={syncSettingsInputFocus}
+    use:trapFocus={{ onEscape: requestClose }}
+>
 
     <!-- T09 三件套（docs/40）：搜索定位 + 分类胶囊页签独立分行，零重叠裁切 -->
     <div class="lv-settings-head">
@@ -2135,8 +2156,6 @@
                 </div>
             {/snippet}
         </LvRow>
-        <!-- DL2 阶段0：生态统一外观与动效偏好分组 -->
-        <div class="lv-settings-prefs-slot" use:mountLvUiPrefsSectionAction></div>
     </LvSection>
     {/if}
 

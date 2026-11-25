@@ -386,7 +386,10 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         this.maybeOpenOnboardingOnFlashcardsOpen();
         return res;
     }
-    public openReviewMobileDialog(data?: Record<string, unknown>) { return this.mobileDialogController.openReviewMobileDialog(data); }
+    public openReviewMobileDialog(data?: Record<string, unknown>) {
+        void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openReviewMobileDialog failed: ${err}`); });
+        return this.mobileDialogController.openReviewMobileDialog(data);
+    }
 
     // Forwarders and Business Delegations
     public fallbackSaveBlockContentVersion(blockID: string, markdown: string) {
@@ -497,11 +500,35 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public removeCardsFromDeck(ids: string[], deckID?: string) { return removePluginCardsFromDeck(this, ids, deckID); }
     public addDocToReview(id: string) { return this.editorMenuListeners?.addDocToReview(id); }
     public removeDocFromReview(id: string) { return this.editorMenuListeners?.removeDocFromReview(id); }
-    public openAIWizard(s = "", c?: () => void) { return openPluginAIWizard(this, s, c); }
-    public openMarkerCards() { return openPluginMarkerCards(this); } public openChallenge() { return openPluginChallenge(this); }
-    public openPairing() { return openPluginPairing(this); } public openRepairDrill() { return openPluginRepairDrill(this); }
+    public openAIWizard(s = "", c?: () => void) {
+        void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openAIWizard failed: ${err}`); });
+        return openPluginAIWizard(this, s, c);
+    }
+    public openMarkerCards() {
+        void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openMarkerCards failed: ${err}`); });
+        return openPluginMarkerCards(this);
+    }
+    public openChallenge() {
+        void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openChallenge failed: ${err}`); });
+        return openPluginChallenge(this);
+    }
+    public openPairing() {
+        void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openPairing failed: ${err}`); });
+        return openPluginPairing(this);
+    }
+    public openRepairDrill() {
+        void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openRepairDrill failed: ${err}`); });
+        return openPluginRepairDrill(this);
+    }
     public openHelpDoc() { return openPluginHelpDoc(this); } public createSampleWorkspace() { return createSampleWorkspace(this); }
-    public copyDiagnostics() { return copyDiagnostics(this); } public openPalette() { return openPluginPalette(this); }
+    public copyDiagnostics() {
+        void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on copyDiagnostics failed: ${err}`); });
+        return copyDiagnostics(this);
+    }
+    public openPalette() {
+        void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openPalette failed: ${err}`); });
+        return openPluginPalette(this);
+    }
     public showTopbarMenu(menu: subMenu) {
         appendPluginTopbarMenuItems(buildPluginTopbarMenuProps(this), menu as any);
         const stat = this.revlog.days[localDate(Date.now())];

@@ -1202,10 +1202,10 @@
         .lv-hub-subnav { margin: 0 0 var(--lv-sp-1); }
         .lv-hub-panel :global(.lv-pagehead-titles),
         .lv-hub-panel :global(.lv-studio-heading),
-        .lv-hub-panel :global(.lv-pagehead:not(:has(.lv-pagehead-actions))) {
+        .lv-hub-panel :global(.lv-pagehead:not(.lv-pagehead--with-actions)) {
             display: none !important;
         }
-        .lv-hub-panel :global(.lv-pagehead:has(.lv-pagehead-actions)) {
+        .lv-hub-panel :global(.lv-pagehead.lv-pagehead--with-actions) {
             margin-bottom: var(--lv-sp-2) !important;
             padding: 4px 0 !important;
             border-bottom: 0 !important;

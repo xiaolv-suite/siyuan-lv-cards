@@ -268,7 +268,7 @@
     {#if actionError}
         <LvError message={actionError} onretry={retryPlanAction} retryLabel={t.dashboard.refresh} />
     {/if}
-    <div class="lv-pagehead">
+    <div class="lv-pagehead lv-pagehead--with-actions">
         <div class="lv-pagehead-main">
             <div class="lv-eyebrow">EXAM / CRAM</div>
             <div class="lv-pagehead-title">{t.exam.title}</div>

@@ -552,6 +552,7 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
     const targetBlock = anchor.closest?.("[data-node-id]") as HTMLElement | null;
     if (targetBlock) {
         targetBlock.setAttribute("data-lv-bam-active", "true");
+        targetBlock.classList.add("lv-block-bam-open");
     }
     try {
         (anchor as any).dataset.lvBamAnchor = "open";
@@ -662,8 +663,11 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
             mobileMask.remove();
             mobileMask = null;
         }
-        if (targetBlock && targetBlock.isConnected) {
-            targetBlock.removeAttribute("data-lv-bam-active");
+        if (targetBlock) {
+            targetBlock.classList.remove("lv-block-bam-open");
+            if (targetBlock.isConnected) {
+                targetBlock.removeAttribute("data-lv-bam-active");
+            }
         }
         try {
             delete (anchor as any).dataset.lvBamAnchor;

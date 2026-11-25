@@ -66,8 +66,13 @@
     let previewEl = $state<HTMLElement | null>(null);
 
     $effect(() => {
-        // 详情预览与复习卡面同源：内核数学空壳节点在此补渲染
-        if (html) void renderMathIn(previewEl);
+        // 详情预览与复习卡面同源：内核数学空壳节点在此补渲染，并为外层 div > table 标类替代 :has()
+        if (html) {
+            void renderMathIn(previewEl);
+            previewEl?.querySelectorAll("div > table").forEach((tbl) => {
+                tbl.parentElement?.classList.add("lv-table-wrap");
+            });
+        }
     });
     let previewLoading = $state(false);
     let previewError = $state(false);
@@ -756,7 +761,7 @@
         /* 表格卡面防列溃缩与横向滚动（根治短文本列被压成单字竖条的严重布局 Bug） */
         :global(.table),
         :global([data-type="NodeTable"]),
-        :global(div:has(> table)) {
+        :global(.lv-table-wrap) {
             max-width: 100%;
             overflow-x: auto;
             -webkit-overflow-scrolling: touch;
@@ -860,7 +865,7 @@
 
             :global(> .table),
             :global(> [data-type="NodeTable"]),
-            :global(> div:has(> table)) {
+            :global(> .lv-table-wrap) {
                 display: block !important;
                 width: 100% !important;
                 max-width: 100% !important;

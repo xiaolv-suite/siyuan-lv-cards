@@ -298,6 +298,8 @@ export function decorateEditorBlock(
         });
 
         lastAttr.appendChild(btn);
+        lastAttr.classList.add("lv-attr-has-pill");
+        lastAttr.classList.toggle("lv-attr-has-ordinary-pill", !isCard);
     } else {
         existingPill.setAttribute("data-block-id", blockID);
         existingPill.setAttribute("aria-label", tooltipText);
@@ -320,6 +322,8 @@ export function decorateEditorBlock(
             (existingPill as any).__lvPinnedCount = pinnedActions.length;
             (existingPill as any).__lvPinnedKey = pinnedKey;
         }
+        lastAttr.classList.add("lv-attr-has-pill");
+        lastAttr.classList.toggle("lv-attr-has-ordinary-pill", !isCard);
         (existingPill as any).__lvEditQuestion = onEditQuestion;
         (existingPill as any).__lvOpenBlockActions = onOpenBlockActions;
         (existingPill as any).__lvRunAction = onRunAction;
@@ -451,18 +455,65 @@ function renderPillContent(
     pill.appendChild(more);
 }
 
+const SELECTION_DEBOUNCE_MS = 120;
+const TYPING_QUIET_MS = 300;
+const INLINE_TYPING_TAGS = new Set([
+    "WBR", "BR", "SPAN", "B", "I", "STRONG", "EM", "U", "S",
+    "CODE", "MARK", "A", "SUB", "SUP", "FONT", "SMALL",
+]);
+
+function hasCardOrBlockMarker(el: Element): boolean {
+    return el.hasAttribute("data-node-id")
+        || el.hasAttribute("custom-riff-decks")
+        || el.hasAttribute("custom-riff-title")
+        || el.hasAttribute("custom-lv-question")
+        || el.hasAttribute("custom-lv-answer")
+        || el.hasAttribute("custom-card-answer")
+        || el.hasAttribute("custom-riff-answer")
+        || el.hasAttribute("custom-lv-attr-subtype");
+}
+
 /**
  * 启动编辑器属性问答卡实时监听与装饰服务
  */
 export function startEditorQaService(options: EditorQaServiceOptions): EditorQaServiceInstance {
     let disposed = false;
     let scanTimer: any = null;
+    let scanTimerType: "raf" | "timeout" | null = null;
+    let selectionDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastSelectionBlock: HTMLElement | null = null;
+    let typingUntil = 0;
     let cachedPinnedActions: PinnedQuickActionItem[] | null = null;
     let activeOrdinaryBlock: HTMLElement | null = null;
     let activeOrdinaryPill: HTMLButtonElement | null = null;
     const pendingRoots = new Set<HTMLElement>();
     const pendingBlocks = new Set<HTMLElement>();
     let fullScanQueued = false;
+
+    const cancelScanTimer = () => {
+        if (!scanTimer) return;
+        if (scanTimerType === "raf" && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+            window.cancelAnimationFrame(scanTimer);
+        } else {
+            clearTimeout(scanTimer);
+        }
+        scanTimer = null;
+        scanTimerType = null;
+    };
+
+    const clearSelectionDebounce = () => {
+        if (selectionDebounceTimer) {
+            clearTimeout(selectionDebounceTimer);
+            selectionDebounceTimer = null;
+        }
+    };
+
+    const markTypingActivity = (target: EventTarget | null) => {
+        const el = target instanceof Element ? target : null;
+        if (el?.closest?.(".protyle-wysiwyg")) {
+            typingUntil = Date.now() + TYPING_QUIET_MS;
+        }
+    };
 
     const checkEnabled = (): boolean => {
         if (disposed) return false;
@@ -493,6 +544,12 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                 (parentAttr as any).__lvPill = null;
             }
             activeOrdinaryPill.remove();
+            if (parentAttr) {
+                parentAttr.classList.remove("lv-attr-has-ordinary-pill");
+                if (!parentAttr.querySelector(".lv-card-badge-pill")) {
+                    parentAttr.classList.remove("lv-attr-has-pill");
+                }
+            }
         }
         if (activeOrdinaryBlock && !isCardEditorBlock(activeOrdinaryBlock)) {
             activeOrdinaryBlock.removeAttribute("data-lv-decorated");
@@ -546,6 +603,10 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                 activeOrdinaryPill.remove();
                 (lastAttr as any).__lvPill = null;
             }
+            lastAttr.classList.remove("lv-attr-has-ordinary-pill");
+            if (!lastAttr.querySelector(".lv-card-badge-pill")) {
+                lastAttr.classList.remove("lv-attr-has-pill");
+            }
             return false;
         }
         const mounted = (lastAttr as any).__lvPill as HTMLButtonElement | null
@@ -559,14 +620,10 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
     };
 
     const cleanupBlockAssistantDom = () => {
-        if (scanTimer) {
-            if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
-                window.cancelAnimationFrame(scanTimer);
-            } else {
-                clearTimeout(scanTimer);
-            }
-            scanTimer = null;
-        }
+        cancelScanTimer();
+        clearSelectionDebounce();
+        lastSelectionBlock = null;
+        typingUntil = 0;
         pendingRoots.clear();
         pendingBlocks.clear();
         fullScanQueued = false;
@@ -578,6 +635,9 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         options.onDisableCleanup?.();
         if (typeof document !== "undefined") {
             document.querySelectorAll(".lv-card-badge-pill, .lv-cards-attr-edit-btn").forEach((el) => el.remove());
+            document.querySelectorAll(".lv-attr-has-pill, .lv-attr-has-ordinary-pill, .lv-block-bam-open").forEach((el) => {
+                el.classList.remove("lv-attr-has-pill", "lv-attr-has-ordinary-pill", "lv-block-bam-open");
+            });
             document.querySelectorAll("[data-lv-decorated]").forEach((el) => el.removeAttribute("data-lv-decorated"));
             document.querySelectorAll("[data-lv-selected]").forEach((el) => el.removeAttribute("data-lv-selected"));
             document.querySelectorAll("[data-lv-bam-active]").forEach((el) => el.removeAttribute("data-lv-bam-active"));
@@ -616,6 +676,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
 
     const flushIncrementalScan = () => {
         scanTimer = null;
+        scanTimerType = null;
         if (disposed) return;
         if (!checkEnabled()) {
             cleanupBlockAssistantDom();
@@ -644,10 +705,29 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         if (disposed || !checkEnabled()) return;
         if (full) fullScanQueued = true;
         if (scanTimer) return;
+        // 打字静默窗（300ms）：增量 MO 扫描在连续按键期间合并延后，避免每打一个字触发重排与扫描
+        const remainingQuiet = full ? 0 : Math.max(0, typingUntil - Date.now());
+        if (remainingQuiet > 0) {
+            scanTimerType = "timeout";
+            scanTimer = setTimeout(() => {
+                scanTimer = null;
+                scanTimerType = null;
+                if (disposed || !checkEnabled()) return;
+                const stillQuiet = Math.max(0, typingUntil - Date.now());
+                if (stillQuiet > 0 && !fullScanQueued) {
+                    scheduleScan(false);
+                    return;
+                }
+                flushIncrementalScan();
+            }, remainingQuiet);
+            return;
+        }
         // 采用 requestAnimationFrame 或轻微延时合并宏任务，避免快速打字期间阻塞渲染
         if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+            scanTimerType = "raf";
             scanTimer = window.requestAnimationFrame(flushIncrementalScan);
         } else {
+            scanTimerType = "timeout";
             scanTimer = setTimeout(flushIncrementalScan, 80);
         }
     };
@@ -659,27 +739,39 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             if (!checkEnabled()) return;
             let hasPending = false;
             for (const m of mutations) {
+                if (m.type === "childList") {
+                    if (m.addedNodes.length === 0) continue;
+                    // O(1) 极速剪枝：纯文本节点、WBR/BR/SPAN 等行内输入碎片直接零开销跳过，避免调用 closest()/querySelector()
+                    let anyStructuralCandidate = false;
+                    for (let i = 0; i < m.addedNodes.length; i++) {
+                        const n = m.addedNodes[i];
+                        if (n.nodeType !== 1) continue;
+                        const el = n as Element;
+                        if (
+                            el.classList.contains("lv-card-badge-pill")
+                            || el.hasAttribute("data-lv-card-attr-btn")
+                            || el.classList.contains("ft-editor-edit-btn")
+                        ) {
+                            continue;
+                        }
+                        if (hasCardOrBlockMarker(el) || !INLINE_TYPING_TAGS.has(el.tagName)) {
+                            anyStructuralCandidate = true;
+                            break;
+                        }
+                    }
+                    if (!anyStructuralCandidate) continue;
+                }
+
                 if (m.target instanceof Element && isInsidePluginReviewOrPreview(m.target)) {
                     continue;
                 }
-                // 打字极速早退路径：无新增节点或正在正文编辑区（含行内加粗/链接/高亮等容器）输入普通文字时，零开销跳过
                 if (m.type === "childList") {
-                    if (m.addedNodes.length === 0) continue;
                     const isEditable = m.target instanceof Element && (m.target.getAttribute("contenteditable") === "true" || Boolean(m.target.closest('[contenteditable="true"]')));
                     if (isEditable) {
                         let hasCardCandidate = false;
                         for (let i = 0; i < m.addedNodes.length; i++) {
                             const n = m.addedNodes[i];
-                            if (n instanceof Element && (
-                                n.hasAttribute("data-node-id")
-                                || n.hasAttribute("custom-riff-decks")
-                                || n.hasAttribute("custom-riff-title")
-                                || n.hasAttribute("custom-lv-question")
-                                || n.hasAttribute("custom-lv-answer")
-                                || n.hasAttribute("custom-card-answer")
-                                || n.hasAttribute("custom-riff-answer")
-                                || n.hasAttribute("custom-lv-attr-subtype")
-                            )) {
+                            if (n instanceof Element && hasCardOrBlockMarker(n)) {
                                 hasCardCandidate = true;
                                 break;
                             }
@@ -859,14 +951,24 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
     const onGlobalKeydown = (e: KeyboardEvent) => {
         if (disposed) return;
         if (e.key === "Escape") {
+            lastSelectionBlock = null;
             setActiveSelectedBlock(null);
             unmountOrdinaryPill(false);
+            return;
         }
+        if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+            markTypingActivity(e.target);
+        }
+    };
+    const onEditorInput = (e: Event) => {
+        if (disposed) return;
+        markTypingActivity(e.target);
     };
     const onGlobalPointerDown = (e: MouseEvent | PointerEvent) => {
         if (disposed) return;
         const el = e.target as HTMLElement | null;
         if (!el?.closest?.(".protyle-wysiwyg [data-node-id], .lv-bam, .b3-dialog, .b3-menu")) {
+            lastSelectionBlock = null;
             setActiveSelectedBlock(null);
         }
     };
@@ -874,6 +976,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         document.addEventListener("mouseover", onWysiwygMouseOver, { passive: true });
         document.addEventListener("mouseleave", onDocumentMouseLeave, { passive: true });
         document.addEventListener("keydown", onGlobalKeydown, { passive: true });
+        document.addEventListener("input", onEditorInput, { passive: true });
         document.addEventListener("pointerdown", onGlobalPointerDown, { passive: true });
     }
 
@@ -950,23 +1053,52 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         if (!checkEnabled()) return;
         const block = (e.target as HTMLElement)?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
         if (isValidEditorBlock(block)) {
+            lastSelectionBlock = block;
+            decorateOrMountBlock(block);
+            setActiveSelectedBlock(block);
+        }
+    };
+
+    const flushSelectionChange = () => {
+        if (disposed || !checkEnabled()) return;
+        const sel = document.getSelection();
+        if (!sel || sel.rangeCount === 0) return;
+        const anchor = sel.anchorNode;
+        const anchorEl = anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
+        const rawBlock = anchorEl?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
+        const block = isValidEditorBlock(rawBlock) ? rawBlock : null;
+        if (block && block === lastSelectionBlock && getActiveSelectedBlock() === block) {
+            const alreadyMounted = isCardEditorBlock(block)
+                ? isBlockDecorated(block)
+                : (activeOrdinaryBlock === block && Boolean(activeOrdinaryPill?.isConnected));
+            if (alreadyMounted) return;
+        }
+        if (!block && lastSelectionBlock === null) return;
+        lastSelectionBlock = block;
+        if (block) {
             decorateOrMountBlock(block);
             setActiveSelectedBlock(block);
         }
     };
 
     const onSelectionChange = () => {
-        if (disposed) return;
-        if (!checkEnabled()) return;
-        const sel = document.getSelection();
-        if (!sel || sel.rangeCount === 0) return;
-        const anchor = sel.anchorNode;
-        const anchorEl = anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
-        const block = anchorEl?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
-        if (isValidEditorBlock(block)) {
-            decorateOrMountBlock(block);
-            setActiveSelectedBlock(block);
-        }
+        if (disposed || !checkEnabled()) return;
+        clearSelectionDebounce();
+        const quietRemaining = Math.max(0, typingUntil - Date.now());
+        const delay = Math.max(SELECTION_DEBOUNCE_MS, quietRemaining);
+        selectionDebounceTimer = setTimeout(() => {
+            selectionDebounceTimer = null;
+            if (disposed || !checkEnabled()) return;
+            const remaining = Math.max(0, typingUntil - Date.now());
+            if (remaining > 0) {
+                selectionDebounceTimer = setTimeout(() => {
+                    selectionDebounceTimer = null;
+                    flushSelectionChange();
+                }, remaining);
+                return;
+            }
+            flushSelectionChange();
+        }, delay);
     };
 
     if (typeof document !== "undefined") {
@@ -988,14 +1120,10 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         scan,
         dispose: () => {
             disposed = true;
-            if (scanTimer) {
-                if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
-                    window.cancelAnimationFrame(scanTimer);
-                } else {
-                    clearTimeout(scanTimer);
-                }
-                scanTimer = null;
-            }
+            cancelScanTimer();
+            clearSelectionDebounce();
+            lastSelectionBlock = null;
+            typingUntil = 0;
             if (observer) {
                 observer.disconnect();
                 observer = null;
@@ -1011,6 +1139,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                 document.removeEventListener("mouseover", onWysiwygMouseOver);
                 document.removeEventListener("mouseleave", onDocumentMouseLeave);
                 document.removeEventListener("keydown", onGlobalKeydown);
+                document.removeEventListener("input", onEditorInput);
                 document.removeEventListener("pointerdown", onGlobalPointerDown);
                 if ("ontouchstart" in window) {
                     document.removeEventListener("touchstart", onWysiwygTouchStart);
@@ -1026,6 +1155,9 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                 setActiveSelectedBlock(null);
                 // 干净清理所有注入的按钮与数据属性
                 document.querySelectorAll(".lv-card-badge-pill, .lv-cards-attr-edit-btn").forEach((el) => el.remove());
+                document.querySelectorAll(".lv-attr-has-pill, .lv-attr-has-ordinary-pill, .lv-block-bam-open").forEach((el) => {
+                    el.classList.remove("lv-attr-has-pill", "lv-attr-has-ordinary-pill", "lv-block-bam-open");
+                });
                 document.querySelectorAll("[data-custom-title]").forEach((el) => el.removeAttribute("data-custom-title"));
                 document.querySelectorAll("[data-lv-decorated]").forEach((el) => el.removeAttribute("data-lv-decorated"));
                 document.querySelectorAll("[data-lv-selected]").forEach((el) => el.removeAttribute("data-lv-selected"));

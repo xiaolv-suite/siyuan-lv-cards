@@ -160,33 +160,10 @@ export class StorageCoordinator {
     }
 
     public scheduleTier2Load(): void {
+        // 冷启动 I/O 减负：启动期（onload/onLayoutReady）不再定时并发发起 19 路 Tier 2 loadData，
+        // 统一由首次打开闪卡主页/复习/设置/弹窗或写入口守卫触发 ensureTier2Loaded() 按需懒加载。
         if (this.tier2Ready || this.tier2LoadingPromise || this.options.getIsUnloading()) return;
         this.cancelTier2Schedule();
-        const trigger = () => {
-            this.tier2ScheduledTimer = undefined;
-            this.tier2IdleId = undefined;
-            if (this.options.getIsUnloading() || this.tier2Ready) return;
-            void this.ensureTier2Loaded().catch((err) => {
-                lvLog(
-                    "warn",
-                    `[storage] Background Tier 2 load failed, retryable on-demand: ${err instanceof Error ? err.message : String(err)}`,
-                );
-            });
-        };
-
-        this.tier2ScheduledTimer = setTimeout(() => {
-            this.tier2ScheduledTimer = undefined;
-            if (this.options.getIsUnloading() || this.tier2Ready) return;
-            if (typeof window !== "undefined" && typeof (window as any).requestIdleCallback === "function") {
-                try {
-                    this.tier2IdleId = (window as any).requestIdleCallback(() => trigger(), { timeout: 2000 });
-                    return;
-                } catch {
-                    /* fallback */
-                }
-            }
-            this.tier2ScheduledTimer = setTimeout(trigger, 120);
-        }, 1500);
     }
 
     public ensureTier2Loaded(): Promise<void> {

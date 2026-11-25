@@ -337,4 +337,131 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
         service.dispose();
         delete (window as any).ontouchstart;
     });
+
+    it("在 .protyle-attr 上显式维护 lv-attr-has-pill / lv-attr-has-ordinary-pill 类并在卸载或销毁时清理", () => {
+        const wysiwyg = document.createElement("div");
+        wysiwyg.className = "protyle-wysiwyg";
+        document.body.appendChild(wysiwyg);
+
+        const cardBlock = document.createElement("div");
+        cardBlock.setAttribute("data-node-id", "b-cls-card");
+        cardBlock.setAttribute("custom-riff-decks", "deck-1");
+        const cardAttr = document.createElement("div");
+        cardAttr.className = "protyle-attr";
+        cardBlock.appendChild(cardAttr);
+        wysiwyg.appendChild(cardBlock);
+
+        const ordBlock = document.createElement("div");
+        ordBlock.setAttribute("data-node-id", "b-cls-ord");
+        ordBlock.setAttribute("data-type", "NodeParagraph");
+        const ordAttr = document.createElement("div");
+        ordAttr.className = "protyle-attr";
+        ordBlock.appendChild(ordAttr);
+        wysiwyg.appendChild(ordBlock);
+
+        const service = startEditorQaService({ onEditQuestion: vi.fn() });
+        service.scan(document);
+
+        expect(cardAttr.classList.contains("lv-attr-has-pill")).toBe(true);
+        expect(cardAttr.classList.contains("lv-attr-has-ordinary-pill")).toBe(false);
+
+        ordBlock.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        expect(ordAttr.classList.contains("lv-attr-has-pill")).toBe(true);
+        expect(ordAttr.classList.contains("lv-attr-has-ordinary-pill")).toBe(true);
+
+        // 离开普通块时清理普通块属性栏标记，保留卡块标记
+        document.body.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        expect(ordAttr.classList.contains("lv-attr-has-pill")).toBe(false);
+        expect(ordAttr.classList.contains("lv-attr-has-ordinary-pill")).toBe(false);
+        expect(cardAttr.classList.contains("lv-attr-has-pill")).toBe(true);
+
+        service.dispose();
+        expect(cardAttr.classList.contains("lv-attr-has-pill")).toBe(false);
+    });
+
+    it("selectionchange 具备 120ms 防抖与同块短路，且打字 300ms 静默窗延后 MO 与选区扫描", async () => {
+        const wysiwyg = document.createElement("div");
+        wysiwyg.className = "protyle-wysiwyg";
+        document.body.appendChild(wysiwyg);
+
+        const makeOrdBlock = (id: string, text: string) => {
+            const b = document.createElement("div");
+            b.setAttribute("data-node-id", id);
+            b.setAttribute("data-type", "NodeParagraph");
+            const p = document.createElement("div");
+            p.contentEditable = "true";
+            p.textContent = text;
+            b.appendChild(p);
+            const attr = document.createElement("div");
+            attr.className = "protyle-attr";
+            b.appendChild(attr);
+            wysiwyg.appendChild(b);
+            return { b, p, attr };
+        };
+
+        const b1 = makeOrdBlock("b-sel-1", "第一段文字");
+        const b2 = makeOrdBlock("b-sel-2", "第二段文字");
+
+        const service = startEditorQaService({ onEditQuestion: vi.fn() });
+        // 先等待初始 scan 完成
+        vi.advanceTimersByTime(100);
+
+        const range = document.createRange();
+        range.setStart(b1.p.firstChild!, 1);
+        range.collapse(true);
+        const sel = document.getSelection()!;
+        sel.removeAllRanges();
+        sel.addRange(range);
+
+        // 连续触发 selectionchange：120ms 窗口内不得立即挂载胶囊
+        document.dispatchEvent(new Event("selectionchange"));
+        vi.advanceTimersByTime(60);
+        document.dispatchEvent(new Event("selectionchange"));
+        vi.advanceTimersByTime(60);
+        expect(b1.attr.querySelector(".lv-card-badge-pill")).toBeNull();
+
+        // 到达完整 120ms 后挂载到 b1
+        vi.advanceTimersByTime(60);
+        expect(b1.attr.querySelector(".lv-card-badge-pill")).toBeTruthy();
+        const firstPill = b1.attr.querySelector(".lv-card-badge-pill");
+
+        // 同块内继续触发 selectionchange：短路跳过，不重建也不改动 DOM
+        const appendSpy = vi.spyOn(b1.attr, "appendChild");
+        document.dispatchEvent(new Event("selectionchange"));
+        vi.advanceTimersByTime(130);
+        expect(appendSpy).not.toHaveBeenCalled();
+        expect(b1.attr.querySelector(".lv-card-badge-pill")).toBe(firstPill);
+        appendSpy.mockRestore();
+
+        // 模拟编辑器内正在连续打字（keydown + input 激活 300ms 静默窗）
+        b1.p.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+        b1.p.dispatchEvent(new Event("input", { bubbles: true }));
+
+        // 切换选区到 b2 并触发 selectionchange：在 300ms 打字静默窗内不得提前触发挂载
+        const range2 = document.createRange();
+        range2.setStart(b2.p.firstChild!, 1);
+        range2.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range2);
+        document.dispatchEvent(new Event("selectionchange"));
+
+        vi.advanceTimersByTime(150);
+        expect(b2.attr.querySelector(".lv-card-badge-pill")).toBeNull();
+
+        // 300ms 打字静默窗结束后自动合并执行并挂载到 b2
+        vi.advanceTimersByTime(160);
+        expect(b2.attr.querySelector(".lv-card-badge-pill")).toBeTruthy();
+
+        // 打字期间向正文注入纯文本与 <wbr>/<span> 碎片，MO 快速剪枝不触发扫描队列
+        const queryAllSpy = vi.spyOn(document, "querySelectorAll");
+        b2.p.appendChild(document.createTextNode("新输入字符"));
+        const wbr = document.createElement("wbr");
+        b2.p.appendChild(wbr);
+        await Promise.resolve();
+        vi.advanceTimersByTime(350);
+        expect(queryAllSpy).not.toHaveBeenCalled();
+        queryAllSpy.mockRestore();
+
+        service.dispose();
+    });
 });

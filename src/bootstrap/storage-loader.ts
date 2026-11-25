@@ -139,7 +139,13 @@ export async function readTier2PluginStores(
     dataLoader: (key: string) => Promise<unknown>,
 ): Promise<Record<string, unknown>> {
     const keys = TIER2_STORE_KEYS;
-    const values = await Promise.all(keys.map((key) => dataLoader(key)));
+    const values: unknown[] = [];
+    const batchSize = 4;
+    for (let i = 0; i < keys.length; i += batchSize) {
+        const batch = keys.slice(i, i + batchSize);
+        const batchValues = await Promise.all(batch.map((key) => dataLoader(key)));
+        values.push(...batchValues);
+    }
     return zipLoaded(keys, values);
 }
 

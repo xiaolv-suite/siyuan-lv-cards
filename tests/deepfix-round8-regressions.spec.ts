@@ -100,13 +100,16 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
             ]);
         });
 
-        it("settings.svelte 已移除 v0.1 内部版本标签并规范双行顶栏与通栏底栏结构", () => {
+        it("settings.svelte 已移除 v0.1 内部版本标签与重复外观挂载，并规范双行顶栏与通栏底栏结构", () => {
             const src = fs.readFileSync(path.resolve(__dirname, "..", "src", "ui", "settings.svelte"), "utf-8");
             expect(src).toContain("lv-settings-head");
             expect(src).toContain("lv-settings-body");
             expect(src).toContain("lv-cards-settings");
             expect(src).toContain("await ctx.killswitch[action]()");
             expect(src).not.toContain("{m.phase}");
+            expect(src).not.toContain("lv-settings-prefs-slot");
+            expect(src).not.toContain("mountLvUiPrefsSectionAction");
+            expect(src).not.toContain("createLvUiPrefsSection");
         });
     });
 

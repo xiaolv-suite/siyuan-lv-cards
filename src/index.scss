@@ -332,9 +332,7 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
 // Issue #12/#13：防止宿主/主题的宽泛 SVG 规则放大图标；只约束自己的图标，保留宿主行布局。
 .b3-menu__icon.lv-cards-menu-icon,
 .b3-menu__item .lv-cards-menu-icon,
-.b3-menu__item svg.lv-cards-menu-icon,
-.b3-menu__item svg:has(use[*|href*="iconLvCards"]),
-.b3-menu__item svg:has(use[*|href*="icon-lv-cards"]) {
+.b3-menu__item svg.lv-cards-menu-icon {
     width: 16px !important;
     height: 16px !important;
     min-width: 16px !important;
@@ -982,7 +980,7 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
 
 // ══ 软键盘弹起时（bindMobileVisualViewport 标记 lv-vv-keyboard-open）：
 //    粘底保存栏转为文档流，不再悬在键盘上方遮挡输入焦点 ══
-&.lv-cards-dialog.lv-vv-keyboard-open:has(.lv-settings :is(input:focus, textarea:focus)) .lv-settings-sticky-footer,
+&.lv-cards-dialog.lv-vv-keyboard-open .lv-settings.lv-settings--input-focused .lv-settings-sticky-footer,
 &.lv-cards-dialog.lv-vv-keyboard-open .lv-qc-actions {
     position: static !important;
     box-shadow: none !important;
@@ -1917,8 +1915,7 @@ pre,
     }
 
     // 任何包含 #iconDot 的 SVG 严格约束尺寸为 8px-10px 小圆点
-    svg:has(use[*|href*="iconDot"]),
-    svg:has(use[xlink\:href*="iconDot"]) {
+    svg.lv-icon-dot {
         width: 10px !important;
         height: 10px !important;
         max-width: 10px !important;
@@ -1996,7 +1993,7 @@ pre,
 
         > .table,
         > [data-type="NodeTable"],
-        > div:has(> table) {
+        > .lv-table-wrap {
             display: block !important;
             width: 100% !important;
             max-width: 100% !important;
@@ -2093,7 +2090,7 @@ pre,
     // 表格卡面自适应（超宽表格卡内滚动，保护 880px 舞台不被撑破，且彻底根治短列被压成单字竖条的严重布局 Bug）
     .table,
     [data-type="NodeTable"],
-    div:has(> table) {
+    .lv-table-wrap {
         max-width: 100%;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
@@ -3093,7 +3090,6 @@ pre,
 }
 
 /* ══════════ 小驴闪卡主权弹窗外壳防护 (Sovereign Modal Shell Defense) ══════════ */
-.b3-dialog:has(.lv-cards-dialog-content, [class*="lv-cards"], [id*="lv-cards"]):not(.lv-hub-mobile-dialog):not(.lv-mobile-sheet-dialog):not(.lv-hub-mobile-dialog .b3-dialog):not(.lv-mobile-sheet-dialog .b3-dialog),
 .b3-dialog.lv-cards-dialog:not(.lv-hub-mobile-dialog):not(.lv-mobile-sheet-dialog):not(.lv-hub-mobile-dialog .b3-dialog):not(.lv-mobile-sheet-dialog .b3-dialog) {
     backdrop-filter: blur(5px);
     -webkit-backdrop-filter: blur(5px);
@@ -3433,7 +3429,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 
 .protyle-attr {
     // 抬升包含块助手胶囊的属性栏层级与指针响应，防止在代码块/表格/超级块内被 .protyle-wysiwyg / .protyle-action 遮挡拦截点击
-    &:has(> .lv-card-badge-pill) {
+    &.lv-attr-has-pill {
         z-index: 6 !important;
         pointer-events: auto !important;
     }
@@ -3715,17 +3711,17 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 
 // 宿主未开启「显示书签/属性模式」时，原生 .protyle-attr 自身 opacity:0 会连累胶囊；
 // 仅在确实注入了胶囊的块上、悬浮/聚焦/包含普通块单例胶囊时抬升属性栏与 z-index，避免被代码块/表格/超级块内容层遮挡。
-.protyle-wysiwyg [data-node-id] > .protyle-attr:has(> .lv-card-badge-pill--ordinary),
-.protyle-wysiwyg [data-node-id]:hover > .protyle-attr:has(> .lv-card-badge-pill),
-.protyle-wysiwyg [data-node-id]:focus-within > .protyle-attr:has(> .lv-card-badge-pill),
-.protyle-wysiwyg [data-node-id][data-lv-bam-active="true"] > .protyle-attr:has(> .lv-card-badge-pill) {
+.protyle-wysiwyg [data-node-id] > .protyle-attr.lv-attr-has-ordinary-pill,
+.protyle-wysiwyg [data-node-id]:hover > .protyle-attr.lv-attr-has-pill,
+.protyle-wysiwyg [data-node-id]:focus-within > .protyle-attr.lv-attr-has-pill,
+.protyle-wysiwyg [data-node-id][data-lv-bam-active="true"] > .protyle-attr.lv-attr-has-pill {
     opacity: 1 !important;
     pointer-events: auto !important;
     z-index: 6 !important;
 }
 
 // 代码块 / 表格 / 超级块内段落的属性栏定位修正：防止 top:-12px 偏移出块盒或被 .protyle-wysiwyg / .protyle-action 遮挡导致 ▾ 无法点击
-.protyle-wysiwyg :is([data-type="NodeCodeBlock"], [data-type="NodeTable"], [data-type="NodeSuperBlock"] [data-node-id]) > .protyle-attr:has(> .lv-card-badge-pill) {
+.protyle-wysiwyg :is([data-type="NodeCodeBlock"], [data-type="NodeTable"], [data-type="NodeSuperBlock"] [data-node-id]) > .protyle-attr.lv-attr-has-pill {
     top: 4px !important;
     right: 6px !important;
     z-index: 8 !important;
@@ -3738,7 +3734,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
     .protyle-wysiwyg [data-node-id]:focus-within,
     .protyle-wysiwyg [data-node-id][data-lv-selected="true"],
     .protyle-wysiwyg [data-node-id][data-lv-bam-active="true"],
-    .protyle-wysiwyg [data-node-id]:has(.lv-card-badge-pill[data-lv-bam-anchor="open"]) {
+    .protyle-wysiwyg [data-node-id].lv-block-bam-open {
         > .protyle-attr {
             opacity: 1 !important;
             pointer-events: auto !important;

@@ -281,6 +281,28 @@ describe("轨道 A 启动优化与存储分级（小驴闪卡）", () => {
             plugin.onunload();
         });
 
+        it("onload 与冷启动 15 秒空转期间零 Tier 2 loadData 风暴，仅在按需调用 ensureTier2Loaded 时分批读取", async () => {
+            vi.useFakeTimers();
+            try {
+                await plugin.onload();
+                expect(loadedKeys).toEqual([...TIER1_STORE_KEYS]);
+                expect(loadedKeys).toHaveLength(4);
+
+                // 推进冷启动与 15 秒静置期：Tier 2 绝不自动并发拉取 19 个文件
+                await vi.advanceTimersByTimeAsync(15_000);
+                expect(loadedKeys).toHaveLength(4);
+                expect((plugin as any).tier2Ready).toBe(false);
+
+                // 用户首次打开主页/设置等触发 ensureTier2Loaded 后，按需分批完成 19 槽装载
+                await plugin.ensureTier2Loaded();
+                expect((plugin as any).tier2Ready).toBe(true);
+                expect(loadedKeys.length).toBeGreaterThan(4);
+            } finally {
+                plugin.onunload();
+                vi.useRealTimers();
+            }
+        });
+
         it("cancelIdleCallback 准确取消待执行的 idle 调度", async () => {
             const idleCancellations: number[] = [];
             const originalCancelIdle = (window as any).cancelIdleCallback;

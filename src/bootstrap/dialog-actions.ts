@@ -439,7 +439,10 @@ function mergePrefsFromStoreCfg(
 export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void, initialSection?: "imports"): Promise<void> {
     try {
         const mobile = plugin.isMobileHost();
-        const SettingsPanel = await loadSettingsPanel();
+        const [SettingsPanel] = await Promise.all([
+            loadSettingsPanel(),
+            typeof plugin.ensureTier2Loaded === "function" ? plugin.ensureTier2Loaded().catch(() => {}) : Promise.resolve(),
+        ]);
         const latestStoreOnOpen = readLatestBlockActionStore();
         if ((latestStoreOnOpen.updatedAt ?? 0) > 0 && plugin.settings) {
             plugin.settings.blockActionPreferences = mergePrefsFromStoreCfg(latestStoreOnOpen, plugin.settings.blockActionPreferences);

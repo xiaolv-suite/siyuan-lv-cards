@@ -69,7 +69,11 @@ export function registerDashboardTab(plugin: TabRegistrarHost, deps: TabDeps): v
             let handle: { destroy(): void } | null = null;
             let hubDisposed = false;
 
-            void deps.loadHubMount().then((mnt) => {
+            const tier2Promise = typeof (plugin as any).ensureTier2Loaded === "function"
+                ? (plugin as any).ensureTier2Loaded().catch(() => {})
+                : Promise.resolve();
+            void deps.loadHubMount().then(async (mnt) => {
+                await tier2Promise;
                 if (hubDisposed) return;
                 handle = mnt(div, buildHubMountProps(plugin, deps, this.data));
             }).catch((e: unknown) => {
@@ -700,7 +704,10 @@ export function buildReviewMountProps(
                 const version = ++plugin.sessionMutationVersion;
                 const next = normalizeSessionState(s, s?.date || todayDate());
                 plugin.sessionState = next;
-                void plugin.persist.save(SESSION_STATE_DATA, next).then(() => {
+                const ensureReady = (!plugin.tier2Ready && typeof (plugin as any).ensureTier2Loaded === "function")
+                    ? (plugin as any).ensureTier2Loaded()
+                    : Promise.resolve();
+                void ensureReady.then(() => plugin.persist.save(SESSION_STATE_DATA, next)).then(() => {
                     plugin.persistedSessionStateSnapshot = cloneStore(next);
                 }).catch(() => {
                     if (version === plugin.sessionMutationVersion) {
@@ -783,7 +790,11 @@ export function registerReviewTab(plugin: TabRegistrarHost, deps: TabDeps): void
                 isDisposed = true;
                 reviewHandle?.destroy();
             };
-            deps.loadReviewMount().then(mnt => {
+            const tier2Promise = typeof (plugin as any).ensureTier2Loaded === "function"
+                ? (plugin as any).ensureTier2Loaded().catch(() => {})
+                : Promise.resolve();
+            deps.loadReviewMount().then(async (mnt) => {
+                await tier2Promise;
                 if (isDisposed || !div.isConnected) {
                     return;
                 }

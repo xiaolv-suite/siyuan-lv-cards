@@ -346,6 +346,9 @@ export function sanitizeBlockBodyHtmlForFace(html: string): string {
         template.content
             .querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill")
             .forEach((el) => el.remove());
+        template.content.querySelectorAll("div > table").forEach((tbl) => {
+            tbl.parentElement?.classList.add("lv-table-wrap");
+        });
         template.content.querySelectorAll("*").forEach(stripAttrs);
         return template.innerHTML.replace(/\u00a0/g, " ").trim();
     }
@@ -361,6 +364,9 @@ export function sanitizeBlockBodyHtmlForFace(html: string): string {
  */
 export function stripEditorDecorationsFromReviewFragment(root: ParentNode): void {
     root.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
+    root.querySelectorAll("div > table").forEach((tbl) => {
+        tbl.parentElement?.classList.add("lv-table-wrap");
+    });
     root.querySelectorAll("*").forEach((el) => {
         el.removeAttribute("contenteditable");
         el.removeAttribute("spellcheck");
@@ -512,6 +518,12 @@ export function formatMarkdownToSafeHtml(markdown: string): string {
     // 严格排除思源列表点（iconDot）与系统小图标，防止列表圆点被放大为巨大黑球
     text = text.replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, (svgRaw) => {
         if (/<use\b[^>]*(?:iconDot|#icon)/i.test(svgRaw) || /class=["'][^"']*protyle-action/i.test(svgRaw)) {
+            if (/iconDot/i.test(svgRaw) && !svgRaw.includes("lv-icon-dot")) {
+                if (!/class\s*=/i.test(svgRaw)) {
+                    return svgRaw.replace(/<svg\b/i, '<svg class="lv-icon-dot"');
+                }
+                return svgRaw.replace(/class=["']([^"']*)["']/i, (_m, cls) => `class="${cls} lv-icon-dot"`);
+            }
             return svgRaw;
         }
         let cleanSvg = svgRaw

@@ -148,7 +148,10 @@ export class MobileDialogController {
 
         const run = (async () => {
             try {
-                const mnt = await deps.loadHubMount();
+                const [mnt] = await Promise.all([
+                    deps.loadHubMount(),
+                    this.options.ensureTier2Loaded().catch(() => {}),
+                ]);
                 // 异步等待期间若已被 closeHub / closeAll 或被新请求取代，绝不挂载孤儿弹窗
                 if (seq !== this._hubSeq) {
                     return;
@@ -214,6 +217,13 @@ export class MobileDialogController {
     }
 
     public async openReview(data?: Record<string, unknown>): Promise<void> {
+        void this.options.ensureTier2Loaded().catch((err) => {
+            lvLog(
+                "warn",
+                `[storage] ensureTier2Loaded on openReviewMobileDialog failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+        });
+
         if (this._reviewDialog) {
             this.dispatchReviewScope(data);
             return;
@@ -233,7 +243,10 @@ export class MobileDialogController {
 
         const run = (async () => {
             try {
-                const mnt = await deps.loadReviewMount();
+                const [mnt] = await Promise.all([
+                    deps.loadReviewMount(),
+                    this.options.ensureTier2Loaded().catch(() => {}),
+                ]);
                 if (seq !== this._reviewSeq) {
                     return;
                 }

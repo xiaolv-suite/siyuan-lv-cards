@@ -194,8 +194,7 @@ describe("LvCardsPlugin onDataChanged, unload revlog guard, launchpad idempotenc
                                 if (/^:root(?:\[|$|\s)/.test(p)) {
                                     leaked.push(p);
                                 } else if (p.includes(".lv-")) {
-                                    const isCardsExclusive = /(?:^|[\s>+~])(?:[a-zA-Z0-9_-]+)?(?:\.[a-zA-Z0-9_-]+)*(?::is\([^)]*\.lv-cards-root[^)]*\)|\.lv-cards-root|\.lv-cards-dialog|\.lv-cards-dialog-content|\.lv-bam|\.lv-card-badge-pill|\.lv-cards-menu-icon|\.lv-doc-card-badge-on|\.lv-cards-tooltip|\.lv-cards-attr-edit-btn)/.test(p)
-                                        || /:has\([^)]*(?:\.lv-cards-dialog-content|\.lv-card-badge-pill|lv-cards)/.test(p);
+                                    const isCardsExclusive = /(?:^|[\s>+~])(?:[a-zA-Z0-9_-]+)?(?:\[[^\]]+\])*(?:\.[a-zA-Z0-9_-]+)*(?::is\([^)]*\.lv-cards-root[^)]*\)|\.lv-cards-root|\.lv-cards-dialog|\.lv-cards-dialog-content|\.lv-bam|\.lv-card-badge-pill|\.lv-cards-menu-icon|\.lv-doc-card-badge-on|\.lv-cards-tooltip|\.lv-cards-attr-edit-btn|\.lv-attr-has-pill|\.lv-attr-has-ordinary-pill|\.lv-block-bam-open)/.test(p);
                                     if (!isCardsExclusive) {
                                         leaked.push(p);
                                     }
@@ -215,6 +214,25 @@ describe("LvCardsPlugin onDataChanged, unload revlog guard, launchpad idempotenc
 
         for (const sample of cssSamples) {
             expect(scanLeakedRules(sample.css), `${sample.name} 存在未收敛的全局 :root 或 .lv-* 选择器`).toEqual([]);
+        }
+    });
+
+    it("contains zero :has() selectors in compiled src/index.scss, dist/index.css, and dist/chunks/*.css", () => {
+        const scss = readFileSync(resolve(import.meta.dirname, "../src/index.scss"), "utf8");
+        const compiledCss = compileString(scss, { style: "compressed" }).css;
+        expect(compiledCss.match(/:has\(/g) ?? []).toHaveLength(0);
+
+        const cssTargets = [
+            resolve(import.meta.dirname, "../dist/index.css"),
+            resolve(import.meta.dirname, "../dist/chunks/hub.css"),
+            resolve(import.meta.dirname, "../dist/chunks/review.css"),
+            resolve(import.meta.dirname, "../dist/chunks/dialogs.css"),
+        ];
+        for (const cssPath of cssTargets) {
+            if (existsSync(cssPath)) {
+                const css = readFileSync(cssPath, "utf8");
+                expect(css.match(/:has\(/g) ?? [], `${cssPath} 不得包含任何 :has() 选择器`).toHaveLength(0);
+            }
         }
     });
 });
