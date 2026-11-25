@@ -332,12 +332,20 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
                 messages: [{ role: "user", content: "hello" }],
             })).rejects.toThrow("[LvAiGateway] 未配置共享 API Key");
 
+            vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+                if (String(url).includes("/api/setting/setSecrets")) {
+                    return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+                }
+                return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+            }));
+
             // 配置共享 Key
             lvAi.setConfig({
                 endpoint: "https://api.deepseek.com/v1",
                 apiKey: "sk-shared-test-key",
                 model: "deepseek-chat",
             });
+            await vi.advanceTimersByTimeAsync(20);
 
             const cfg = lvAi.getConfig();
             expect(cfg?.apiKey).toBeUndefined();
@@ -348,13 +356,12 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
         });
 
         it("lvAi.chat：正常发起对话请求并正确解析返回", async () => {
-            lvAi.setConfig({
-                endpoint: "https://api.deepseek.com/v1",
-                apiKey: "sk-shared-test-key",
-                model: "deepseek-chat",
-            });
-
+            let chatCalls = 0;
             const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+                if (String(url).includes("/api/setting/setSecrets")) {
+                    return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+                }
+                chatCalls += 1;
                 expect(url).toBe("https://api.deepseek.com/v1/chat/completions");
                 expect(init.method).toBe("POST");
                 expect((init.headers as any).Authorization).toBe("Bearer sk-shared-test-key");
@@ -366,6 +373,13 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
             });
             vi.stubGlobal("fetch", fetchMock);
 
+            lvAi.setConfig({
+                endpoint: "https://api.deepseek.com/v1",
+                apiKey: "sk-shared-test-key",
+                model: "deepseek-chat",
+            });
+            await vi.advanceTimersByTimeAsync(20);
+
             const res = await lvAi.chat({
                 source: "闪卡",
                 messages: [{ role: "user", content: "请出题" }],
@@ -374,7 +388,7 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
             expect(res.content).toBe("AI 生成的闪卡内容");
             expect(res.model).toBe("deepseek-chat");
             expect(res.totalTokens).toBe(42);
-            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(chatCalls).toBe(1);
         });
 
         it("lvActivity：记录复习成果并支持一键汇编 Markdown", () => {

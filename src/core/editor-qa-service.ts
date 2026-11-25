@@ -9,8 +9,25 @@
  * 5. 100% 互通：兼容闪卡工具箱（sy-flashcard-toolbox-plugin）的 custom-riff-title 属性与 flashcard-title-edit 事件。
  */
 
-import { inferBlockKindFromElement, isBlockElementReadOnly, BLOCK_KIND_LABELS, type SiYuanBlockKind } from "./block-actions";
-import { openBlockTypeMorphPicker, morphBlockTypeTo } from "../libs/lv-notice-kit";
+import { inferBlockKindFromElement, isBlockElementReadOnly, BLOCK_KIND_LABELS, WRITE_BLOCK_ACTION_IDS, type SiYuanBlockKind } from "./block-actions";
+import { openBlockTypeMorphPicker, morphBlockTypeTo, lvBlockAssistant, isReadOnlySafeBlockAction, isBlockOrProtyleReadOnly } from "../libs/lv-notice-kit";
+
+function resolveDoubleClickActionId(): string {
+    try {
+        const g = typeof window !== "undefined" ? (window as any).LvBlockAssistant : null;
+        if (g && typeof g.getDoubleClickActionId === "function") {
+            const val = String(g.getDoubleClickActionId() || "").trim();
+            if (val) return val;
+        }
+    } catch { /* ignore */ }
+    try {
+        if (typeof lvBlockAssistant?.getDoubleClickActionId === "function") {
+            const val = String(lvBlockAssistant.getDoubleClickActionId() || "").trim();
+            if (val) return val;
+        }
+    } catch { /* ignore */ }
+    return "morph-block-type";
+}
 
 const PLUGIN_REVIEW_OR_PREVIEW_SELECTOR = ".lv-review, .lv-cards-root, .lv-card-content, .lv-peek-body, .lv-detail-preview, .lv-cards-dialog, .lv-bam";
 
@@ -272,19 +289,29 @@ export function decorateEditorBlock(
             triggerAction(e);
         }, { passive: false });
 
-        // 双击胶囊默认：【快捷转换块类型】（弹出全生态块类型选择器浮层；只读文档拦截）
+        // 双击胶囊：尊重共享 LvBlockAssistant.getDoubleClickActionId()（默认 morph-block-type，支持 "none" 关闭，只读态过只读守卫）
         btn.addEventListener("dblclick", (e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (isBlockElementReadOnly(blockEl)) return;
+            const dblActionId = resolveDoubleClickActionId();
+            if (!dblActionId || dblActionId === "none") return;
             const currentBlockID = btn.getAttribute("data-block-id") || blockID;
+            const isReadOnly = isBlockElementReadOnly(blockEl) || isBlockOrProtyleReadOnly(currentBlockID, blockEl);
+            if (isReadOnly && (!isReadOnlySafeBlockAction(dblActionId) || WRITE_BLOCK_ACTION_IDS.has(dblActionId))) {
+                return;
+            }
             const runner = (btn as any).__lvRunAction || onRunAction;
             if (runner) {
-                void runner("morph-block-type", currentBlockID, btn);
-            } else {
+                void runner(dblActionId, currentBlockID, btn);
+            } else if (dblActionId === "morph-block-type") {
                 openBlockTypeMorphPicker(currentBlockID, btn, async (targetType) => {
                     await morphBlockTypeTo(currentBlockID, targetType);
                 });
+            } else if (dblActionId === "edit-card-qa") {
+                const editHandler = (btn as any).__lvEditQuestion as ((id: string) => void) | undefined;
+                (editHandler || onEditQuestion)(currentBlockID);
+            } else {
+                void lvBlockAssistant.executeDoubleClickAction(currentBlockID, null);
             }
         });
 

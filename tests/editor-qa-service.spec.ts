@@ -464,4 +464,51 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
 
         service.dispose();
     });
+
+    it("胶囊双击尊重共享 LvBlockAssistant.getDoubleClickActionId()（自定义动作 / none 关闭 / 只读守卫）", () => {
+        const block = document.createElement("div");
+        block.setAttribute("data-node-id", "b-dbl-custom");
+        const attr = document.createElement("div");
+        attr.className = "protyle-attr";
+        block.appendChild(attr);
+        document.body.appendChild(block);
+
+        const onRun = vi.fn();
+        decorateEditorBlock(block, vi.fn(), vi.fn(), undefined, onRun);
+        const pill = attr.querySelector(".lv-card-badge-pill") as HTMLElement;
+
+        let mockDblId = "copy-block-ref";
+        const prevGlobal = (window as any).LvBlockAssistant;
+        (window as any).LvBlockAssistant = {
+            getDoubleClickActionId: () => mockDblId,
+        };
+        try {
+            // 1. 自定义双击动作（只读安全动作）：普通态可执行
+            pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+            expect(onRun).toHaveBeenCalledTimes(1);
+            expect(onRun).toHaveBeenLastCalledWith("copy-block-ref", "b-dbl-custom", pill);
+
+            // 2. 只读态下：只读安全动作仍允许执行，写动作（morph-block-type）被拦截
+            block.setAttribute("custom-siyuan-readonly", "true");
+            onRun.mockClear();
+            pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+            expect(onRun).toHaveBeenCalledTimes(1);
+            expect(onRun).toHaveBeenLastCalledWith("copy-block-ref", "b-dbl-custom", pill);
+
+            mockDblId = "morph-block-type";
+            onRun.mockClear();
+            pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+            expect(onRun).not.toHaveBeenCalled();
+
+            // 3. 恢复可编辑态且设为 "none" 关闭双击：不触发任何动作
+            block.removeAttribute("custom-siyuan-readonly");
+            mockDblId = "none";
+            onRun.mockClear();
+            pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+            expect(onRun).not.toHaveBeenCalled();
+        } finally {
+            if (prevGlobal === undefined) delete (window as any).LvBlockAssistant;
+            else (window as any).LvBlockAssistant = prevGlobal;
+        }
+    });
 });
