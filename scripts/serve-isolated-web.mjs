@@ -1,12 +1,12 @@
 /**
  * 小驴闪卡 · 隔离环境独立网页服务脚本 (serve-isolated-web.mjs)
  *
- * 核心目标：
- * 1. 严格在 D 盘建立独立、隔离的思源工作区（默认 D:/siyuan-isolated-lv-cards），绝不触碰日常笔记库（D:/SIYUAN）与 6806 端口；
- * 2. 分配独立测试端口（默认 43929，区别于小驴管家的 43919 与日常思源的 6806）；
- * 3. 部署并激活最新的 dist/ 插件包与预置走查卡组、文档与《闪卡动态看板与错题本》；
- * 4. 内核以脱离后台进程（detached）持久运行，浏览器随时访问 http://127.0.0.1:43929/stage/build/desktop/ 即可全功能交互测试；
- * 5. 支持随时重载最新构建（--reload）、查询状态（--status）与安全停止（--stop）。
+ * 全链路 Fail-Closed 归属围栏：
+ * 1. 强制固定受管沙箱根目录（os.tmpdir()/lv-cards-isolated-sandbox），禁止外部路径与符号链接/重解析点逃逸；
+ * 2. 专属 owner marker 文件（.lv-cards-isolated-sandbox.json），绑定 owner / pid / workspace / canonicalWorkspace / port / startedAt；
+ * 3. --clean 删除前严格核验：受管沙箱根内 + 合法 owner marker + 受管内核确认停止，任一不满足即 fail-closed 拒绝；
+ * 4. --reload 部署前严格核验：真实监听 PID + 进程映像为 SiYuan-Kernel.exe + 精确解析 --workspace/--port + owner marker 匹配；
+ * 5. stopRunningKernel 采用命令行词法分词精确参数解析（非子串匹配），无法核验即拒绝终止。
  */
 
 import { execFileSync, spawn } from "node:child_process";
@@ -20,14 +20,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "..");
 const DIST = path.join(REPO_ROOT, "dist");
-const PLUGIN_ID = "siyuan-lv-cards";
-const DEFAULT_PORT = 43930;
-const DEFAULT_WORKSPACE = "D:/siyuan-isolated-lv-cards";
-const INSTANCE_META_FILE = "instance.json";
+export const PLUGIN_ID = "siyuan-lv-cards";
+export const DEFAULT_PORT = 43930;
+export const MANAGED_SANDBOX_ROOT = path.join(os.tmpdir(), "lv-cards-isolated-sandbox");
+export const DEFAULT_WORKSPACE = path.join(MANAGED_SANDBOX_ROOT, "default");
+export const OWNER_MARKER_FILE = ".lv-cards-isolated-sandbox.json";
+export const OWNER_MARKER_NAME = "siyuan-lv-cards-serve-isolated";
+export const INSTANCE_META_FILE = "instance.json";
 const SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const FORBIDDEN_PORTS = new Set([6806, 6807, 6808, 3727, 14680, 2727]);
-const FORBIDDEN_ROOTS = [
+export const FORBIDDEN_PORTS = new Set([6806, 6807, 6808, 3727, 14680, 2727]);
+export const FORBIDDEN_ROOTS = [
     "D:\\SIYUAN",
     "C:\\SIYUAN",
     "D:\\思源插件",
@@ -35,11 +38,11 @@ const FORBIDDEN_ROOTS = [
     "xiaolv-mobile-review",
 ];
 
-function normalizePath(p) {
+export function normalizePath(p) {
     return path.resolve(p).toLowerCase().replace(/\\/g, "/");
 }
 
-function isPathInside(parent, child) {
+export function isPathInside(parent, child) {
     const p = normalizePath(parent);
     const c = normalizePath(child);
     if (p === c) return true;
@@ -47,12 +50,46 @@ function isPathInside(parent, child) {
     return !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
-function assertSafeIsolatedTarget(port, ws) {
+export function assertNoReparsePointAncestors(targetPath, fsImpl = fs) {
+    let cur = path.resolve(targetPath);
+    while (true) {
+        if (fsImpl.existsSync(cur)) {
+            const st = fsImpl.lstatSync(cur);
+            if (st.isSymbolicLink()) {
+                throw new Error(`[ISOLATED-SECURITY] 拒绝符号链接或重解析点路径: ${cur}`);
+            }
+        }
+        const parent = path.dirname(cur);
+        if (!parent || parent === cur) break;
+        cur = parent;
+    }
+}
+
+function findDeepestExistingAncestor(targetPath, fsImpl = fs) {
+    let cur = path.resolve(targetPath);
+    while (!fsImpl.existsSync(cur)) {
+        const parent = path.dirname(cur);
+        if (!parent || parent === cur) break;
+        cur = parent;
+    }
+    return cur;
+}
+
+export function assertSafeIsolatedTarget(
+    port,
+    ws,
+    { managedRoot = MANAGED_SANDBOX_ROOT, fsImpl = fs } = {},
+) {
     if (!Number.isInteger(port) || port < 1024 || port > 65535 || FORBIDDEN_PORTS.has(port)) {
         throw new Error(`[ISOLATED-SECURITY] 拒绝危险或宿主保留端口: ${port}`);
     }
+    if (!ws || typeof ws !== "string" || !ws.trim() || ws.includes("\0")) {
+        throw new Error("[ISOLATED-SECURITY] 隔离工作区路径无效");
+    }
     const resolved = path.resolve(ws);
+    const resolvedRoot = path.resolve(managedRoot);
     const norm = normalizePath(resolved);
+    const normRoot = normalizePath(resolvedRoot);
     const parsed = path.parse(resolved);
     if (norm === normalizePath(parsed.root) || norm === normalizePath(os.homedir())) {
         throw new Error(`[ISOLATED-SECURITY] 拒绝盘符根目录或用户主目录作为隔离工作区: ${resolved}`);
@@ -66,24 +103,155 @@ function assertSafeIsolatedTarget(port, ws) {
             throw new Error(`[ISOLATED-SECURITY] 隔离工作区禁止命中保留关键字 (${forb}): ${resolved}`);
         }
     }
+    if (!isPathInside(resolvedRoot, resolved) || norm === normRoot) {
+        throw new Error(
+            `[ISOLATED-SECURITY] 隔离工作区必须位于受管沙箱根目录子路径内 (${resolvedRoot}): ${resolved}`,
+        );
+    }
+
+    assertNoReparsePointAncestors(resolvedRoot, fsImpl);
+    assertNoReparsePointAncestors(resolved, fsImpl);
+
+    const existingWs = findDeepestExistingAncestor(resolved, fsImpl);
+    if (fsImpl.existsSync(existingWs)) {
+        const realWs = fsImpl.realpathSync(existingWs);
+        const realWsNorm = normalizePath(realWs);
+        for (const forb of FORBIDDEN_ROOTS) {
+            if (forb.includes(":") || forb.includes("\\")) {
+                const realForb = fsImpl.existsSync(forb) ? fsImpl.realpathSync(forb) : path.resolve(forb);
+                if (isPathInside(realForb, realWs)) {
+                    throw new Error(`[ISOLATED-SECURITY] realpath 逃逸至受保护路径 (${forb}): ${realWs}`);
+                }
+            } else if (realWsNorm.includes(forb.toLowerCase())) {
+                throw new Error(`[ISOLATED-SECURITY] realpath 命中保留关键字 (${forb}): ${realWs}`);
+            }
+        }
+        const existingRoot = findDeepestExistingAncestor(resolvedRoot, fsImpl);
+        if (fsImpl.existsSync(existingRoot)) {
+            const realRoot = fsImpl.realpathSync(existingRoot);
+            if (!isPathInside(realRoot, realWs)) {
+                throw new Error(
+                    `[ISOLATED-SECURITY] realpath 逃逸受管沙箱根目录 (${realRoot}): ${realWs}`,
+                );
+            }
+        }
+        if (fsImpl.existsSync(resolvedRoot) && fsImpl.existsSync(resolved)) {
+            const realManagedRoot = fsImpl.realpathSync(resolvedRoot);
+            const realTarget = fsImpl.realpathSync(resolved);
+            if (!isPathInside(realManagedRoot, realTarget) || normalizePath(realTarget) === normalizePath(realManagedRoot)) {
+                throw new Error(
+                    `[ISOLATED-SECURITY] 目标目录 realpath 不在受管沙箱根目录内 (${realManagedRoot}): ${realTarget}`,
+                );
+            }
+        }
+    }
+    return resolved;
 }
 
-// 解析命令行参数
-const argv = process.argv.slice(2);
-const getArg = (flag) => {
-    const idx = argv.indexOf(flag);
-    return idx >= 0 ? argv[idx + 1] : undefined;
-};
-const hasFlag = (flag) => argv.includes(flag);
+export function writeOwnerMarker(
+    ws,
+    { pid, port, startedAt = new Date().toISOString() },
+    { managedRoot = MANAGED_SANDBOX_ROOT, fsImpl = fs } = {},
+) {
+    if (!Number.isInteger(pid) || pid <= 0) {
+        throw new Error(`[ISOLATED-SECURITY] 写入 owner marker 需要合法正整数 PID: ${pid}`);
+    }
+    const resolved = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
+    fsImpl.mkdirSync(resolved, { recursive: true });
+    assertSafeIsolatedTarget(port, resolved, { managedRoot, fsImpl });
+    const canonicalWorkspace = fsImpl.realpathSync(resolved);
+    const marker = {
+        owner: OWNER_MARKER_NAME,
+        pid,
+        workspace: resolved,
+        canonicalWorkspace,
+        port,
+        startedAt,
+    };
+    const markerPath = path.join(resolved, OWNER_MARKER_FILE);
+    fsImpl.writeFileSync(markerPath, JSON.stringify(marker, null, 2), "utf8");
+    return marker;
+}
 
-const PORT = Number(getArg("--port") || process.env.TEST_ISOLATED_PORT || DEFAULT_PORT);
-const WORKSPACE = path.resolve(getArg("--workspace") || process.env.SIYUAN_ISOLATED_WS || DEFAULT_WORKSPACE);
-const STOP_ONLY = hasFlag("--stop");
-const STATUS_ONLY = hasFlag("--status");
-const RELOAD_ONLY = hasFlag("--reload");
-const CLEAN_BOOT = hasFlag("--clean");
+export function verifyOwnerMarker(
+    ws,
+    { expectedPort = null, managedRoot = MANAGED_SANDBOX_ROOT, fsImpl = fs } = {},
+) {
+    const portForPathCheck = expectedPort ?? DEFAULT_PORT;
+    const resolved = assertSafeIsolatedTarget(portForPathCheck, ws, { managedRoot, fsImpl });
+    if (!fsImpl.existsSync(resolved)) {
+        throw new Error(`[ISOLATED-SECURITY] 隔离工作区不存在，拒绝未建档操作: ${resolved}`);
+    }
+    const wsStat = fsImpl.lstatSync(resolved);
+    if (wsStat.isSymbolicLink() || !wsStat.isDirectory()) {
+        throw new Error(`[ISOLATED-SECURITY] 工作区非受管普通目录或为符号链接: ${resolved}`);
+    }
+    const markerPath = path.join(resolved, OWNER_MARKER_FILE);
+    if (!fsImpl.existsSync(markerPath)) {
+        throw new Error(`[ISOLATED-SECURITY] 缺少专属 owner marker (${OWNER_MARKER_FILE})，拒绝操作: ${resolved}`);
+    }
+    const markerStat = fsImpl.lstatSync(markerPath);
+    if (markerStat.isSymbolicLink() || !markerStat.isFile()) {
+        throw new Error(`[ISOLATED-SECURITY] owner marker 非普通文件或为符号链接: ${markerPath}`);
+    }
+    let marker;
+    try {
+        marker = JSON.parse(fsImpl.readFileSync(markerPath, "utf8"));
+    } catch (err) {
+        throw new Error(
+            `[ISOLATED-SECURITY] owner marker JSON 解析失败 (${markerPath}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+    }
+    if (!marker || typeof marker !== "object" || Array.isArray(marker)) {
+        throw new Error(`[ISOLATED-SECURITY] owner marker 结构无效: ${markerPath}`);
+    }
+    if (marker.owner !== OWNER_MARKER_NAME) {
+        throw new Error(`[ISOLATED-SECURITY] owner marker 归属不匹配 (${String(marker.owner)} !== ${OWNER_MARKER_NAME})`);
+    }
+    if (!Number.isInteger(marker.pid) || marker.pid <= 0) {
+        throw new Error(`[ISOLATED-SECURITY] owner marker 缺少合法 pid: ${String(marker.pid)}`);
+    }
+    if (typeof marker.workspace !== "string" || normalizePath(marker.workspace) !== normalizePath(resolved)) {
+        throw new Error(
+            `[ISOLATED-SECURITY] owner marker workspace 不匹配 (${String(marker.workspace)} !== ${resolved})`,
+        );
+    }
+    const actualCanonical = fsImpl.realpathSync(resolved);
+    if (
+        typeof marker.canonicalWorkspace !== "string"
+        || normalizePath(marker.canonicalWorkspace) !== normalizePath(actualCanonical)
+    ) {
+        throw new Error(
+            `[ISOLATED-SECURITY] owner marker canonicalWorkspace 不匹配 (${String(marker.canonicalWorkspace)} !== ${actualCanonical})`,
+        );
+    }
+    if (!Number.isInteger(marker.port) || marker.port < 1024 || marker.port > 65535 || FORBIDDEN_PORTS.has(marker.port)) {
+        throw new Error(`[ISOLATED-SECURITY] owner marker port 非法: ${String(marker.port)}`);
+    }
+    if (expectedPort !== null && expectedPort !== undefined && marker.port !== expectedPort) {
+        throw new Error(`[ISOLATED-SECURITY] owner marker port (${marker.port}) 与目标端口 (${expectedPort}) 不一致`);
+    }
+    if (typeof marker.startedAt !== "string" || Number.isNaN(Date.parse(marker.startedAt))) {
+        throw new Error(`[ISOLATED-SECURITY] owner marker startedAt 无效: ${String(marker.startedAt)}`);
+    }
+    return marker;
+}
 
-assertSafeIsolatedTarget(PORT, WORKSPACE);
+function parseCliArgs(argv) {
+    const getArg = (flag) => {
+        const idx = argv.indexOf(flag);
+        return idx >= 0 ? argv[idx + 1] : undefined;
+    };
+    const hasFlag = (flag) => argv.includes(flag);
+    return {
+        PORT: Number(getArg("--port") || process.env.TEST_ISOLATED_PORT || DEFAULT_PORT),
+        WORKSPACE: path.resolve(getArg("--workspace") || process.env.SIYUAN_ISOLATED_WS || DEFAULT_WORKSPACE),
+        STOP_ONLY: hasFlag("--stop"),
+        STATUS_ONLY: hasFlag("--status"),
+        RELOAD_ONLY: hasFlag("--reload"),
+        CLEAN_BOOT: hasFlag("--clean"),
+    };
+}
 
 function checkPortFree(port) {
     return new Promise((resolve, reject) => {
@@ -108,14 +276,6 @@ function resolveKernel() {
     return { kernel, appDir };
 }
 
-function readInstanceMeta(ws) {
-    try {
-        const p = path.join(ws, INSTANCE_META_FILE);
-        if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, "utf8"));
-    } catch { /* ignore */ }
-    return null;
-}
-
 function saveInstanceMeta(ws, meta) {
     fs.mkdirSync(ws, { recursive: true });
     fs.writeFileSync(path.join(ws, INSTANCE_META_FILE), JSON.stringify(meta, null, 2), "utf8");
@@ -132,11 +292,11 @@ function readToken(ws) {
     return "";
 }
 
-async function isKernelAlive(port, token = "") {
+async function isKernelAlive(port, token = "", fetchFn = globalThis.fetch) {
     try {
         const headers = { "Content-Type": "application/json" };
         if (token) headers.Authorization = `Token ${token}`;
-        const res = await fetch(`http://127.0.0.1:${port}/api/system/version`, {
+        const res = await fetchFn(`http://127.0.0.1:${port}/api/system/version`, {
             method: "POST",
             headers,
             body: "{}",
@@ -150,101 +310,386 @@ async function isKernelAlive(port, token = "") {
     return { alive: false };
 }
 
-function inspectProcessIdentity(pid) {
-    if (!Number.isInteger(pid) || pid <= 0) return null;
-    try {
-        const cmd = `Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}" -ErrorAction Stop | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress`;
-        const out = execFileSync("powershell.exe", ["-NoProfile", "-Command", cmd], {
-            encoding: "utf8",
-            windowsHide: true,
-            stdio: ["ignore", "pipe", "pipe"],
-        }).trim();
-        if (!out) return null;
-        return JSON.parse(out);
-    } catch {
-        return null;
-    }
-}
+export function tokenizeCommandLine(commandLine) {
+    if (typeof commandLine !== "string" || !commandLine.trim()) return [];
+    const tokens = [];
+    let current = "";
+    let inDouble = false;
+    let inSingle = false;
+    let hasToken = false;
 
-function isOwnedIsolatedKernelProcess(proc, ws, port) {
-    if (!proc) return false;
-    const exe = String(proc.ExecutablePath || "").toLowerCase();
-    const name = String(proc.Name || "").toLowerCase();
-    if (name !== "siyuan-kernel.exe" && !exe.endsWith("siyuan-kernel.exe")) {
-        return false;
+    for (let i = 0; i < commandLine.length; i++) {
+        const ch = commandLine[i];
+        if (ch === "\\" && inDouble && commandLine[i + 1] === '"') {
+            current += '"';
+            i += 1;
+            hasToken = true;
+            continue;
+        }
+        if (ch === '"' && !inSingle) {
+            inDouble = !inDouble;
+            hasToken = true;
+            continue;
+        }
+        if (ch === "'" && !inDouble) {
+            inSingle = !inSingle;
+            hasToken = true;
+            continue;
+        }
+        if (/\s/.test(ch) && !inDouble && !inSingle) {
+            if (hasToken) {
+                tokens.push(current);
+                current = "";
+                hasToken = false;
+            }
+            continue;
+        }
+        current += ch;
+        hasToken = true;
     }
-    const cmd = String(proc.CommandLine || "");
-    const normWs = normalizePath(ws);
-    const normCmd = cmd.toLowerCase().replace(/\\/g, "/");
-    return normCmd.includes("--workspace") && normCmd.includes(normWs) && normCmd.includes(`--port ${port}`);
-}
-
-function getListeningPidsForPort(port) {
-    if (!Number.isInteger(port) || port <= 0) return [];
-    try {
-        const cmd = `Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess`;
-        const out = execFileSync("powershell.exe", ["-NoProfile", "-Command", cmd], {
-            encoding: "utf8",
-            windowsHide: true,
-            stdio: ["ignore", "pipe", "pipe"],
-        }).trim();
-        if (!out) return [];
-        return [...new Set(out.split(/\r?\n/).map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0))];
-    } catch {
+    if (inDouble || inSingle) {
         return [];
     }
+    if (hasToken) {
+        tokens.push(current);
+    }
+    return tokens;
 }
 
-function stopVerifiedKernelPid(pid, ws, port) {
-    const proc = inspectProcessIdentity(pid);
-    if (!proc) return false;
-    if (!isOwnedIsolatedKernelProcess(proc, ws, port)) {
+export function parseKernelCliArgs(commandLine) {
+    const tokens = tokenizeCommandLine(commandLine);
+    if (tokens.length < 2) {
+        return { executable: tokens[0] || "", subcommand: "", workspace: "", port: "", ambiguous: true };
+    }
+    const executable = tokens[0];
+    const args = tokens.slice(1);
+    let subcommand = "";
+    const workspaces = [];
+    const ports = [];
+    let ambiguous = false;
+
+    for (let i = 0; i < args.length; i++) {
+        const tok = args[i];
+        if (!subcommand && !tok.startsWith("-")) {
+            subcommand = tok;
+            continue;
+        }
+        if (tok === "--workspace" || tok === "-w") {
+            const val = args[i + 1];
+            if (val === undefined) {
+                ambiguous = true;
+            } else {
+                workspaces.push(val);
+                i += 1;
+            }
+            continue;
+        }
+        if (tok.startsWith("--workspace=")) {
+            workspaces.push(tok.slice("--workspace=".length));
+            continue;
+        }
+        if (tok.startsWith("-w=")) {
+            workspaces.push(tok.slice("-w=".length));
+            continue;
+        }
+        if (tok === "--port" || tok === "-p") {
+            const val = args[i + 1];
+            if (val === undefined) {
+                ambiguous = true;
+            } else {
+                ports.push(val);
+                i += 1;
+            }
+            continue;
+        }
+        if (tok.startsWith("--port=")) {
+            ports.push(tok.slice("--port=".length));
+            continue;
+        }
+        if (tok.startsWith("-p=")) {
+            ports.push(tok.slice("-p=".length));
+            continue;
+        }
+    }
+
+    if (workspaces.length !== 1 || ports.length !== 1) {
+        ambiguous = true;
+    }
+    return {
+        executable,
+        subcommand,
+        workspace: workspaces[0] || "",
+        port: ports[0] || "",
+        ambiguous,
+    };
+}
+
+export function inspectProcessIdentity(pid, { execSyncFn = execFileSync } = {}) {
+    if (!Number.isInteger(pid) || pid <= 0) return null;
+    const cmd = `$p = Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}" -ErrorAction Stop; if ($null -eq $p) { "NULL" } else { [pscustomobject]@{ ProcessId = [int]$p.ProcessId; Name = [string]$p.Name; ExecutablePath = [string]$p.ExecutablePath; CommandLine = [string]$p.CommandLine } | ConvertTo-Json -Compress }`;
+    let out = "";
+    try {
+        out = execSyncFn("powershell.exe", ["-NoProfile", "-Command", cmd], {
+            encoding: "utf8",
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
+    } catch (err) {
         throw new Error(
-            `[ISOLATED-SECURITY] 拒绝终止非本隔离工作区进程 (pid=${pid}, exe=${proc.ExecutablePath || proc.Name || "unknown"})`,
+            `[ISOLATED-PROC-INSPECT-FAILED] 无法核验 PID ${pid} 进程身份: ${err instanceof Error ? err.message : String(err)}`,
         );
     }
+    if (!out || out === "NULL") return null;
+    try {
+        return JSON.parse(out);
+    } catch (err) {
+        throw new Error(
+            `[ISOLATED-PROC-INSPECT-FAILED] PID ${pid} 进程信息 JSON 无效: ${err instanceof Error ? err.message : String(err)}`,
+        );
+    }
+}
+
+export function isOwnedIsolatedKernelProcess(proc, ws, port, { fsImpl = fs } = {}) {
+    if (!proc || typeof proc !== "object") return false;
+    const exe = String(proc.ExecutablePath || "").trim();
+    const name = String(proc.Name || "").trim().toLowerCase();
+    if (!exe) return false;
+    const exeBase = path.win32.basename(exe).toLowerCase();
+    if (exeBase !== "siyuan-kernel.exe") return false;
+    if (name && name !== "siyuan-kernel.exe") return false;
+
+    const parsed = parseKernelCliArgs(String(proc.CommandLine || ""));
+    if (parsed.ambiguous || parsed.subcommand !== "serve") return false;
+    if (!/^\d+$/.test(parsed.port) || Number(parsed.port) !== port) return false;
+    if (!parsed.workspace) return false;
+
+    const resolvedTarget = path.resolve(ws);
+    const resolvedArgWs = path.resolve(parsed.workspace);
+    if (normalizePath(resolvedArgWs) !== normalizePath(resolvedTarget)) {
+        return false;
+    }
+    if (fsImpl.existsSync(resolvedTarget) && fsImpl.existsSync(resolvedArgWs)) {
+        if (normalizePath(fsImpl.realpathSync(resolvedArgWs)) !== normalizePath(fsImpl.realpathSync(resolvedTarget))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+export function getListeningPidsForPort(port, { execSyncFn = execFileSync } = {}) {
+    if (!Number.isInteger(port) || port <= 0) {
+        throw new Error(`[ISOLATED-PROBE-FAILED] 非法端口号: ${port}`);
+    }
+    let output = "";
+    try {
+        output = execSyncFn("netstat", ["-ano", "-p", "tcp"], {
+            encoding: "utf8",
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
+        });
+    } catch (err) {
+        throw new Error(
+            `[ISOLATED-PROBE-FAILED] 端口 ${port} 监听探测失败: ${err instanceof Error ? err.message : String(err)}`,
+        );
+    }
+    if (typeof output !== "string" || !output.trim()) {
+        throw new Error(`[ISOLATED-PROBE-FAILED] 端口 ${port} netstat 输出为空`);
+    }
+    const pids = new Set();
+    const portPattern = new RegExp(`(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::\\]|\\[::1\\]|\\*):${port}\\b`);
+    for (const line of output.split(/\r?\n/)) {
+        if (!portPattern.test(line) || !/\bLISTEN(?:ING)?\b/i.test(line)) continue;
+        const m = line.trim().match(/(\d+)\s*$/);
+        if (m && m[1]) {
+            const pid = Number(m[1]);
+            if (Number.isInteger(pid) && pid > 0) pids.add(pid);
+        }
+    }
+    return [...pids];
+}
+
+function defaultTerminatePid(pid) {
     execFileSync("powershell.exe", [
         "-NoProfile",
         "-Command",
         `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`,
     ], { stdio: "ignore", windowsHide: true });
+}
+
+function stopVerifiedKernelPid(
+    pid,
+    ws,
+    port,
+    expectedMarkerPid,
+    {
+        fsImpl = fs,
+        inspectProcessFn = inspectProcessIdentity,
+        terminatePidFn = defaultTerminatePid,
+    } = {},
+) {
+    const proc = inspectProcessFn(pid);
+    if (!proc) return false;
+    if (expectedMarkerPid !== null && expectedMarkerPid !== undefined && pid !== expectedMarkerPid) {
+        throw new Error(
+            `[ISOLATED-SECURITY] 拒绝终止与 owner marker PID (${expectedMarkerPid}) 不一致的进程 (pid=${pid})`,
+        );
+    }
+    if (!isOwnedIsolatedKernelProcess(proc, ws, port, { fsImpl })) {
+        throw new Error(
+            `[ISOLATED-SECURITY] 拒绝终止非本隔离工作区进程 (pid=${pid}, exe=${proc.ExecutablePath || proc.Name || "unknown"})`,
+        );
+    }
+    terminatePidFn(pid);
     return true;
 }
 
-async function stopRunningKernel(ws, port) {
-    assertSafeIsolatedTarget(port, ws);
-    const meta = readInstanceMeta(ws);
+export async function stopRunningKernel(ws, port, deps = {}) {
+    const {
+        managedRoot = MANAGED_SANDBOX_ROOT,
+        fsImpl = fs,
+        inspectProcessFn = inspectProcessIdentity,
+        getListeningPidsFn = getListeningPidsForPort,
+        terminatePidFn = defaultTerminatePid,
+        fetchFn = globalThis.fetch,
+        sleepFn = SLEEP,
+    } = deps;
+
+    const resolvedWs = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
+    const listeningPids = getListeningPidsFn(port);
+
+    if (!fsImpl.existsSync(resolvedWs)) {
+        if (listeningPids.length > 0) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 端口 ${port} 被未知进程占用 (${listeningPids.join(",")}) 且工作区未建档，拒绝终止`,
+            );
+        }
+        return false;
+    }
+
+    const marker = verifyOwnerMarker(resolvedWs, { expectedPort: port, managedRoot, fsImpl });
     let stopped = false;
 
-    // 1. 优先尝试向已核验的本隔离实例发送优雅退出请求
-    if (meta?.pid && isOwnedIsolatedKernelProcess(inspectProcessIdentity(meta.pid), ws, port)) {
+    for (const pid of listeningPids) {
+        const proc = inspectProcessFn(pid);
+        if (!proc || pid !== marker.pid || !isOwnedIsolatedKernelProcess(proc, resolvedWs, port, { fsImpl })) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 端口 ${port} 监听进程 (pid=${pid}) 未通过归属核验 (expectedPid=${marker.pid})，拒绝停止`,
+            );
+        }
+    }
+
+    if (listeningPids.includes(marker.pid)) {
         try {
             const headers = { "Content-Type": "application/json" };
-            if (meta.token) headers.Authorization = `Token ${meta.token}`;
-            await fetch(`http://127.0.0.1:${port}/api/system/exit`, {
+            const tok = readToken(resolvedWs);
+            if (tok) headers.Authorization = `Token ${tok}`;
+            await fetchFn(`http://127.0.0.1:${port}/api/system/exit`, {
                 method: "POST",
                 headers,
                 body: "{}",
                 signal: AbortSignal.timeout(2500),
             });
-            await SLEEP(800);
+            await sleepFn(500);
             stopped = true;
         } catch { /* fallback to verified stop */ }
+    }
 
-        if (stopVerifiedKernelPid(meta.pid, ws, port)) {
+    for (const pid of getListeningPidsFn(port)) {
+        if (stopVerifiedKernelPid(pid, resolvedWs, port, marker.pid, { fsImpl, inspectProcessFn, terminatePidFn })) {
             stopped = true;
         }
     }
 
-    // 2. 检查端口监听进程：仅当严格核验为本隔离工作区 SiYuan-Kernel.exe 时才允许停止；外部进程一律拒杀
-    for (const pid of getListeningPidsForPort(port)) {
-        if (stopVerifiedKernelPid(pid, ws, port)) {
-            stopped = true;
-        }
+    if (stopVerifiedKernelPid(marker.pid, resolvedWs, port, marker.pid, { fsImpl, inspectProcessFn, terminatePidFn })) {
+        stopped = true;
     }
 
-    await SLEEP(800);
+    await sleepFn(300);
+    const remainingPids = getListeningPidsFn(port);
+    if (remainingPids.length > 0) {
+        throw new Error(`[ISOLATED-SECURITY] 停止后端口 ${port} 仍被占用 (${remainingPids.join(",")})`);
+    }
+    const stillAlive = inspectProcessFn(marker.pid);
+    if (stillAlive && isOwnedIsolatedKernelProcess(stillAlive, resolvedWs, port, { fsImpl })) {
+        throw new Error(`[ISOLATED-SECURITY] 受管内核进程 (pid=${marker.pid}) 未能确认停止`);
+    }
     return stopped;
+}
+
+export async function cleanIsolatedWorkspace(ws, port, deps = {}) {
+    const {
+        managedRoot = MANAGED_SANDBOX_ROOT,
+        fsImpl = fs,
+        inspectProcessFn = inspectProcessIdentity,
+        getListeningPidsFn = getListeningPidsForPort,
+        terminatePidFn = defaultTerminatePid,
+        fetchFn = globalThis.fetch,
+        sleepFn = SLEEP,
+    } = deps;
+
+    const resolvedWs = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
+    if (!fsImpl.existsSync(resolvedWs)) {
+        const listeningPids = getListeningPidsFn(port);
+        if (listeningPids.length > 0) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 端口 ${port} 被未知进程占用 (${listeningPids.join(",")}) 且工作区不存在，拒绝 --clean`,
+            );
+        }
+        return { deleted: false, reason: "workspace_not_found" };
+    }
+
+    verifyOwnerMarker(resolvedWs, { expectedPort: port, managedRoot, fsImpl });
+    await stopRunningKernel(resolvedWs, port, {
+        managedRoot,
+        fsImpl,
+        inspectProcessFn,
+        getListeningPidsFn,
+        terminatePidFn,
+        fetchFn,
+        sleepFn,
+    });
+    assertSafeIsolatedTarget(port, resolvedWs, { managedRoot, fsImpl });
+    const st = fsImpl.lstatSync(resolvedWs);
+    if (st.isSymbolicLink() || !st.isDirectory()) {
+        throw new Error(`[ISOLATED-SECURITY] 删除前复核失败，目标非受管普通目录: ${resolvedWs}`);
+    }
+    fsImpl.rmSync(resolvedWs, { recursive: true, force: true });
+    return { deleted: true, workspace: resolvedWs };
+}
+
+export async function reloadIsolatedPlugin(ws, port, deps = {}) {
+    const {
+        managedRoot = MANAGED_SANDBOX_ROOT,
+        fsImpl = fs,
+        inspectProcessFn = inspectProcessIdentity,
+        getListeningPidsFn = getListeningPidsForPort,
+        deployFn = deployPluginPackage,
+    } = deps;
+
+    const resolvedWs = assertSafeIsolatedTarget(port, ws, { managedRoot, fsImpl });
+    const marker = verifyOwnerMarker(resolvedWs, { expectedPort: port, managedRoot, fsImpl });
+    const listeningPids = getListeningPidsFn(port);
+    if (listeningPids.length === 0) {
+        throw new Error(`[ISOLATED-SECURITY] 端口 ${port} 未检测到受管内核监听，拒绝 --reload 写入`);
+    }
+    for (const pid of listeningPids) {
+        const proc = inspectProcessFn(pid);
+        if (!proc) {
+            throw new Error(`[ISOLATED-SECURITY] 端口 ${port} 监听 PID ${pid} 无法核验，拒绝 --reload 写入`);
+        }
+        if (pid !== marker.pid) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 端口 ${port} 监听 PID (${pid}) 与 owner marker PID (${marker.pid}) 不匹配，拒绝 --reload 写入`,
+            );
+        }
+        if (!isOwnedIsolatedKernelProcess(proc, resolvedWs, port, { fsImpl })) {
+            throw new Error(
+                `[ISOLATED-SECURITY] 端口 ${port} 监听进程 (pid=${pid}) 非本隔离工作区 SiYuan-Kernel.exe，拒绝 --reload 写入`,
+            );
+        }
+    }
+    const version = deployFn(resolvedWs);
+    return { reloaded: true, pid: marker.pid, port, workspace: resolvedWs, version };
 }
 
 function deployPluginPackage(ws) {
@@ -670,14 +1115,42 @@ async function seedAllCardTypesDemo(base, token, nbId) {
 }
 
 async function main() {
+    const {
+        PORT,
+        WORKSPACE,
+        STOP_ONLY,
+        STATUS_ONLY,
+        RELOAD_ONLY,
+        CLEAN_BOOT,
+    } = parseCliArgs(process.argv.slice(2));
+
+    assertSafeIsolatedTarget(PORT, WORKSPACE);
+
     console.log("==================================================================");
     console.log("🚀 小驴闪卡 (siyuan-lv-cards) · 隔离环境独立网页启动器");
     console.log("==================================================================");
 
-    // 1. 检查状态
-    const aliveCheck = await isKernelAlive(PORT, readToken(WORKSPACE));
+    // 1. 检查状态（严格校验归属与监听 PID，绝不将外部进程误报为受管隔离内核）
     if (STATUS_ONLY) {
-        if (aliveCheck.alive) {
+        let verifiedAlive = false;
+        if (fs.existsSync(WORKSPACE)) {
+            try {
+                const marker = verifyOwnerMarker(WORKSPACE, { expectedPort: PORT });
+                const listeningPids = getListeningPidsForPort(PORT);
+                const matched = listeningPids.length > 0 && listeningPids.every((pid) => {
+                    if (pid !== marker.pid) return false;
+                    const proc = inspectProcessIdentity(pid);
+                    return isOwnedIsolatedKernelProcess(proc, WORKSPACE, PORT);
+                });
+                if (matched) {
+                    const aliveCheck = await isKernelAlive(PORT, readToken(WORKSPACE));
+                    verifiedAlive = aliveCheck.alive;
+                }
+            } catch {
+                verifiedAlive = false;
+            }
+        }
+        if (verifiedAlive) {
             console.log(`✅ 隔离内核正在运行中！`);
             console.log(`   网页体验地址: http://127.0.0.1:${PORT}/stage/build/desktop/`);
             console.log(`   工作区目录:   ${WORKSPACE}`);
@@ -696,17 +1169,16 @@ async function main() {
         return;
     }
 
-    // 3. 清理重置
+    // 3. 清理重置（Fail-Closed：核验受管沙箱根 + owner marker + 内核停止后方可删除）
     if (CLEAN_BOOT) {
-        console.log(`[--clean] 正在停止既有内核并重置工作区: ${WORKSPACE}...`);
-        await stopRunningKernel(WORKSPACE, PORT);
-        try { fs.rmSync(WORKSPACE, { recursive: true, force: true }); } catch { /* ignore */ }
+        console.log(`[--clean] 正在核验受管沙箱归属并重置工作区: ${WORKSPACE}...`);
+        await cleanIsolatedWorkspace(WORKSPACE, PORT);
     }
 
-    // 4. 重载已有运行实例
-    if (aliveCheck.alive && RELOAD_ONLY) {
-        console.log(`[--reload] 隔离内核已在端口 ${PORT} 运行，正在热更新插件静态文件...`);
-        deployPluginPackage(WORKSPACE);
+    // 4. 重载已有运行实例（Fail-Closed：先核验监听 PID + SiYuan-Kernel.exe + --workspace + owner marker）
+    if (RELOAD_ONLY) {
+        console.log(`[--reload] 正在核验端口 ${PORT} 监听进程与 owner marker...`);
+        await reloadIsolatedPlugin(WORKSPACE, PORT);
         console.log(`✅ 插件已更新至最新构建！请直接在网页端按 Ctrl+F5 刷新即可：`);
         console.log(`   👉 http://127.0.0.1:${PORT}/stage/build/desktop/`);
         return;
@@ -722,8 +1194,15 @@ async function main() {
     }
 
     // 6. 准备工作区与部署插件
-    console.log(`[1/4] 初始化 D 盘隔离工作区: ${WORKSPACE}`);
+    console.log(`[1/4] 初始化受管隔离工作区: ${WORKSPACE}`);
     fs.mkdirSync(WORKSPACE, { recursive: true });
+    assertSafeIsolatedTarget(PORT, WORKSPACE);
+    const sandboxHome = path.join(WORKSPACE, ".sandbox-home");
+    const sandboxTmp = path.join(WORKSPACE, ".sandbox-tmp");
+    fs.mkdirSync(path.join(sandboxHome, ".config"), { recursive: true });
+    fs.mkdirSync(path.join(sandboxHome, "AppData", "Roaming"), { recursive: true });
+    fs.mkdirSync(path.join(sandboxHome, "AppData", "Local"), { recursive: true });
+    fs.mkdirSync(sandboxTmp, { recursive: true });
     const version = deployPluginPackage(WORKSPACE);
     console.log(`      已部署插件产物: ${PLUGIN_ID} v${version}`);
 
@@ -735,19 +1214,37 @@ async function main() {
 
     const logFile = path.join(WORKSPACE, "kernel.log");
     const outLog = fs.openSync(logFile, "a");
+    const startedAt = new Date().toISOString();
 
     const kproc = spawn(kernel, [
         "serve",
         "--workspace", WORKSPACE,
+        "--home-dir", sandboxHome,
         "--wd", appDir,
         "--port", String(PORT),
+        "--fixed-port=false",
         "--lang", "zh-CN",
     ], {
         detached: true,
         stdio: ["ignore", outLog, outLog],
         windowsHide: true,
-        env: { ...process.env, SIYUAN_WORKSPACE_PATH: WORKSPACE },
+        env: {
+            ...process.env,
+            HOME: sandboxHome,
+            USERPROFILE: sandboxHome,
+            XDG_CONFIG_HOME: path.join(sandboxHome, ".config"),
+            APPDATA: path.join(sandboxHome, "AppData", "Roaming"),
+            LOCALAPPDATA: path.join(sandboxHome, "AppData", "Local"),
+            TEMP: sandboxTmp,
+            TMP: sandboxTmp,
+            TMPDIR: sandboxTmp,
+            SIYUAN_WORKSPACE_PATH: WORKSPACE,
+        },
     });
+    if (!kproc.pid) {
+        throw new Error("[ISOLATED-BOOT-FAILED] 隔离内核未返回有效 PID");
+    }
+    writeOwnerMarker(WORKSPACE, { pid: kproc.pid, port: PORT, startedAt });
     kproc.unref();
 
     console.log(`      内核后台启动中，PID: ${kproc.pid}，日志: ${logFile}`);
@@ -759,7 +1256,6 @@ async function main() {
 
     const token = await fetchRealToken(WORKSPACE);
     console.log(`      内核已成功应答！Token: ${token ? token.slice(0, 6) + "..." : "自动生成"}`);
-    console.log(`      内核已成功应答！Token: ${token.slice(0, 6)}...`);
 
     // 确保集市信任与插件启用生效
     try {
@@ -780,7 +1276,7 @@ async function main() {
         url: appUrl,
         token,
         version,
-        startedAt: new Date().toISOString(),
+        startedAt,
     });
 
     console.log("==================================================================");
@@ -791,7 +1287,7 @@ async function main() {
     console.log(``);
     console.log(`📌 核心信息备忘：`);
     console.log(`   - 隔离端口：   ${PORT}（区别于小驴管家 43919 与系统日常 6806）`);
-    console.log(`   - D 盘工作区： ${WORKSPACE}`);
+    console.log(`   - 受管工作区： ${WORKSPACE}`);
     console.log(`   - 内核 PID：   ${kproc.pid}`);
     console.log(`   - 插件版本：   v${version}`);
     console.log(``);
@@ -804,7 +1300,10 @@ async function main() {
     console.log("==================================================================");
 }
 
-main().catch((err) => {
-    console.error("\n❌ 隔离环境启动失败:", err?.stack || err);
-    process.exitCode = 1;
-});
+const isMainEntry = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isMainEntry) {
+    main().catch((err) => {
+        console.error("\n❌ 隔离环境启动失败:", err?.stack || err);
+        process.exitCode = 1;
+    });
+}
