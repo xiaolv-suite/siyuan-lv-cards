@@ -27,7 +27,7 @@
     };
 
     let {
-        i18n, dashboardBase, managerCtx, exam, inbox, goals, maintenance, recovery, uiMode = "advanced", initialTab = "decks", initialBlockID = "", onTabChange, onCloseMobile,
+        i18n, dashboardBase, managerCtx, exam, inbox, goals, maintenance, recovery, uiMode = "advanced", initialTab = "overview", initialBlockID = "", onTabChange, onCloseMobile,
         openWizard, openDrill, openChallenge, openPairing, openQuickCard, loadWizardView, loadQuickCardView, openSettings, openPalette, getSettingsHealth,
     }: {
         i18n: any;
@@ -175,7 +175,7 @@
         if (id === "marketplace") return "marketplace";
         if (id === "studio") return "authoring";
         if (id === "learning") return "learning";
-        return "decks";
+        return "overview";
     }
     // svelte-ignore state_referenced_locally
     let active = $state(initialRoute(initialTab));
@@ -394,7 +394,11 @@
             const detail = (e as CustomEvent<string | { tab?: string; focusBlockID?: string }>).detail;
             const id = typeof detail === "string" ? detail : detail?.tab;
             if (typeof id === "string" && knownIds.has(id)) {
-                if (typeof detail !== "string" && detail.focusBlockID) managerInitialBlockID = detail.focusBlockID;
+                if (typeof detail !== "string" && detail.focusBlockID) {
+                    managerInitialBlockID = detail.focusBlockID;
+                } else if (id !== "manage") {
+                    managerInitialBlockID = "";
+                }
                 switchTab(id);
             }
         };

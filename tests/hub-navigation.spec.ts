@@ -125,20 +125,25 @@ describe("hub navigation boundaries", () => {
         view2.unmount();
     });
 
-    it("无参数首开工作台直接落地「卡组」主列表视图，且保留显式 overview/today 深链", async () => {
+    it("无参数首开工作台直接落地「今日」闪卡中心主页，且保留显式 decks/library/today 深链", async () => {
         const host = context();
         const defaultProps = { ...host.props };
         delete defaultProps.initialTab;
 
-        // 1. 不点击任何导航：无参首开直接呈现 DeckManager（卡组管理）
+        // 1. 不点击任何导航：无参首开直接呈现「今日」总览主页（非卡组管理）
         const defaultView = render(Hub, defaultProps);
-        expect(await screen.findByRole("region", { name: i18n.deckManagerTitle })).toBeTruthy();
+        await waitFor(() => {
+            const activePrimary = defaultView.container.querySelector(".lv-r54-sidebar [aria-selected='true']");
+            expect(activePrimary?.textContent).toContain(i18n.hubPrimaryToday);
+        });
+        expect(defaultView.container.querySelector(".lv-pagehead, .lv-first-use")).toBeTruthy();
+        expect(defaultView.container.querySelector(".lv-deck-manager")).toBeNull();
         defaultView.unmount();
 
-        // 2. 显式 overview / today 深链仍直接落地「今日」总览
-        const overviewView = render(Hub, { ...host.props, initialTab: "overview" });
-        expect(overviewView.container.querySelector(".lv-pagehead, .lv-first-use")).toBeTruthy();
-        overviewView.unmount();
+        // 2. 显式 decks / library 深链仍直接落地「卡组管理」
+        const decksView = render(Hub, { ...host.props, initialTab: "decks" });
+        expect(await screen.findByRole("region", { name: i18n.deckManagerTitle })).toBeTruthy();
+        decksView.unmount();
 
         const todayView = render(Hub, { ...host.props, initialTab: "today" });
         expect(todayView.container.querySelector(".lv-pagehead, .lv-first-use")).toBeTruthy();

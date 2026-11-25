@@ -3,8 +3,40 @@
  * 统管桌面端多页签防重入复用激活、单实例工作面切换与移动端全屏弹窗分流。
  */
 
-import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
+import { DEFAULT_HUB_HOME_TAB, TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
 import type { TabOpenerHost } from "@/bootstrap/tab-host";
+
+interface HostTabLike {
+    tab?: { id?: string };
+    model?: { type?: string };
+    id?: string;
+    parent?: { switchTab?: (head: HTMLElement) => void };
+    headElement?: HTMLElement;
+    panelElement?: HTMLElement;
+}
+
+function matchesPluginTab(tab: HostTabLike | null | undefined, customId: string): boolean {
+    if (!tab) return false;
+    if (tab.tab?.id === customId || tab.model?.type === customId || tab.id === customId) {
+        return true;
+    }
+    const initData = tab.headElement?.getAttribute?.("data-initdata");
+    if (!initData) return false;
+    try {
+        const parsed = JSON.parse(initData) as { instance?: string; customModelType?: string };
+        return parsed?.instance === "Custom" && parsed?.customModelType === customId;
+    } catch {
+        return false;
+    }
+}
+
+function focusExistingTab(tab: HostTabLike): void {
+    if (tab.headElement && typeof tab.parent?.switchTab === "function") {
+        tab.parent.switchTab(tab.headElement);
+        return;
+    }
+    tab.headElement?.click?.();
+}
 
 export function openPluginTab(plugin: TabOpenerHost, type: string, data?: Record<string, unknown>): void {
     const isDashboard = type === TAB_DASHBOARD || type === "dashboard";
@@ -22,21 +54,28 @@ export function openPluginTab(plugin: TabOpenerHost, type: string, data?: Record
         }
     }
 
-    const openedTabs = plugin.hostBridge.getAllTabs();
-    const existing = openedTabs.find((t: { tab?: { id?: string }; model?: { type?: string }; id?: string; headElement?: HTMLElement; panelElement?: HTMLElement }) =>
-        t?.tab?.id === `${plugin.name}${canonicalType}` ||
-        t?.model?.type === `${plugin.name}${canonicalType}` ||
-        t?.id === `${plugin.name}${canonicalType}`
-    );
+    const targetTab = isDashboard
+        ? ((typeof data?.tab === "string" && data.tab) ? data.tab : DEFAULT_HUB_HOME_TAB)
+        : undefined;
+    const focusBlockID = typeof data?.focusBlockID === "string" ? data.focusBlockID : undefined;
+
+    if (isDashboard && targetTab) {
+        plugin.pendingHubRequest = { tab: targetTab, focusBlockID };
+    }
+
+    const customId = `${plugin.name}${canonicalType}`;
+    const openedTabs = plugin.hostBridge.getAllTabs() as HostTabLike[];
+    const existing = openedTabs.find((t) => matchesPluginTab(t, customId));
     if (existing) {
-        existing.headElement?.click?.();
-        if (isDashboard) {
-            const targetTab = (typeof data?.tab === "string" && data.tab) ? data.tab : "decks";
-            existing.panelElement
-                ?.querySelector(".lv-hub")
-                ?.dispatchEvent(new CustomEvent("lv-switch-tab", { detail: { tab: targetTab, focusBlockID: data?.focusBlockID } }));
+        focusExistingTab(existing);
+        if (isDashboard && targetTab) {
+            const hubEl = existing.panelElement?.querySelector?.(".lv-hub");
+            if (hubEl) {
+                plugin.pendingHubRequest = null;
+                hubEl.dispatchEvent(new CustomEvent("lv-switch-tab", { detail: { tab: targetTab, focusBlockID } }));
+            }
         } else if (isReview) {
-            const reviewEl = existing.panelElement?.querySelector(".lv-review");
+            const reviewEl = existing.panelElement?.querySelector?.(".lv-review");
             if (reviewEl) {
                 const detailPayload = { ...(data ?? {}), cram: Boolean(data?.cram) };
                 reviewEl.dispatchEvent(new CustomEvent("lv-switch-scope", { detail: detailPayload }));
@@ -45,13 +84,16 @@ export function openPluginTab(plugin: TabOpenerHost, type: string, data?: Record
         }
         return;
     }
+    const customData = isDashboard && targetTab
+        ? { ...(data ?? {}), tab: targetTab }
+        : data;
     void plugin.hostBridge.openTab({
         app: plugin.app,
         custom: {
-            id: `${plugin.name}${canonicalType}`,
+            id: customId,
             icon: "iconLvCards",
             title: isReview ? (plugin.i18n?.menuReview ?? "复习") : (plugin.i18n?.menuDashboard ?? "闪卡中心"),
-            data,
+            data: customData,
         },
     });
 }

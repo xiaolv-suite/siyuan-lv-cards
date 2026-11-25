@@ -267,7 +267,7 @@ export function defaultSettings(): LvCardsSettings {
         ankiClientKey: "",
         ankiClientKeyConfigured: false,
         cardMaxWidth: 880,
-        lastHubTab: "decks",
+        lastHubTab: "overview",
         lastReviewScope: "all",
         lastQuickCardDeck: "",
         lastManagerView: "",

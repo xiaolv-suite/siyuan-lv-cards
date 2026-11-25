@@ -42,12 +42,18 @@ export interface MobileDialogControllerLike {
     closeAll(): void;
 }
 
+export interface PendingHubRequest {
+    tab: string;
+    focusBlockID?: string;
+}
+
 export interface TabOpenerHost {
     readonly name: string;
     readonly app: App;
     readonly i18n: Record<string, any>;
     readonly hostBridge: HostBridge;
     readonly mobileDialogController: MobileDialogControllerLike;
+    pendingHubRequest?: PendingHubRequest | null;
     isMobileHost(): boolean;
     openHubMobileDialog(tab?: string | Record<string, unknown>): Promise<void>;
     openReviewMobileDialog(data?: Record<string, unknown>): Promise<void>;

@@ -32,7 +32,7 @@ import { normalizeSessionState, type SessionState } from "@/core/session-state";
 import { isGoalActive, daysUntilDeadline, type LearningGoal } from "@/core/learning-goal";
 import { LV_EVENTS, sessionFinishedEvent } from "@/libs/events";
 import { SESSION_STATE_DATA } from "@/bootstrap/storage-keys";
-import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
+import { DEFAULT_HUB_HOME_TAB, TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
 import type { TabRegistrarHost } from "@/bootstrap/tab-host";
 import { getHostDelegates } from "@/bootstrap/host-delegates";
 import {
@@ -69,13 +69,25 @@ export function registerDashboardTab(plugin: TabRegistrarHost, deps: TabDeps): v
             let handle: { destroy(): void } | null = null;
             let hubDisposed = false;
 
+            const capturedPending = plugin.pendingHubRequest;
+            plugin.pendingHubRequest = null;
+
             const tier2Promise = typeof (plugin as any).ensureTier2Loaded === "function"
                 ? (plugin as any).ensureTier2Loaded().catch(() => {})
                 : Promise.resolve();
             void deps.loadHubMount().then(async (mnt) => {
                 await tier2Promise;
                 if (hubDisposed) return;
-                handle = mnt(div, buildHubMountProps(plugin, deps, this.data));
+                const latestPending = plugin.pendingHubRequest ?? capturedPending;
+                plugin.pendingHubRequest = null;
+                const effectiveData = latestPending?.tab
+                    ? {
+                        ...(this.data ?? {}),
+                        tab: latestPending.tab,
+                        ...(latestPending.focusBlockID !== undefined ? { focusBlockID: latestPending.focusBlockID } : {}),
+                    }
+                    : this.data;
+                handle = mnt(div, buildHubMountProps(plugin, deps, effectiveData));
             }).catch((e: unknown) => {
                 if (!hubDisposed) deps.mountChunkFallback(div, plugin.i18n, e);
             });
@@ -102,7 +114,7 @@ export function buildHubMountProps(
     const delegates = getHostDelegates(plugin);
     return {
         i18n: plugin.i18n,
-        initialTab: (data?.tab as string) || "decks",
+        initialTab: (typeof data?.tab === "string" && data.tab) ? data.tab : DEFAULT_HUB_HOME_TAB,
         initialBlockID: typeof data?.focusBlockID === "string" ? data.focusBlockID : "",
         onCloseMobile: hooks?.onCloseMobile,
         uiMode: plugin.settings.uiMode,

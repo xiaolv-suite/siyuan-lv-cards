@@ -116,11 +116,7 @@ export class TopbarController {
                 title: this.host.i18n.topbarTitle || "小驴闪卡",
                 position: "right",
                 callback: () => {
-                    if (this.host.settings.topbarDirectReview && this.host.settings.modules.review && this.lastDue > 0) {
-                        this.host.openTabOf("lv-cards-review");
-                    } else {
-                        this.host.openTabOf("lv-cards-dashboard");
-                    }
+                    this.host.openTabOf("lv-cards-dashboard");
                 },
                 // 官方 contextMenu 通道：右键菜单并入思源原生顶栏条目菜单，不再 preventDefault 拦截
                 contextMenu: (menu) => this.host.showTopbarMenu(menu),

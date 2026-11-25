@@ -129,6 +129,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public isUnloading = false; public isUnloaded = false; public lastDue = 0; public reloadTimer: ReturnType<typeof setTimeout> | null = null;
     public secretSlotBound: Partial<Record<CardsSecretField, boolean>> = {};
     public reloadInFlight = false; public reloadQueued = false; public storageLastWrite: Record<string, number> = {};
+    public pendingHubRequest: { tab: string; focusBlockID?: string } | null = null;
 
     public sourceHealthMutations = createSnapshotMutationQueue<SourceHealthData>(() => this.sourceHealth, current => cloneStore(current), next => this.storageCoordinator.save(SOURCE_HEALTH_DATA, next), next => { this.sourceHealth = next; });
     public suspendTodayMutations = createSuspendTodayMutations(() => this.suspendToday, data => this.storageCoordinator.save(SUSPEND_TODAY_DATA, data), data => { this.suspendToday = data; });
@@ -229,6 +230,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
         if (this.saveRevlogTimer) { this.sessionService.flushRevlogSave(); }
         this.disposerRegistry.dispose();
+        this.pendingHubRequest = null;
         this.isUnloaded = true;
         if (typeof window !== "undefined" && (window as any).__lvCardsPlugin === this) {
             delete (window as any).__lvCardsPlugin;

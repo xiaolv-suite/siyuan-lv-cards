@@ -101,7 +101,10 @@ describe("tab-registrars 页签装配器与生命周期解耦", () => {
         expect(props.onCloseMobile).toBe(onCloseMobile);
 
         const defaultProps = buildHubMountProps(dummyPlugin as any, dummyDeps as any, undefined) as any;
-        expect(defaultProps.initialTab).toBe("decks");
+        expect(defaultProps.initialTab).toBe("overview");
+
+        const decksProps = buildHubMountProps(dummyPlugin as any, dummyDeps as any, { tab: "decks" }) as any;
+        expect(decksProps.initialTab).toBe("decks");
 
         const overviewProps = buildHubMountProps(dummyPlugin as any, dummyDeps as any, { tab: "overview" }) as any;
         expect(overviewProps.initialTab).toBe("overview");

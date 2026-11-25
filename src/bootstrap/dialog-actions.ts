@@ -28,7 +28,6 @@ import {
     executeQuickCardCreation,
 } from "@/core/card-operations";
 import { serializeQaCard } from "@/core/flashcard-quality";
-import { createFullSampleWorkspace, createOnboardingSampleCards } from "@/core/workspace-samples";
 import { PERSONA_PRESETS } from "@/core/personas";
 import { DYNAMIC_BOARD_DOC_PATH } from "@/core/dynamic-notebook";
 import {
@@ -385,6 +384,7 @@ export async function createSampleCards(plugin: any, nbId: string): Promise<stri
     if (sampleBusyHosts.has(plugin)) return null;
     sampleBusyHosts.add(plugin);
     try {
+        const { createOnboardingSampleCards } = await loadHubServices();
         return await createOnboardingSampleCards(nbId, plugin.i18n);
     } finally {
         sampleBusyHosts.delete(plugin);
@@ -1000,6 +1000,7 @@ export async function createSampleWorkspace(plugin: any): Promise<void> {
             plugin.showNotice(plugin.i18n.onboardingNoNotebook, 2500, "error");
             return;
         }
+        const { createFullSampleWorkspace } = await loadHubServices();
         const res = await createFullSampleWorkspace(nb.id, plugin.i18n);
         const msg = res.alreadyExisted
             ? ((plugin.i18n as any).sampleExists ?? plugin.i18n.sampleDone.replace("${n}", "0"))

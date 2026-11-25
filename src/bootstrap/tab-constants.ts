@@ -5,3 +5,4 @@
 
 export const TAB_DASHBOARD = "lv-cards-dashboard";
 export const TAB_REVIEW = "lv-cards-review";
+export const DEFAULT_HUB_HOME_TAB = "overview";

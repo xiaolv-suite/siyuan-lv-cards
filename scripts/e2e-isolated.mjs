@@ -220,30 +220,30 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         check("罗盘磁贴真点触发并挂载闪卡中心 (Chunk 1: hub.js/css)", (await page.locator('.lv-r54-shell, .lv-hub, [data-type="lv-cards-dashboard"]').count()) >= 1);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, "01-launchpad-opened-hub.png") });
 
-        // 不点击任何导航：无参数首开闪卡工作台直接落地「卡组」主列表视图
-        await page.locator(".lv-deck-manager").first().waitFor({ state: "visible", timeout: 10000 });
+        // 不点击任何导航：无参数首开闪卡工作台直接落地「今日」闪卡中心主页
+        await page.locator(".lv-pagehead, .lv-first-use, .lv-hero").first().waitFor({ state: "visible", timeout: 10000 });
         const firstOpenValid = await page.evaluate(() => {
             const tabs = document.querySelectorAll(".lv-r54-sidebar [role='tab'], .lv-hub .lv-tabs [role='tab']");
+            const head = document.querySelector(".lv-pagehead, .lv-first-use, .lv-hero");
             const dm = document.querySelector(".lv-deck-manager");
-            const activeSub = document.querySelector(".lv-hub-subnav-active")?.textContent?.trim() || "";
             const activePrimary = document.querySelector(".lv-r54-sidebar [aria-selected='true']")?.textContent?.trim() || "";
             return {
                 tabCount: tabs.length,
+                hasHomeContent: Boolean(head),
                 hasDeckManager: Boolean(dm),
-                activeSub,
                 activePrimary,
             };
         });
         check(
-            "无参首开工作台直接落地「卡组」主列表视图（不点击导航）",
+            "无参首开工作台直接落地「今日」闪卡中心主页（不点击导航）",
             firstOpenValid.tabCount >= 5
-                && firstOpenValid.hasDeckManager
-                && firstOpenValid.activeSub.includes("卡组管理")
-                && firstOpenValid.activePrimary.includes("卡组"),
+                && firstOpenValid.hasHomeContent
+                && !firstOpenValid.hasDeckManager
+                && firstOpenValid.activePrimary.includes("今日"),
             JSON.stringify(firstOpenValid),
         );
 
-        // 首次开 Hub 会自动弹出新手指引弹窗，先关闭它再切换「今日」验证总览工作区
+        // 首次开 Hub 会自动弹出新手指引弹窗，先关闭它再验证子页与主磁贴回主页
         await sleep(300);
         await page.evaluate(() => {
             const cards = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
@@ -254,17 +254,31 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         });
         await sleep(150);
 
-        // 显式点击「今日」验证总览工作区仍完整可用
-        await page.locator(".lv-r54-sidebar [role='tab']", { hasText: "今日" }).first().click();
-        await page.locator(".lv-pagehead, .lv-pagehead-title").first().waitFor({ state: "visible", timeout: 10000 });
-        await page.locator(".lv-hero, .lv-btn-primary, .lv-today-stats").first().waitFor({ state: "visible", timeout: 10000 });
+        // 切到「卡组」子页，再点罗盘「闪卡」主磁贴验证直接切回「今日」主页
+        await page.locator(".lv-r54-sidebar [role='tab']", { hasText: "卡组" }).first().click();
+        await page.locator(".lv-deck-manager").first().waitFor({ state: "visible", timeout: 10000 });
+        await page.locator('#lvLaunchpadDesktopEntry, #toolbar [aria-label*="小驴罗盘"]').first().click();
+        await popover.waitFor({ state: "visible", timeout: 10000 });
+        await popover.locator('.lv-pop-tile').filter({ hasText: "闪卡" }).first().click();
+        await page.locator(".lv-pagehead, .lv-first-use, .lv-hero").first().waitFor({ state: "visible", timeout: 10000 });
+        const returnedFromDecks = await page.evaluate(() => {
+            const activePrimary = document.querySelector(".lv-r54-sidebar [aria-selected='true']")?.textContent?.trim() || "";
+            const hasDeckManager = Boolean(document.querySelector(".lv-deck-manager"));
+            return { activePrimary, hasDeckManager };
+        });
+        check(
+            "停留在「卡组管理」子页时点罗盘「闪卡」主磁贴直接切回「今日」主页",
+            returnedFromDecks.activePrimary.includes("今日") && !returnedFromDecks.hasDeckManager,
+            JSON.stringify(returnedFromDecks),
+        );
+
         const hubContentValid = await page.evaluate(() => {
             const tabs = document.querySelectorAll(".lv-r54-sidebar [role='tab'], .lv-hub .lv-tabs [role='tab']");
-            const head = document.querySelector(".lv-pagehead, .lv-pagehead-title");
-            const hero = document.querySelector(".lv-hero, .lv-btn-primary, .lv-today-stats");
+            const head = document.querySelector(".lv-pagehead, .lv-pagehead-title, .lv-first-use");
+            const hero = document.querySelector(".lv-hero, .lv-first-use, .lv-btn-primary, .lv-today-stats");
             return Boolean(tabs.length >= 5 && head && hero);
         });
-        check("显式「今日」总览工作区结构渲染正常 (五大标签/标题/核心面板均就绪)", hubContentValid);
+        check("「今日」总览主页结构渲染正常 (五大标签/标题/核心面板均就绪)", hubContentValid);
 
         // 实测 Chunk 2: dialogs.js / dialogs.css (快速制卡 / 专属选择器，禁复用 .lv-r54-shell)
         console.log("📍 [Chunk 2: dialogs] 呼出快速制卡并验证组件挂载与制卡链路...");
@@ -737,6 +751,60 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         });
         check("复习工作台挂载并呈现 (Chunk 3: review.js/css，独立 .lv-review 容器)", reviewValid);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, "03-review-panel.png") });
+
+        // 从复习工作台点罗盘「闪卡」主磁贴：必须直接切回闪卡中心「今日」主页（不留在复习页/子页）
+        await page.locator('#lvLaunchpadDesktopEntry, #toolbar [aria-label*="小驴罗盘"]').first().click();
+        await popover.waitFor({ state: "visible", timeout: 10000 });
+        await popover.locator('.lv-pop-tile').filter({ hasText: "闪卡" }).first().click();
+        await page.locator(".lv-hub").first().waitFor({ state: "visible", timeout: 10000 });
+        await page.locator(".lv-pagehead, .lv-first-use, .lv-hero").first().waitFor({ state: "visible", timeout: 10000 });
+        const returnFromReview = await page.evaluate(() => {
+            const activePrimary = document.querySelector(".lv-r54-sidebar [aria-selected='true']")?.textContent?.trim() || "";
+            const hubVisible = Boolean(document.querySelector(".lv-hub")?.offsetParent);
+            const reviewVisible = Boolean(document.querySelector(".lv-review")?.offsetParent);
+            return { activePrimary, hubVisible, reviewVisible };
+        });
+        check(
+            "停留在复习工作台时点罗盘「闪卡」主磁贴直接切回「今日」主页",
+            returnFromReview.hubVisible && !returnFromReview.reviewVisible && returnFromReview.activePrimary.includes("今日"),
+            JSON.stringify(returnFromReview),
+        );
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, "04-launchpad-return-from-review.png") });
+
+        // 切回复习页签并整页 reload（模拟 Ctrl+R 懒恢复后台 Hub 页签），再点罗盘「闪卡」主磁贴验证不重复建页且回「今日」主页
+        await page.evaluate(() => window.__lvCardsPlugin?.openTabOf?.("lv-cards-review"));
+        await page.locator(".lv-review").first().waitFor({ state: "visible", timeout: 10000 });
+        await sleep(500);
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 35000 });
+        await page.locator("#toolbar").first().waitFor({ state: "attached", timeout: 25000 });
+        await waitUntil(async () => page.evaluate(() => Boolean(window.__lvCardsPlugin)), "等待 reload 后闪卡插件就绪", 25000);
+        await sleep(1200);
+        await page.locator('#lvLaunchpadDesktopEntry, #toolbar [aria-label*="小驴罗盘"]').first().click();
+        await popover.waitFor({ state: "visible", timeout: 10000 });
+        await popover.locator('.lv-pop-tile').filter({ hasText: "闪卡" }).first().click();
+        await page.locator(".lv-hub").first().waitFor({ state: "visible", timeout: 15000 });
+        await page.locator(".lv-pagehead, .lv-first-use, .lv-hero").first().waitFor({ state: "visible", timeout: 10000 });
+        const returnAfterReload = await page.evaluate(() => {
+            const sy = window.__lvSiyuan;
+            const allTabs = sy?.getAllTabs?.() ?? [];
+            const dashTabs = allTabs.filter((t) => {
+                if (t?.model?.type === "siyuan-lv-cardslv-cards-dashboard") return true;
+                try {
+                    const init = JSON.parse(t?.headElement?.getAttribute?.("data-initdata") || "{}");
+                    return init?.instance === "Custom" && init?.customModelType === "siyuan-lv-cardslv-cards-dashboard";
+                } catch { return false; }
+            });
+            const activePrimary = document.querySelector(".lv-r54-sidebar [aria-selected='true']")?.textContent?.trim() || "";
+            const hubVisible = Boolean(document.querySelector(".lv-hub")?.offsetParent);
+            const reviewVisible = Boolean(document.querySelector(".lv-review")?.offsetParent);
+            return { dashTabCount: dashTabs.length, activePrimary, hubVisible, reviewVisible };
+        });
+        check(
+            "Ctrl+R 懒恢复后点罗盘「闪卡」主磁贴复用原页签且直接回「今日」主页",
+            returnAfterReload.dashTabCount === 1 && returnAfterReload.hubVisible && !returnAfterReload.reviewVisible && returnAfterReload.activePrimary.includes("今日"),
+            JSON.stringify(returnAfterReload),
+        );
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, "05-launchpad-return-after-reload.png") });
 
         // -------------------------------------------------------------
         // Step 1.5: 双插件同装同屏（小驴闪卡 + 小驴考试）连答多题防闪烁与样式隔离断言

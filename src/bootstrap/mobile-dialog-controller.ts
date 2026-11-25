@@ -9,6 +9,7 @@
 
 import { lvLog } from "@/libs/log";
 import { simpleDialog, bindMobileVisualViewport } from "@/libs/dialog";
+import { DEFAULT_HUB_HOME_TAB } from "./tab-constants";
 import {
     buildHubMountProps,
     buildReviewMountProps,
@@ -35,6 +36,7 @@ export class MobileDialogController {
     private _reviewDialog: MobileDialogRecord | null = null;
     private _hubOpening: Promise<void> | null = null;
     private _reviewOpening: Promise<void> | null = null;
+    private _pendingHubData: Record<string, unknown> | null = null;
     private _hubSeq = 0;
     private _reviewSeq = 0;
 
@@ -60,6 +62,7 @@ export class MobileDialogController {
 
     public closeHub(): void {
         this._hubSeq += 1;
+        this._pendingHubData = null;
         if (this._hubDialog) {
             try {
                 this._hubDialog.close();
@@ -97,12 +100,13 @@ export class MobileDialogController {
     }
 
     private dispatchHubTab(data?: Record<string, unknown>): void {
-        if (data?.tab && this._hubDialog) {
+        if (this._hubDialog) {
+            const targetTab = (typeof data?.tab === "string" && data.tab) ? data.tab : DEFAULT_HUB_HOME_TAB;
             this._hubDialog.element
                 .querySelector(".lv-hub")
                 ?.dispatchEvent(
                     new CustomEvent("lv-switch-tab", {
-                        detail: { tab: String(data.tab), focusBlockID: data?.focusBlockID },
+                        detail: { tab: targetTab, focusBlockID: data?.focusBlockID },
                     }),
                 );
         }
@@ -129,15 +133,21 @@ export class MobileDialogController {
 
         this.closeReview();
 
+        const targetTab = (typeof data?.tab === "string" && data.tab) ? data.tab : DEFAULT_HUB_HOME_TAB;
+        const normalizedData: Record<string, unknown> = { ...(data ?? {}), tab: targetTab };
+
         if (this._hubDialog) {
-            this.dispatchHubTab(data);
+            this.dispatchHubTab(normalizedData);
             return;
         }
 
         if (this._hubOpening) {
+            this._pendingHubData = normalizedData;
             await this._hubOpening;
             if (this._hubDialog) {
-                this.dispatchHubTab(data);
+                const latest = this._pendingHubData ?? normalizedData;
+                this._pendingHubData = null;
+                this.dispatchHubTab(latest);
             }
             return;
         }
@@ -145,6 +155,7 @@ export class MobileDialogController {
         const seq = ++this._hubSeq;
         const deps = this.options.getDeps();
         const i18n = this.options.getI18n();
+        this._pendingHubData = normalizedData;
 
         const run = (async () => {
             try {
@@ -160,10 +171,13 @@ export class MobileDialogController {
                 container.className = "lv-cards-root lv-hub-mobile-host";
                 container.setAttribute("data-prevent-swipe", "true");
 
+                const mountData = this._pendingHubData ?? normalizedData;
+                this._pendingHubData = null;
+
                 let unbindVv: (() => void) | null = null;
                 const handle = mnt(
                     container,
-                    buildHubMountProps(this.options.plugin, deps, data, {
+                    buildHubMountProps(this.options.plugin, deps, mountData, {
                         onCloseMobile: () => {
                             this.closeHub();
                         },
