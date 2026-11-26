@@ -8,8 +8,6 @@ import { lvLog } from "@/libs/log";
 import { fnv1a } from "./ai-provenance";
 import { localDate } from "./revlog";
 import { aiChat, estimateTokens, parseCards, isAICanceled } from "@/api/ai";
-import { assembleGeneratePrompt } from "./ai-pipeline";
-import { checkEligibility } from "./ai-eligibility";
 import {
     killSwitchBlock,
     normalizeKillSwitch,
@@ -32,7 +30,6 @@ import {
     MODEL_PRICE_SNAPSHOT,
     estimateCallCostUsd,
 } from "./ai-model-registry";
-import { evaluateRefusal } from "./ai-refusal";
 import {
     createJob,
     transitionJob,
@@ -42,12 +39,8 @@ import {
     type AIJob,
 } from "./ai-jobs";
 import { normalizeAIBatches, type AIBatchesData } from "./ai-batches";
-import { findAiCardGateIssues } from "./ai-card-gate";
 import { serializeQaCard } from "./flashcard-quality";
-import {
-    buildAiCardMarker,
-    buildAiCardBlockMarkdown,
-} from "./ai-wizard-service";
+import { loadHubServices } from "@/bootstrap/chunk-loaders";
 import {
     findUnfinishedAIJob,
     prepareReviewableJob,
@@ -282,6 +275,7 @@ export class AICardService {
         cfg: { count: number; language: string; type: "qa" | "cloze" },
         opts?: { signal?: AbortSignal; provenance?: { notebookIds?: string[]; docIds?: string[] } },
     ) {
+        const { checkEligibility, assembleGeneratePrompt, evaluateRefusal } = await loadHubServices();
         const settings = this.options.getSettings();
         const i18n = this.options.getI18n();
         const costLedger = this.options.getCostLedger();
@@ -535,6 +529,7 @@ export class AICardService {
         sourceMeta?: { docId?: string; label?: string },
     ) {
         const i18n = this.options.getI18n();
+        const { findAiCardGateIssues, buildAiCardMarker, buildAiCardBlockMarkdown } = await loadHubServices();
         const qualityIssues = findAiCardGateIssues(cards);
         if (qualityIssues.some(issues => issues.length > 0)) {
             throw new Error((i18n as any).aiWizard?.qualityBlocked ?? "质量门禁拦截");

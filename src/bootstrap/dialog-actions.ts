@@ -25,7 +25,6 @@ import { validateCardEntry } from "@/core/card-entry-gate";
 import { executeQuickCardCreation } from "@/core/card-operations";
 import { serializeQaCard } from "@/core/flashcard-quality";
 import { isSelectableModel } from "@/core/ai-model-registry";
-import { computeStorageStats } from "@/core/storage-diagnostics";
 import { normalizeSettings, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField } from "@/core/secrets";
 import { normalizeRevlog, mergeRevlog, localDate } from "@/core/revlog";
@@ -425,8 +424,9 @@ function mergePrefsFromStoreCfg(
 export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void, initialSection?: "imports"): Promise<void> {
     try {
         const mobile = plugin.isMobileHost();
-        const [SettingsPanel] = await Promise.all([
+        const [SettingsPanel, hubSvc] = await Promise.all([
             loadSettingsPanel(),
+            loadHubServices(),
             typeof plugin.ensureTier2Loaded === "function" ? plugin.ensureTier2Loaded().catch(() => {}) : Promise.resolve(),
         ]);
         const latestStoreOnOpen = readLatestBlockActionStore();
@@ -643,7 +643,7 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         const { probeAnkiConnection } = await loadHubServices();
                         return probeAnkiConnection(url ?? plugin.settings.ankiClientUrl, effectiveKey, plugin.i18n);
                     },
-                    storageStats: () => computeStorageStats({
+                    storageStats: () => hubSvc.computeStorageStats({
                         settingsVersion: plugin.settings.version,
                         revlogCount: plugin.revlog.entries.length,
                         suspendTodayCount: plugin.suspendToday.cardIDs.length,

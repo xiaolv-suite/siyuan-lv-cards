@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
     checkDuplicateCards,
     executeQuickCardCreation,
-    extractMarkerCardItems,
     removeCardsFromDeckFlow,
 } from "../src/core/card-operations";
+import { extractMarkerCardItems } from "../src/core/marker-cards";
 import type { CardRelationsData } from "../src/core/card-relations";
 import type { KnowledgeObjectsData } from "../src/core/knowledge-objects";
 
