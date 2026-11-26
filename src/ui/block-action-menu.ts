@@ -307,9 +307,35 @@ function renderSection(
             item.appendChild(metaWrap);
         }
 
+        let itemTouchStartX = 0;
+        let itemTouchStartY = 0;
+        let itemTouchMoved = false;
+        let itemTouchPicked = false;
+        item.addEventListener("touchstart", (e) => {
+            const t = e.touches?.[0];
+            itemTouchStartX = t ? t.clientX : 0;
+            itemTouchStartY = t ? t.clientY : 0;
+            itemTouchMoved = false;
+        }, { passive: true });
+        item.addEventListener("touchmove", (e) => {
+            const t = e.touches?.[0];
+            if (!t) return;
+            if (Math.abs(t.clientX - itemTouchStartX) > 8 || Math.abs(t.clientY - itemTouchStartY) > 8) {
+                itemTouchMoved = true;
+            }
+        }, { passive: true });
+        item.addEventListener("touchend", (e) => {
+            if (itemTouchMoved) return;
+            e.preventDefault();
+            e.stopPropagation();
+            itemTouchPicked = true;
+            setTimeout(() => { itemTouchPicked = false; }, 450);
+            onPick(action);
+        }, { passive: false });
         item.addEventListener("click", (e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (itemTouchPicked) return;
             onPick(action);
         });
 

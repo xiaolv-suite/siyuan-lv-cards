@@ -954,7 +954,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             cleanupBlockAssistantDom();
             return;
         }
-        if (Date.now() < typingUntil) return;
+        if (Date.now() < typingUntil || Date.now() < globalSelectionQuietUntil) return;
 
         const eventTarget = e.target as HTMLElement | null;
         if (eventTarget?.closest?.(FLOATING_PILL_AND_MENU_SELECTOR) || isInsidePluginReviewOrPreview(eventTarget)) {
