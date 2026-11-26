@@ -524,8 +524,9 @@ export function isBlockElementReadOnly(el: Element | null | undefined): boolean 
     if (!el) return false;
     const isAttrReadOnly = (node: Element | null | undefined) => {
         if (!node) return false;
-        const val = node.getAttribute("custom-siyuan-readonly");
-        return val === "true" || val === "1";
+        const syVal = node.getAttribute("custom-sy-readonly");
+        const siyuanVal = node.getAttribute("custom-siyuan-readonly");
+        return syVal === "true" || syVal === "1" || siyuanVal === "true" || siyuanVal === "1";
     };
     if (isAttrReadOnly(el)) return true;
     if (el.getAttribute("contenteditable") === "false") return true;
@@ -533,7 +534,7 @@ export function isBlockElementReadOnly(el: Element | null | undefined): boolean 
     if (wysiwyg) {
         if (wysiwyg.getAttribute("contenteditable") === "false" || isAttrReadOnly(wysiwyg)) return true;
     }
-    if (el.closest?.('[custom-siyuan-readonly="true"], [custom-siyuan-readonly="1"]')) return true;
+    if (el.closest?.('[custom-sy-readonly="true"], [custom-sy-readonly="1"], [custom-siyuan-readonly="true"], [custom-siyuan-readonly="1"]')) return true;
     const protyle = el.closest?.(".protyle") as (HTMLElement & { disabled?: boolean }) | null;
     if (protyle) {
         if (protyle.disabled === true || protyle.hasAttribute("disabled") || protyle.classList.contains("protyle--readonly")) {

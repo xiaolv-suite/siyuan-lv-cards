@@ -90,7 +90,7 @@ describe("report-writer 考试复盘与周期报告生成引擎", () => {
             expect(md).toContain("- 范围：计算机基础");
             expect(md).toContain("- 窗口内复习：2 次 / 遗忘：1 次 / 保持率：50%");
             expect(md).toContain("- 计划 cram 设置：考前 14 天");
-            expect(md).toContain("> 由小驴闪卡（内测版）生成");
+            expect(md).toContain("> 由小驴闪卡生成");
         });
 
         it("处理笔记本范围特有口径提示", () => {
@@ -186,7 +186,7 @@ describe("report-writer 考试复盘与周期报告生成引擎", () => {
                 generatedAt: new Date(2026, 9, 15, 14, 30),
             });
 
-            expect(md).toContain("# 小驴闪卡（内测版） · 学习报告（2026-10-15）");
+            expect(md).toContain("# 小驴闪卡 · 学习报告（2026-10-15）");
             expect(md).toContain("- 今日到期：28（新 8 / 复习 20）");
             expect(md).toContain("- 今日已复习：35 / 目标 50");
             expect(md).toContain("- 连续天数：12");

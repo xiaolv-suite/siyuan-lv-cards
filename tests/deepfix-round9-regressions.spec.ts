@@ -434,6 +434,14 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
                 removeDocFromReview: vi.fn(),
             }, undefined, snap);
             expect(openCardQuestionDialog).not.toHaveBeenCalled();
+
+            // 额外验证 custom-sy-readonly 与 custom-siyuan-readonly 均判为只读
+            const blkSyRo = document.createElement("div");
+            blkSyRo.setAttribute("custom-sy-readonly", "true");
+            expect(isBlockElementReadOnly(blkSyRo)).toBe(true);
+            const blkSiyuanRo = document.createElement("div");
+            blkSiyuanRo.setAttribute("custom-siyuan-readonly", "1");
+            expect(isBlockElementReadOnly(blkSiyuanRo)).toBe(true);
         });
 
         it("ReviewOcclusionOverlay 在答案态允许点击穿透打开灯箱", () => {

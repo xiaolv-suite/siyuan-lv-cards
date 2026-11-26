@@ -834,6 +834,8 @@ export async function buildBlockSnapshot(blockID: string, explicitBatchIDs?: str
     const isReadOnly = Boolean(
         isBlockElementReadOnly(el)
         || isBlockElementReadOnly(anchor)
+        || attrs["custom-sy-readonly"] === "true"
+        || attrs["custom-sy-readonly"] === "1"
         || attrs["custom-siyuan-readonly"] === "true"
         || attrs["custom-siyuan-readonly"] === "1",
     );

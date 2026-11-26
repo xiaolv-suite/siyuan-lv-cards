@@ -23,7 +23,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v0.233.6 (Cumulative Updates)
+## 🆕 What's New In v0.233.6 (Latest)
 
 - **Direct Overview Home Landing**: Clicking the Xiaolv Launchpad tile, topbar icon, or reopening lazy-restored tabs reliably reuses the existing tab and lands directly on the **Today · Overview** home view;
 - **Three Shared Hubs & Block-Assistant Isolation**: Integrated with Xiaolv Launchpad, Ecosystem Omnisearch, and the Block Assistant Action Center; block actions are strictly isolated by block type and installed plugins, keeping the review workbench clean with zero capsule intrusion and direct click-to-reveal clozes;
@@ -38,7 +38,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 ### v0.233.1
 * External clipping and atomic card authoring separation (Protocol v1.7.8), mobile full-screen exit flow via `openMobileFileById`, and Launchpad topbar startup convergence.
 
-### v0.233.0 (Latest)
+### v0.233.0
 * **Epoch 7 Full Ecosystem Infrastructure Federation (Protocol v1.6.0)**:
   - **Xiaolv Launchpad (`lvLaunchpad`)**: Topbar aggregation with 4 deep secondary actions (Start Review Session, Extract Cards from Selection, Recalculate Forgetting Curves, Manage Decks), with dynamic badge updates;
   - **Ecosystem Omnisearch (`lvOmnisearch`)**: Registered search provider for decks and flashcard block contents across `content` and `markdown` fields with 1-click navigation;

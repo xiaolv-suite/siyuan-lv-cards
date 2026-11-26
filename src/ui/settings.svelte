@@ -1431,9 +1431,6 @@
         <LvRow label={t.settings.dailyReviewTarget} hint="推荐默认 20 张，设为 0 则不设每日目标">
             <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="0" aria-label={t.settings.dailyReviewTarget} bind:value={draft.dailyReviewTarget} />
         </LvRow>
-        <LvRow label={t.settings.topbarDirectReview}>
-            <LvSwitch bind:checked={draft.topbarDirectReview} />
-        </LvRow>
         <LvRow label={t.settings.batchLimit} hint={t.settings.batchLimitHint}>
             <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="0" aria-label={t.settings.batchLimit} bind:value={draft.batchLimit} />
         </LvRow>
