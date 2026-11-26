@@ -33,6 +33,9 @@ const CARD_SEQ_SELECTOR = [
 
 const PLUGIN_REVIEW_OR_PREVIEW_SELECTOR = ".lv-review, .lv-cards-root, .lv-card-content, .lv-peek-body, .lv-detail-preview, .lv-cards-dialog, .lv-bam";
 const FLOATING_PILL_AND_MENU_SELECTOR = `#${FLOATING_PILL_ID}, .lv-card-badge-pill, .lv-bam`;
+const EDITOR_DOM_SUBTREE_SELECTOR = '.protyle-wysiwyg, [data-node-id], .protyle-attr, [contenteditable="true"]';
+const DETACHED_BODY_PILL_SELECTOR = `#${FLOATING_PILL_ID}, .lv-card-badge-pill`;
+const DETACHED_BODY_ALL_PORTALS_SELECTOR = `#${FLOATING_PILL_ID}, .lv-card-badge-pill, .lv-bam, .lv-bam__mobile-mask, .lv-bam-mobile-mask`;
 
 const SELECTION_DEBOUNCE_MS = 120;
 const TYPING_QUIET_MS = 500;
@@ -222,6 +225,29 @@ function positionFloatingPill(pill: HTMLButtonElement, blockEl: HTMLElement): bo
     return true;
 }
 
+function isDetachedBodyPortalNode(el: Element | null | undefined): el is Element {
+    if (!el || typeof document === "undefined" || !document.body) return false;
+    if (el.parentElement !== document.body) return false;
+    if (typeof el.closest === "function" && el.closest(EDITOR_DOM_SUBTREE_SELECTOR)) return false;
+    return true;
+}
+
+function cleanupDetachedBodyPortals(includeMenus = false): void {
+    if (typeof document === "undefined" || !document.body) return;
+    try {
+        const pillById = document.getElementById(FLOATING_PILL_ID);
+        if (isDetachedBodyPortalNode(pillById)) {
+            pillById.remove();
+        }
+        const selector = includeMenus ? DETACHED_BODY_ALL_PORTALS_SELECTOR : DETACHED_BODY_PILL_SELECTOR;
+        document.body.querySelectorAll(selector).forEach((el) => {
+            if (isDetachedBodyPortalNode(el)) {
+                el.remove();
+            }
+        });
+    } catch { /* ignore */ }
+}
+
 export function unmountFloatingPill(force = false): void {
     if (!force && isBlockActionMenuCurrentlyOpen()) {
         return;
@@ -230,47 +256,13 @@ export function unmountFloatingPill(force = false): void {
     if (floatingPillEl) {
         try {
             delete (floatingPillEl as any).__lvTargetBlock;
-            floatingPillEl.remove();
+            if (isDetachedBodyPortalNode(floatingPillEl)) {
+                floatingPillEl.remove();
+            }
         } catch { /* ignore */ }
         floatingPillEl = null;
     }
-    if (typeof document !== "undefined") {
-        try {
-            document.getElementById(FLOATING_PILL_ID)?.remove();
-        } catch { /* ignore */ }
-    }
-}
-
-function stripLegacyProtylePollution(root: ParentNode = document): void {
-    if (!root || typeof root.querySelectorAll !== "function") return;
-    const scopes: ParentNode[] = [];
-    if (root instanceof Element && root.closest(".protyle-wysiwyg")) {
-        scopes.push(root);
-    } else {
-        const wysiwygs = root.querySelectorAll(".protyle-wysiwyg");
-        if (wysiwygs.length > 0) {
-            wysiwygs.forEach((w) => scopes.push(w));
-        } else {
-            scopes.push(root);
-        }
-    }
-    for (const scope of scopes) {
-        scope.querySelectorAll(".lv-card-badge-pill, .lv-cards-attr-edit-btn").forEach((el) => {
-            if (el.closest('[contenteditable="true"]')) return;
-            if (el.id !== FLOATING_PILL_ID || el.closest(".protyle-wysiwyg")) {
-                el.remove();
-            }
-        });
-        scope.querySelectorAll(".lv-attr-has-pill, .lv-attr-has-ordinary-pill, .lv-block-bam-open").forEach((el) => {
-            el.classList.remove("lv-attr-has-pill", "lv-attr-has-ordinary-pill", "lv-block-bam-open");
-        });
-        scope.querySelectorAll("[data-lv-decorated], [data-lv-selected], [data-lv-bam-active], [data-custom-title]").forEach((el) => {
-            el.removeAttribute("data-lv-decorated");
-            el.removeAttribute("data-lv-selected");
-            el.removeAttribute("data-lv-bam-active");
-            el.removeAttribute("data-custom-title");
-        });
-    }
+    cleanupDetachedBodyPortals(false);
 }
 
 function computeCardSequenceInEditor(blockEl: HTMLElement): number {
@@ -314,7 +306,10 @@ function ensureFloatingPillElement(
     }
 
     if (typeof document !== "undefined") {
-        document.getElementById(FLOATING_PILL_ID)?.remove();
+        const existingPill = document.getElementById(FLOATING_PILL_ID);
+        if (isDetachedBodyPortalNode(existingPill)) {
+            existingPill.remove();
+        }
     }
 
     const btn = document.createElement("button");
@@ -723,9 +718,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         unmountFloatingPill(true);
         setActiveSelectedBlock(null);
         options.onDisableCleanup?.();
-        if (typeof document !== "undefined") {
-            stripLegacyProtylePollution(document);
-        }
+        cleanupDetachedBodyPortals(true);
     };
 
     const triggerTypingSilenceAndHide = (target: EventTarget | null) => {
@@ -748,7 +741,6 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         if (root instanceof HTMLElement && isInsidePluginReviewOrPreview(root)) {
             return;
         }
-        stripLegacyProtylePollution(root);
         // 仅当浮动胶囊已为当前根内某块激活时刷新；不主动在静止全屏扫描时强行弹出胶囊
         if (floatingPillBlockEl) {
             if (!isBlockVisibleForFloatingPill(floatingPillBlockEl)) {
@@ -1186,7 +1178,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
     };
 
     if (typeof document !== "undefined") {
-        stripLegacyProtylePollution(document);
+        cleanupDetachedBodyPortals(true);
         document.addEventListener("mouseover", onWysiwygMouseOver, { passive: true });
         document.addEventListener("mouseleave", onDocumentMouseLeave, { passive: true });
         document.addEventListener("keydown", onGlobalKeydown, { passive: true });
@@ -1255,7 +1247,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                 touchTargetBlock = null;
                 unmountFloatingPill(true);
                 setActiveSelectedBlock(null);
-                stripLegacyProtylePollution(document);
+                cleanupDetachedBodyPortals(true);
             }
         },
     };

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
     decorateEditorBlock,
+    unmountFloatingPill,
     startEditorQaService,
     setActiveSelectedBlock,
     getActiveSelectedBlock,
@@ -144,33 +145,131 @@ describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () =
         expect(pill.getAttribute("data-block-kind")).toBe("code");
     });
 
-    it("初始化与扫描时主动防御性清理旧版本遗留的 .protyle-wysiwyg 污染节点与属性（绝不改写正文）", () => {
-        const { wysiwyg, block, content, attr } = createWysiwygBlock("b-legacy", {
+    it("Zero-Touch 负门禁全生命周期：启动初始化 + 悬浮挂载 + 卸载 + 禁用清理 + dispose() 对编辑器树保持 100% 逐字不变，仅清理 document.body 脱离式门户", () => {
+        const snapshotDomState = (el: HTMLElement) => ({
+            className: el.className,
+            attrs: Array.from(el.attributes)
+                .map((a) => `${a.name}=${a.value}`)
+                .sort(),
+            innerHTML: el.innerHTML,
+        });
+
+        const { wysiwyg, block, content, attr } = createWysiwygBlock("b-zerotouch-life", {
             isCard: true,
+            title: "零侵入门禁问题",
             text: "用户笔记正文绝不能被改写",
         });
+
+        // 在编辑器各层节点上故意预置任意类名、属性与子节点，严禁插件清理或修改它们
+        content.classList.add("user-content-cls", "lv-custom-user-mark");
         content.setAttribute("data-custom-title", "旧问题");
+        content.setAttribute("data-arbitrary-keep", "keep-1");
+        const contentChild = document.createElement("span");
+        contentChild.className = "lv-card-badge-pill";
+        contentChild.textContent = "正文内同名节点禁止误删";
+        content.appendChild(contentChild);
+
         block.setAttribute("data-lv-decorated", "true");
         block.setAttribute("data-lv-selected", "true");
         block.setAttribute("data-lv-bam-active", "true");
-        block.classList.add("lv-block-bam-open");
-        attr.classList.add("lv-attr-has-pill", "lv-attr-has-ordinary-pill");
-        const stalePill = document.createElement("button");
-        stalePill.className = "lv-card-badge-pill";
-        stalePill.textContent = "遗留胶囊";
-        attr.appendChild(stalePill);
+        block.setAttribute("data-arbitrary-block", "keep-2");
+        block.classList.add("lv-block-bam-open", "user-block-cls");
 
-        const svc = startEditorQaService({ onEditQuestion: vi.fn() });
-        expect(content.hasAttribute("data-custom-title")).toBe(false);
-        expect(block.hasAttribute("data-lv-decorated")).toBe(false);
-        expect(block.hasAttribute("data-lv-selected")).toBe(false);
-        expect(block.hasAttribute("data-lv-bam-active")).toBe(false);
-        expect(block.classList.contains("lv-block-bam-open")).toBe(false);
-        expect(attr.className).toBe("protyle-attr");
-        expect(attr.childElementCount).toBe(0);
-        expect(wysiwyg.querySelector(".lv-card-badge-pill")).toBeNull();
-        expect(content.textContent).toBe("用户笔记正文绝不能被改写");
+        attr.classList.add("lv-attr-has-pill", "lv-attr-has-ordinary-pill", "user-attr-cls");
+        attr.setAttribute("data-arbitrary-attr", "keep-3");
+        const nestedAttrPill = document.createElement("button");
+        nestedAttrPill.className = "lv-card-badge-pill";
+        nestedAttrPill.textContent = "属性栏内遗留节点禁止误删";
+        attr.appendChild(nestedAttrPill);
+
+        const initialWysiwyg = snapshotDomState(wysiwyg);
+        const initialBlock = snapshotDomState(block);
+        const initialContent = snapshotDomState(content);
+        const initialAttr = snapshotDomState(attr);
+
+        const assertEditorUnchanged = () => {
+            expect(snapshotDomState(block)).toEqual(initialBlock);
+            expect(snapshotDomState(content)).toEqual(initialContent);
+            expect(snapshotDomState(attr)).toEqual(initialAttr);
+            expect(snapshotDomState(wysiwyg)).toEqual(initialWysiwyg);
+        };
+
+        // 预置挂载在 document.body 上的脱离式插件门户残留，验证启动时仅清理它们
+        const orphanBodyPill = document.createElement("button");
+        orphanBodyPill.id = FLOATING_PILL_ID;
+        orphanBodyPill.className = "lv-card-badge-pill";
+        document.body.appendChild(orphanBodyPill);
+
+        const orphanBam = document.createElement("div");
+        orphanBam.className = "lv-bam";
+        document.body.appendChild(orphanBam);
+
+        const orphanMask = document.createElement("div");
+        orphanMask.className = "lv-bam-mobile-mask";
+        document.body.appendChild(orphanMask);
+
+        let enabled = true;
+        const onDisableCleanup = vi.fn();
+
+        // 1. 启动初始化
+        const svc = startEditorQaService({
+            onEditQuestion: vi.fn(),
+            onOpenBlockActions: vi.fn(),
+            isEnabled: () => enabled,
+            onDisableCleanup,
+        });
+        expect(orphanBodyPill.isConnected).toBe(false);
+        expect(orphanBam.isConnected).toBe(false);
+        expect(orphanMask.isConnected).toBe(false);
+        assertEditorUnchanged();
+
+        // 2. 悬浮挂载 + 卸载
+        block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        const livePill = document.getElementById(FLOATING_PILL_ID);
+        expect(livePill).toBeTruthy();
+        expect(livePill?.parentElement).toBe(document.body);
+        expect(wysiwyg.contains(livePill)).toBe(false);
+        assertEditorUnchanged();
+
+        unmountFloatingPill(true);
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+        assertEditorUnchanged();
+
+        // 3. 禁用清理
+        block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
+        const extraDetachedPill = document.createElement("div");
+        extraDetachedPill.className = "lv-card-badge-pill";
+        document.body.appendChild(extraDetachedPill);
+        const extraBam = document.createElement("div");
+        extraBam.className = "lv-bam";
+        document.body.appendChild(extraBam);
+        const extraMask = document.createElement("div");
+        extraMask.className = "lv-bam__mobile-mask";
+        document.body.appendChild(extraMask);
+
+        enabled = false;
+        window.dispatchEvent(new Event("lv-block-assistant-enabled-changed"));
+        expect(onDisableCleanup).toHaveBeenCalledTimes(1);
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+        expect(extraDetachedPill.isConnected).toBe(false);
+        expect(extraBam.isConnected).toBe(false);
+        expect(extraMask.isConnected).toBe(false);
+        assertEditorUnchanged();
+
+        // 4. 恢复启用挂载后执行 dispose()
+        enabled = true;
+        window.dispatchEvent(new Event("lv-block-assistant-enabled-changed"));
+        block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
+        const disposeDetachedBam = document.createElement("div");
+        disposeDetachedBam.className = "lv-bam";
+        document.body.appendChild(disposeDetachedBam);
+
         svc.dispose();
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+        expect(disposeDetachedBam.isConnected).toBe(false);
+        assertEditorUnchanged();
     });
 
     it("不可见/隐藏/零尺寸/视口外/断连块严格拒绝挂载，动作执行前复验失效即刻卸载", () => {
@@ -596,7 +695,7 @@ describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () =
         }
     });
 
-    it("静态负门禁：闪卡生产源码零向 .protyle-attr / [data-node-id] / [contenteditable] 写入禁用类或属性", () => {
+    it("静态负门禁：闪卡生产源码零向 .protyle-attr / [data-node-id] / [contenteditable] 写入或清理禁用类或属性", () => {
         const root = resolve(import.meta.dirname, "..");
         const prodFiles = [
             "src/core/editor-qa-service.ts",
@@ -611,6 +710,12 @@ describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () =
             expect(code, `${rel} 不得写入旧污染属性`).not.toMatch(/setAttribute\([^)]*(?:data-lv-decorated|data-lv-selected|data-lv-bam-active|data-custom-title)/);
             expect(code, `${rel} 不得查询旧 .protyle-attr 内嵌胶囊`).not.toContain(":scope > .protyle-attr .lv-card-badge-pill");
         }
+
+        const qaServiceCode = readFileSync(resolve(root, "src/core/editor-qa-service.ts"), "utf8");
+        expect(qaServiceCode, "editor-qa-service 不得保留 stripLegacyProtylePollution").not.toContain("stripLegacyProtylePollution");
+        expect(qaServiceCode, "editor-qa-service 不得移除/清理编辑器旧类名").not.toMatch(/classList\.(?:add|remove|toggle)\([^)]*(?:lv-attr-has-pill|lv-attr-has-ordinary-pill|lv-block-bam-open)/);
+        expect(qaServiceCode, "editor-qa-service 不得写入/移除编辑器旧属性").not.toMatch(/(?:setAttribute|removeAttribute)\([^)]*(?:data-lv-decorated|data-lv-selected|data-lv-bam-active|data-custom-title)/);
+        expect(qaServiceCode, "editor-qa-service 的清理必须绑定脱离式 body portal 守卫").toContain("isDetachedBodyPortalNode");
     });
 
     it("兼容 lv-kit 新增 7 项思源原生块操作：菜单渲染保留、delete-block 标红 danger、只读文档精准拦截 6 项写操作", () => {
