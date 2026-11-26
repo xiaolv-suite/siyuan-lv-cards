@@ -999,7 +999,11 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
             unmountFloatingPill(true);
             return;
         }
+        const isEditShortcut = (e.ctrlKey || e.metaKey)
+            && !MODIFIER_ONLY_KEYS.has(e.key)
+            && /^(x|v|z|y|backspace|delete|enter)$/i.test(e.key || "");
         const isEditOrNavKey = EDIT_NAVIGATION_KEYS.has(e.key)
+            || isEditShortcut
             || (!e.ctrlKey && !e.metaKey && !e.altKey && !MODIFIER_ONLY_KEYS.has(e.key));
         if (isEditOrNavKey) {
             triggerTypingSilenceAndHide(e.target);
@@ -1181,12 +1185,12 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         cleanupDetachedBodyPortals(true);
         document.addEventListener("mouseover", onWysiwygMouseOver, { passive: true });
         document.addEventListener("mouseleave", onDocumentMouseLeave, { passive: true });
-        document.addEventListener("keydown", onGlobalKeydown, { passive: true });
-        document.addEventListener("beforeinput", onBeforeInputOrInput, { passive: true });
-        document.addEventListener("input", onBeforeInputOrInput, { passive: true });
-        document.addEventListener("compositionstart", onBeforeInputOrInput, { passive: true });
-        document.addEventListener("cut", onBeforeInputOrInput, { passive: true });
-        document.addEventListener("paste", onBeforeInputOrInput, { passive: true });
+        document.addEventListener("keydown", onGlobalKeydown, { capture: true, passive: true });
+        document.addEventListener("beforeinput", onBeforeInputOrInput, { capture: true, passive: true });
+        document.addEventListener("input", onBeforeInputOrInput, { capture: true, passive: true });
+        document.addEventListener("compositionstart", onBeforeInputOrInput, { capture: true, passive: true });
+        document.addEventListener("cut", onBeforeInputOrInput, { capture: true, passive: true });
+        document.addEventListener("paste", onBeforeInputOrInput, { capture: true, passive: true });
         document.addEventListener("pointerdown", onGlobalPointerDown, { passive: true });
         document.addEventListener("touchmove", onGlobalTouchMove, { passive: true });
         if (typeof window !== "undefined" && "ontouchstart" in window) {
@@ -1229,12 +1233,12 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
                 document.removeEventListener("flashcard-title-edit", onTitleEditEvent);
                 document.removeEventListener("mouseover", onWysiwygMouseOver);
                 document.removeEventListener("mouseleave", onDocumentMouseLeave);
-                document.removeEventListener("keydown", onGlobalKeydown);
-                document.removeEventListener("beforeinput", onBeforeInputOrInput);
-                document.removeEventListener("input", onBeforeInputOrInput);
-                document.removeEventListener("compositionstart", onBeforeInputOrInput);
-                document.removeEventListener("cut", onBeforeInputOrInput);
-                document.removeEventListener("paste", onBeforeInputOrInput);
+                document.removeEventListener("keydown", onGlobalKeydown, true);
+                document.removeEventListener("beforeinput", onBeforeInputOrInput, true);
+                document.removeEventListener("input", onBeforeInputOrInput, true);
+                document.removeEventListener("compositionstart", onBeforeInputOrInput, true);
+                document.removeEventListener("cut", onBeforeInputOrInput, true);
+                document.removeEventListener("paste", onBeforeInputOrInput, true);
                 document.removeEventListener("pointerdown", onGlobalPointerDown);
                 document.removeEventListener("touchmove", onGlobalTouchMove);
                 if (typeof window !== "undefined" && "ontouchstart" in window) {

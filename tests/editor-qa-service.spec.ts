@@ -775,4 +775,37 @@ describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () =
         expect(readonlyIds).not.toContain("toggle-block-fold");
         expect(readonlyIds).not.toContain("delete-block");
     });
+
+    it("捕获阶段监听 keydown：即便 Protyle 子节点对 Backspace / Ctrl+Z 调用 stopPropagation()，浮动胶囊仍立即卸载", () => {
+        const { block, content } = createWysiwygBlock("b-stop-prop");
+        const svc = startEditorQaService({
+            onEditQuestion: vi.fn(),
+            onOpenBlockActions: vi.fn(),
+        });
+
+        // 子节点拦截冒泡（模拟思源 Protyle Backspace 合并块 / 快捷键撤销）
+        content.addEventListener("keydown", (e) => {
+            e.stopPropagation();
+        });
+
+        block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
+
+        content.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        // 等待静默期后再次挂载，验证 Ctrl+Z 同样在捕获阶段立即卸载
+        vi.useFakeTimers();
+        try {
+            vi.advanceTimersByTime(600);
+            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
+
+            content.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+            expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+        } finally {
+            vi.useRealTimers();
+            svc.dispose();
+        }
+    });
 });
