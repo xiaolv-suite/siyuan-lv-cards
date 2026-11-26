@@ -153,7 +153,8 @@ function isBlockActionPluginAlive(plugin: any): boolean {
 }
 
 function isBlockActionAnchorConnected(anchor: HTMLElement | null | undefined, allowMissingAnchor = false): boolean {
-    if (!anchor) return allowMissingAnchor;
+    if (allowMissingAnchor) return true;
+    if (!anchor) return false;
     if (typeof (anchor as any).isConnected === "boolean") {
         return (anchor as any).isConnected;
     }
