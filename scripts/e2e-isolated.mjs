@@ -88,6 +88,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
     const {
         examDeckId = "",
         hasExamPlugin = false,
+        scratchNbId = "",
         scratchDeckId = "",
         scratchDocId = "",
         clozeVerifyDeckId = "",
@@ -1059,6 +1060,108 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         }
 
         // -------------------------------------------------------------
+        // Step 1.5: 真核 Protyle 编辑器零 DOM 侵入 + 删块合并零污染回归门禁
+        // -------------------------------------------------------------
+        if (scratchNbId) {
+            console.log("🛡️ [Step 1.5] 真核 Protyle 编辑器零侵入与删块合并零污染回归门禁...");
+            const ztDoc = await api("/api/filetree/createDocWithMd", {
+                notebook: scratchNbId,
+                path: "/zero-touch-protyle-delete-merge",
+                markdown: "第一段基准正文\n\n第二段待退格合并正文\n\n第三段待删除正文",
+            });
+            const ztDocId = typeof ztDoc.data === "string" ? ztDoc.data : ztDoc.data?.id;
+            if (ztDocId) {
+                await sleep(500);
+                await api("/api/sqlite/flushTransaction", {});
+                const ztChildren = await api("/api/block/getChildBlocks", { id: ztDocId });
+                const ztBlocks = (ztChildren.data || []).map((b) => b.id).filter(Boolean);
+                if (ztBlocks[0]) {
+                    await api("/api/attr/setBlockAttrs", {
+                        id: ztBlocks[0],
+                        attrs: { "custom-riff-title": "零侵入标题提示" },
+                    });
+                }
+
+                await page.evaluate((docId) => {
+                    const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                    p?.openSiYuanTarget?.(docId, false);
+                }, ztDocId);
+
+                await page.locator(`.protyle-wysiwyg [data-node-id="${ztBlocks[1] || ""}"]`).first().waitFor({ state: "visible", timeout: 15000 });
+                await sleep(400);
+
+                // 1) 悬浮第一段（带 custom-riff-title）与第二段（普通段落），验证脱离胶囊挂载在 document.body 且 .protyle-wysiwyg / .protyle-attr 绝对 0 污染
+                const b1Box = await page.locator(`.protyle-wysiwyg [data-node-id="${ztBlocks[0]}"]`).first().boundingBox();
+                if (b1Box) {
+                    await page.mouse.move(b1Box.x + 24, b1Box.y + b1Box.height / 2);
+                    await sleep(180);
+                }
+                const b2Loc = page.locator(`.protyle-wysiwyg [data-node-id="${ztBlocks[1]}"]`).first();
+                const b2Box = await b2Loc.boundingBox();
+                if (b2Box) {
+                    await page.mouse.move(b2Box.x + 24, b2Box.y + b2Box.height / 2);
+                    await sleep(180);
+                }
+
+                const domAudit = await page.evaluate(() => {
+                    const pill = document.getElementById("lv-cards-floating-pill");
+                    const wysiwyg = document.querySelector(".protyle-wysiwyg");
+                    const attrs = Array.from(document.querySelectorAll(".protyle-wysiwyg .protyle-attr"));
+                    return {
+                        pillPresent: Boolean(pill),
+                        pillInBody: Boolean(pill && pill.parentElement === document.body),
+                        pillInsideWysiwyg: Boolean(pill && wysiwyg && wysiwyg.contains(pill)),
+                        pillsInWysiwyg: wysiwyg ? wysiwyg.querySelectorAll(".lv-card-badge-pill, .lv-cards-attr-edit-btn").length : -1,
+                        dirtyAttrsCount: attrs.filter((a) => a.className !== "protyle-attr" || a.childElementCount > 0).length,
+                        dirtyNodeAttrs: wysiwyg ? wysiwyg.querySelectorAll("[data-lv-decorated], [data-lv-selected], [data-lv-bam-active], [data-custom-title], .lv-block-bam-open").length : -1,
+                    };
+                });
+                check(
+                    "真核零侵入守卫：浮动胶囊挂于 document.body 且 .protyle-attr / [data-node-id] 0 节点 0 改类 0 写属性",
+                    domAudit.pillPresent
+                        && domAudit.pillInBody
+                        && !domAudit.pillInsideWysiwyg
+                        && domAudit.pillsInWysiwyg === 0
+                        && domAudit.dirtyAttrsCount === 0
+                        && domAudit.dirtyNodeAttrs === 0,
+                    JSON.stringify(domAudit),
+                );
+
+                // 2) 将光标置于第二段段首并按 Backspace 触发思源 Lute 删块合并，验证胶囊瞬时隐藏且导出的 Markdown 零 HTML 污染
+                const b2Edit = b2Loc.locator('[contenteditable="true"]').first();
+                await b2Edit.click();
+                await page.keyboard.press("Home");
+                await page.keyboard.press("Backspace");
+                const pillAfterBackspace = await page.evaluate(() => document.getElementById("lv-cards-floating-pill") !== null);
+                await sleep(1200);
+                await api("/api/sqlite/flushTransaction", {});
+
+                // 3) 选中第三段并整段删除
+                const b3Edit = page.locator(`.protyle-wysiwyg [data-node-id="${ztBlocks[2]}"] [contenteditable="true"]`).first();
+                if ((await b3Edit.count()) > 0) {
+                    await b3Edit.click();
+                    await page.keyboard.press("Control+a");
+                    await page.keyboard.press("Backspace");
+                    await page.keyboard.press("Backspace");
+                    await sleep(1200);
+                    await api("/api/sqlite/flushTransaction", {});
+                }
+
+                const mdExport = await api("/api/export/exportMdContent", { id: ztDocId });
+                const mdText = String(mdExport?.data?.content || "");
+                const hasHtmlPollution = /lv-card-badge-pill|protyle-attr|<button|lv-attr-has-pill|data-lv-decorated|块助手/i.test(mdText);
+                check(
+                    "真核删块合并零污染门禁：Backspace 合并/删块后胶囊瞬时隐藏且回读 Markdown 绝对 0 HTML 污染",
+                    !pillAfterBackspace
+                        && !hasHtmlPollution
+                        && mdText.includes("第一段基准正文")
+                        && mdText.includes("第二段待退格合并正文"),
+                    `pillAfterBackspace=${pillAfterBackspace}, hasHtmlPollution=${hasHtmlPollution}, md=${JSON.stringify(mdText.slice(0, 180))}`,
+                );
+            }
+        }
+
+        // -------------------------------------------------------------
         // Step 2: 390×844 原生 /stage/build/mobile/ 可见与精确匹配
         // -------------------------------------------------------------
         console.log("📱 [Step 2] 390×844 原生移动前端 (/stage/build/mobile/) 走查...");
@@ -1469,6 +1572,7 @@ async function main() {
             await runBrowserWalkthrough(targetUrl, api, base, {
                 examDeckId,
                 hasExamPlugin,
+                scratchNbId,
                 scratchDeckId,
                 scratchDocId,
                 clozeVerifyDeckId,

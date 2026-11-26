@@ -260,7 +260,7 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
     });
 
     describe("3. [P1-R9-CARDS-2 & msg#3893] 块助手深水区与复习区彻底隔离", () => {
-        it("卡块退化为普通块时不残留双胶囊僵尸，且初扫与 MutationObserver 识别 custom-lv-question/custom-riff-answer/custom-lv-attr-subtype", async () => {
+        it("卡块退化为普通块时不残留双胶囊僵尸，且识别 custom-lv-question/custom-riff-answer/custom-lv-attr-subtype 并严守 .protyle-attr 零注入", async () => {
             const wysiwyg = document.createElement("div");
             wysiwyg.className = "protyle-wysiwyg";
             document.body.appendChild(wysiwyg);
@@ -269,6 +269,7 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             block.setAttribute("data-node-id", "b-attr3");
             block.setAttribute("data-type", "NodeParagraph");
             block.setAttribute("custom-lv-question", "属性题干");
+            block.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
             const attr = document.createElement("div");
             attr.className = "protyle-attr";
             block.appendChild(attr);
@@ -279,27 +280,31 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
                 onEditQuestion: vi.fn(),
                 isEnabled: () => true,
             });
-            svc.scan(wysiwyg);
-            expect(attr.querySelectorAll(".lv-card-badge-pill")).toHaveLength(1);
-            expect(attr.querySelector(".lv-card-badge-pill--card")).toBeTruthy();
+            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            expect(attr.childElementCount).toBe(0);
+            expect(document.querySelectorAll("#lv-cards-floating-pill.lv-card-badge-pill--card")).toHaveLength(1);
 
             // 模拟卡片退化为普通块后再悬浮触发普通胶囊复用
             block.removeAttribute("custom-lv-question");
             block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            const pills = attr.querySelectorAll(".lv-card-badge-pill");
+            const pills = document.querySelectorAll(".lv-card-badge-pill");
             expect(pills).toHaveLength(1);
             expect(pills[0].classList.contains("lv-card-badge-pill--ordinary")).toBe(true);
+            expect(attr.childElementCount).toBe(0);
 
-            // 动态添加 custom-riff-answer 属性块
+            // 动态添加 custom-riff-answer 属性块并悬停
             const block2 = document.createElement("div");
             block2.setAttribute("data-node-id", "b-ans-only");
             block2.setAttribute("custom-riff-answer", "背面答案");
+            block2.getBoundingClientRect = () => ({ top: 160, left: 40, right: 640, bottom: 200, width: 600, height: 40, x: 40, y: 160, toJSON: () => ({}) } as DOMRect);
             const attr2 = document.createElement("div");
             attr2.className = "protyle-attr";
             block2.appendChild(attr2);
             wysiwyg.appendChild(block2);
-            await new Promise(r => setTimeout(r, 120));
-            expect(attr2.querySelector(".lv-card-badge-pill--card")).toBeTruthy();
+            block2.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            expect(document.querySelectorAll("#lv-cards-floating-pill.lv-card-badge-pill--card")).toHaveLength(1);
+            expect(attr2.childElementCount).toBe(0);
+            expect(wysiwyg.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
 
             svc.dispose();
         });

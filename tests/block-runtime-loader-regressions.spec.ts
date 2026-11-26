@@ -362,4 +362,109 @@ describe("块助手分包生产路径加载边界回归（cold-load & lifecycle 
         expect(executeBlockAction).not.toHaveBeenCalled();
         expect(plugin.showNotice).not.toHaveBeenCalled();
     });
+
+    it("执行 delete-block / cut-block 共享原生动作前：自动关闭菜单并卸载脱离式浮动胶囊，且在只读态拦截", async () => {
+        const closeBlockActionMenu = vi.fn();
+        let capturedSnapIsReadOnly = false;
+        const buildBlockSnapshot = vi.fn(async (blockID: string) => ({
+            blockID,
+            blockKind: "paragraph",
+            isReadOnly: capturedSnapIsReadOnly,
+        }));
+
+        vi.doMock("@/bootstrap/chunk-loaders", async () => {
+            const actual = await vi.importActual<typeof import("@/bootstrap/chunk-loaders")>("@/bootstrap/chunk-loaders");
+            return {
+                ...actual,
+                loadBlockActionRuntime: vi.fn(async () => ({
+                    openBlockActionMenu: vi.fn(),
+                    closeBlockActionMenu,
+                    buildBlockSnapshot,
+                    probeEcosystemPresence: () => ({}),
+                    executeBlockAction: vi.fn(),
+                })),
+            };
+        });
+
+        let capturedOnRunAction: ((actionId: string, blockID: string, anchor?: HTMLElement) => Promise<void>) | undefined;
+        vi.doMock("@/core/editor-qa-service", async () => {
+            const actual = await vi.importActual<typeof import("@/core/editor-qa-service")>("@/core/editor-qa-service");
+            return {
+                ...actual,
+                startEditorQaService: (opts: any) => {
+                    capturedOnRunAction = opts.onRunAction;
+                    return { scan: vi.fn(), dispose: vi.fn() };
+                },
+            };
+        });
+
+        const { setupEditorQaIntegration } = await import("@/bootstrap/editor-qa-init");
+        const { decorateEditorBlock, FLOATING_PILL_ID } = await import("@/core/editor-qa-service");
+        const { lvBlockAssistant } = await import("@/libs/notice");
+        lvBlockAssistant.setEnabled(true);
+
+        const pillDuringExec: Array<HTMLElement | null> = [];
+        const deleteExec = vi.fn(async () => {
+            pillDuringExec.push(document.getElementById(FLOATING_PILL_ID));
+        });
+        const cutExec = vi.fn(async () => {
+            pillDuringExec.push(document.getElementById(FLOATING_PILL_ID));
+        });
+
+        const unregDel = lvBlockAssistant.registerAction({
+            id: "delete-block",
+            group: "native",
+            label: "删除块",
+            glyph: "🗑️",
+            readOnlySafe: false,
+            execute: deleteExec,
+        } as any);
+        const unregCut = lvBlockAssistant.registerAction({
+            id: "cut-block",
+            group: "native",
+            label: "剪切块",
+            glyph: "✂️",
+            readOnlySafe: false,
+            execute: cutExec,
+        } as any);
+
+        const plugin = createPluginStub();
+        const qa = setupEditorQaIntegration(plugin);
+        expect(capturedOnRunAction).toBeTypeOf("function");
+
+        const block = document.createElement("div");
+        block.setAttribute("data-node-id", "blk-del-1");
+        block.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
+        document.body.appendChild(block);
+
+        // 1. delete-block 执行前必须先卸载浮动胶囊并关闭菜单
+        decorateEditorBlock(block, vi.fn(), vi.fn());
+        const pill1 = document.getElementById(FLOATING_PILL_ID)!;
+        expect(pill1).toBeTruthy();
+        await capturedOnRunAction!("delete-block", "blk-del-1", pill1);
+        expect(deleteExec).toHaveBeenCalledTimes(1);
+        expect(pillDuringExec[0]).toBeNull();
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        // 2. cut-block 执行前必须先卸载浮动胶囊并关闭菜单
+        decorateEditorBlock(block, vi.fn(), vi.fn());
+        const pill2 = document.getElementById(FLOATING_PILL_ID)!;
+        expect(pill2).toBeTruthy();
+        await capturedOnRunAction!("cut-block", "blk-del-1", pill2);
+        expect(cutExec).toHaveBeenCalledTimes(1);
+        expect(pillDuringExec[1]).toBeNull();
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        // 3. 只读文档下 delete-block 必须被拦截
+        capturedSnapIsReadOnly = true;
+        decorateEditorBlock(block, vi.fn(), vi.fn());
+        const pill3 = document.getElementById(FLOATING_PILL_ID)!;
+        await capturedOnRunAction!("delete-block", "blk-del-1", pill3);
+        expect(deleteExec).toHaveBeenCalledTimes(1);
+        expect(plugin.showNotice).toHaveBeenCalledWith("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+
+        qa.dispose();
+        unregDel();
+        unregCut();
+    });
 });

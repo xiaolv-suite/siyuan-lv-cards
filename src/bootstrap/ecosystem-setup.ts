@@ -31,7 +31,7 @@ import { storesChangedEvent, LV_EVENTS } from "@/libs/events";
 import { SUSPEND_TODAY_DATA, INBOX_DATA } from "@/bootstrap/storage-keys";
 import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-registrars";
 import { registerPluginCommands } from "@/bootstrap/commands";
-import { findActiveProtyleBlockElement } from "@/core/block-dom-utils";
+import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
 
 const todayDate = () => localDate(Date.now());
 
@@ -513,7 +513,7 @@ export function setupPluginMenusAndCommands(plugin: any): void {
                 const id = n?.getAttribute("data-node-id") || n?.closest?.("[data-node-id]")?.getAttribute("data-node-id");
                 if (id) {
                     const targetEl = (findActiveProtyleBlockElement(id, n) || n) as HTMLElement;
-                    const anchor = (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null) || targetEl || document.body;
+                    const anchor = findFloatingPillAnchor(id) || targetEl || document.body;
                     void plugin.openBlockActionCenter(id, anchor);
                 } else void plugin.openActiveBlockActionCenter();
             },

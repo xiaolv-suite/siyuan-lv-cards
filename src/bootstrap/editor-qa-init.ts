@@ -3,11 +3,11 @@
  * 统管实时编辑器块装饰、免侵入属性问答设置、挖空制卡、块操作中心与遮挡卡挂载。
  */
 
-import { startEditorQaService, decorateEditorBlock } from "@/core/editor-qa-service";
+import { startEditorQaService, decorateEditorBlock, unmountFloatingPill } from "@/core/editor-qa-service";
 import { loadQuestionAttrDialog, loadOcclusionEditor, loadBlockActionRuntime } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
-import { BLOCK_ACTIONS, isBlockElementReadOnly } from "@/core/block-actions";
-import { findActiveProtyleBlockElement } from "@/core/block-dom-utils";
+import { BLOCK_ACTIONS, isBlockElementReadOnly, WRITE_BLOCK_ACTION_IDS } from "@/core/block-actions";
+import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
 import { lvLog } from "@/libs/log";
 import { sqlQuery, setBlockAttrs } from "@/api/siyuan";
 import { getRiffDecks, createRiffDeck } from "@/api/riff";
@@ -226,7 +226,7 @@ export function setupEditorQaIntegration(plugin: any) {
                 if (batchIDs && localAction.singleOnly) {
                     plugin.showNotice("该快捷动作仅限单块操作，已为您展开批量操作中心", 2400, "info");
                     const targetEl = findActiveProtyleBlockElement(blockID, anchor);
-                    const fallbackAnchor = anchor || (targetEl?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null) || targetEl || document.body;
+                    const fallbackAnchor = anchor || findFloatingPillAnchor(blockID) || targetEl || document.body;
                     void openPluginBlockActionCenter(plugin, blockID, fallbackAnchor);
                     return;
                 }
@@ -245,11 +245,20 @@ export function setupEditorQaIntegration(plugin: any) {
                     if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
                         return;
                     }
-                    if (snap.isReadOnly && ((matched as any).mutatesBlock === true || (matched as any).readonlySafe === false)) {
+                    if (snap.isReadOnly && (
+                        WRITE_BLOCK_ACTION_IDS.has(actionId)
+                        || (matched as any).mutatesBlock === true
+                        || (matched as any).readonlySafe === false
+                        || (matched as any).readOnlySafe === false
+                    )) {
                         plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
                         return;
                     }
-                    await matched.execute(blockID, snap, batchIDs);
+                    if (actionId === "delete-block" || actionId === "cut-block" || actionId === "native-delete") {
+                        closeLoadedBlockActionMenu();
+                        unmountFloatingPill(true);
+                    }
+                    await matched.execute(blockID, { ...snap, blockId: (snap as any).blockId || (snap as any).blockID || blockID }, batchIDs);
                 } catch (err: any) {
                     lvLog("error", `[block-action] run external action failed: ${err?.message || String(err)}`);
                     if (isBlockActionPluginAlive(plugin)) {
@@ -310,13 +319,16 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
                     fallbackLabel: a.label || a.id,
                     subtitle: a.subtitle,
                     glyph: a.glyph || "⚡",
+                    destructive: Boolean((a as any).destructive || (a as any).danger || a.id === "delete-block"),
+                    mutatesBlock: (a as any).mutatesBlock,
+                    readonlySafe: (a as any).readonlySafe ?? (a as any).readOnlySafe,
                     supportsBatch: Boolean(a.supportsBatch),
                     singleOnly: Boolean(a.singleOnly),
                     sourcePlugin: a.sourcePlugin as any,
                     preferredBlockKinds: a.preferredBlockKinds as any,
                     excludedBlockKinds: a.excludedBlockKinds as any,
-                    isAvailable: (s: any) => (typeof a.isAvailable === "function" ? Boolean(a.isAvailable(s)) : true),
-                    handler: (id: string, s: any, b?: string[]) => a.execute?.(id, s, b),
+                    isAvailable: (s: any) => (typeof a.isAvailable === "function" ? Boolean(a.isAvailable({ ...s, blockId: s?.blockId || s?.blockID })) : true),
+                    handler: (id: string, s: any, b?: string[]) => a.execute?.(id, { ...s, blockId: s?.blockId || s?.blockID }, b),
                 }));
         } catch (extErr: any) {
             lvLog("warn", `[block-action] failed to resolve external actions: ${extErr?.message || String(extErr)}`);
@@ -391,6 +403,10 @@ export async function runPluginBlockAction(
         const { executeBlockAction } = await getBlockActionRuntime();
         if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
             return;
+        }
+        if (action?.id === "delete-block" || action?.id === "cut-block" || action?.id === "native-delete") {
+            closeLoadedBlockActionMenu();
+            unmountFloatingPill(true);
         }
         await executeBlockAction(
             action,
@@ -586,7 +602,9 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                             if (v === null || v === "") blockEl.removeAttribute(k);
                             else blockEl.setAttribute(k, v);
                         }
-                        decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
+                        if (findFloatingPillAnchor(targetId)) {
+                            decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
+                        }
                     });
                     try {
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA, subtype } }));
@@ -612,7 +630,9 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         blockEl.removeAttribute("custom-lv-attr-subtype");
                         blockEl.removeAttribute("custom-lv-hint");
                         blockEl.removeAttribute("custom-lv-bidi");
-                        decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
+                        if (findFloatingPillAnchor(targetId)) {
+                            decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
+                        }
                     });
                     try {
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: "", answer: "" } }));
@@ -657,7 +677,7 @@ export function openPluginActiveBlockActionCenter(plugin: any): void {
 
     const targetEl = findActiveProtyleBlockElement(blockID);
     const safeTarget = (targetEl && !isDocumentRootElement(targetEl)) ? targetEl : null;
-    const anchor = (safeTarget?.querySelector(":scope > .protyle-attr .lv-card-badge-pill") as HTMLElement | null)
+    const anchor = findFloatingPillAnchor(blockID)
         || safeTarget
         || document.body;
     void openPluginBlockActionCenter(plugin, blockID, anchor);

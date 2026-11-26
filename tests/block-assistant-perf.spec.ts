@@ -109,6 +109,7 @@ describe("块助手极致性能与零负担专项验证（秒开与零主线程�
 
         const block = document.createElement("div");
         block.setAttribute("data-node-id", "b-hover-perf");
+        block.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
         const attr = document.createElement("div");
         attr.className = "protyle-attr";
         block.appendChild(attr);
@@ -132,14 +133,15 @@ describe("块助手极致性能与零负担专项验证（秒开与零主线程�
         spanB.textContent = "词语B";
         block.appendChild(spanB);
 
-        // 首次移动到 spanA：触发块装饰
+        // 首次移动到 spanA：触发脱离式浮动胶囊挂载（零块属性污染）
         spanA.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-        expect(block.hasAttribute("data-lv-decorated")).toBe(true);
+        const pill = document.getElementById("lv-cards-floating-pill");
+        expect(pill).toBeTruthy();
+        expect(block.hasAttribute("data-lv-decorated")).toBe(false);
 
-        // 同一块内继续移动到 spanB：被 lastHoveredBlock 守卫瞬时拦截，不重复处理
-        const spyDecorate = vi.fn();
+        // 同一块内继续移动到 spanB：被 lastHoveredBlock 守卫瞬时拦截，不重建节点
         spanB.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-        expect(spyDecorate).not.toHaveBeenCalled();
+        expect(document.getElementById("lv-cards-floating-pill")).toBe(pill);
 
         service.dispose();
     });
@@ -152,6 +154,7 @@ describe("块助手极致性能与零负担专项验证（秒开与零主线程�
 
         const block = document.createElement("div");
         block.setAttribute("data-node-id", "b-prefetch");
+        block.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
         const attr = document.createElement("div");
         attr.className = "protyle-attr";
         block.appendChild(attr);

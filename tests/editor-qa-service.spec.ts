@@ -1,171 +1,220 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
     decorateEditorBlock,
     startEditorQaService,
     setActiveSelectedBlock,
     getActiveSelectedBlock,
+    FLOATING_PILL_ID,
 } from "../src/core/editor-qa-service";
+import { buildBlockActionMenu, resolveBlockActions } from "../src/core/block-actions";
+import { openBlockActionMenu, closeBlockActionMenu } from "../src/ui/block-action-menu";
 
-describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
+function mockVisibleRect(el: HTMLElement, overrides: Partial<DOMRect> = {}): void {
+    const rect: DOMRect = {
+        top: 120,
+        left: 60,
+        right: 660,
+        bottom: 160,
+        width: 600,
+        height: 40,
+        x: 60,
+        y: 120,
+        toJSON: () => ({}),
+        ...overrides,
+    };
+    el.getBoundingClientRect = () => rect;
+}
+
+function createWysiwygBlock(id: string, opts: { isCard?: boolean; title?: string; text?: string; type?: string; withAttr?: boolean } = {}) {
+    const wysiwyg = document.createElement("div");
+    wysiwyg.className = "protyle-wysiwyg";
+    document.body.appendChild(wysiwyg);
+
+    const block = document.createElement("div");
+    block.setAttribute("data-node-id", id);
+    block.setAttribute("data-type", opts.type ?? "NodeParagraph");
+    if (opts.isCard) block.setAttribute("custom-riff-decks", "deck-1");
+    if (opts.title) block.setAttribute("custom-riff-title", opts.title);
+
+    const content = document.createElement("div");
+    content.contentEditable = "true";
+    content.textContent = opts.text ?? "测试正文段落内容。";
+    block.appendChild(content);
+
+    const attr = document.createElement("div");
+    attr.className = "protyle-attr";
+    if (opts.withAttr !== false) {
+        block.appendChild(attr);
+    }
+
+    mockVisibleRect(block);
+    wysiwyg.appendChild(block);
+    return { wysiwyg, block, content, attr };
+}
+
+describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () => {
     beforeEach(() => {
         vi.useFakeTimers();
+        closeBlockActionMenu();
         document.body.innerHTML = "";
+        setActiveSelectedBlock(null);
         vi.clearAllMocks();
     });
 
-    it("为包含 custom-riff-title 的块添加 data-custom-title 并注入编辑按钮", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-101");
-        block.setAttribute("custom-riff-title", "什么是二分查找？");
-        block.setAttribute("custom-riff-decks", "deck-1");
+    afterEach(() => {
+        closeBlockActionMenu();
+        vi.useRealTimers();
+    });
 
-        const content = document.createElement("div");
-        content.contentEditable = "true";
-        content.textContent = "在有序数组中折半查找目标值的算法。";
-        block.appendChild(content);
-
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-
-        document.body.appendChild(block);
+    it("为包含 custom-riff-title 的闪卡块挂载脱离式浮动胶囊，且对 .protyle-wysiwyg 保持绝对 0 DOM 写入", () => {
+        const { wysiwyg, block, content, attr } = createWysiwygBlock("b-101", {
+            isCard: true,
+            title: "什么是二分查找？",
+            text: "在有序数组中折半查找目标值的算法。",
+        });
 
         const onEdit = vi.fn();
-        decorateEditorBlock(block, onEdit);
+        expect(decorateEditorBlock(block, onEdit)).toBe(true);
 
-        // 验证 data-custom-title 已挂载到内容元素
-        expect(content.getAttribute("data-custom-title")).toBe("什么是二分查找？");
+        // 绝对零侵入：绝不写入 data-custom-title、data-lv-*、lv-attr-has-* 或往 .protyle-attr 塞子元素
+        expect(content.hasAttribute("data-custom-title")).toBe(false);
+        expect(block.hasAttribute("data-custom-title")).toBe(false);
+        expect(block.hasAttribute("data-lv-decorated")).toBe(false);
+        expect(block.hasAttribute("data-lv-selected")).toBe(false);
+        expect(attr.className).toBe("protyle-attr");
+        expect(attr.childElementCount).toBe(0);
 
-        // 验证编辑按钮注入到 .protyle-attr（一体化胶囊，带 data-lv-card-attr-btn 标识）
-        const btn = attr.querySelector(".lv-card-badge-pill") as HTMLButtonElement;
-        expect(btn).toBeDefined();
-        expect(btn.getAttribute("data-lv-card-attr-btn")).toBe("1");
-        expect(btn.querySelector("svg")).toBeTruthy();
-        // 回归防护（2026-11-16）：胶囊严禁复用旧类名 lv-cards-attr-edit-btn——
-        // index.scss 为隐藏历史独立按钮写了 display:none !important，复用会让序号与编辑入口整体消失。
-        expect(btn.classList.contains("lv-cards-attr-edit-btn")).toBe(false);
+        // 胶囊严格挂载在 document.body，位于 .protyle-wysiwyg 之外
+        const pill = document.getElementById(FLOATING_PILL_ID) as HTMLButtonElement;
+        expect(pill).toBeTruthy();
+        expect(pill.parentElement).toBe(document.body);
+        expect(wysiwyg.contains(pill)).toBe(false);
+        expect(pill.classList.contains("lv-card-badge-pill")).toBe(true);
+        expect(pill.classList.contains("lv-card-badge-pill--card")).toBe(true);
+        expect(pill.classList.contains("lv-cards-attr-edit-btn")).toBe(false);
+        expect(pill.getAttribute("data-block-id")).toBe("b-101");
+        expect(pill.getAttribute("data-lv-card-attr-btn")).toBe("1");
+        expect(pill.querySelector("svg")).toBeTruthy();
+        expect(pill.textContent).toContain("闪卡 #1");
+        expect(pill.style.transform).toMatch(/^translate3d\(\d+px,\s*\d+px,\s*0\)$/);
 
-        // 点击按钮触发回调（带防穿透宏任务微延时）
-        btn.click();
+        // 点击胶囊触发编辑回调
+        pill.click();
         vi.advanceTimersByTime(60);
         expect(onEdit).toHaveBeenCalledWith("b-101");
     });
 
-    it("普通块（无闪卡属性）也能注入可用入口胶囊，点击即可打开问答弹窗", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-plain");
-        block.setAttribute("data-type", "NodeParagraph");
-
-        const content = document.createElement("div");
-        content.contentEditable = "true";
-        content.textContent = "一条普通笔记正文。";
-        block.appendChild(content);
-
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-
-        document.body.appendChild(block);
+    it("普通块（无闪卡属性）在 document.body 挂载脱离式普通块胶囊，且 .protyle-attr 保持纯净", () => {
+        const { wysiwyg, block, attr } = createWysiwygBlock("b-plain");
 
         const onEdit = vi.fn();
-        decorateEditorBlock(block, onEdit);
+        expect(decorateEditorBlock(block, onEdit)).toBe(true);
 
-        const btn = attr.querySelector(".lv-card-badge-pill") as HTMLButtonElement;
-        expect(btn).toBeTruthy();
-        expect(btn.classList.contains("lv-card-badge-pill--ordinary")).toBe(true);
-        expect(btn.classList.contains("lv-lv-cards-attr-edit-btn")).toBe(false);
-        expect(btn.classList.contains("lv-cards-attr-edit-btn")).toBe(false);
-        // 普通段落块自适应显示「块助手」，引导用户点击更多操作
-        expect(btn.textContent).toContain("块助手");
+        expect(attr.className).toBe("protyle-attr");
+        expect(attr.childElementCount).toBe(0);
 
-        btn.click();
+        const pill = document.getElementById(FLOATING_PILL_ID) as HTMLButtonElement;
+        expect(pill).toBeTruthy();
+        expect(pill.parentElement).toBe(document.body);
+        expect(wysiwyg.contains(pill)).toBe(false);
+        expect(pill.classList.contains("lv-card-badge-pill--ordinary")).toBe(true);
+        expect(pill.classList.contains("lv-cards-attr-edit-btn")).toBe(false);
+        expect(pill.textContent).toContain("块助手");
+
+        pill.click();
         vi.advanceTimersByTime(60);
         expect(onEdit).toHaveBeenCalledWith("b-plain");
     });
 
-    it("代码块（NodeCodeBlock）胶囊自适应展示「代码助手」", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-code");
-        block.setAttribute("data-type", "NodeCodeBlock");
-
-        const content = document.createElement("div");
+    it("代码块（NodeCodeBlock）脱离式胶囊自适应展示「代码助手」", () => {
+        const { block, content, attr } = createWysiwygBlock("b-code", {
+            type: "NodeCodeBlock",
+            text: "const x = 42;",
+        });
         content.className = "code-block";
-        content.textContent = "const x = 42;";
-        block.appendChild(content);
-
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        document.body.appendChild(block);
-
-        decorateEditorBlock(block, vi.fn());
-        const btn = attr.querySelector(".lv-card-badge-pill") as HTMLButtonElement;
-        expect(btn).toBeTruthy();
-        expect(btn.textContent).toContain("代码助手");
-        expect(btn.getAttribute("data-block-kind")).toBe("code");
-    });
-
-    it("当 custom-riff-title 清空时自动清除 data-custom-title", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-102");
-        block.setAttribute("custom-riff-decks", "deck-1");
-
-        const content = document.createElement("div");
-        content.contentEditable = "true";
-        content.setAttribute("data-custom-title", "旧问题");
-        content.textContent = "正文内容";
-        block.appendChild(content);
-
-        const onEdit = vi.fn();
-        decorateEditorBlock(block, onEdit);
-
-        expect(content.hasAttribute("data-custom-title")).toBe(false);
-    });
-
-    it("属性栏尚未渲染时返回 false（不得标记已装饰，保留重试机会）", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-noattr");
-        block.setAttribute("data-type", "NodeParagraph");
-        // 故意不创建 .protyle-attr，模拟首屏渲染未完成
-        document.body.appendChild(block);
-
-        const onEdit = vi.fn();
-        const ok = decorateEditorBlock(block, onEdit);
-        expect(ok).toBe(false);
-        expect(block.hasAttribute("data-lv-decorated")).toBe(false);
-
-        // 属性栏后续渲染完成后，重试应当成功并注入胶囊
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        expect(decorateEditorBlock(block, onEdit)).toBe(true);
-        expect(attr.querySelector(".lv-card-badge-pill")).toBeTruthy();
-    });
-
-    it("属性栏就绪时返回 true（可安全打已装饰标记）", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-ready");
-        block.appendChild(document.createElement("div"));
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        document.body.appendChild(block);
 
         expect(decorateEditorBlock(block, vi.fn())).toBe(true);
-        expect(attr.querySelector(".lv-card-badge-pill")).toBeTruthy();
+        expect(attr.childElementCount).toBe(0);
+
+        const pill = document.getElementById(FLOATING_PILL_ID) as HTMLButtonElement;
+        expect(pill).toBeTruthy();
+        expect(pill.textContent).toContain("代码助手");
+        expect(pill.getAttribute("data-block-kind")).toBe("code");
+    });
+
+    it("初始化与扫描时主动防御性清理旧版本遗留的 .protyle-wysiwyg 污染节点与属性（绝不改写正文）", () => {
+        const { wysiwyg, block, content, attr } = createWysiwygBlock("b-legacy", {
+            isCard: true,
+            text: "用户笔记正文绝不能被改写",
+        });
+        content.setAttribute("data-custom-title", "旧问题");
+        block.setAttribute("data-lv-decorated", "true");
+        block.setAttribute("data-lv-selected", "true");
+        block.setAttribute("data-lv-bam-active", "true");
+        block.classList.add("lv-block-bam-open");
+        attr.classList.add("lv-attr-has-pill", "lv-attr-has-ordinary-pill");
+        const stalePill = document.createElement("button");
+        stalePill.className = "lv-card-badge-pill";
+        stalePill.textContent = "遗留胶囊";
+        attr.appendChild(stalePill);
+
+        const svc = startEditorQaService({ onEditQuestion: vi.fn() });
+        expect(content.hasAttribute("data-custom-title")).toBe(false);
+        expect(block.hasAttribute("data-lv-decorated")).toBe(false);
+        expect(block.hasAttribute("data-lv-selected")).toBe(false);
+        expect(block.hasAttribute("data-lv-bam-active")).toBe(false);
+        expect(block.classList.contains("lv-block-bam-open")).toBe(false);
+        expect(attr.className).toBe("protyle-attr");
+        expect(attr.childElementCount).toBe(0);
+        expect(wysiwyg.querySelector(".lv-card-badge-pill")).toBeNull();
+        expect(content.textContent).toBe("用户笔记正文绝不能被改写");
+        svc.dispose();
+    });
+
+    it("不可见/隐藏/零尺寸/视口外/断连块严格拒绝挂载，动作执行前复验失效即刻卸载", () => {
+        const { block } = createWysiwygBlock("b-vis", { withAttr: false });
+        const onMore = vi.fn();
+
+        // 1. 零尺寸块（width: 0, height: 0）拒绝挂载
+        mockVisibleRect(block, { width: 0, height: 0 });
+        expect(decorateEditorBlock(block, vi.fn(), onMore)).toBe(false);
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        // 2. .fn__none 隐藏容器内拒绝挂载
+        mockVisibleRect(block, { width: 500, height: 36 });
+        block.parentElement!.classList.add("fn__none");
+        expect(decorateEditorBlock(block, vi.fn(), onMore)).toBe(false);
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+        block.parentElement!.classList.remove("fn__none");
+
+        // 3. 视口外块拒绝挂载
+        mockVisibleRect(block, { top: -120, bottom: -80, width: 500, height: 40 });
+        expect(decorateEditorBlock(block, vi.fn(), onMore)).toBe(false);
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        // 4. 恢复可见后（即使没有 .protyle-attr 也能独立挂载），随后块变为隐藏则点击动作被拦截且胶囊自卸
+        mockVisibleRect(block, { top: 120, bottom: 160, width: 500, height: 40 });
+        expect(decorateEditorBlock(block, vi.fn(), onMore)).toBe(true);
+        const pill = document.getElementById(FLOATING_PILL_ID)!;
+        expect(pill).toBeTruthy();
+
+        block.classList.add("fn__none");
+        pill.click();
+        expect(onMore).not.toHaveBeenCalled();
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
     });
 
     it("startEditorQaService 响应 flashcard-title-edit 事件并干净销毁", () => {
         const onEdit = vi.fn();
         const service = startEditorQaService({ onEditQuestion: onEdit });
 
-        // 模拟外部触发事件
         document.dispatchEvent(new CustomEvent("flashcard-title-edit", {
             detail: { blockId: "block-999" },
         }));
         expect(onEdit).toHaveBeenCalledWith("block-999");
 
-        // 销毁后事件不再触发
         service.dispose();
         document.dispatchEvent(new CustomEvent("flashcard-title-edit", {
             detail: { blockId: "block-888" },
@@ -173,112 +222,84 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
         expect(onEdit).not.toHaveBeenCalledWith("block-888");
     });
 
-    it("触屏路径（移动端无 hover 语义）：touchstart 即时装饰所触块的块助手胶囊", () => {
-        // 模拟触屏环境（jsdom 无 ontouchstart，置入使 "ontouchstart" in window 成立）
+    it("触屏路径（移动端无 hover 语义）：touchstart 在 document.body 挂载脱离式胶囊，且 touchmove 瞬时隐藏", () => {
         (window as any).ontouchstart = null;
         const service = startEditorQaService({ onEditQuestion: vi.fn(), onOpenBlockActions: vi.fn() });
 
-        const wysiwyg = document.createElement("div");
-        wysiwyg.className = "protyle-wysiwyg";
-        document.body.appendChild(wysiwyg);
-
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-touch");
-        block.setAttribute("data-type", "NodeParagraph");
-        const content = document.createElement("div");
-        content.contentEditable = "true";
-        content.textContent = "触屏点按装饰的正文。";
-        block.appendChild(content);
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        wysiwyg.appendChild(block);
-
-        // 模拟指尖触碰（target 落在内容元素上，事件冒泡到 document 监听）
+        const { wysiwyg, block, content, attr } = createWysiwygBlock("b-touch");
         content.dispatchEvent(new Event("touchstart", { bubbles: true }));
 
-        const btn = attr.querySelector(".lv-card-badge-pill") as HTMLButtonElement;
-        expect(btn).toBeTruthy();
-        expect(btn.textContent).toContain("块助手");
-        expect(block.getAttribute("data-lv-decorated")).toBe("true");
-
-        // 销毁后胶囊与标记一并清理
-        service.dispose();
-        expect(attr.querySelector(".lv-card-badge-pill")).toBeNull();
+        const pill = document.getElementById(FLOATING_PILL_ID) as HTMLButtonElement;
+        expect(pill).toBeTruthy();
+        expect(pill.parentElement).toBe(document.body);
+        expect(wysiwyg.contains(pill)).toBe(false);
+        expect(pill.textContent).toContain("块助手");
         expect(block.hasAttribute("data-lv-decorated")).toBe(false);
+        expect(block.hasAttribute("data-lv-selected")).toBe(false);
+        expect(attr.childElementCount).toBe(0);
+
+        // 移动端滑动手势 touchmove 立即卸载脱离式胶囊，防止悬空误触
+        document.dispatchEvent(new Event("touchmove", { bubbles: true }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        // 再次轻触挂载，销毁后一并清理
+        content.dispatchEvent(new Event("touchstart", { bubbles: true }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
+        service.dispose();
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
         delete (window as any).ontouchstart;
     });
 
     it("传入 onOpenBlockActions 时胶囊整体单击直接展开下拉菜单，双击默认快捷转换块类型", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-more");
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        document.body.appendChild(block);
+        const { block } = createWysiwygBlock("b-more");
 
         const onEdit = vi.fn();
         const onMore = vi.fn();
         const onRun = vi.fn();
         decorateEditorBlock(block, onEdit, onMore, undefined, onRun);
 
-        const pill = attr.querySelector(".lv-card-badge-pill") as HTMLElement;
+        const pill = document.getElementById(FLOATING_PILL_ID) as HTMLElement;
         const more = pill.querySelector(".lv-card-badge-pill__more") as HTMLElement;
         expect(more).toBeTruthy();
         expect(more.textContent).toBe("▾");
 
-        // 用户直觉设计：单击整颗胶囊直接展开下拉菜单
         pill.click();
         vi.advanceTimersByTime(80);
         expect(onMore).toHaveBeenCalledWith("b-more", pill);
         expect(onEdit).not.toHaveBeenCalled();
 
-        // 双击胶囊默认：【快捷转换块类型】
         onMore.mockClear();
         pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
         expect(onRun).toHaveBeenCalledWith("morph-block-type", "b-more", pill);
     });
 
     it("未传入 onOpenBlockActions 时保持纯编辑按钮形态（向后兼容）", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-nomore");
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        document.body.appendChild(block);
+        const { block } = createWysiwygBlock("b-nomore");
 
         decorateEditorBlock(block, vi.fn());
-        const pill = attr.querySelector(".lv-card-badge-pill") as HTMLElement;
+        const pill = document.getElementById(FLOATING_PILL_ID) as HTMLElement;
         expect(pill).toBeTruthy();
         expect(pill.querySelector(".lv-card-badge-pill__more")).toBeNull();
         expect(pill.querySelector(".lv-card-badge-pill__divider")).toBeNull();
     });
 
-    it("回调在后续调用中补上时，复用已有胶囊也能补渲染 ▾（无需重建节点）", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-upgrade");
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        document.body.appendChild(block);
+    it("回调在后续调用中补上时，复用已有脱离胶囊也能补渲染 ▾ 并生效", () => {
+        const { block } = createWysiwygBlock("b-upgrade");
 
-        // 首次无回调
         decorateEditorBlock(block, vi.fn());
-        const pill = attr.querySelector(".lv-card-badge-pill") as HTMLElement;
+        const pill = document.getElementById(FLOATING_PILL_ID) as HTMLElement;
         expect(pill.querySelector(".lv-card-badge-pill__more")).toBeNull();
 
-        // 再次装饰时补上回调
         const onMore = vi.fn();
         decorateEditorBlock(block, vi.fn(), onMore);
         const more = pill.querySelector(".lv-card-badge-pill__more") as HTMLElement;
         expect(more).toBeTruthy();
 
-        // 新回调必须真实生效（而非沿用旧的 undefined）
         more.click();
         expect(onMore).toHaveBeenCalledWith("b-upgrade", pill);
     });
 
-    it("移动端选中块激活逻辑：setActiveSelectedBlock 确保同时仅有单个块具备 data-lv-selected", () => {
+    it("移动端选中块激活逻辑：setActiveSelectedBlock 仅在内存中跟踪活跃块，绝不写入 data-lv-selected", () => {
         const blockA = document.createElement("div");
         blockA.setAttribute("data-node-id", "b-a");
         document.body.appendChild(blockA);
@@ -288,103 +309,172 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
         document.body.appendChild(blockB);
 
         setActiveSelectedBlock(blockA);
-        expect(blockA.getAttribute("data-lv-selected")).toBe("true");
-        expect(blockB.hasAttribute("data-lv-selected")).toBe(false);
         expect(getActiveSelectedBlock()).toBe(blockA);
-
-        // 切换至块 B，块 A 的激活标记自动清除
-        setActiveSelectedBlock(blockB);
         expect(blockA.hasAttribute("data-lv-selected")).toBe(false);
-        expect(blockB.getAttribute("data-lv-selected")).toBe("true");
-        expect(getActiveSelectedBlock()).toBe(blockB);
 
-        // 置空时全部清理
-        setActiveSelectedBlock(null);
+        setActiveSelectedBlock(blockB);
+        expect(getActiveSelectedBlock()).toBe(blockB);
         expect(blockA.hasAttribute("data-lv-selected")).toBe(false);
         expect(blockB.hasAttribute("data-lv-selected")).toBe(false);
+
+        setActiveSelectedBlock(null);
         expect(getActiveSelectedBlock()).toBeNull();
     });
 
-    it("触屏与焦点联动：点击或聚焦块时自动赋予 data-lv-selected，点击空白时清除", () => {
+    it("触屏与焦点联动：轻触块更新内存选中态且不写 DOM 属性，点击空白时清除", () => {
         (window as any).ontouchstart = null;
         const service = startEditorQaService({ onEditQuestion: vi.fn() });
 
-        const wysiwyg = document.createElement("div");
-        wysiwyg.className = "protyle-wysiwyg";
-        document.body.appendChild(wysiwyg);
+        const { block, content } = createWysiwygBlock("b-focus-test");
+        content.dispatchEvent(new Event("touchstart", { bubbles: true }));
+        expect(getActiveSelectedBlock()).toBe(block);
+        expect(block.hasAttribute("data-lv-selected")).toBe(false);
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
 
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-focus-test");
-        const editable = document.createElement("div");
-        editable.contentEditable = "true";
-        editable.textContent = "可编辑段落";
-        block.appendChild(editable);
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        wysiwyg.appendChild(block);
-
-        // 触发 touchstart
-        editable.dispatchEvent(new Event("touchstart", { bubbles: true }));
-        expect(block.getAttribute("data-lv-selected")).toBe("true");
-
-        // 触发空白处 touchstart，清除选中态
         const blank = document.createElement("div");
         document.body.appendChild(blank);
         blank.dispatchEvent(new Event("touchstart", { bubbles: true }));
-        expect(block.hasAttribute("data-lv-selected")).toBe(false);
+        expect(getActiveSelectedBlock()).toBeNull();
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
 
         service.dispose();
         delete (window as any).ontouchstart;
     });
 
-    it("在 .protyle-attr 上显式维护 lv-attr-has-pill / lv-attr-has-ordinary-pill 类并在卸载或销毁时清理", () => {
+    it("Zero-Touch 铁律：普通块与闪卡块悬停后 .protyle-attr 保持 0 注入 0 改类，胶囊挂载于 document.body", () => {
         const wysiwyg = document.createElement("div");
         wysiwyg.className = "protyle-wysiwyg";
         document.body.appendChild(wysiwyg);
 
         const cardBlock = document.createElement("div");
         cardBlock.setAttribute("data-node-id", "b-cls-card");
+        cardBlock.setAttribute("data-type", "NodeParagraph");
         cardBlock.setAttribute("custom-riff-decks", "deck-1");
+        cardBlock.setAttribute("custom-riff-title", "提问标题");
+        const cardContent = document.createElement("div");
+        cardContent.contentEditable = "true";
+        cardContent.textContent = "闪卡正文";
         const cardAttr = document.createElement("div");
         cardAttr.className = "protyle-attr";
-        cardBlock.appendChild(cardAttr);
+        cardBlock.append(cardContent, cardAttr);
+        mockVisibleRect(cardBlock, { top: 80, bottom: 120 });
         wysiwyg.appendChild(cardBlock);
 
         const ordBlock = document.createElement("div");
         ordBlock.setAttribute("data-node-id", "b-cls-ord");
         ordBlock.setAttribute("data-type", "NodeParagraph");
+        const ordContent = document.createElement("div");
+        ordContent.contentEditable = "true";
+        ordContent.textContent = "普通正文";
         const ordAttr = document.createElement("div");
         ordAttr.className = "protyle-attr";
-        ordBlock.appendChild(ordAttr);
+        ordBlock.append(ordContent, ordAttr);
+        mockVisibleRect(ordBlock, { top: 140, bottom: 180 });
         wysiwyg.appendChild(ordBlock);
 
-        const service = startEditorQaService({ onEditQuestion: vi.fn() });
-        service.scan(document);
+        const service = startEditorQaService({ onEditQuestion: vi.fn(), onOpenBlockActions: vi.fn() });
 
-        expect(cardAttr.classList.contains("lv-attr-has-pill")).toBe(true);
-        expect(cardAttr.classList.contains("lv-attr-has-ordinary-pill")).toBe(false);
+        // 1. 悬浮闪卡块
+        cardBlock.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        let pill = document.getElementById(FLOATING_PILL_ID)!;
+        expect(pill).toBeTruthy();
+        expect(pill.parentElement).toBe(document.body);
+        expect(wysiwyg.contains(pill)).toBe(false);
+        expect(pill.classList.contains("lv-card-badge-pill--card")).toBe(true);
+        expect(cardAttr.className).toBe("protyle-attr");
+        expect(cardAttr.childElementCount).toBe(0);
+        expect(cardContent.hasAttribute("data-custom-title")).toBe(false);
+        expect(cardBlock.hasAttribute("data-lv-decorated")).toBe(false);
 
+        // 2. 切换到普通块：同一浮动胶囊复用更新，且两个块均 0 污染
         ordBlock.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-        expect(ordAttr.classList.contains("lv-attr-has-pill")).toBe(true);
-        expect(ordAttr.classList.contains("lv-attr-has-ordinary-pill")).toBe(true);
+        pill = document.getElementById(FLOATING_PILL_ID)!;
+        expect(pill.classList.contains("lv-card-badge-pill--ordinary")).toBe(true);
+        expect(pill.getAttribute("data-block-id")).toBe("b-cls-ord");
+        expect(ordAttr.className).toBe("protyle-attr");
+        expect(ordAttr.childElementCount).toBe(0);
+        expect(ordBlock.hasAttribute("data-lv-decorated")).toBe(false);
+        expect(wysiwyg.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
 
-        // 离开普通块时清理普通块属性栏标记，保留卡块标记
+        // 3. 离开编辑器区域：浮动胶囊立即卸载归零
         document.body.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-        expect(ordAttr.classList.contains("lv-attr-has-pill")).toBe(false);
-        expect(ordAttr.classList.contains("lv-attr-has-ordinary-pill")).toBe(false);
-        expect(cardAttr.classList.contains("lv-attr-has-pill")).toBe(true);
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
 
         service.dispose();
-        expect(cardAttr.classList.contains("lv-attr-has-pill")).toBe(false);
     });
 
-    it("selectionchange 具备 120ms 防抖与同块短路，且打字 300ms 静默窗延后 MO 与选区扫描", async () => {
+    it("删块 / 编辑 / 输入法 / 剪切粘贴 / 滚屏 / 缩放瞬时隐藏浮动胶囊，菜单内滚动不误伤，mousedown 保选区", () => {
+        const { block, content } = createWysiwygBlock("b-hide-events");
+        const onRun = vi.fn();
+        const service = startEditorQaService({
+            onEditQuestion: vi.fn(),
+            onOpenBlockActions: vi.fn(),
+            getPinnedActions: () => [{ id: "copy-block-ref", glyph: "🔗", label: "复制引用" }],
+            onRunAction: onRun,
+        });
+
+        const ensureMounted = () => {
+            vi.advanceTimersByTime(600);
+            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
+        };
+
+        // Backspace / Delete / Enter / Escape / beforeinput / compositionstart / cut / paste
+        for (const fire of [
+            () => content.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true })),
+            () => content.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
+            () => content.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+            () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+            () => content.dispatchEvent(new Event("beforeinput", { bubbles: true })),
+            () => content.dispatchEvent(new Event("compositionstart", { bubbles: true })),
+            () => content.dispatchEvent(new Event("cut", { bubbles: true })),
+            () => content.dispatchEvent(new Event("paste", { bubbles: true })),
+        ]) {
+            ensureMounted();
+            fire();
+            expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+        }
+
+        // 外部 scroll / resize 立即隐藏
+        ensureMounted();
+        window.dispatchEvent(new Event("scroll"));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        ensureMounted();
+        window.dispatchEvent(new Event("resize"));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        // .lv-bam 菜单内部滚动不误隐藏胶囊
+        ensureMounted();
+        const bam = document.createElement("div");
+        bam.className = "lv-bam";
+        const bamInner = document.createElement("div");
+        bam.appendChild(bamInner);
+        document.body.appendChild(bam);
+        bamInner.dispatchEvent(new Event("scroll", { bubbles: false }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
+        bam.remove();
+
+        // mousedown 必须 preventDefault 保护选区
+        const pill = document.getElementById(FLOATING_PILL_ID)!;
+        const mdEvt = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+        pill.dispatchEvent(mdEvt);
+        expect(mdEvt.defaultPrevented).toBe(true);
+
+        const qBtn = pill.querySelector(".lv-card-badge-pill__quick-btn")!;
+        const qMdEvt = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+        qBtn.dispatchEvent(qMdEvt);
+        expect(qMdEvt.defaultPrevented).toBe(true);
+
+        service.dispose();
+    });
+
+    it("selectionchange 具备 120ms 防抖与同块短路，且打字 500ms 静默窗延后 MO 与选区扫描", async () => {
         const wysiwyg = document.createElement("div");
         wysiwyg.className = "protyle-wysiwyg";
         document.body.appendChild(wysiwyg);
 
-        const makeOrdBlock = (id: string, text: string) => {
+        const makeOrdBlock = (id: string, text: string, top: number) => {
             const b = document.createElement("div");
             b.setAttribute("data-node-id", id);
             b.setAttribute("data-type", "NodeParagraph");
@@ -395,15 +485,15 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
             const attr = document.createElement("div");
             attr.className = "protyle-attr";
             b.appendChild(attr);
+            mockVisibleRect(b, { top, bottom: top + 36 });
             wysiwyg.appendChild(b);
             return { b, p, attr };
         };
 
-        const b1 = makeOrdBlock("b-sel-1", "第一段文字");
-        const b2 = makeOrdBlock("b-sel-2", "第二段文字");
+        const b1 = makeOrdBlock("b-sel-1", "第一段文字", 80);
+        const b2 = makeOrdBlock("b-sel-2", "第二段文字", 140);
 
         const service = startEditorQaService({ onEditQuestion: vi.fn() });
-        // 先等待初始 scan 完成
         vi.advanceTimersByTime(100);
 
         const range = document.createRange();
@@ -413,31 +503,31 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
         sel.removeAllRanges();
         sel.addRange(range);
 
-        // 连续触发 selectionchange：120ms 窗口内不得立即挂载胶囊
+        // 连续触发 selectionchange：120ms 窗口内不得提前挂载胶囊
         document.dispatchEvent(new Event("selectionchange"));
         vi.advanceTimersByTime(60);
         document.dispatchEvent(new Event("selectionchange"));
         vi.advanceTimersByTime(60);
-        expect(b1.attr.querySelector(".lv-card-badge-pill")).toBeNull();
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
 
-        // 到达完整 120ms 后挂载到 b1
+        // 到达完整 120ms 后挂载到 document.body 并指向 b1
         vi.advanceTimersByTime(60);
-        expect(b1.attr.querySelector(".lv-card-badge-pill")).toBeTruthy();
-        const firstPill = b1.attr.querySelector(".lv-card-badge-pill");
+        const firstPill = document.getElementById(FLOATING_PILL_ID);
+        expect(firstPill).toBeTruthy();
+        expect(firstPill?.getAttribute("data-block-id")).toBe("b-sel-1");
 
-        // 同块内继续触发 selectionchange：短路跳过，不重建也不改动 DOM
-        const appendSpy = vi.spyOn(b1.attr, "appendChild");
+        // 同块内继续触发 selectionchange：短路跳过
+        const appendSpy = vi.spyOn(document.body, "appendChild");
         document.dispatchEvent(new Event("selectionchange"));
         vi.advanceTimersByTime(130);
         expect(appendSpy).not.toHaveBeenCalled();
-        expect(b1.attr.querySelector(".lv-card-badge-pill")).toBe(firstPill);
         appendSpy.mockRestore();
 
-        // 模拟编辑器内正在连续打字（keydown + input 激活 300ms 静默窗）
+        // 编辑器内连续打字（keydown + input 激活 500ms 静默窗）：立即隐身
         b1.p.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
         b1.p.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
 
-        // 切换选区到 b2 并触发 selectionchange：在 300ms 打字静默窗内不得提前触发挂载
         const range2 = document.createRange();
         range2.setStart(b2.p.firstChild!, 1);
         range2.collapse(true);
@@ -445,20 +535,22 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
         sel.addRange(range2);
         document.dispatchEvent(new Event("selectionchange"));
 
-        vi.advanceTimersByTime(150);
-        expect(b2.attr.querySelector(".lv-card-badge-pill")).toBeNull();
+        vi.advanceTimersByTime(300);
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
 
-        // 300ms 打字静默窗结束后自动合并执行并挂载到 b2
-        vi.advanceTimersByTime(160);
-        expect(b2.attr.querySelector(".lv-card-badge-pill")).toBeTruthy();
+        // 500ms 打字静默窗结束后自动合并执行并指向 b2
+        vi.advanceTimersByTime(250);
+        const secondPill = document.getElementById(FLOATING_PILL_ID);
+        expect(secondPill).toBeTruthy();
+        expect(secondPill?.getAttribute("data-block-id")).toBe("b-sel-2");
 
-        // 打字期间向正文注入纯文本与 <wbr>/<span> 碎片，MO 快速剪枝不触发扫描队列
+        // 打字期间向正文注入纯文本与 <wbr> 碎片，MO 快速剪枝不触发扫描队列
         const queryAllSpy = vi.spyOn(document, "querySelectorAll");
         b2.p.appendChild(document.createTextNode("新输入字符"));
         const wbr = document.createElement("wbr");
         b2.p.appendChild(wbr);
         await Promise.resolve();
-        vi.advanceTimersByTime(350);
+        vi.advanceTimersByTime(550);
         expect(queryAllSpy).not.toHaveBeenCalled();
         queryAllSpy.mockRestore();
 
@@ -466,16 +558,11 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
     });
 
     it("胶囊双击尊重共享 LvBlockAssistant.getDoubleClickActionId()（自定义动作 / none 关闭 / 只读守卫）", () => {
-        const block = document.createElement("div");
-        block.setAttribute("data-node-id", "b-dbl-custom");
-        const attr = document.createElement("div");
-        attr.className = "protyle-attr";
-        block.appendChild(attr);
-        document.body.appendChild(block);
+        const { block } = createWysiwygBlock("b-dbl-custom");
 
         const onRun = vi.fn();
         decorateEditorBlock(block, vi.fn(), vi.fn(), undefined, onRun);
-        const pill = attr.querySelector(".lv-card-badge-pill") as HTMLElement;
+        const pill = document.getElementById(FLOATING_PILL_ID) as HTMLElement;
 
         let mockDblId = "copy-block-ref";
         const prevGlobal = (window as any).LvBlockAssistant;
@@ -483,12 +570,10 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
             getDoubleClickActionId: () => mockDblId,
         };
         try {
-            // 1. 自定义双击动作（只读安全动作）：普通态可执行
             pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
             expect(onRun).toHaveBeenCalledTimes(1);
             expect(onRun).toHaveBeenLastCalledWith("copy-block-ref", "b-dbl-custom", pill);
 
-            // 2. 只读态下：只读安全动作仍允许执行，写动作（morph-block-type）被拦截
             block.setAttribute("custom-siyuan-readonly", "true");
             onRun.mockClear();
             pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
@@ -500,7 +585,6 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
             pill.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
             expect(onRun).not.toHaveBeenCalled();
 
-            // 3. 恢复可编辑态且设为 "none" 关闭双击：不触发任何动作
             block.removeAttribute("custom-siyuan-readonly");
             mockDblId = "none";
             onRun.mockClear();
@@ -510,5 +594,80 @@ describe("editor-qa-service 免侵入属性问答卡编辑器服务", () => {
             if (prevGlobal === undefined) delete (window as any).LvBlockAssistant;
             else (window as any).LvBlockAssistant = prevGlobal;
         }
+    });
+
+    it("静态负门禁：闪卡生产源码零向 .protyle-attr / [data-node-id] / [contenteditable] 写入禁用类或属性", () => {
+        const root = resolve(import.meta.dirname, "..");
+        const prodFiles = [
+            "src/core/editor-qa-service.ts",
+            "src/ui/block-action-menu.ts",
+            "src/bootstrap/editor-qa-init.ts",
+            "src/bootstrap/editor-menu-listeners.ts",
+            "src/bootstrap/ecosystem-setup.ts",
+        ];
+        for (const rel of prodFiles) {
+            const code = readFileSync(resolve(root, rel), "utf8");
+            expect(code, `${rel} 不得写入旧污染类名`).not.toMatch(/classList\.add\([^)]*(?:lv-attr-has-pill|lv-attr-has-ordinary-pill|lv-block-bam-open)/);
+            expect(code, `${rel} 不得写入旧污染属性`).not.toMatch(/setAttribute\([^)]*(?:data-lv-decorated|data-lv-selected|data-lv-bam-active|data-custom-title)/);
+            expect(code, `${rel} 不得查询旧 .protyle-attr 内嵌胶囊`).not.toContain(":scope > .protyle-attr .lv-card-badge-pill");
+        }
+    });
+
+    it("兼容 lv-kit 新增 7 项思源原生块操作：菜单渲染保留、delete-block 标红 danger、只读文档精准拦截 6 项写操作", () => {
+        const externalNative = [
+            { id: "copy-block-content", group: "clipboard" as const, labelKey: "copy-block-content", fallbackLabel: "复制内容", glyph: "📄", readOnlySafe: true },
+            { id: "cut-block", group: "native" as const, labelKey: "cut-block", fallbackLabel: "剪切块", glyph: "✂️", mutatesBlock: true, readOnlySafe: false },
+            { id: "duplicate-block", group: "native" as const, labelKey: "duplicate-block", fallbackLabel: "制作副本", glyph: "📑", mutatesBlock: true, readOnlySafe: false },
+            { id: "insert-block-above", group: "native" as const, labelKey: "insert-block-above", fallbackLabel: "上方插入块", glyph: "⬆️", mutatesBlock: true, readOnlySafe: false },
+            { id: "insert-block-below", group: "native" as const, labelKey: "insert-block-below", fallbackLabel: "下方插入块", glyph: "⬇️", mutatesBlock: true, readOnlySafe: false },
+            { id: "toggle-block-fold", group: "native" as const, labelKey: "toggle-block-fold", fallbackLabel: "折叠 / 展开", glyph: "📂", mutatesBlock: true, readOnlySafe: false },
+            { id: "delete-block", group: "native" as const, labelKey: "delete-block", fallbackLabel: "删除块", glyph: "🗑️", destructive: true, mutatesBlock: true, readOnlySafe: false },
+        ];
+
+        // 1. 可编辑块：全部 7 项正常出现在菜单中，且 delete-block 标 .lv-bam__item--danger
+        const { block } = createWysiwygBlock("b-native-menu");
+        decorateEditorBlock(block, vi.fn(), vi.fn());
+        const pill = document.getElementById(FLOATING_PILL_ID)!;
+
+        const sections = buildBlockActionMenu(
+            { blockID: "b-native-menu", blockKind: "paragraph", hasText: true, isReadOnly: false },
+            {},
+            undefined,
+            externalNative,
+        );
+        const renderedIds = sections.flatMap((s) => s.actions.map((a) => a.id));
+        for (const ext of externalNative) {
+            expect(renderedIds).toContain(ext.id);
+        }
+
+        openBlockActionMenu({
+            snapshot: { blockID: "b-native-menu", blockKind: "paragraph", hasText: true, isReadOnly: false },
+            presence: {},
+            externalActions: externalNative,
+            onAction: vi.fn(),
+            anchor: pill,
+        });
+        const deleteBtn = document.querySelector('.lv-bam__item[data-action-id="delete-block"]');
+        expect(deleteBtn).toBeTruthy();
+        expect(deleteBtn?.classList.contains("lv-bam__item--danger")).toBe(true);
+        // 菜单打开不得往 block 写入污染标记
+        expect(block.hasAttribute("data-lv-bam-active")).toBe(false);
+        expect(block.classList.contains("lv-block-bam-open")).toBe(false);
+
+        // 2. 只读文档：copy-block-content 放行，其余 6 项写操作全部拦截
+        const readonlyIds = resolveBlockActions(
+            { blockID: "b-ro", blockKind: "paragraph", hasText: true, isReadOnly: true },
+            {},
+            undefined,
+            undefined,
+            externalNative,
+        ).map((a) => a.id);
+        expect(readonlyIds).toContain("copy-block-content");
+        expect(readonlyIds).not.toContain("cut-block");
+        expect(readonlyIds).not.toContain("duplicate-block");
+        expect(readonlyIds).not.toContain("insert-block-above");
+        expect(readonlyIds).not.toContain("insert-block-below");
+        expect(readonlyIds).not.toContain("toggle-block-fold");
+        expect(readonlyIds).not.toContain("delete-block");
     });
 });

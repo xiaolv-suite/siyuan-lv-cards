@@ -1,5 +1,13 @@
 import { queryBlockElementById } from "../libs/lv-notice-kit";
 
+export function findFloatingPillAnchor(blockID: string): HTMLElement | null {
+    if (typeof document === "undefined" || !blockID) return null;
+    const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(blockID)
+        : blockID.replace(/"/g, '\\"');
+    return document.querySelector(`#lv-cards-floating-pill[data-block-id="${escaped}"]`) as HTMLElement | null;
+}
+
 /**
  * 双分屏同文档优先级解析：优先当前锚点所属 Protyle / 激活分屏 `.layout__wnd--active .protyle:not(.fn__none)`，
  * 再回退到普通可见 Protyle，最后兜底 queryBlockElementById。

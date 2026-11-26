@@ -121,6 +121,7 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
             const block = document.createElement("div");
             block.setAttribute("data-node-id", "b-disabled");
             block.setAttribute("custom-riff-decks", "d1");
+            block.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
             const attr = document.createElement("div");
             attr.className = "protyle-attr";
             block.appendChild(attr);
@@ -133,13 +134,16 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
                 isEnabled: () => enabled,
                 onDisableCleanup,
             });
+            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
             expect(document.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
 
-            // 开启后扫描注入（rAF 异步落盘）
+            // 开启后悬停挂载脱离式浮动胶囊（仅挂载于 document.body）
             enabled = true;
             window.dispatchEvent(new CustomEvent("lv-block-assistant-enabled-changed"));
+            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
             await waitFor(() => {
                 expect(document.querySelectorAll(".lv-card-badge-pill")).toHaveLength(1);
+                expect(wysiwyg.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
             });
 
             // 动态关闭：立即销毁胶囊并触发菜单清理
@@ -158,6 +162,7 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
                 const b = document.createElement("div");
                 b.setAttribute("data-node-id", `b-ord-${i}`);
                 b.setAttribute("data-type", "NodeParagraph");
+                b.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
                 const pAttr = document.createElement("div");
                 pAttr.className = "protyle-attr";
                 b.appendChild(pAttr);
@@ -173,11 +178,12 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
                 getPinnedActions,
             });
 
-            // 连续 hover 60 个普通块：DOM 中始终最多只有 1 颗普通块胶囊，且 getPinnedActions 只调 1 次
+            // 连续 hover 60 个普通块：document.body 中始终最多只有 1 颗脱离式胶囊，wysiwyg 内 0 胶囊，且 getPinnedActions 只调 1 次
             for (const b of blocks) {
                 b.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
             }
             expect(document.querySelectorAll(".lv-card-badge-pill--ordinary")).toHaveLength(1);
+            expect(wysiwyg.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
             expect(getPinnedActions).toHaveBeenCalledTimes(1);
 
             // 鼠标离开块区域：单例胶囊卸载归零

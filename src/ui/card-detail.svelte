@@ -3,6 +3,7 @@
     import { getBlockDOM, getBlockAttrs, setBlockAttrs, sqlQuery } from "@/api/siyuan";
     import { extractCardQuestionAttr, extractCardAnswerAttr, buildCardQuestionAttrs, buildCardAnswerAttrs } from "@/core/block-attributes";
     import { decorateEditorBlock } from "@/core/editor-qa-service";
+    import { findFloatingPillAnchor } from "@/core/block-dom-utils";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { diffLines, type DiffRow } from "@/core/line-diff";
     import { isSuperBlockHtml, renderSuperBlockAnswerFace } from "@/core/card-face";
@@ -196,7 +197,9 @@
                 blockEls.forEach((blockEl) => {
                     if (trimmed) blockEl.setAttribute("custom-riff-title", trimmed);
                     else blockEl.removeAttribute("custom-riff-title");
-                    decorateEditorBlock(blockEl as HTMLElement, () => {});
+                    if (findFloatingPillAnchor(block.id)) {
+                        decorateEditorBlock(blockEl as HTMLElement, () => {});
+                    }
                 });
             } catch { /* ignore */ }
             showMessage(t.cardQuestionSaved ?? "闪卡问题已保存至块属性", 2000, "info");

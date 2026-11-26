@@ -223,7 +223,7 @@ function renderSection(
         if (action.featured) {
             item.classList.add(`${MENU_CLASS}__item--featured`);
         }
-        if (action.destructive) {
+        if (action.destructive || (action as any).danger) {
             item.classList.add(`${MENU_CLASS}__item--danger`);
         }
 
@@ -549,14 +549,12 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
 
     document.body.appendChild(menu);
     activeMenu = menu;
-    const targetBlock = anchor.closest?.("[data-node-id]") as HTMLElement | null;
-    if (targetBlock) {
-        targetBlock.setAttribute("data-lv-bam-active", "true");
-        targetBlock.classList.add("lv-block-bam-open");
+    const isSafeExternalAnchor = !anchor.closest?.(".protyle-wysiwyg") && !anchor.hasAttribute?.("data-node-id");
+    if (isSafeExternalAnchor) {
+        try {
+            (anchor as any).dataset.lvBamAnchor = "open";
+        } catch { /* ignore */ }
     }
-    try {
-        (anchor as any).dataset.lvBamAnchor = "open";
-    } catch { /* ignore */ }
 
     positionMenu(menu, anchor, currentEstWidth);
 
@@ -663,15 +661,11 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
             mobileMask.remove();
             mobileMask = null;
         }
-        if (targetBlock) {
-            targetBlock.classList.remove("lv-block-bam-open");
-            if (targetBlock.isConnected) {
-                targetBlock.removeAttribute("data-lv-bam-active");
-            }
+        if (isSafeExternalAnchor) {
+            try {
+                delete (anchor as any).dataset.lvBamAnchor;
+            } catch { /* ignore */ }
         }
-        try {
-            delete (anchor as any).dataset.lvBamAnchor;
-        } catch { /* ignore */ }
     };
     activeCleanup = cleanup;
 

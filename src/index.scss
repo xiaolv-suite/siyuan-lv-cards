@@ -3347,48 +3347,33 @@ pre,
     z-index: 60 !important;
 }
 
-/* ══════════ 文档内闪卡块序号与一体化交互胶囊 ══════════
-   纯 CSS 计数器轻量呈现，实时自愈重排，零写脏，严守数据零污染红线。
-   彻底消除与编辑按钮/原生属性日期的重叠碰撞：将序号、状态与编辑操作合并为一体化高质感胶囊按钮。 */
-body[data-lv-card-badge="on"] .protyle-wysiwyg,
-.lv-doc-card-badge-on .protyle-wysiwyg {
-    counter-reset: lv-card-doc-seq;
-
-    [data-node-id][custom-riff-decks],
-    [data-node-id][custom-riff-title] {
-        counter-increment: lv-card-doc-seq;
-        position: relative;
-
-        // 彻底隐藏旧的、冲突的 ::before 伪元素（已合并至 .lv-card-badge-pill 交互胶囊）
-        &::before {
-            display: none !important;
-        }
-
-        .lv-card-badge-pill__seq::before {
-            content: "闪卡 #" counter(lv-card-doc-seq);
-        }
-    }
+/* ══════════ 文档内闪卡块视觉提示与脱离式浮动交互胶囊 ══════════
+   零 DOM 侵入红线：绝不向 .protyle-wysiwyg / [data-node-id] / .protyle-attr 写入节点、class 或属性。
+   闪卡左边框与自定义题面提示纯 CSS 读取思源原生 IAL；交互胶囊以独立 Portal 挂载在 document.body。 */
+.protyle-wysiwyg [data-node-id]:is([custom-riff-decks], [custom-riff-title], [custom-lv-question], [custom-lv-answer], [custom-card-answer], [custom-riff-answer], [custom-lv-attr-subtype]):not([data-type="NodeDocument"]) {
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--b3-theme-primary, #6366f1) 36%, transparent);
+    border-radius: 2px;
 }
 
 // =============================================================
-// 免侵入属性问答卡（custom-riff-title）编辑器装饰与快捷按钮
+// 免侵入属性问答卡（纯 CSS 读取 custom-riff-title / custom-lv-question）
 // =============================================================
-.protyle-wysiwyg [data-custom-title] {
+.protyle-wysiwyg [data-node-id][custom-riff-title]:not([custom-riff-title=""]),
+.protyle-wysiwyg [data-node-id][custom-lv-question]:not([custom-lv-question=""]):not([custom-riff-title]),
+.protyle-wysiwyg [data-node-id][custom-lv-question]:not([custom-lv-question=""])[custom-riff-title=""] {
     &::after {
-        content: "✦ 问: " attr(data-custom-title);
         display: inline-flex;
         align-items: center;
-        max-width: min(360px, 50vw);
+        max-width: min(360px, 60vw);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        vertical-align: 1px;
-        margin-left: 8px;
+        margin: 2px 0 0 4px;
         padding: 1.5px 8px;
         border-radius: 999px;
-        background: color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary, #6366f1)) 12%, var(--lv-color-surface, transparent));
-        border: 1px solid color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary, #6366f1)) 28%, transparent);
-        color: var(--lv-color-brand, var(--b3-theme-primary, #6366f1));
+        background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 12%, var(--b3-theme-surface, transparent));
+        border: 1px solid color-mix(in srgb, var(--b3-theme-primary, #6366f1) 28%, transparent);
+        color: var(--b3-theme-primary, #6366f1);
         font-size: 11px;
         font-weight: 500;
         line-height: 1.35;
@@ -3397,24 +3382,19 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
         user-select: none;
         -webkit-user-select: none;
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-        transition: opacity var(--lv-dur-fast, 0.15s) ease, transform var(--lv-dur-fast, 0.15s) ease;
+        transition: opacity 0.15s ease;
     }
 
-    &:focus::after,
-    &:focus-within::after,
-    &:focus-visible::after {
+    &:focus-within::after {
         opacity: 0.38;
-        transform: scale(0.96);
         pointer-events: none;
     }
 
     &:hover::after,
-    &:focus:hover::after,
     &:focus-within:hover::after {
         opacity: 1;
-        background: color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary, #6366f1)) 18%, var(--lv-color-surface, transparent));
-        border-color: color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary, #6366f1)) 42%, transparent);
-        transform: translateY(-0.5px);
+        background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 18%, var(--b3-theme-surface, transparent));
+        border-color: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 42%, transparent);
     }
 
     @media (max-width: 640px) {
@@ -3422,330 +3402,269 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
             max-width: 180px;
             font-size: 10.5px;
             padding: 1px 6px;
-            margin-left: 6px;
+            margin-left: 4px;
         }
     }
 }
 
+.protyle-wysiwyg [data-node-id][custom-riff-title]:not([custom-riff-title=""])::after {
+    content: "✦ 问: " attr(custom-riff-title);
+}
+
+.protyle-wysiwyg [data-node-id][custom-lv-question]:not([custom-lv-question=""]):not([custom-riff-title])::after,
+.protyle-wysiwyg [data-node-id][custom-lv-question]:not([custom-lv-question=""])[custom-riff-title=""]::after {
+    content: "✦ 问: " attr(custom-lv-question);
+}
+
+// 兼容清理：隐藏任何历史遗留的旧版独立按钮（不触发对 .protyle-attr 本身的任何写入）
 .protyle-attr {
-    // 抬升包含块助手胶囊的属性栏层级与指针响应，防止在代码块/表格/超级块内被 .protyle-wysiwyg / .protyle-action 遮挡拦截点击
-    &.lv-attr-has-pill {
-        z-index: 6 !important;
-        pointer-events: auto !important;
-    }
-
-    // 一体化闪卡交互胶囊（序号标号 + 编辑修改集成按钮）
-    .lv-card-badge-pill {
-        order: 9999 !important;
-        margin-left: 6px !important;
-        position: relative;
-        z-index: 6;
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        height: 22px;
-        padding: 0 8px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 600;
-        line-height: 1;
-        cursor: pointer;
-        pointer-events: auto;
-        touch-action: manipulation;
-        user-select: none;
-        -webkit-user-select: none;
-        box-sizing: border-box;
-        transition: transform var(--lv-dur-fast, 0.15s) ease, background var(--lv-dur-fast, 0.15s) ease, border-color var(--lv-dur-fast, 0.15s) ease, box-shadow var(--lv-dur-fast, 0.15s) ease, opacity var(--lv-dur-fast, 0.15s) ease;
-
-        // 不可见命中扩展：22px 视觉胶囊的实际可点热区向四周外扩，
-        // 鼠标与指尖都能轻松点中（悬停生效时随宿主一起命中，无布局影响）
-        &::before {
-            content: "";
-            position: absolute;
-            inset: -5px -6px;
-            border-radius: 14px;
-        }
-
-        .lv-card-badge-pill__icon {
-            font-size: 10.5px;
-            color: var(--b3-theme-primary, #6366f1);
-        }
-
-        .lv-card-badge-pill__seq {
-            font-family: var(--lv-font-mono, var(--b3-font-family-code, monospace));
-            font-size: 10.5px;
-            letter-spacing: 0.02em;
-        }
-
-        .lv-card-badge-pill__action {
-            display: inline-flex;
-            align-items: center;
-            opacity: 0.75;
-            margin-left: 2px;
-
-            svg {
-                width: 11px;
-                height: 11px;
-                fill: none;
-                stroke: currentColor;
-                stroke-width: 2;
-                stroke-linecap: round;
-                stroke-linejoin: round;
-                display: block;
-            }
-        }
-
-        // 常驻快捷动作槽 (Pinned Quick Slots)：展示在胶囊内的高频单图标按钮
-        .lv-card-badge-pill__quick-slot {
-            display: inline-flex;
-            align-items: center;
-            gap: 2px;
-            margin-left: 2px;
-        }
-
-        .lv-card-badge-pill__quick-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 16px;
-            height: 16px;
-            padding: 0 1px;
-            border-radius: 4px;
-            font-size: 11px;
-            line-height: 1;
-            opacity: 0.75;
-            cursor: pointer;
-            transition: opacity var(--lv-dur-fast, 0.15s) ease, background var(--lv-dur-fast, 0.15s) ease, transform var(--lv-dur-fast, 0.15s) ease;
-
-            &:hover,
-            &:focus-visible {
-                opacity: 1;
-                background: color-mix(in srgb, currentColor 18%, transparent);
-                box-shadow: 0 0 6px color-mix(in srgb, currentColor 28%, transparent);
-                transform: scale(1.15);
-                outline: none;
-            }
-
-            &:active {
-                transform: scale(0.92);
-            }
-        }
-
-        // 主体与 ▾ 之间的细分隔线：视觉上把「高频编辑」与「更多操作」分开
-        .lv-card-badge-pill__divider {
-            width: 1px;
-            height: 11px;
-            margin: 0 1px 0 2px;
-            background: currentColor;
-            opacity: 0.28;
-            flex: 0 0 auto;
-        }
-
-        // ▾ 展开块操作中心：独立命中区，触控友好（最小 16×16 视觉 + padding 扩大热区）
-        .lv-card-badge-pill__more {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 14px;
-            height: 16px;
-            margin: -2px -2px -2px 0;
-            padding: 0 2px;
-            font-size: 9px;
-            line-height: 1;
-            opacity: 0.7;
-            cursor: pointer;
-            border-radius: 4px;
-            transition: opacity var(--lv-dur-fast, 0.15s) ease, background var(--lv-dur-fast, 0.15s) ease;
-
-            &:hover,
-            &:focus-visible {
-                opacity: 1;
-                background: color-mix(in srgb, currentColor 16%, transparent);
-                outline: none;
-            }
-        }
-
-        // 闪卡块形态：精致微胶囊，永不与原生日期/书签冲突
-        &--card {
-            color: var(--b3-theme-primary, #6366f1);
-            background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 10%, var(--b3-theme-surface, #ffffff));
-            border: 1px solid color-mix(in srgb, var(--b3-theme-primary, #6366f1) 28%, transparent);
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-
-            &:hover {
-                color: var(--b3-theme-on-primary, #ffffff);
-                background: var(--b3-theme-primary, #6366f1);
-                border-color: var(--b3-theme-primary, #6366f1);
-                transform: translateY(-1px);
-                box-shadow: 0 2px 8px color-mix(in srgb, var(--b3-theme-primary, #6366f1) 32%, transparent);
-
-                .lv-card-badge-pill__icon,
-                .lv-card-badge-pill__action {
-                    color: var(--b3-theme-on-primary, #ffffff);
-                    opacity: 1;
-                }
-            }
-        }
-
-        // 普通块形态：微光胶囊，自适应展示「块类型 · 动作引导」
-        // 块类型身份色板（--lv-pill-tint）：data-block-kind 驱动，与菜单头部 accent 共用同一映射，
-        // 「当前在操作哪类块」从胶囊到菜单视觉一体；段落/其它保持主题色基调。
-        &--ordinary {
-            --lv-pill-tint: var(--b3-theme-primary, #6366f1);
-            opacity: 0.85;
-            pointer-events: auto;
-            color: color-mix(in srgb, var(--lv-pill-tint) 62%, var(--b3-theme-on-surface, #1f1f1f));
-            background: color-mix(in srgb, var(--lv-pill-tint) 7%, var(--b3-theme-surface, #ffffff));
-            border: 1px solid color-mix(in srgb, var(--lv-pill-tint) 24%, transparent);
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-
-            &[data-block-kind="heading"] { --lv-pill-tint: #d97706; }
-            &[data-block-kind="code"]    { --lv-pill-tint: #0891b2; }
-            &[data-block-kind="quote"]   { --lv-pill-tint: #7c3aed; }
-            &[data-block-kind="task"]    { --lv-pill-tint: #059669; }
-            &[data-block-kind="list"]    { --lv-pill-tint: #0284c7; }
-            &[data-block-kind="table"]   { --lv-pill-tint: #ea580c; }
-            &[data-block-kind="math"]    { --lv-pill-tint: #db2777; }
-
-            // 代码块 </> 多字符字形：等宽缩小，保持胶囊视觉平衡
-            &[data-block-kind="code"] .lv-card-badge-pill__icon {
-                font-family: var(--b3-font-family-code, monospace);
-                font-size: 9px;
-                font-weight: 700;
-                letter-spacing: -0.02em;
-            }
-
-            .lv-card-badge-pill__icon {
-                color: var(--lv-pill-tint);
-                font-size: 11px;
-                line-height: 1;
-            }
-
-            .lv-card-badge-pill__text {
-                font-size: 10.5px;
-                opacity: 0.9;
-                font-weight: 500;
-            }
-
-            &:hover {
-                opacity: 1 !important;
-                color: var(--lv-pill-tint);
-                border-color: color-mix(in srgb, var(--lv-pill-tint) 55%, transparent);
-                background: color-mix(in srgb, var(--lv-pill-tint) 15%, var(--b3-theme-surface, #ffffff));
-                transform: translateY(-0.5px);
-                box-shadow: 0 2px 8px color-mix(in srgb, var(--lv-pill-tint) 20%, transparent);
-            }
-        }
-
-        // 触屏设备与移动视口（pointer: coarse 或 max-width: 768px）：
-        // 彻底根治「整个页面都是块助手」的视觉干扰（2026-11-17 专项优化）。
-        // 移动端默认一律隐藏块助手胶囊，仅在当前块处于「选中态（.protyle-wysiwyg--select）」、
-        // 「编辑聚焦态（:focus-within）」、「活跃激活态（[data-lv-selected="true"]）」、
-        // 或「操作菜单展开中（[data-lv-bam-active="true"]）」时，才显现当前块的块助手胶囊。
-        @media (pointer: coarse), (max-width: 768px) {
-            opacity: 0 !important;
-            pointer-events: none !important;
-            visibility: hidden !important;
-            transform: scale(0.92);
-            transition: opacity var(--lv-dur-fast, 0.15s) ease, transform var(--lv-dur-fast, 0.15s) ease, visibility var(--lv-dur-fast, 0.15s) ease;
-
-            // 移动端触控热区扩展至 44×44px（符合 ui-ux-pro-max 黄金触控标准）
-            &::before {
-                inset: -11px -8px !important;
-            }
-
-            .lv-card-badge-pill__quick-slot {
-                gap: 4px;
-                margin-left: 3px;
-            }
-
-            .lv-card-badge-pill__quick-btn {
-                min-width: 18px;
-                height: 18px;
-                font-size: 11.5px;
-                position: relative;
-
-                &::before {
-                    content: "";
-                    position: absolute;
-                    inset: -8px -4px;
-                    border-radius: 6px;
-                }
-            }
-        }
-    }
-
-    // ── 深色模式胶囊对比度与呼吸感强化 ──
-    [data-theme-mode="dark"] &,
-    .body--dark &,
-    body.dark & {
-        .lv-card-badge-pill--card {
-            background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 22%, var(--b3-theme-surface, #1e1e20));
-            border-color: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 45%, transparent);
-            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-        }
-
-        .lv-card-badge-pill--ordinary {
-            background: color-mix(in srgb, var(--lv-pill-tint) 16%, var(--b3-theme-surface, #1e1e20));
-            border-color: color-mix(in srgb, var(--lv-pill-tint) 38%, transparent);
-            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-            color: color-mix(in srgb, var(--lv-pill-tint) 75%, var(--b3-theme-on-surface, #f1f5f9));
-        }
-    }
-
-    // 历史独立编辑按钮（仅 hide 非胶囊节点）：必须显式排除 .lv-card-badge-pill，
-    // 否则一体化胶囊的序号/编辑入口会被一并隐藏（2026-11-16 实机回归根因）
     .ft-editor-edit-btn,
     .lv-cards-attr-edit-btn:not(.lv-card-badge-pill) {
         display: none !important;
     }
 }
 
-// 悬停段落时浮现普通块的问答卡入口
-.protyle-wysiwyg [data-node-id]:hover {
-    .lv-card-badge-pill--ordinary {
-        opacity: 0.82;
+// ── 100% 脱离式浮动 Portal 胶囊（挂载于 document.body，position: fixed 跟随块坐标）──
+.lv-card-badge-pill {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 6;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-family: var(--b3-font-family);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    pointer-events: auto;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    box-sizing: border-box;
+    will-change: transform;
+    transition: background var(--lv-dur-fast, 0.15s) ease, border-color var(--lv-dur-fast, 0.15s) ease, box-shadow var(--lv-dur-fast, 0.15s) ease, opacity var(--lv-dur-fast, 0.15s) ease;
+
+    // 不可见命中扩展：22px 视觉胶囊的实际可点热区向四周外扩，无布局影响
+    &::before {
+        content: "";
+        position: absolute;
+        inset: -5px -6px;
+        border-radius: 14px;
+    }
+
+    .lv-card-badge-pill__icon {
+        font-size: 10.5px;
+        color: var(--b3-theme-primary, #6366f1);
+    }
+
+    .lv-card-badge-pill__seq {
+        font-family: var(--lv-font-mono, var(--b3-font-family-code, monospace));
+        font-size: 10.5px;
+        letter-spacing: 0.02em;
+    }
+
+    .lv-card-badge-pill__action {
+        display: inline-flex;
+        align-items: center;
+        opacity: 0.75;
+        margin-left: 2px;
+
+        svg {
+            width: 11px;
+            height: 11px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            display: block;
+        }
+    }
+
+    .lv-card-badge-pill__quick-slot {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        margin-left: 2px;
+    }
+
+    .lv-card-badge-pill__quick-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 1px;
+        border-radius: 4px;
+        font-size: 11px;
+        line-height: 1;
+        opacity: 0.75;
+        cursor: pointer;
+        transition: opacity var(--lv-dur-fast, 0.15s) ease, background var(--lv-dur-fast, 0.15s) ease, transform var(--lv-dur-fast, 0.15s) ease;
+
+        &:hover,
+        &:focus-visible {
+            opacity: 1;
+            background: color-mix(in srgb, currentColor 18%, transparent);
+            box-shadow: 0 0 6px color-mix(in srgb, currentColor 28%, transparent);
+            transform: scale(1.15);
+            outline: none;
+        }
+
+        &:active {
+            transform: scale(0.92);
+        }
+    }
+
+    .lv-card-badge-pill__divider {
+        width: 1px;
+        height: 11px;
+        margin: 0 1px 0 2px;
+        background: currentColor;
+        opacity: 0.28;
+        flex: 0 0 auto;
+    }
+
+    .lv-card-badge-pill__more {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 14px;
+        height: 16px;
+        margin: -2px -2px -2px 0;
+        padding: 0 2px;
+        font-size: 9px;
+        line-height: 1;
+        opacity: 0.7;
+        cursor: pointer;
+        border-radius: 4px;
+        transition: opacity var(--lv-dur-fast, 0.15s) ease, background var(--lv-dur-fast, 0.15s) ease;
+
+        &:hover,
+        &:focus-visible {
+            opacity: 1;
+            background: color-mix(in srgb, currentColor 16%, transparent);
+            outline: none;
+        }
+    }
+
+    &--card {
+        color: var(--b3-theme-primary, #6366f1);
+        background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 12%, var(--b3-theme-surface, #ffffff));
+        border: 1px solid color-mix(in srgb, var(--b3-theme-primary, #6366f1) 30%, transparent);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+
+        &:hover {
+            color: var(--b3-theme-on-primary, #ffffff);
+            background: var(--b3-theme-primary, #6366f1);
+            border-color: var(--b3-theme-primary, #6366f1);
+            box-shadow: 0 3px 10px color-mix(in srgb, var(--b3-theme-primary, #6366f1) 32%, transparent);
+
+            .lv-card-badge-pill__icon,
+            .lv-card-badge-pill__action {
+                color: var(--b3-theme-on-primary, #ffffff);
+                opacity: 1;
+            }
+        }
+    }
+
+    &--ordinary {
+        --lv-pill-tint: var(--b3-theme-primary, #6366f1);
+        opacity: 0.94;
         pointer-events: auto;
+        color: color-mix(in srgb, var(--lv-pill-tint) 68%, var(--b3-theme-on-surface, #1f1f1f));
+        background: color-mix(in srgb, var(--lv-pill-tint) 9%, var(--b3-theme-surface, #ffffff));
+        border: 1px solid color-mix(in srgb, var(--lv-pill-tint) 26%, transparent);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+
+        &[data-block-kind="heading"] { --lv-pill-tint: #d97706; }
+        &[data-block-kind="code"]    { --lv-pill-tint: #0891b2; }
+        &[data-block-kind="quote"]   { --lv-pill-tint: #7c3aed; }
+        &[data-block-kind="task"]    { --lv-pill-tint: #059669; }
+        &[data-block-kind="list"]    { --lv-pill-tint: #0284c7; }
+        &[data-block-kind="table"]   { --lv-pill-tint: #ea580c; }
+        &[data-block-kind="math"]    { --lv-pill-tint: #db2777; }
+
+        &[data-block-kind="code"] .lv-card-badge-pill__icon {
+            font-family: var(--b3-font-family-code, monospace);
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .lv-card-badge-pill__icon {
+            color: var(--lv-pill-tint);
+            font-size: 11px;
+            line-height: 1;
+        }
+
+        .lv-card-badge-pill__text {
+            font-size: 10.5px;
+            opacity: 0.9;
+            font-weight: 500;
+        }
+
+        &:hover {
+            opacity: 1;
+            color: var(--lv-pill-tint);
+            border-color: color-mix(in srgb, var(--lv-pill-tint) 55%, transparent);
+            background: color-mix(in srgb, var(--lv-pill-tint) 16%, var(--b3-theme-surface, #ffffff));
+            box-shadow: 0 3px 10px color-mix(in srgb, var(--lv-pill-tint) 22%, transparent);
+        }
+    }
+
+    // 移动端 / 粗指针：脱离式胶囊仅在轻触/选中时挂载，挂载态保持清晰可见并扩展 44×44px 触控热区
+    @media (pointer: coarse), (max-width: 768px) {
+        opacity: 1;
+        pointer-events: auto;
+        visibility: visible;
+
+        &::before {
+            inset: -11px -8px !important;
+        }
+
+        .lv-card-badge-pill__quick-slot {
+            gap: 4px;
+            margin-left: 3px;
+        }
+
+        .lv-card-badge-pill__quick-btn {
+            min-width: 18px;
+            height: 18px;
+            font-size: 11.5px;
+            position: relative;
+
+            &::before {
+                content: "";
+                position: absolute;
+                inset: -8px -4px;
+                border-radius: 6px;
+            }
+        }
     }
 }
 
-// 宿主未开启「显示书签/属性模式」时，原生 .protyle-attr 自身 opacity:0 会连累胶囊；
-// 仅在确实注入了胶囊的块上、悬浮/聚焦/包含普通块单例胶囊时抬升属性栏与 z-index，避免被代码块/表格/超级块内容层遮挡。
-.protyle-wysiwyg [data-node-id] > .protyle-attr.lv-attr-has-ordinary-pill,
-.protyle-wysiwyg [data-node-id]:hover > .protyle-attr.lv-attr-has-pill,
-.protyle-wysiwyg [data-node-id]:focus-within > .protyle-attr.lv-attr-has-pill,
-.protyle-wysiwyg [data-node-id][data-lv-bam-active="true"] > .protyle-attr.lv-attr-has-pill {
-    opacity: 1 !important;
-    pointer-events: auto !important;
-    z-index: 6 !important;
-}
+// ── 深色模式脱离式胶囊对比度与呼吸感强化 ──
+[data-theme-mode="dark"] .lv-card-badge-pill,
+.body--dark .lv-card-badge-pill,
+body.dark .lv-card-badge-pill {
+    &.lv-card-badge-pill--card {
+        background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 24%, var(--b3-theme-surface, #1e1e20));
+        border-color: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 48%, transparent);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    }
 
-// 代码块 / 表格 / 超级块内段落的属性栏定位修正：防止 top:-12px 偏移出块盒或被 .protyle-wysiwyg / .protyle-action 遮挡导致 ▾ 无法点击
-.protyle-wysiwyg :is([data-type="NodeCodeBlock"], [data-type="NodeTable"], [data-type="NodeSuperBlock"] [data-node-id]) > .protyle-attr.lv-attr-has-pill {
-    top: 4px !important;
-    right: 6px !important;
-    z-index: 8 !important;
-    pointer-events: auto !important;
-}
-
-// 移动端激活守卫：仅在当前块处于选中态、聚焦编辑态、触碰激活态或菜单展开态时，抬升属性栏并显现胶囊
-@media (pointer: coarse), (max-width: 768px) {
-    .protyle-wysiwyg [data-node-id].protyle-wysiwyg--select,
-    .protyle-wysiwyg [data-node-id]:focus-within,
-    .protyle-wysiwyg [data-node-id][data-lv-selected="true"],
-    .protyle-wysiwyg [data-node-id][data-lv-bam-active="true"],
-    .protyle-wysiwyg [data-node-id].lv-block-bam-open {
-        > .protyle-attr {
-            opacity: 1 !important;
-            pointer-events: auto !important;
-
-            .lv-card-badge-pill {
-                opacity: 1 !important;
-                pointer-events: auto !important;
-                visibility: visible !important;
-                transform: scale(1);
-            }
-        }
+    &.lv-card-badge-pill--ordinary {
+        background: color-mix(in srgb, var(--lv-pill-tint) 18%, var(--b3-theme-surface, #1e1e20));
+        border-color: color-mix(in srgb, var(--lv-pill-tint) 40%, transparent);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+        color: color-mix(in srgb, var(--lv-pill-tint) 75%, var(--b3-theme-on-surface, #f1f5f9));
     }
 }
 

@@ -509,7 +509,13 @@ export const WRITE_BLOCK_ACTION_IDS: ReadonlySet<string> = new Set([
     "add-to-deck",
     "remove-from-deck",
     "toggle-fold-block",
+    "toggle-block-fold",
     "morph-block-type",
+    "cut-block",
+    "duplicate-block",
+    "insert-block-above",
+    "insert-block-below",
+    "delete-block",
     "native-move-up",
     "native-move-down",
     "native-duplicate",
@@ -626,7 +632,12 @@ export function resolveBlockActions(
     const allActions = [...actions, ...externalActions];
     const filtered = allActions.filter((action) => {
         // 只读锁定文档拦截写操作（含外部写入动作）
-        if (snapshot.isReadOnly && (WRITE_BLOCK_ACTION_IDS.has(action.id) || (action as any).mutatesBlock === true || (action as any).readonlySafe === false)) {
+        if (snapshot.isReadOnly && (
+            WRITE_BLOCK_ACTION_IDS.has(action.id)
+            || (action as any).mutatesBlock === true
+            || (action as any).readonlySafe === false
+            || (action as any).readOnlySafe === false
+        )) {
             return false;
         }
         // 用户自定义禁用
