@@ -203,9 +203,17 @@ export function setupEditorQaIntegration(plugin: any) {
             const all = lvBlockAssistant.getActions();
             const map = new Map(all.map(a => [a.id, a]));
             const result: Array<{ id: string; glyph: string; label: string; badgeText?: string }> = [];
+            const seen = new Set<string>();
             for (const id of pinnedIds) {
-                const a = map.get(id);
-                if (a) result.push({ id: a.id, glyph: a.glyph, label: a.label, badgeText: a.badgeText });
+                const a = map.get(id)
+                    || (id === "toggle-fold-block" ? map.get("toggle-block-fold") : undefined)
+                    || (id === "toggle-block-fold" ? map.get("toggle-fold-block") : undefined)
+                    || (id === "native-clone-block" ? map.get("duplicate-block") : undefined)
+                    || (id === "duplicate-block" ? map.get("native-clone-block") : undefined);
+                if (a && !seen.has(a.id)) {
+                    seen.add(a.id);
+                    result.push({ id: a.id, glyph: a.glyph, label: a.label, badgeText: a.badgeText });
+                }
             }
             return result;
         },
@@ -304,10 +312,22 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
 
         const localActionIds = new Set(BLOCK_ACTIONS.map(a => a.id));
         let externalActions: any[] = [];
+        let hasNewDupInRaw = false;
         try {
             const rawActions = (typeof lvBlockAssistant?.getActions === "function" ? lvBlockAssistant.getActions() : []) || [];
-            externalActions = rawActions
-                .filter(a => a && a.id && !localActionIds.has(a.id) && (a as any).installed !== false)
+            const installedRaw = rawActions.filter((a: any) => a && a.id && (a as any).installed !== false);
+            const rawIds = new Set(installedRaw.map((a: any) => a.id));
+            hasNewDupInRaw = rawIds.has("duplicate-block");
+            const hasNewFold = rawIds.has("toggle-block-fold") || localActionIds.has("toggle-block-fold");
+            const hasNewDup = hasNewDupInRaw || localActionIds.has("duplicate-block");
+            externalActions = installedRaw
+                .filter((a: any) => {
+                    if (localActionIds.has(a.id)) return false;
+                    if (hasNewFold && a.id === "toggle-fold-block") return false;
+                    if (hasNewDup && a.id === "native-clone-block") return false;
+                    if (localActionIds.has("native-clone-block") && a.id === "duplicate-block") return false;
+                    return true;
+                })
                 .map(a => ({
                     id: a.id,
                     group: (a.group === "study" || a.group === "flashcard" ? "flashcard"
@@ -320,7 +340,7 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
                     fallbackLabel: a.label || a.id,
                     subtitle: a.subtitle,
                     glyph: a.glyph || "⚡",
-                    destructive: Boolean((a as any).destructive || (a as any).danger || a.id === "delete-block"),
+                    destructive: Boolean((a as any).destructive || (a as any).danger || a.id === "delete-block" || a.id === "cut-block"),
                     mutatesBlock: (a as any).mutatesBlock,
                     readonlySafe: (a as any).readonlySafe ?? (a as any).readOnlySafe,
                     supportsBatch: Boolean(a.supportsBatch),
@@ -335,17 +355,38 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
             lvLog("warn", `[block-action] failed to resolve external actions: ${extErr?.message || String(extErr)}`);
         }
 
+        const hasExtNewFold = externalActions.some(a => a.id === "toggle-block-fold");
         const allAvailableIds = [...BLOCK_ACTIONS, ...externalActions].map(a => a.id);
         let effectiveDisabled: string[] = [];
         if (Array.isArray(storeConfig?.enabledActionIds) && storeConfig.enabledActionIds.length > 0) {
-            effectiveDisabled = allAvailableIds.filter(id => !storeConfig.enabledActionIds.includes(id));
+            const enabledSet = new Set<string>(storeConfig.enabledActionIds);
+            if (enabledSet.has("toggle-fold-block")) enabledSet.add("toggle-block-fold");
+            if (enabledSet.has("toggle-block-fold")) enabledSet.add("toggle-fold-block");
+            if (enabledSet.has("native-clone-block")) enabledSet.add("duplicate-block");
+            if (enabledSet.has("duplicate-block")) enabledSet.add("native-clone-block");
+            effectiveDisabled = allAvailableIds.filter(id => !enabledSet.has(id));
         } else {
-            effectiveDisabled = plugin.settings?.blockActionPreferences?.disabledActionIds ?? [];
+            effectiveDisabled = [...(plugin.settings?.blockActionPreferences?.disabledActionIds ?? [])];
+            if (effectiveDisabled.includes("toggle-fold-block") && !effectiveDisabled.includes("toggle-block-fold")) {
+                effectiveDisabled.push("toggle-block-fold");
+            }
+            if (effectiveDisabled.includes("toggle-block-fold") && !effectiveDisabled.includes("toggle-fold-block")) {
+                effectiveDisabled.push("toggle-fold-block");
+            }
+        }
+        if (hasExtNewFold && !effectiveDisabled.includes("toggle-fold-block")) {
+            effectiveDisabled.push("toggle-fold-block");
         }
 
-        const combinedPinned = (Array.isArray(storeConfig?.pinnedActionIds) && storeConfig.pinnedActionIds.length > 0)
+        const rawPinned = (Array.isArray(storeConfig?.pinnedActionIds) && storeConfig.pinnedActionIds.length > 0)
             ? storeConfig.pinnedActionIds
             : (plugin.settings?.blockActionPreferences?.pinnedActionIds ?? []);
+        const combinedPinned = Array.from(new Set<string>(rawPinned.map((id: string) => {
+            if (hasExtNewFold && id === "toggle-fold-block") return "toggle-block-fold";
+            if (!hasExtNewFold && id === "toggle-block-fold") return "toggle-fold-block";
+            if (hasNewDupInRaw && id === "native-clone-block") return "duplicate-block";
+            return id;
+        })));
 
         if (!canProceedBlockAction(plugin, anchor)) {
             return;

@@ -3806,6 +3806,16 @@ body.dark .lv-card-badge-pill {
             margin-top: 3px;
             border-top: 1px solid color-mix(in srgb, var(--b3-theme-on-surface, #1f1f1f) 7%, transparent);
         }
+
+        &--danger {
+            margin-top: 2px;
+        }
+    }
+
+    &__divider--danger {
+        height: 1px;
+        margin: 4px 10px 2px;
+        background: color-mix(in srgb, var(--b3-theme-error, #ef4444) 24%, transparent);
     }
 
     &__section-head {
@@ -3818,6 +3828,11 @@ body.dark .lv-card-badge-pill {
         letter-spacing: 0.02em;
         opacity: 0.58;
         user-select: none;
+
+        &--danger {
+            color: var(--b3-theme-error, #ef4444);
+            opacity: 0.85;
+        }
 
         .lv-bam__section-glyph {
             font-size: 11px;
@@ -4134,8 +4149,14 @@ body.dark .lv-card-badge-pill {
         border-radius: 14px;
 
         &__item {
-            min-height: 42px;
+            min-height: 44px;
             padding: 6px 10px;
+        }
+
+        &__store-btn,
+        &__quick-btn {
+            min-height: 44px;
+            min-width: 44px;
         }
 
         &__glyph-wrap {

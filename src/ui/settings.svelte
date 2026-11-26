@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { showMessage, lvEcosystem } from "@/libs/notice";
+    import { showMessage, lvEcosystem, lvBlockAssistant } from "@/libs/notice";
     import { MODULE_DEFS } from "@/core/modules";
     import { BLOCK_ACTIONS, BLOCK_ACTION_GROUP_ORDER, BLOCK_ACTION_GROUP_LABELS, resetActionUsage } from "@/core/block-actions";
     import { scopeCustomCardCss } from "@/core/card-face";
@@ -759,6 +759,7 @@
 
     let voiceSynthesis: SpeechSynthesis | null = null;
     let onVoicesChanged: (() => void) | null = null;
+    let onBlockStoreUpdated: ((ev: Event) => void) | null = null;
 
     onMount(() => {
         if (typeof queueMicrotask === "function") {
@@ -786,6 +787,16 @@
                 checkinInstalled = true;
             }
         } catch { /* 旁路 */ }
+        onBlockStoreUpdated = (ev: Event) => {
+            const detail = (ev as CustomEvent)?.detail;
+            if (detail && Array.isArray(detail.pinnedActionIds)) {
+                draft.blockActionPreferences = {
+                    ...(draft.blockActionPreferences || { disabledActionIds: [], pinnedActionIds: [] }),
+                    pinnedActionIds: [...detail.pinnedActionIds],
+                };
+            }
+        };
+        window.addEventListener("lv-block-action-store-updated", onBlockStoreUpdated);
         void loadNotebooks();
     });
 
@@ -795,6 +806,10 @@
         }
         voiceSynthesis = null;
         onVoicesChanged = null;
+        if (onBlockStoreUpdated) {
+            window.removeEventListener("lv-block-action-store-updated", onBlockStoreUpdated);
+            onBlockStoreUpdated = null;
+        }
         aiTestSeq += 1;
         aiTestCtrl?.abort();
         aiTestCtrl = null;
@@ -971,6 +986,37 @@
             ...prefs,
             pinnedActionIds: list,
         };
+    }
+    function resolvePinnedAction(pinnedId: string): { id: string; glyph: string; label: string } | null {
+        const local = BLOCK_ACTIONS.find(a => a.id === pinnedId);
+        if (local) {
+            return {
+                id: local.id,
+                glyph: local.glyph,
+                label: t[local.labelKey] || local.fallbackLabel,
+            };
+        }
+        try {
+            const win = typeof window !== "undefined" ? (window as any) : null;
+            const providers = [
+                win?.__LV_BLOCK_ASSISTANT__,
+                win?.LvBlockAssistant,
+                win?.__LV_BLOCK_ASSISTANT_HUB__,
+                lvBlockAssistant,
+            ];
+            for (const provider of providers) {
+                if (typeof provider?.getActions !== "function") continue;
+                const hit = provider.getActions().find((a: any) => a && a.id === pinnedId);
+                if (hit) {
+                    return {
+                        id: hit.id,
+                        glyph: hit.glyph || "⚡",
+                        label: hit.label || hit.fallbackLabel || hit.id,
+                    };
+                }
+            }
+        } catch { /* ignore */ }
+        return null;
     }
     function applyActionPreset(mode: "all" | "exam" | "writing" | "minimal"): void {
         const allIds = BLOCK_ACTIONS.map(a => a.id);
@@ -2125,12 +2171,12 @@
 
                         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                             {#each (draft.blockActionPreferences?.pinnedActionIds || []) as pinnedId, pIndex}
-                                {@const act = BLOCK_ACTIONS.find(a => a.id === pinnedId)}
+                                {@const act = resolvePinnedAction(pinnedId)}
                                 {#if act}
                                     <div class="lv-priority-pill" style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: color-mix(in srgb, #f59e0b 14%, var(--b3-theme-surface)); border: 1px solid rgba(245, 158, 11, 0.4); font-size: 12px;">
                                         <span style="font-size: 10px; font-weight: 700; color: #d97706; background: rgba(245, 158, 11, 0.18); border-radius: 4px; padding: 1px 5px;">#{pIndex + 1}</span>
                                         <span>{act.glyph}</span>
-                                        <span style="font-weight: 600;">{t[act.labelKey] || act.fallbackLabel}</span>
+                                        <span style="font-weight: 600;">{act.label}</span>
                                         <div style="display: flex; align-items: center; gap: 2px; margin-left: 4px;">
                                             <button type="button" style="border: none; background: transparent; color: var(--lv-color-text-muted); cursor: pointer; padding: 0 2px; font-size: 11px; opacity: {pIndex === 0 ? '0.25' : '0.85'};" disabled={pIndex === 0} onclick={() => moveActionPinned(pinnedId, -1)} title="前移一位">←</button>
                                             <button type="button" style="border: none; background: transparent; color: var(--lv-color-text-muted); cursor: pointer; padding: 0 2px; font-size: 11px; opacity: {pIndex === (draft.blockActionPreferences?.pinnedActionIds?.length || 0) - 1 ? '0.25' : '0.85'};" disabled={pIndex === (draft.blockActionPreferences?.pinnedActionIds?.length || 0) - 1} onclick={() => moveActionPinned(pinnedId, 1)} title="后移一位">→</button>

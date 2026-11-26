@@ -30,7 +30,7 @@ export const loadHubMount: () => Promise<ChunkMount["mount"]> = process.env.DEV_
     ? mountComp(() => import("@/ui/hub.svelte"))
     : () => loadChunk("hub").then(m => m.mount);
 
-export const loadHubServices: () => Promise<HubServices> = process.env.DEV_MODE
+export const loadHubServices: () => Promise<HubServices> = (process.env.DEV_MODE || process.env.NODE_ENV === "test")
     ? () => import("@/core/hub-services").then(m => m.hubServices)
     : async () => {
         const { services } = await loadChunk("hub");
