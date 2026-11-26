@@ -1694,6 +1694,7 @@
                     {#snippet children()}
                         <select
                             class="b3-select b3-button--small"
+                            style="padding-right: 26px; max-width: 100%;"
                             aria-label={t.settings.aiEndpointPreset ?? "服务商快速预设"}
                             onchange={(e: Event) => {
                                 const val = (e.target as HTMLSelectElement).value;
@@ -1708,7 +1709,7 @@
                                 (e.target as HTMLSelectElement).value = "";
                             }}
                         >
-                            <option value="">{t.settings.aiEndpointPresetSelect ?? "选择预设 (OpenAI / DeepSeek / Ollama 本地 / LM Studio...)"}</option>
+                            <option value="">{t.settings.aiEndpointPresetSelect ?? "选择预设 (OpenAI / DeepSeek / Ollama...)"}</option>
                             {#each ENDPOINT_PRESETS as p (p.id)}
                                 <option value={p.id}>{p.label}</option>
                             {/each}
@@ -1725,6 +1726,7 @@
                         <!-- BU-18 模型能力注册表：快选只列 active 在册模型（失效模型不出现） -->
                         <select
                             class="b3-select b3-button--small"
+                            style="padding-right: 26px;"
                             aria-label={t.settings.aiModelPreset}
                             onchange={(e: Event) => {
                                 const id = (e.target as HTMLSelectElement).value;
@@ -2086,9 +2088,9 @@
                 <div class="lv-settings-action-panel" style="width: 100%; margin-top: 6px;">
                     <!-- 块助手资产库入口与场景预设一键切换栏 -->
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
-                        <button type="button" class="b3-button" style="padding: 3px 10px; font-size: 11.5px; background: #6366f1; color: #ffffff; display: inline-flex; align-items: center; gap: 4px; font-weight: 600;" onclick={() => { const hub = (window as any).LvBlockAssistant || (window as any).__LV_BLOCK_ASSISTANT_HUB__; if (hub?.openStoreDialog) hub.openStoreDialog(); }}>
+                        <button type="button" class="b3-button" style="padding: 3px 10px; font-size: 11.5px; background: var(--lv-color-brand, #6366f1); color: var(--lv-color-on-brand, #ffffff); display: inline-flex; align-items: center; gap: 4px; font-weight: 600;" onclick={() => { const hub = (window as any).LvBlockAssistant || (window as any).__LV_BLOCK_ASSISTANT_HUB__; if (hub?.openStoreDialog) hub.openStoreDialog(); }}>
                             <span>📦</span>
-                            <span>块助手资产库 (Action Store)</span>
+                            <span>块助手功能库</span>
                         </button>
                         <span style="font-size: 11.5px; opacity: 0.75; margin-left: 6px;">场景预设：</span>
                         <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("all")}>
@@ -2133,8 +2135,8 @@
                                         <span>{act.glyph}</span>
                                         <span style="font-weight: 600;">{t[act.labelKey] || act.fallbackLabel}</span>
                                         <div style="display: flex; align-items: center; gap: 2px; margin-left: 4px;">
-                                            <button type="button" style="border: none; background: transparent; cursor: pointer; padding: 0 2px; font-size: 11px; opacity: {pIndex === 0 ? '0.25' : '0.85'};" disabled={pIndex === 0} onclick={() => moveActionPinned(pinnedId, -1)} title="前移一位">←</button>
-                                            <button type="button" style="border: none; background: transparent; cursor: pointer; padding: 0 2px; font-size: 11px; opacity: {pIndex === (draft.blockActionPreferences?.pinnedActionIds?.length || 0) - 1 ? '0.25' : '0.85'};" disabled={pIndex === (draft.blockActionPreferences?.pinnedActionIds?.length || 0) - 1} onclick={() => moveActionPinned(pinnedId, 1)} title="后移一位">→</button>
+                                            <button type="button" style="border: none; background: transparent; color: var(--lv-color-text-muted); cursor: pointer; padding: 0 2px; font-size: 11px; opacity: {pIndex === 0 ? '0.25' : '0.85'};" disabled={pIndex === 0} onclick={() => moveActionPinned(pinnedId, -1)} title="前移一位">←</button>
+                                            <button type="button" style="border: none; background: transparent; color: var(--lv-color-text-muted); cursor: pointer; padding: 0 2px; font-size: 11px; opacity: {pIndex === (draft.blockActionPreferences?.pinnedActionIds?.length || 0) - 1 ? '0.25' : '0.85'};" disabled={pIndex === (draft.blockActionPreferences?.pinnedActionIds?.length || 0) - 1} onclick={() => moveActionPinned(pinnedId, 1)} title="后移一位">→</button>
                                             <button type="button" style="border: none; background: transparent; cursor: pointer; padding: 0 2px; font-size: 11px; color: #ef4444; opacity: 0.8;" onclick={() => removeActionPinned(pinnedId)} title="取消优先常驻">✕</button>
                                         </div>
                                     </div>
@@ -2234,7 +2236,7 @@
 
     {#if sectionMatches("dataSection")}
     <LvSection id="sec-dataSection" title={t.settings.dataSection}>
-        <LvRow label="Flashcard V2" hint={t.dashboard.v2Active}>
+        <LvRow label={t.settings.v2StatusLabel ?? "官方统计接口"} hint={t.dashboard.v2Active}>
             {#snippet children()}
                 <LvChip tone={v2Label.startsWith("Active") ? "primary" : v2Label === "N/A (<3.9.0)" ? "default" : "warn"}>{v2Label}</LvChip>
                 <button class="b3-button b3-button--outline lv-btn-tool" aria-label={t.settings.redetectV2} disabled={v2Busy} aria-busy={v2Busy} onclick={redetectV2}>
@@ -2312,7 +2314,7 @@
         {/if}
         <div class="lv-storage">
             <div class="fn__flex lv-st-head ft__smaller ft__on-surface">
-                <span>file</span><div class="fn__flex-1"></div><span>{t.settings.storageLastWrite}</span>
+                <span>{t.settings.storageFileCol ?? "数据文件"}</span><div class="fn__flex-1"></div><span>{t.settings.storageLastWrite}</span>
             </div>
             {#each ctx.storageStats() as row (row.file)}
                 <div class="fn__flex lv-st-row">

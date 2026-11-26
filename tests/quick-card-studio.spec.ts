@@ -437,7 +437,7 @@ describe("R58 卡组选择与制卡页强化", () => {
         await fireEvent.click(sampleBtn);
         const qBox = screen.getByRole("textbox", { name: "问题" }) as HTMLTextAreaElement;
         const aBox = screen.getByRole("textbox", { name: "答案" }) as HTMLTextAreaElement;
-        expect(qBox.value).toContain("FSRS");
+        expect(qBox.value).toContain("稳定性");
         expect(aBox.value.length).toBeGreaterThan(0);
         // 已有内容后按钮消失（不可覆盖）
         expect(screen.queryByRole("button", { name: /填入示例/ })).toBeNull();

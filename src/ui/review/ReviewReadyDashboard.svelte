@@ -190,7 +190,7 @@
                 <p class="lv-ready-card-desc">{t.review?.readyCramDesc ?? "按遗忘次数智能排序，优先复习最易遗忘的薄弱知识点，让长效记忆更牢固。"}</p>
                 <div class="lv-ready-card-footer">
                     <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={creatingSamples} onclick={onStartCram}>
-                        <LvIcon name="flame" size={14} /> {t.review?.startCram ?? "开启 Cram 提前冲刺"}
+                        <LvIcon name="flame" size={14} /> {t.review?.startCram ?? "开启突击快刷"}
                     </button>
                     <button type="button" class="b3-button b3-button--small b3-button--outline" onclick={onScopeNew}>
                         <LvIcon name="star" size={14} /> {t.review?.scopeNew ?? "仅学新卡"}

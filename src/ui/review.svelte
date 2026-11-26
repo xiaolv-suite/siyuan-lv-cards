@@ -3760,8 +3760,8 @@
                     color-mix(in srgb, var(--lv-bg-page, var(--b3-theme-background)) 82%, transparent) 40%,
                     color-mix(in srgb, var(--lv-bg-page, var(--b3-theme-background)) 0%, transparent) 100%
                 );
-                backdrop-filter: blur(16px);
-                -webkit-backdrop-filter: blur(16px);
+                backdrop-filter: blur(14px);
+                -webkit-backdrop-filter: blur(14px);
                 padding-top: 4px;
                 padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
             }
@@ -3782,13 +3782,13 @@
             background: var(--lv-color-surface);
             border: 1px solid var(--lv-border-subtle, color-mix(in srgb, var(--lv-color-text) 8%, transparent));
             border-radius: var(--lv-r-card, 16px);
-            box-shadow: 0 2px 4px rgba(15, 23, 42, 0.03), 0 10px 24px -4px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+            box-shadow: 0 2px 4px rgba(15, 23, 42, 0.03), 0 10px 24px -4px rgba(15, 23, 42, 0.08), var(--lv-inset-shine, inset 0 1px 0 rgba(255, 255, 255, 0.85));
             padding: clamp(14px, 1.8vh, 20px) clamp(16px, 2.2vw, 24px);
             min-height: 100px;
             transition: box-shadow var(--lv-dur-2) var(--lv-ease), transform var(--lv-dur-2) var(--lv-ease), border-color var(--lv-dur-2) var(--lv-ease);
 
             &:hover {
-                box-shadow: 0 4px 8px rgba(15, 23, 42, 0.05), 0 18px 38px -4px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+                box-shadow: 0 4px 8px rgba(15, 23, 42, 0.05), 0 18px 38px -4px rgba(15, 23, 42, 0.12), var(--lv-inset-shine, inset 0 1px 0 rgba(255, 255, 255, 0.9));
             }
 
             // 超长卡面底部柔和滚动指示羽化（防突兀截断）

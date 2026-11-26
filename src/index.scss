@@ -3573,7 +3573,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 
             &:hover {
-                color: #ffffff;
+                color: var(--b3-theme-on-primary, #ffffff);
                 background: var(--b3-theme-primary, #6366f1);
                 border-color: var(--b3-theme-primary, #6366f1);
                 transform: translateY(-1px);
@@ -3581,7 +3581,7 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
 
                 .lv-card-badge-pill__icon,
                 .lv-card-badge-pill__action {
-                    color: #ffffff;
+                    color: var(--b3-theme-on-primary, #ffffff);
                     opacity: 1;
                 }
             }
@@ -3774,8 +3774,8 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
     // 块类型 accent：段落/其它默认主题色，具体块类型由 data-kind 覆写
     --lv-bam-accent: var(--b3-theme-primary, #6366f1);
     background: color-mix(in srgb, var(--b3-theme-surface, #ffffff) 94%, transparent);
-    backdrop-filter: blur(20px) saturate(180%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
     border: 1px solid color-mix(in srgb, var(--b3-theme-on-surface, #1f1f1f) 12%, transparent);
     box-shadow: 0 16px 42px rgba(0, 0, 0, 0.15), 0 3px 10px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.15);
     font-family: var(--b3-font-family);
@@ -4189,13 +4189,22 @@ body[data-lv-card-badge="on"] .protyle-wysiwyg,
         }
     }
 
-    // ── 深色主题：靠 CSS 变量天然适配，补充多层阴影对比 ──
+    // ── 深色主题：靠 CSS 变量天然适配，补充多层阴影与标签对比度 ──
     [data-theme-mode="dark"] &,
     .body--dark &,
     body.dark & {
         background: color-mix(in srgb, var(--b3-theme-surface, #1e1e20) 90%, transparent);
         box-shadow: 0 16px 42px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
         border-color: color-mix(in srgb, var(--b3-theme-on-surface, #ffffff) 15%, transparent);
+
+        .lv-bam__badge--batch { color: #93c5fd; }
+        .lv-bam__source-tag--exam { color: #fbbf24; }
+        .lv-bam__source-tag--checkin { color: #6ee7b7; }
+        .lv-bam__source-tag--home { color: #fdba74; }
+        .lv-bam__source-tag--glean { color: #a5b4fc; }
+        .lv-bam__source-tag--raikiri { color: #67e8f9; }
+        .lv-bam__source-tag--common { color: #c4b5fd; }
+        .lv-bam__source-tag--contacts { color: #f9a8d4; }
     }
 
     // ── 移动端：加大触控高度，限制宽度避免超出 390px 视口 ──

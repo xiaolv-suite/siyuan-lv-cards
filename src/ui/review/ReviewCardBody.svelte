@@ -286,7 +286,7 @@
         {:else}
             <!-- 闪卡自定义题面标题（custom-riff-title）：若为问答卡，已在卡面正文内作为主问答渲染；若非问答卡，展示顶部情境徽章 -->
             {#if customRiffTitle && !isQaCard}
-                <div class="lv-riff-title-badge" title="闪卡自定义题面 (custom-riff-title)">
+                <div class="lv-riff-title-badge" title="闪卡自定义题面">
                     <LvIcon name="target" size={12} />
                     <span>{customRiffTitle}</span>
                 </div>
