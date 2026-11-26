@@ -3,7 +3,7 @@
  * 统管实时编辑器块装饰、免侵入属性问答设置、挖空制卡、块操作中心与遮挡卡挂载。
  */
 
-import { startEditorQaService, decorateEditorBlock, unmountFloatingPill } from "@/core/editor-qa-service";
+import { startEditorQaService, decorateEditorBlock, suppressCapsuleAfterBlockDelete } from "@/core/editor-qa-service";
 import { loadQuestionAttrDialog, loadOcclusionEditor, loadBlockActionRuntime } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
 import { BLOCK_ACTIONS, isBlockElementReadOnly, WRITE_BLOCK_ACTION_IDS } from "@/core/block-actions";
@@ -256,7 +256,7 @@ export function setupEditorQaIntegration(plugin: any) {
                     }
                     if (actionId === "delete-block" || actionId === "cut-block" || actionId === "native-delete") {
                         closeLoadedBlockActionMenu();
-                        unmountFloatingPill(true);
+                        suppressCapsuleAfterBlockDelete(900);
                     }
                     await matched.execute(blockID, { ...snap, blockId: (snap as any).blockId || (snap as any).blockID || blockID }, batchIDs);
                 } catch (err: any) {
@@ -399,14 +399,14 @@ export async function runPluginBlockAction(
     if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
         return;
     }
+    if (action?.id === "delete-block" || action?.id === "cut-block" || action?.id === "native-delete") {
+        closeLoadedBlockActionMenu();
+        suppressCapsuleAfterBlockDelete(900);
+    }
     try {
         const { executeBlockAction } = await getBlockActionRuntime();
         if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
             return;
-        }
-        if (action?.id === "delete-block" || action?.id === "cut-block" || action?.id === "native-delete") {
-            closeLoadedBlockActionMenu();
-            unmountFloatingPill(true);
         }
         await executeBlockAction(
             action,

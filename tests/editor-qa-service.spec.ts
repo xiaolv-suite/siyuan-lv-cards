@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import {
     decorateEditorBlock,
     unmountFloatingPill,
+    suppressCapsuleAfterBlockDelete,
     startEditorQaService,
     setActiveSelectedBlock,
     getActiveSelectedBlock,
@@ -805,6 +806,28 @@ describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () =
             expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
         } finally {
             vi.useRealTimers();
+            svc.dispose();
+        }
+    });
+
+    it("suppressCapsuleAfterBlockDelete 立即卸载胶囊并在静默窗口内阻断 focusin/selectionchange 误复现", () => {
+        const { block, content } = createWysiwygBlock("b-del-quiet");
+        const { block: nextBlock, content: nextContent } = createWysiwygBlock("b-del-next");
+        const svc = startEditorQaService({
+            onEditQuestion: vi.fn(),
+            onOpenBlockActions: vi.fn(),
+        });
+        try {
+            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
+
+            suppressCapsuleAfterBlockDelete(900);
+            expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+            // 删块后宿主立即把焦点移到下一块，静默期内绝不回弹胶囊
+            nextContent.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+            expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+        } finally {
             svc.dispose();
         }
     });

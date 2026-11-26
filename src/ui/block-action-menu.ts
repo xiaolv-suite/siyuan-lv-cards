@@ -425,9 +425,11 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
 
     const pick = (action: BlockActionDescriptor) => {
         closeBlockActionMenu();
-        void Promise.resolve()
-            .then(() => onAction(action))
-            .catch(() => { /* 动作层已统一提示 */ });
+        try {
+            void Promise.resolve(onAction(action)).catch(() => { /* 动作层已统一提示 */ });
+        } catch {
+            /* 动作层已统一提示 */
+        }
     };
 
     // ─────────────────────────────────────────────────────────────

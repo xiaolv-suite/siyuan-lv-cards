@@ -127,6 +127,13 @@ export interface EditorQaServiceInstance {
 let activeSelectedBlock: HTMLElement | null = null;
 let floatingPillEl: HTMLButtonElement | null = null;
 let floatingPillBlockEl: HTMLElement | null = null;
+let globalSelectionQuietUntil = 0;
+
+export function suppressCapsuleAfterBlockDelete(quietMs = 900): void {
+    globalSelectionQuietUntil = Math.max(globalSelectionQuietUntil, Date.now() + quietMs);
+    activeSelectedBlock = null;
+    unmountFloatingPill(true);
+}
 
 /**
  * 移动端 / 焦点当前选中的活跃块（纯内存单例跟踪，严禁向 DOM 写 data-lv-selected）
@@ -813,7 +820,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         observer = new MutationObserver((mutations) => {
             if (!checkEnabled()) return;
             if (floatingPillBlockEl && !floatingPillBlockEl.isConnected) {
-                unmountFloatingPill(true);
+                suppressCapsuleAfterBlockDelete(900);
             }
             let hasPending = false;
             for (const m of mutations) {
@@ -1131,7 +1138,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
 
     const onWysiwygFocusIn = (e: FocusEvent) => {
         if (disposed || !checkEnabled()) return;
-        if (Date.now() < typingUntil || isBlockActionMenuCurrentlyOpen()) return;
+        if (Date.now() < typingUntil || Date.now() < globalSelectionQuietUntil || isBlockActionMenuCurrentlyOpen()) return;
         const rawBlock = (e.target as HTMLElement)?.closest?.(".protyle-wysiwyg [data-node-id]") as HTMLElement | null;
         const block = isValidEditorBlock(rawBlock) ? rawBlock : null;
         if (block) {
@@ -1143,7 +1150,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
 
     const flushSelectionChange = () => {
         if (disposed || !checkEnabled()) return;
-        if (Date.now() < typingUntil || isBlockActionMenuCurrentlyOpen()) return;
+        if (Date.now() < typingUntil || Date.now() < globalSelectionQuietUntil || isBlockActionMenuCurrentlyOpen()) return;
         const sel = document.getSelection();
         if (!sel || sel.rangeCount === 0) return;
         const anchor = sel.anchorNode;
@@ -1213,6 +1220,7 @@ export function startEditorQaService(options: EditorQaServiceOptions): EditorQaS
         scan,
         dispose: () => {
             disposed = true;
+            globalSelectionQuietUntil = 0;
             cancelScanTimer();
             clearSelectionDebounce();
             lastSelectionBlock = null;
