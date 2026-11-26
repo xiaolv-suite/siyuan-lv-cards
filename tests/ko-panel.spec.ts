@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
 import KoPanel from "../src/ui/ko-panel.svelte";
+vi.mock("../src/ui/kit/lvConfirm", () => ({
+    lvConfirm: (args: { content: string }) => Promise.resolve(window.confirm?.(args.content) ?? true),
+}));
 
 afterEach(cleanup);
 

@@ -9,6 +9,9 @@ const { dueGet, getBlockDOM } = vi.hoisted(() => ({
 
 vi.mock("../src/api/due-shared", () => ({ dueCache: { get: dueGet } }));
 vi.mock("../src/api/siyuan", () => ({ getBlockDOM }));
+vi.mock("../src/ui/kit/lvConfirm", () => ({
+    lvConfirm: (args: { content: string }) => Promise.resolve(window.confirm(args.content)),
+}));
 
 const deferred = <T,>() => {
     let resolve!: (value: T) => void;

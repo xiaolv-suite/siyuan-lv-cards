@@ -3,6 +3,9 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/svelte";
 import Review from "../src/ui/review.svelte";
 
 vi.mock("svelte/transition", () => ({ fade: () => ({ duration: 0, css: () => "" }) }));
+vi.mock("../src/ui/kit/lvConfirm", () => ({
+    lvConfirm: (args: { content: string }) => Promise.resolve(window.confirm(args.content)),
+}));
 
 const { getRiffDueCardsForScope, getRiffDecks, reviewRiffCard, getNotebooks, getBlockAttrs, getBlockDOM, sqlQuery } = vi.hoisted(() => ({
     getRiffDueCardsForScope: vi.fn(),
@@ -123,7 +126,7 @@ describe("review-history-protection (Mobile Spec v1 进度保护)", () => {
 
         // 模拟触发 popstate (Android 返回键/返回手势)
         window.dispatchEvent(new PopStateEvent("popstate"));
-        expect(confirmSpy).toHaveBeenCalledWith("t.review.backConfirm");
+        await waitFor(() => expect(confirmSpy).toHaveBeenCalledWith("t.review.backConfirm"));
 
         // 用户取消退出，不执行 openDashboard
         expect(testCtx.openDashboard).not.toHaveBeenCalled();
@@ -140,9 +143,11 @@ describe("review-history-protection (Mobile Spec v1 进度保护)", () => {
         await screen.findByText("block-p1 body");
 
         window.dispatchEvent(new PopStateEvent("popstate"));
-        expect(confirmSpy).toHaveBeenCalledWith("t.review.backConfirm");
-        expect(testCtx.saveSessionState).toHaveBeenCalled();
-        expect(testCtx.openDashboard).toHaveBeenCalled();
+        await waitFor(() => {
+            expect(confirmSpy).toHaveBeenCalledWith("t.review.backConfirm");
+            expect(testCtx.saveSessionState).toHaveBeenCalled();
+            expect(testCtx.openDashboard).toHaveBeenCalled();
+        });
 
         view.unmount();
     });

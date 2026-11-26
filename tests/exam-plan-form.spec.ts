@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import ExamPage from "../src/ui/exam-page.svelte";
+vi.mock("../src/ui/kit/lvConfirm", () => ({
+    lvConfirm: (args: { content: string }) => Promise.resolve(window.confirm(args.content)),
+}));
 
 const { getRiffDecks, getNotebooks } = vi.hoisted(() => ({ getRiffDecks: vi.fn(), getNotebooks: vi.fn() }));
 vi.mock("../src/api/riff", () => ({ getRiffDecks }));

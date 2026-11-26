@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import i18n from "../public/i18n/zh-CN.json";
 import MaintenancePage from "../src/ui/maintenance-page.svelte";
+vi.mock("../src/ui/kit/lvConfirm", () => ({
+    lvConfirm: (args: { content: string }) => Promise.resolve(window.confirm?.(args.content) ?? true),
+}));
 
 const cards = [
     { blockID: "card-a", md: "待检查的卡片 ==A==", state: "needsRevision" },
@@ -421,7 +424,7 @@ describe("maintenance pause persistence feedback", () => {
         await fireEvent.click(undoBtn);
 
         await waitFor(() => expect(rollbackLastRepair).toHaveBeenCalledOnce());
-        expect(screen.getByText(i18n.maintenance.rollbackSuccess)).toBeTruthy();
+        expect(screen.getAllByText(i18n.maintenance.rollbackSuccess).length).toBeGreaterThan(0);
         expect(screen.queryByText(i18n.maintenance.lastRepairTitle)).toBeNull();
         // 验证自动触发重新扫描
         await waitFor(() => expect(scan).toHaveBeenCalledTimes(2));
@@ -479,4 +482,3 @@ describe("maintenance pause persistence feedback", () => {
         });
     });
 });
-

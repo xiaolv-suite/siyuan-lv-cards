@@ -16,6 +16,7 @@
     import { parseOcclusion, calculateOcclusionBox, findOcclusionTarget, type OcclusionData } from "@/core/occlusion";
     import { filterReviewQueueByQuality } from "@/core/review-queue-quality";
     import { todayKey } from "@/core/exam";
+    import { lvConfirm } from "./kit/lvConfirm";
     import { mergeSessionPrefs, pruneSessionPrefs, getInitialSessionVariant, resolveSessionVariantOverrides, shouldRestartTimeoutOnOverrides, type SessionVariantOption } from "@/core/session-prefs";
     import { markSessionCompleted, createSessionSnapshot, restoreSessionProgress, recordSessionEndReason, createResetSessionProgress, type EndReason } from "@/core/session-state";
     import { isLongReturn, formatReturnCheckItems, resolveI18nPath, type ReturnCheckFacts } from "@/core/return-check";
@@ -1257,7 +1258,7 @@
 
     // Mobile Spec v1 深化：复习会话进度保护（Android 返回手势/返回键拦截与落盘退出确认）
     let reviewHistoryArmed = false;
-    let reviewPopHandler: (() => void) | undefined;
+    let reviewPopHandler: (() => void | Promise<void>) | undefined;
 
     function armReviewHistory() {
         if (reviewHistoryArmed || typeof window === "undefined" || sessionDone || !current) return;
@@ -1266,13 +1267,16 @@
             if (!hist || typeof hist.pushState !== "function") return;
             hist.pushState({ lvCards: true }, "");
             reviewHistoryArmed = true;
-            reviewPopHandler = () => {
+            reviewPopHandler = async () => {
                 reviewHistoryArmed = false;
                 reviewPopHandler = undefined;
                 if (sessionDone || !current) return;
                 const rawMsg = t.review?.backConfirm;
                 const confirmMsg = typeof rawMsg === "function" ? rawMsg() : (rawMsg ?? "复习进行中，退出将计入本次已复习卡片");
-                const confirmed = window.confirm(confirmMsg);
+                const confirmed = await lvConfirm({
+                    title: t.review?.backConfirmTitle ?? "退出复习",
+                    content: confirmMsg,
+                });
                 if (confirmed) {
                     persistSession();
                     if (ctx.onClose) {

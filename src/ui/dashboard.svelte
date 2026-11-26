@@ -16,6 +16,7 @@
     import { renderDashboardReportMarkdown, computeWeekOverview, computeCurveSvgPaths } from "@/core/report-writer";
     import { openTab } from "siyuan";
     import { showMessage, lvEcosystem } from "@/libs/notice";
+    import { lvPrompt } from "./kit/lvPrompt";
     import { friendlyError } from "@/api/errors";
     import { getMotionDuration } from "./kit/motion";
     import { findDormantKnowledgeBlocks, type DormantKnowledgeCandidate } from "@/core/dormant-knowledge";
@@ -556,7 +557,11 @@
     }
 
     async function renameDeckPrompt(deckID: string, currentName: string) {
-        const next = window.prompt(t.dashboard.renameDeckPrompt ?? "请输入卡组的新名称：", currentName);
+        const next = await lvPrompt(
+            t.dashboard.renameDeck ?? "重命名卡组",
+            t.dashboard.renameDeckPrompt ?? "请输入卡组的新名称：",
+            currentName,
+        );
         if (!next || !next.trim() || next.trim() === currentName) return;
         try {
             await renameRiffDeck(deckID, next.trim());
@@ -568,7 +573,10 @@
     }
 
     async function removeDeckConfirm(deckID: string, currentName: string) {
-        const confirmed = window.confirm((t.dashboard.removeDeckConfirm ?? "确定删除卡组「${name}」？卡组内的笔记块本身不会受影响。").replace("${name}", currentName));
+        const confirmed = await lvConfirm({
+            title: t.dashboard.removeDeck ?? "删除卡组",
+            content: (t.dashboard.removeDeckConfirm ?? "确定删除卡组「${name}」？卡组内的笔记块本身不会受影响。").replace("${name}", currentName),
+        });
         if (!confirmed) return;
         try {
             await removeRiffDeck(deckID);

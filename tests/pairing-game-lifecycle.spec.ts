@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import PairingGame from "../src/ui/pairing-game.svelte";
+vi.mock("../src/ui/kit/lvConfirm", () => ({
+    lvConfirm: (args: { content: string }) => Promise.resolve(window.confirm?.(args.content) ?? true),
+}));
 
 const { dueGet, getBlockDOM, getRiffDecks, getRiffCards } = vi.hoisted(() => ({
     dueGet: vi.fn(),
