@@ -169,6 +169,28 @@ describe("manager view state", () => {
         expect(removeRiffCards).toHaveBeenCalledWith("", ["card-a"]);
     });
 
+    it("shows filtered empty state and clear action for card-type filters", async () => {
+        render(Manager, { ctx: managerContext() });
+        await screen.findByRole("button", { name: /可恢复现场测试卡/ });
+
+        await fireEvent.change(screen.getByRole("combobox", { name: "卡型" }), { target: { value: "superblock" } });
+        expect(await screen.findByText("当前页没有匹配项")).toBeTruthy();
+        const clear = screen.getByRole("button", { name: "清除筛选" });
+        await fireEvent.click(clear);
+        expect(await screen.findByRole("button", { name: /可恢复现场测试卡/ })).toBeTruthy();
+    });
+
+    it("shows filtered empty state and clear action for starred-only filters", async () => {
+        render(Manager, { ctx: managerContext({ getStarredCardIDs: vi.fn().mockReturnValue([]) }) });
+        await screen.findByRole("button", { name: /可恢复现场测试卡/ });
+
+        await fireEvent.click(screen.getByRole("button", { name: /星标卡/ }));
+        expect(await screen.findByText("当前页没有匹配项")).toBeTruthy();
+        const clear = screen.getByRole("button", { name: "清除筛选" });
+        await fireEvent.click(clear);
+        expect(await screen.findByRole("button", { name: /可恢复现场测试卡/ })).toBeTruthy();
+    });
+
     it("restores and serializes starredOnly filter state", async () => {
         const save = vi.fn();
         const initial = JSON.stringify({

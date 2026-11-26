@@ -272,6 +272,9 @@
     const hasActiveFilters = $derived(
         Boolean(filterText.trim() || statusFilter !== "all" || cardTypeFilter !== "all" || leechOnly || starredOnly || sortMode !== "default" || pickedSaved)
     );
+    const hasResultFilters = $derived(
+        Boolean(filterText.trim() || statusFilter !== "all" || cardTypeFilter !== "all" || leechOnly || starredOnly)
+    );
 
     let mobileFiltersOpen = $state(false);
     const activeSecondaryFilterCount = $derived(
@@ -1323,7 +1326,7 @@
     {:else if dueError}
         <LvError message={dueError} onretry={() => { void onStatusChange(); }} retryLabel={t.dashboard.refresh} />
     {:else if filteredBlocks.length === 0}
-        {#if filterText || statusFilter !== "all" || leechOnly}
+        {#if hasResultFilters}
             <LvEmpty
                 text={t.manager.filterEmptyCurrentPage ?? "当前页无匹配项，筛选仅作用于已加载页。 / No matches on this page; filters apply only to the loaded page."}
                 actionLabel={t.manager.filterClear}
