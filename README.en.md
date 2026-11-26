@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v0.233.6** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v0.233.7** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,17 +23,20 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v0.233.6 (Latest)
+## 🆕 What's New In v0.233.7 (2026-11-26 Milestone Release)
 
 - **Direct Overview Home Landing**: Clicking the Xiaolv Launchpad tile, topbar icon, or reopening lazy-restored tabs reliably reuses the existing tab and lands directly on the **Today · Overview** home view;
-- **Three Shared Hubs & Block-Assistant Isolation**: Integrated with Xiaolv Launchpad, Ecosystem Omnisearch, and the Block Assistant Action Center; block actions are strictly isolated by block type and installed plugins, keeping the review workbench clean with zero capsule intrusion and direct click-to-reveal clozes;
-- **Designed AI Wait Experience & Real Cancellation**: AI Card Wizard (Step 1 generation & Step 2 single-card regeneration) and Settings connectivity test now render the animated `.lv-ai-thinking` progress card with live elapsed timer and `AbortSignal` cancellation;
-- **Zero `:has()` Performance & Cross-Device Polish**: Eliminated CSS `:has()` selectors and heavy high-radius blurs across the bundle, refined light/dark theme contrast and `390×844` mobile responsiveness, and softened user-facing terminology;
-- **Zero-Pollution Attribute Q&A & Daily Note Hardening**: End-to-end `custom-riff-title` Q&A support without touching source note prose, plus conflict-free daily review summary sync;
+- **Shared Ecosystem Hubs & Block-Assistant Isolation**: Integrated with Xiaolv Launchpad, unified AI Router, Block Assistant 1–8 native base + custom double-click, Omnisearch, and Backup/Restore; block actions are strictly isolated by block type and installed plugins, keeping the review workbench clean with zero capsule intrusion and direct click-to-reveal clozes;
+- **Designed AI Wait Experience & Real Cancellation**: AI Card Wizard (Step 1 generation & Step 2 single-card regeneration) and Settings connectivity test render the animated `.lv-ai-thinking` progress card with live elapsed timer and `AbortSignal` cancellation;
+- **60fps Zero `:has()` / Zero Heavy-Blur Polish**: Eliminated CSS `:has()` selectors and `blur(>=15px)` across the bundle, honored `custom-sy-readonly` / `custom-siyuan-readonly` readonly notes, refined light/dark theme contrast and `390×844` mobile responsiveness, and softened user-facing terminology;
+- **Zero-Pollution Attribute Q&A & Four-Level Diary Zone**: End-to-end `custom-riff-title` Q&A support without touching source note prose, plus conflict-free `#### 🐴 小驴记录` daily review summary sync;
 - **Tiered Startup & Official Settings Gear**: Reduced synchronous boot storage slots from 23 to 4 core slots and wired `openSetting()` for SiYuan's plugin manager gear icon.
 
 <details>
-<summary>View Historical Release Highlights (v0.233.1 and earlier)</summary>
+<summary>View Historical Release Highlights (v0.233.6 and earlier)</summary>
+
+### v0.233.6
+* Shared ecosystem hub integration, `.lv-ai-thinking` AI waiting cards, zero `:has()` polish, and tiered boot storage reduction.
 
 ### v0.233.1
 * External clipping and atomic card authoring separation (Protocol v1.7.8), mobile full-screen exit flow via `openMobileFileById`, and Launchpad topbar startup convergence.

@@ -889,7 +889,7 @@ export function deployPluginPackage(
     const petals = [
         {
             name: PLUGIN_ID,
-            displayName: manifest.displayName?.["zh-CN"] || manifest.displayName?.default || "小驴闪卡（内测版）",
+            displayName: manifest.displayName?.["zh-CN"] || manifest.displayName?.default || "小驴闪卡",
             version: manifest.version || "0.225.0",
             enabled: true,
             incompatible: false,
