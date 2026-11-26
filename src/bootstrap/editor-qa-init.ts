@@ -396,16 +396,17 @@ export async function runPluginBlockAction(
     snapshot?: any,
     anchor?: HTMLElement,
 ): Promise<void> {
+    const isDeleteOrCut = action?.id === "delete-block" || action?.id === "cut-block" || action?.id === "native-delete";
     if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
         return;
     }
-    if (action?.id === "delete-block" || action?.id === "cut-block" || action?.id === "native-delete") {
+    if (isDeleteOrCut) {
         closeLoadedBlockActionMenu();
         suppressCapsuleAfterBlockDelete(900);
     }
     try {
         const { executeBlockAction } = await getBlockActionRuntime();
-        if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
+        if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor || isDeleteOrCut })) {
             return;
         }
         await executeBlockAction(
