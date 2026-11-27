@@ -137,6 +137,21 @@ export const loadBlockActionRuntime: () => Promise<BlockActionRuntime> = (proces
         return module.blockActionRuntime as BlockActionRuntime;
     };
 
+export const loadAiChat: () => Promise<typeof import("@/api/ai").aiChat> = (process.env.DEV_MODE || process.env.NODE_ENV === "test")
+    ? () => import("@/api/ai").then(m => m.aiChat)
+    : async () => {
+        let module = await loadDialogsModule();
+        if (typeof module.aiChat !== "function") {
+            dialogsChunkReady = null;
+            invalidateChunk("dialogs");
+            module = await loadDialogsModule();
+        }
+        if (typeof module.aiChat !== "function") {
+            throw new Error("lv dialogs chunk missing aiChat");
+        }
+        return module.aiChat;
+    };
+
 export const loadAIWizardEmbedded = loadDialogsEmbeddedView("AIWizard");
 export const loadQuickCardEmbedded = loadDialogsEmbeddedView("QuickCard");
 

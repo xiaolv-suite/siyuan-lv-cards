@@ -7,7 +7,8 @@
 import { lvLog } from "@/libs/log";
 import { fnv1a } from "./ai-provenance";
 import { localDate } from "./revlog";
-import { aiChat, estimateTokens, parseCards, isAICanceled } from "@/api/ai";
+import { estimateTokens, parseCards } from "@/api/ai-parse";
+import { AICanceledError, isAICanceled } from "@/api/ai-errors";
 import {
     killSwitchBlock,
     normalizeKillSwitch,
@@ -40,7 +41,7 @@ import {
 } from "./ai-jobs";
 import { normalizeAIBatches, type AIBatchesData } from "./ai-batches";
 import { serializeQaCard } from "./flashcard-quality";
-import { loadHubServices } from "@/bootstrap/chunk-loaders";
+import { loadHubServices, loadAiChat } from "@/bootstrap/chunk-loaders";
 import {
     findUnfinishedAIJob,
     prepareReviewableJob,
@@ -353,6 +354,10 @@ export class AICardService {
 
         let fallbackNotified = false;
         try {
+            const aiChat = await loadAiChat();
+            if (opts?.signal?.aborted) {
+                throw new AICanceledError();
+            }
             const raw = await aiChat(
                 {
                     mode: settings.aiMode,
