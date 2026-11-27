@@ -1135,7 +1135,7 @@ export async function getDiagnostics(plugin: any): Promise<Record<string, unknow
     });
     const ankiOnline = await probeAnkiConnection(plugin.settings.ankiClientUrl, plugin.settings.ankiClientKey, plugin.i18n);
     return {
-        version: plugin.version || "0.233.7",
+        version: plugin.version || "0.233.8",
         kernel: await kernelVersion().catch(() => "unknown"),
         ankiOnline,
         storage: stats,
