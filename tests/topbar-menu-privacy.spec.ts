@@ -3,7 +3,6 @@ import { computeTopbarMenuItems } from "../src/bootstrap/topbar-menu";
 import { registerPluginCommands } from "../src/bootstrap/commands";
 import { createPresentationPrivacyController } from "../src/core/presentation-privacy";
 import zhJson from "../public/i18n/zh-CN.json";
-import enJson from "../public/i18n/en.json";
 
 describe("Topbar Menu & Commands - Presentation Privacy Integration", () => {
     const baseConfig = {
@@ -26,59 +25,27 @@ describe("Topbar Menu & Commands - Presentation Privacy Integration", () => {
         expect(privacyItem).toBeUndefined();
     });
 
-    it("未启用私密模式时，生成正确的未激活菜单项与 iconEye 图标", () => {
+    it("顶栏右键菜单首层收敛为高频 5 项，演示私密模式不挂在顶栏菜单中", () => {
         const toggleMock = vi.fn();
         const items = computeTopbarMenuItems({
             ...baseConfig,
-            presentationPrivacy: { enabled: false },
-            actions: {
-                ...baseConfig.actions,
-                togglePresentationPrivacy: toggleMock,
-            },
-        });
-
-        const privacyItem = items.find((i) => i.id === "presentation-privacy");
-        expect(privacyItem).toBeDefined();
-        expect(privacyItem?.icon).toBe("iconEye");
-        expect(privacyItem?.label).toBe("演示私密模式");
-
-        privacyItem?.click?.();
-        expect(toggleMock).toHaveBeenCalledTimes(1);
-    });
-
-    it("已启用私密模式时，展示已开启提示与 iconEyeoff 图标", () => {
-        const toggleMock = vi.fn();
-        const items = computeTopbarMenuItems({
-            ...baseConfig,
+            v2State: "Active",
             presentationPrivacy: { enabled: true, profile: "screen-sharing" },
             actions: {
                 ...baseConfig.actions,
                 togglePresentationPrivacy: toggleMock,
             },
         });
-
-        const privacyItem = items.find((i) => i.id === "presentation-privacy");
-        expect(privacyItem).toBeDefined();
-        expect(privacyItem?.icon).toBe("iconEyeoff");
-        expect(privacyItem?.label).toBe("演示私密模式（已开启）");
-
-        privacyItem?.click?.();
-        expect(toggleMock).toHaveBeenCalledTimes(1);
-    });
-
-    it("英文语言环境下正确展示英文文案", () => {
-        const items = computeTopbarMenuItems({
-            ...baseConfig,
-            i18n: enJson,
-            presentationPrivacy: { enabled: true },
-            actions: {
-                ...baseConfig.actions,
-                togglePresentationPrivacy: vi.fn(),
-            },
-        });
-
-        const privacyItem = items.find((i) => i.id === "presentation-privacy");
-        expect(privacyItem?.label).toBe("Presentation Privacy (Active)");
+        expect(items.find((i) => i.id === "presentation-privacy")).toBeUndefined();
+        expect(items.find((i) => i.id === "v2-badge")).toBeUndefined();
+        expect(items.find((i) => i.id === "onboarding")).toBeUndefined();
+        expect(items.filter((i) => i.type !== "separator").map((i) => i.id)).toEqual([
+            "stats",
+            "review",
+            "quick-card",
+            "ai-card",
+            "settings",
+        ]);
     });
 
     it("在 registerPluginCommands 中成功注册演示私密模式快捷命令", () => {

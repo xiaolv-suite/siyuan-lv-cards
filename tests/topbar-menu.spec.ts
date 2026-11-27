@@ -57,25 +57,23 @@ describe("computeTopbarMenuItems 顶栏菜单计算", () => {
         },
     };
 
-    it("包含 V2 状态项、各启用模块、分隔符与通用操作", () => {
+    it("首层收敛为高频 5 项，不再展示 V2 技术状态、卡库、引导与演示开关", () => {
         const items = computeTopbarMenuItems(baseConfig);
         const ids = items.map(i => i.id);
 
         expect(ids).toEqual([
-            "v2-badge",
             "stats",
             "review",
-            "manager",
             "sep-1",
             "quick-card",
-            "onboarding",
             "ai-card",
             "settings",
         ]);
 
-        const v2Item = items.find(i => i.id === "v2-badge");
-        expect(v2Item?.type).toBe("readonly");
-        expect(v2Item?.label).toContain("Flashcard V2 · Active");
+        expect(ids).not.toContain("v2-badge");
+        expect(ids).not.toContain("manager");
+        expect(ids).not.toContain("onboarding");
+        expect(ids).not.toContain("presentation-privacy");
     });
 
     it("模块关闭与无 V2 状态时，正确隐藏对应菜单项", () => {
@@ -123,8 +121,6 @@ describe("computeTopbarMenuItems 顶栏菜单计算", () => {
             expect(item.iconClass).toBe("lv-cards-menu-icon");
         }
 
-        const v2Item = menu.items.find((i: any) => i.type === "readonly");
-        expect(v2Item).toBeTruthy();
-        expect(v2Item.iconClass).toBe(PLUGIN_MENU_ICON_CLASS);
+        expect(menu.items.some((i: any) => i.type === "readonly")).toBe(false);
     });
 });

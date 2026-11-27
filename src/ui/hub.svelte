@@ -28,7 +28,7 @@
 
     let {
         i18n, dashboardBase, managerCtx, exam, inbox, goals, maintenance, recovery, uiMode = "advanced", initialTab = "overview", initialBlockID = "", onTabChange, onCloseMobile,
-        openWizard, openDrill, openChallenge, openPairing, openQuickCard, loadWizardView, loadQuickCardView, openSettings, openPalette, getSettingsHealth,
+        openWizard, openDrill, openChallenge, openPairing, openQuickCard, loadWizardView, loadQuickCardView, openSettings, openPalette, getSettingsHealth, presentationPrivacy,
     }: {
         i18n: any;
         /** 总览页上下文（不含 openManager，由 Hub 内部切换页签实现） */
@@ -54,6 +54,8 @@
         openPalette?: () => void;
         /** 只提供非敏感的配置状态，不向 UI 暴露密钥或端点。 */
         getSettingsHealth?: () => { aiConfigured: boolean };
+        /** 演示私密模式切换（收口自顶栏右键菜单，归入中心设置页） */
+        presentationPrivacy?: { isEnabled: () => boolean; toggle: () => void };
         /** 考试子页数据通道；null = 模块关闭 */
         exam: {
             plans: ExamPlansData;
@@ -199,6 +201,12 @@
     let unsubscribeExamPlans: (() => void) | null = null;
     // svelte-ignore state_referenced_locally -- host health callback is stable for this Hub mount.
     let settingsHealth = $state(getSettingsHealth?.() ?? { aiConfigured: false });
+    // svelte-ignore state_referenced_locally -- synced on toggle click.
+    let privacyEnabled = $state(presentationPrivacy?.isEnabled?.() ?? false);
+    function togglePrivacyFromHub() {
+        presentationPrivacy?.toggle();
+        privacyEnabled = presentationPrivacy?.isEnabled?.() ?? !privacyEnabled;
+    }
     // svelte-ignore state_referenced_locally -- inbox source is fixed for this Hub lifetime.
     let inboxOpenCount = $state(inbox?.get().items.filter(item => item.status !== "dismissed").length ?? 0);
     let unsubscribeInbox: (() => void) | null = null;
@@ -607,7 +615,15 @@
                         </div>
                         <section class="lv-card2 lv-r54-settings-action">
                             <div><h3>{i18n.hubSettingsOpenTitle ?? "需要修改配置？"}</h3><p>{i18n.hubSettingsOpenDesc ?? "打开完整设置，保存后会回到当前工作台。"}</p></div>
-                            <button class="b3-button lv-btn-primary" disabled={!openSettings} onclick={openFullSettings}>{i18n.hubSettingsOpen ?? "打开完整设置"}</button>
+                            <div style="display:flex;flex-wrap:wrap;gap:var(--lv-sp-2);align-items:center;">
+                                <button type="button" class="b3-button b3-button--outline" onclick={() => dashboardBase.openOnboarding()}>{i18n.menuOnboarding ?? "上手指南"}</button>
+                                {#if presentationPrivacy}
+                                    <button type="button" class="b3-button b3-button--outline" aria-pressed={privacyEnabled} onclick={togglePrivacyFromHub}>
+                                        {privacyEnabled ? (i18n.menuPresentationPrivacyActive ?? "演示私密模式（已开启）") : (i18n.menuPresentationPrivacy ?? "演示私密模式")}
+                                    </button>
+                                {/if}
+                                <button class="b3-button lv-btn-primary" disabled={!openSettings} onclick={openFullSettings}>{i18n.hubSettingsOpen ?? "打开完整设置"}</button>
+                            </div>
                         </section>
                     </div>
                 {:else if active === "learning"}
@@ -734,6 +750,7 @@
                     {i18n}
                     isActive={active === "authoring"}
                     aiConfigured={settingsHealth.aiConfigured}
+                    openSettings={openFullSettings}
                     loadWizard={loadWizardView}
                     loadQuickCard={loadQuickCardView}
                     {openDrill}
@@ -983,10 +1000,12 @@
         flex: 1;
         min-height: 0;
         position: relative;
+        display: flex;
+        flex-direction: column;
     }
     .lv-hub-panel {
         box-sizing: border-box;
-        height: 100%;
+        flex: 1;
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;

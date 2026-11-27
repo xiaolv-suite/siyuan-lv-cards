@@ -206,10 +206,11 @@ describe("AI 等待页补漏与主页术语微润回归", () => {
         expect(view.container.textContent).not.toContain("连接成功：服务商响应正常");
     });
 
-    it("主页待复习横幅与突击按钮已柔和化专业术语且保留内部算法键", () => {
+    it("主页待复习横幅已合并进主卡且突击按钮保留柔和化术语", () => {
         expect(zh.dashboard.cramAll).toBe("突击快刷（不改排期）");
         const dashboardSrc = readFileSync(resolve(import.meta.dirname, "../src/ui/dashboard.svelte"), "utf8");
-        expect(dashboardSrc).toContain("根据智能记忆曲线算法");
+        expect(dashboardSrc).not.toContain("lv-session-due-banner");
+        expect(dashboardSrc).not.toContain("lv-session-resume-banner");
         expect(dashboardSrc).not.toContain("根据 FSRS 记忆曲线算法");
         expect(dashboardSrc).not.toContain("Cram 考前突击快刷（不改排期）");
     });

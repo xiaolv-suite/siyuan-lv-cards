@@ -690,6 +690,11 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                     },
                     exportRevlogCsv: () => { void loadHubServices().then(h => h.exportRevlogToCsv(plugin.revlog, todayDate())); },
                     openDynamicBoardDoc: () => openOrCreateDynamicBoardDoc(plugin),
+                    openOnboarding: () => { close(); void plugin.openOnboarding(); },
+                    presentationPrivacy: plugin.presentationPrivacyController ? {
+                        isEnabled: () => plugin.presentationPrivacyController.getState().enabled,
+                        toggle: () => plugin.togglePresentationPrivacy(),
+                    } : undefined,
                     importRevlogCsv: async (fileText: string) => {
                         const { parseRevlogCsv } = await loadHubServices();
                         const imported = parseRevlogCsv(fileText);
@@ -801,11 +806,15 @@ export async function createAIWizardView(
     if (recoveryJobId && !recoveryJob) {
         throw new Error((plugin.i18n as any).recoveryCenter?.aiReviewUnavailable ?? "This AI review can no longer be restored safely.");
     }
+    const aiConfigured = plugin.settings?.aiMode === "siyuan"
+        || Boolean(plugin.settings?.aiEndpoint && (plugin.settings?.aiKey || plugin.settings?.aiKeyConfigured || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey)));
     return {
         Component,
         ...(view.mount ? { mount: view.mount } : {}),
         props: {
             i18n: plugin.i18n,
+            aiConfigured,
+            openSettings: () => { void plugin.openSettingsDialog(); },
             initialSource,
             initialSources,
             onImportComplete: onImportComplete ?? onCreated,
@@ -850,6 +859,10 @@ export async function openPluginAIWizard(plugin: any, initialSource = "", onCrea
         view.props.openDocById = (docId: string) => {
             closeWizardDialog();
             baseOpenDocById?.(docId);
+        };
+        view.props.openSettings = () => {
+            closeWizardDialog();
+            void plugin.openSettingsDialog();
         };
         const { dialog } = svelteDialog({
             title: plugin.i18n.aiWizardTitle,

@@ -484,31 +484,32 @@ describe("R58 卡组选择与制卡页强化", () => {
         expect(face.getAttribute("aria-pressed")).toBe("false");
     });
 
-    it("制卡必备要素实时核查与硬核阻断", async () => {
+    it("制卡必备要素实时核查与硬核阻断（精简为制卡按钮旁就绪轻提示）", async () => {
         render(QuickCard, { i18n, onCreate: vi.fn(), onClose: vi.fn(), embedded: true });
 
-        // 初始状态：卡组已选默认卡组，题干和答案为空
-        expect(await screen.findByText(/卡组已指定/)).toBeTruthy();
-        expect(screen.getByText(/必须填写题干/)).toBeTruthy();
-        expect(screen.getByText(/必须填写答案内容/)).toBeTruthy();
+        // 初始状态：卡组已选默认卡组，题干为空，制卡按钮旁轻提示给出缺失项
+        const hint = await screen.findByTestId("quick-card-ready-hint");
+        await waitFor(() => expect(hint.textContent).toContain("必须填写题干内容"));
 
         const submitBtn = screen.getByRole("button", { name: /制卡/ }) as HTMLButtonElement;
         expect(submitBtn.disabled).toBe(true);
 
-        // 填写题干后
+        // 填写题干后，提示切换为缺少答案
         await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "何谓操作系统的并发性？" } });
-        expect(screen.getByText(/题干已填写/)).toBeTruthy();
+        expect(hint.textContent).toContain("必须填写答案内容");
         expect(submitBtn.disabled).toBe(true); // 答案仍为空，依然阻断
 
-        // 填写答案后，全部满足
+        // 填写答案后，全部满足，提示就绪并解锁按钮
         await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "指两个或多个事件在同一时间间隔内发生。" } });
-        expect(screen.getByText(/答案已就绪/)).toBeTruthy();
-        expect(screen.getByText(/要素齐全，可立即制卡/)).toBeTruthy();
+        expect(hint.textContent).toContain("要素齐全，可立即制卡");
         expect(submitBtn.disabled).toBe(false);
     });
 
-    it("智能试题拆单与数理符号快捷输入", async () => {
+    it("智能试题拆单与数理符号按需展开快捷输入", async () => {
         render(QuickCard, { i18n, onCreate: vi.fn(), onClose: vi.fn(), embedded: true });
+
+        // 默认折叠符号栏，避免挤压首屏输入框
+        expect(screen.queryByRole("button", { name: "数理" })).toBeNull();
 
         // 点击智能拆单打开拆单面板
         const splitBtn = await screen.findByRole("button", { name: /智能拆单/ });
@@ -530,8 +531,9 @@ describe("R58 卡组选择与制卡页强化", () => {
         expect(screen.getByDisplayValue("80")).toBeTruthy();
         expect(screen.getByDisplayValue("443")).toBeTruthy();
 
-        // 快捷插入数理符号
-        const mathTab = screen.getByRole("button", { name: "数理" });
+        // 按需展开「插入符号」工具栏并插入数理符号
+        await fireEvent.click(screen.getByRole("button", { name: /插入符号/ }));
+        const mathTab = await screen.findByRole("button", { name: "数理" });
         await fireEvent.click(mathTab);
         const piBtn = screen.getByRole("button", { name: "圆周率 π" });
         await fireEvent.click(piBtn);

@@ -2,21 +2,18 @@
     import { onMount } from "svelte";
     import type { App } from "siyuan";
     import { fade } from "svelte/transition";
-    import { getRiffDecks, getRiffCards, renameRiffDeck, removeRiffDeck, type RiffDeck } from "@/api/riff";
+    import { getRiffDecks, getRiffCards, type RiffDeck } from "@/api/riff";
     import { dueCache } from "@/api/due-shared";
     import { isSessionLive, type EndReason } from "@/core/session-state";
     import { decideTodayAction } from "@/core/today-decision";
-    import { exportLvCardsDeckPackage, LvCardsExportError } from "@/core/lvcards-export";
     import { sqlQuery } from "@/api/siyuan";
     import { buildDocReviewQuerySql, parseDocReviewItem } from "@/core/document-review";
-    import { downloadFile } from "@/core/data-transfer";
     import { type MigrationStatus } from "@/api/flashcardV2";
     import { calcStreak, lastNDays, localDate, studySecondsOn, coverageStats, computeRetention, computeRetentionCurve, reviewStatsFor, type RevlogData, type RetentionResult, type CurvePoint, type CoverageStats } from "@/core/revlog";
     import { buildForecast, buildMonthGrid, dueMapFromForecast, get7DayForecast, smoothForecastLoad, type ForecastResult, type CalendarCell, type ForecastCardInput, type ForecastDay } from "@/core/forecast";
     import { renderDashboardReportMarkdown, computeWeekOverview, computeCurveSvgPaths } from "@/core/report-writer";
     import { openTab } from "siyuan";
-    import { showMessage, lvEcosystem } from "@/libs/notice";
-    import { lvPrompt } from "./kit/lvPrompt";
+    import { showMessage } from "@/libs/notice";
     import { friendlyError } from "@/api/errors";
     import { getMotionDuration } from "./kit/motion";
     import { findDormantKnowledgeBlocks, type DormantKnowledgeCandidate } from "@/core/dormant-knowledge";
@@ -131,7 +128,6 @@
     // T01 可用时间（docs/40）：hero 选择，落偏好并在复习开场生效
     let sessionBudget = $state(15);
     const BUDGET_CHOICES = [0, 5, 15, 30, 60] as const;
-    let ecosystemBadgeText = $state(lvEcosystem.getStatusBadgeText());
     // 本地日期跨午夜后驱动页眉与本周视图重算；避免长时间驻留时“今日”停在前一天。
     let dayTick = $state(Date.now());
     let dayBoundaryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -266,8 +262,31 @@
     }
     let aiQuality = $state<{ date: string; cards: number; reviews: number; rate: number | null }[]>([]);
     let leech: { blockID: string; lapses: number }[] = $state([]);
+    let leechSummaries = $state<Record<string, string>>({});
     let examChip = $state<{ name: string; days: number } | null>(null);
     let targets = $state({ new: 0, review: 0 });
+
+    function formatLeechSummary(raw: string): string {
+        const cleaned = raw
+            .replace(/==([^=]+)==/g, "$1")
+            .replace(/[#*`>~[\]()]/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+        if (!cleaned) return "";
+        return cleaned.length > 30 ? `${cleaned.slice(0, 30)}…` : cleaned;
+    }
+
+    function openLeechBlock(blockID: string) {
+        try {
+            if (ctx.openDoc) {
+                ctx.openDoc(blockID, true);
+            } else {
+                openTab({ app: ctx.app, doc: { id: blockID, zoomIn: true } });
+            }
+        } catch (e: unknown) {
+            showMessage(friendlyError(e, t), 2500, "error");
+        }
+    }
 
     function curvePoints(pts: CurvePoint[]): string {
         return computeCurveSvgPaths(pts).empirical;
@@ -530,63 +549,6 @@
         if (deepOpen && !calAttempted) void loadForecast();
     });
 
-    /** T-分享包（docs/41 P1）：整卡组导出为原生 .lvcards 分享包，支持完整分页与底层原始 Markdown 回读 */
-    let ddExportBusy = $state(false);
-    async function exportDeckShare(deckID: string, deckName: string) {
-        if (ddExportBusy) return;
-        ddExportBusy = true;
-        try {
-            const { pkgJson, cards } = await exportLvCardsDeckPackage(
-                { id: deckID, name: deckName },
-                (id, page, pageSize) => getRiffCards(id, page, pageSize),
-                sqlQuery,
-            );
-            downloadFile(`${deckName}-${localDate(Date.now())}.lvcards`, pkgJson, "application/json");
-            showMessage(t.dashboard.ddShareDone
-                .replace("${qa}", String(cards.filter(l => l.kind === "qa" || l.kind === "code" || l.kind === "list").length))
-                .replace("${c}", String(cards.filter(l => l.kind === "cloze").length)), 2500, "info");
-        } catch (e) {
-            if (e instanceof LvCardsExportError && e.code === "empty-deck") {
-                showMessage(t.dashboard.ddShareEmpty, 2000, "info");
-            } else {
-                showMessage(friendlyError(e, t), 3500, "error");
-            }
-        } finally {
-            ddExportBusy = false;
-        }
-    }
-
-    async function renameDeckPrompt(deckID: string, currentName: string) {
-        const next = await lvPrompt(
-            t.dashboard.renameDeck ?? "重命名卡组",
-            t.dashboard.renameDeckPrompt ?? "请输入卡组的新名称：",
-            currentName,
-        );
-        if (!next || !next.trim() || next.trim() === currentName) return;
-        try {
-            await renameRiffDeck(deckID, next.trim());
-            showMessage(t.dashboard.renameDeckDone ?? "卡组已成功重命名", 2000, "info");
-            void refresh();
-        } catch (e: any) {
-            showMessage(friendlyError(e, t), 3000, "error");
-        }
-    }
-
-    async function removeDeckConfirm(deckID: string, currentName: string) {
-        const confirmed = await lvConfirm({
-            title: t.dashboard.removeDeck ?? "删除卡组",
-            content: (t.dashboard.removeDeckConfirm ?? "确定删除卡组「${name}」？卡组内的笔记块本身不会受影响。").replace("${name}", currentName),
-        });
-        if (!confirmed) return;
-        try {
-            await removeRiffDeck(deckID);
-            showMessage(t.dashboard.removeDeckDone ?? "卡组已删除", 2000, "info");
-            void refresh();
-        } catch (e: any) {
-            showMessage(friendlyError(e, t), 3000, "error");
-        }
-    }
-
     async function loadForecast() {
         if (calLoading) return;
         const seq = ++calSeq;
@@ -713,9 +675,25 @@
                     return { date: b.date, cards: b.blockIDs.length, reviews: stat.reviews, rate: stat.rate };
                 });
             leech = ctx.getLeechCards().slice(0, 8);
+            if (leech.length > 0) {
+                const ids = leech.map(l => `'${String(l.blockID).replace(/'/g, "''")}'`).join(",");
+                void sqlQuery(`SELECT id, content, markdown FROM blocks WHERE id IN (${ids}) LIMIT 10`)
+                    .then((rows: any) => {
+                        if (seq !== refreshSeq || !Array.isArray(rows)) return;
+                        const next: Record<string, string> = {};
+                        for (const r of rows) {
+                            const id = String(r?.id ?? "");
+                            const sum = formatLeechSummary(String(r?.content || r?.markdown || ""));
+                            if (id && sum) next[id] = sum;
+                        }
+                        leechSummaries = next;
+                    })
+                    .catch(() => {});
+            } else {
+                leechSummaries = {};
+            }
             examChip = ctx.getExamCountdown();
             targets = ctx.getDailyTargets();
-            ecosystemBadgeText = lvEcosystem.getStatusBadgeText();
             hasLoadedSnapshot = true;
             lastSuccessfulAt = Date.now();
             loading = false;
@@ -816,15 +794,8 @@
             <span class="ft__smaller" style="color: var(--lv-color-danger); max-width: 48em; text-wrap: pretty; line-height: var(--lv-lh-reading, 1.65);">{writeError}</span>
         </div>
     {/if}
-    {#if ctx.getV2Status()}
-        <div class="lv-glass lv-v2banner">
-            <span class="lv-dot"></span>
-            <LvChip tone="primary">V2 · {ctx.getV2Status()!.state}</LvChip>
-            <span class="ft__smaller ft__on-surface">{t.dashboard.v2Active}</span>
-        </div>
-    {/if}
     {#if examChip}
-        <div class="lv-glass lv-v2banner" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+        <div class="lv-glass lv-exam-banner" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
             <div style="display: inline-flex; align-items: center; gap: calc(var(--lv-space-unit) * 4); min-width: 0;">
                 <LvChip tone={examChip.days <= 7 ? "error" : "warn"}><LvIcon name="graduation" size={14} /> {examChip.name} · {t.exam.daysLeft.replace("${n}", String(examChip.days))}</LvChip>
                 <span class="ft__smaller ft__on-surface">{t.exam.examChipHint}</span>
@@ -913,80 +884,9 @@
             </button>
         {/if}
 
-        <!-- 对齐小驴考试设计：上次未刷完的闪卡复习现场横幅提示，可随时一键进入继续或重置 -->
-        {#if sessLive && sessReps > 0}
-            <div class="lv-card2 lv-session-resume-banner">
-                <div class="banner-info">
-                    <div class="banner-title-row">
-                        <LvIcon name="timer" size={16} />
-                        <span>{t.dashboard?.resumeBannerTitle ?? "上次复习尚未完成"}</span>
-                        <span class="lv-chip2 lv-chip2--primary" style="font-size: 11px;">{t.dashboard?.resumeBannerBadge ?? "进行中"}</span>
-                    </div>
-                    <div class="banner-desc">
-                        今日已完成 <strong class="num" style="color: var(--lv-color-brand);">{sessReps}</strong> 张卡片{#if dueCount > 0} · 尚有 <strong class="num" style="color: var(--lv-color-warning);">{dueCount}</strong> 张到期待复习{/if} · 学习进度与本场偏好已安全保留
-                    </div>
-                </div>
-                <div class="banner-actions">
-                    <button
-                        type="button"
-                        class="b3-button lv-btn-primary"
-                        onclick={() => ctx.openReview()}
-                    >
-                        <LvIcon name="learn" size={14} />
-                        <span>{t.dashboard?.resumeBannerContinue ?? "继续复习"}</span>
-                    </button>
-                    {#if ctx.clearSessionState}
-                        <button
-                            type="button"
-                            class="b3-button b3-button--cancel lv-btn-tool"
-                            onclick={discardSessionPrompt}
-                            title="重置本场未完成进度，从头开始新的复习会话"
-                            style="color: var(--lv-color-text-muted);"
-                        >
-                            <span>{t.dashboard?.resumeBannerReset ?? "重置本场"}</span>
-                        </button>
-                    {/if}
-                </div>
-            </div>
-        {:else if dueCount > 0 && totalCards > 0}
-            <!-- 当日有待刷闪卡但未进入学习现场时的优雅提醒横幅（对齐小驴考试设计规范） -->
-            <div class="lv-card2 lv-session-due-banner">
-                <div class="banner-info">
-                    <div class="banner-title-row">
-                        <LvIcon name="cards" size={16} />
-                        <span>{t.dashboard?.dueBannerTitle ?? "今日待复习闪卡"}</span>
-                        <span class="lv-chip2 lv-chip2--warn" style="font-size: 11px;">{dueCount} 张待刷</span>
-                    </div>
-                    <div class="banner-desc">
-                        根据智能记忆曲线算法，今日有 <strong class="num" style="color: var(--lv-color-warning);">{dueCount}</strong> 张卡片到达最佳复习时点{#if newCount > 0}（含 <strong class="num">{newCount}</strong> 张新卡）{/if}，可随时开始
-                    </div>
-                </div>
-                <div class="banner-actions">
-                    <button
-                        type="button"
-                        class="b3-button lv-btn-primary"
-                        onclick={() => ctx.openReview()}
-                    >
-                        <LvIcon name="learn" size={14} />
-                        <span>{t.dashboard?.dueBannerStart ?? "开始今日复习"}</span>
-                    </button>
-                    <button
-                        type="button"
-                        class="b3-button b3-button--outline lv-btn-tool"
-                        onclick={() => {
-                            const el = document.getElementById("sec-today-decks");
-                            if (el) el.scrollIntoView({ behavior: "smooth" });
-                        }}
-                    >
-                        <span>{t.dashboard?.dueBannerPickDeck ?? "选择卡组"}</span>
-                    </button>
-                </div>
-            </div>
-        {/if}
-
         <!-- AR-8 错误态优先级：首次加载失败（无任何成功数据）时只显示错误+重试，
              不同时展示「空库→引导」误导与全 0 统计；有旧数据时横幅叠加旧值可见（标注上次刷新） -->
-        <!-- T01 今日行动 + 本周节奏左右均衡主卡（填平右侧留白、收束左侧按钮堆叠） -->
+        <!-- T01 今日行动 + 本周节奏左右均衡主卡（合并原重复复习提示条，有未完成进度时就地提供重置） -->
         <div class="lv-hero">
             <div class="lv-hero-text">
                 <div class="lv-hero-badge-row">
@@ -1025,6 +925,28 @@
                         {heroActionLabel()}
                     </button>
                     {#if todayDecision.primaryAction === "start-review" || todayDecision.primaryAction === "continue-review"}
+                        {#if sessLive && sessReps > 0 && ctx.clearSessionState}
+                            <button
+                                type="button"
+                                class="b3-button b3-button--outline lv-btn-tool"
+                                onclick={discardSessionPrompt}
+                                title="重置本场未完成进度，从头开始新的复习会话"
+                            >
+                                <span>{t.dashboard?.resumeBannerReset ?? "重置本场"}</span>
+                            </button>
+                        {/if}
+                        {#if dueCount > 0 && decks.length > 0}
+                            <button
+                                type="button"
+                                class="b3-button b3-button--outline lv-btn-tool"
+                                onclick={() => {
+                                    const el = document.getElementById("sec-today-decks");
+                                    if (el) el.scrollIntoView({ behavior: "smooth" });
+                                }}
+                            >
+                                <span>{t.dashboard?.dueBannerPickDeck ?? "选择卡组"}</span>
+                            </button>
+                        {/if}
                         <button
                             type="button"
                             class="b3-button b3-button--outline lv-btn-tool"
@@ -1149,16 +1071,6 @@
                 </button>
                 <div class="lv-today-deck-actions">
                     <span class="lv-today-deck-count">{t.dashboard.deckCardCount.replace("${n}", String(deck.size ?? 0))}</span>
-                    {#if eco?.origin === "exam" && hasExamBridge}
-                        <button
-                            type="button"
-                            class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
-                            title="直达小驴考试练习台刷题"
-                            onclick={() => openExamModuleSafely("practice")}
-                        >
-                            <LvIcon name="graduation" size={13} /> 考试台
-                        </button>
-                    {/if}
                     <button
                         type="button"
                         class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
@@ -1178,14 +1090,13 @@
                     >
                         <LvIcon name="cards" size={13} /> {(deck.size ?? 0) === 0 ? "暂无卡片" : (t.dashboard.openReview ?? "复习")}
                     </button>
-                        <button type="button" class="b3-button b3-button--small lv-btn-ghost lv-btn-tool lv-deck-mgmt-btn" title={t.dashboard.renameDeck ?? "重命名卡组"} aria-label={`${t.dashboard.renameDeck ?? "重命名卡组"} ${deck.name}`} onclick={() => renameDeckPrompt(deck.id, deck.name)}>
-                        <LvIcon name="edit" size={13} />
-                    </button>
-                    <button type="button" class="b3-button b3-button--small lv-btn-ghost lv-btn-tool lv-deck-mgmt-btn" disabled={ddExportBusy} title={t.dashboard.ddShareBtn} aria-label={`${t.dashboard.ddShareBtn} ${deck.name}`} onclick={() => exportDeckShare(deck.id, deck.name)}>
-                        <LvIcon name="eye" size={13} />
-                    </button>
-                    <button type="button" class="b3-button b3-button--small lv-btn-ghost lv-menu-danger lv-btn-tool lv-deck-mgmt-btn" title={t.dashboard.deleteDeck ?? "删除卡组"} aria-label={`${t.dashboard.deleteDeck ?? "删除卡组"} ${deck.name}`} onclick={() => removeDeckConfirm(deck.id, deck.name)}>
-                        <LvIcon name="trash" size={13} />
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
+                        title={t.dashboard.manageDeckTip ?? `进入卡组「${deck.name}」管理与卡片明细`}
+                        onclick={() => ctx.openManagerDeck ? ctx.openManagerDeck(deck.id, deck.name) : ctx.openHubTab?.("decks")}
+                    >
+                        <LvIcon name="edit" size={13} /> {t.dashboard.manageDeck ?? "管理"}
                     </button>
                 </div>
             </div>
@@ -1591,22 +1502,20 @@
                 <div class="lv-hint">{t.leech.none}</div>
             {:else}
                 {#each leech as l (l.blockID)}
+                    {@const summary = leechSummaries[l.blockID] || (t.leech?.untitled ?? "未命名卡片")}
                     <div class="fn__flex lv-airow">
-                        <span class="ft__smaller ft__on-surface">ID {l.blockID.slice(0, 8)}…</span>
+                        <button
+                            type="button"
+                            class="lv-leech-summary-btn"
+                            title={summary}
+                            onclick={() => openLeechBlock(l.blockID)}
+                        >
+                            {summary}
+                        </button>
                         <div class="fn__flex-1"></div>
                         <LvChip tone={l.lapses >= 12 ? "error" : "warn"}>{t.leech.lapses}: {l.lapses}</LvChip>
                         <button class="b3-button b3-button--small" onclick={() => ctx.rewriteWithAI(l.blockID)}>{t.leech.rewriteAI}</button>
-                        <button class="b3-button b3-button--small" onclick={() => {
-                            try {
-                                if (ctx.openDoc) {
-                                    ctx.openDoc(l.blockID, true);
-                                } else {
-                                    openTab({ app: ctx.app, doc: { id: l.blockID, zoomIn: true } });
-                                }
-                            } catch (e: unknown) {
-                                showMessage(friendlyError(e, t), 2500, "error");
-                            }
-                        }}>
+                        <button class="b3-button b3-button--small" onclick={() => openLeechBlock(l.blockID)}>
                             {t.leech.rewrite}
                         </button>
                     </div>
@@ -1631,16 +1540,10 @@
         {/if}
     {/if}
         {/if}
-
-    <footer class="lv-ecosystem-footer" style="display: flex; justify-content: center; align-items: center; padding: 24px 0 12px; margin-top: auto;">
-        <span class="lv-ecosystem-badge" data-testid="ecosystem-status-badge" style="display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--lv-color-text-muted); padding: 4px 14px; border-radius: 999px; background: color-mix(in srgb, var(--lv-color-surface) 75%, transparent); border: 1px solid var(--lv-border); backdrop-filter: blur(4px); box-shadow: var(--lv-shadow-1);">
-            {ecosystemBadgeText}
-        </span>
-    </footer>
 </LvPage>
 
 <style lang="scss">
-    .lv-v2banner {
+    .lv-exam-banner {
         display: flex;
         align-items: center;
         gap: var(--lv-sp-2);
@@ -1648,6 +1551,25 @@
         border-radius: var(--lv-r-m);
         padding: var(--lv-sp-2) var(--lv-sp-3);
         margin-bottom: var(--lv-sp-4);
+    }
+    .lv-leech-summary-btn {
+        border: none;
+        background: transparent;
+        padding: 2px 4px;
+        margin: 0;
+        color: var(--lv-color-text);
+        font-size: var(--lv-type-control-size);
+        text-align: left;
+        cursor: pointer;
+        border-radius: var(--lv-r-xs);
+        max-width: 60%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        &:hover {
+            color: var(--lv-color-brand);
+            background: var(--lv-primary-softer);
+        }
     }
 
     // 规则三：统计优先指标通栏（竖分割线替代卡片包裹，44px大数字与小标签）
@@ -1842,9 +1764,6 @@
         }
         .lv-hero-week {
             display: none;
-        }
-        .lv-deck-mgmt-btn {
-            display: none !important;
         }
     }
     .lv-forecast-title-group {

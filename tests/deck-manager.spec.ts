@@ -57,10 +57,12 @@ const mockI18n = {
     deckManagerFilterLegacy: "待接入存量",
     deckManagerMerge: "合并卡包",
     deckManagerRename: "重命名",
-    deckManagerDelete: "删除卡包",
-    deckManagerDeletePrompt: "确定要删除卡包「${name}」吗？",
-    deckManagerDeleteSafeNote: "仅解除卡包关联",
+    deckManagerMore: "更多",
+    deckManagerDelete: "解散卡组（原笔记完整保留）",
+    deckManagerDeletePrompt: "确定要解散卡组「${name}」吗？",
+    deckManagerDeleteSafeNote: "仅解除卡组关联，原笔记中的卡片块完整保留在正文中。",
     deckManagerMergedNotice: "已将 ${n} 张卡片合并至目标卡包",
+    deckManagerDeleteSourceAfterMerge: "合并后解散源卡组",
 };
 
 describe("deck-manager 卡包管理组件", () => {
@@ -153,18 +155,20 @@ describe("deck-manager 卡包管理组件", () => {
         });
     });
 
-    it("支持安全删除卡包（带二次确认与笔记不删提示）", async () => {
+    it("支持安全解散卡组（收口至更多菜单，带二次确认与笔记不删提示）", async () => {
         confirmDialog.mockImplementation((args) => { args.confirm?.(); });
         removeRiffDeck.mockResolvedValue(null);
 
         render(DeckManager, { i18n: mockI18n });
         await screen.findByText("临时空卡包");
 
-        const deleteBtns = screen.getAllByRole("button", { name: "删除卡组（原卡片块完整保留在笔记正文中）" });
-        await fireEvent.click(deleteBtns[2]); // 第三个卡包「临时空卡包」
+        await fireEvent.click(screen.getByRole("button", { name: "更多操作 临时空卡包" }));
+        const deleteBtn = await screen.findByRole("menuitem", { name: "解散卡组（原笔记完整保留）" });
+        await fireEvent.click(deleteBtn);
 
         expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({
             title: expect.stringContaining("临时空卡包"),
+            content: expect.stringContaining("原笔记中的卡片块完整保留"),
         }));
         await waitFor(() => {
             expect(removeRiffDeck).toHaveBeenCalledWith("deck-3");
@@ -198,8 +202,9 @@ describe("deck-manager 卡包管理组件", () => {
         render(DeckManager, { i18n: mockI18n });
         await screen.findByText("英语核心词");
 
-        const mergeToolBtns = screen.getAllByRole("button", { name: "合并卡片到其他卡组" });
-        await fireEvent.click(mergeToolBtns[0]); // deck-1 展开合并栏
+        await fireEvent.click(screen.getByRole("button", { name: "更多操作 英语核心词" }));
+        const mergeToolBtn = await screen.findByRole("menuitem", { name: "合并到其他卡组" });
+        await fireEvent.click(mergeToolBtn); // deck-1 展开合并栏
 
         const select = screen.getByRole("combobox", { name: "选择合并目标卡组" }) as HTMLSelectElement;
         const option = select.querySelector('option[value="deck-2"]') as HTMLOptionElement;
@@ -222,9 +227,10 @@ describe("deck-manager 卡包管理组件", () => {
         // 初始无置顶标签
         expect(screen.queryByText("置顶")).toBeNull();
 
-        // 点击「计算机网络」卡包上的置顶按钮
-        const pinBtns = screen.getAllByRole("button", { name: "置顶卡组" });
-        await fireEvent.click(pinBtns[1]); // deck-2 计算机网络
+        // 点击「计算机网络」卡包上的「更多」→「置顶卡组」按钮
+        await fireEvent.click(screen.getByRole("button", { name: "更多操作 计算机网络" }));
+        const pinBtn = await screen.findByRole("menuitem", { name: "置顶卡组" });
+        await fireEvent.click(pinBtn); // deck-2 计算机网络
 
         // 出现置顶标识
         expect(await screen.findByText("置顶")).toBeTruthy();

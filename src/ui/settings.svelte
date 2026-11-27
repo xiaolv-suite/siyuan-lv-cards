@@ -91,6 +91,8 @@
         getNotebooks: () => Promise<{ id: string; name: string }[]>;
         exportRevlogCsv: () => void;
         openDynamicBoardDoc?: () => void | Promise<void>;
+        openOnboarding?: () => void;
+        presentationPrivacy?: { isEnabled: () => boolean; toggle: () => void };
         importRevlogCsv: (fileText: string) => Promise<{ added: number; skipped: number }>;
         importRevlogMerge: (fileText: string, onFork?: "skip" | "preferImport") => Promise<{ added: number; skipped: number; forks: number }>;
     }
@@ -130,6 +132,8 @@
     // svelte-ignore state_referenced_locally -- 初值快照刻意的：操作经 applyKill 回读替换
     let ks = $state<any>(ctx.killswitch?.snapshot?.() ?? null);
     let ksBusy = $state(false);
+    // svelte-ignore state_referenced_locally -- 初值读取一次，点击同步切换
+    let privacyEnabled = $state(ctx.presentationPrivacy?.isEnabled?.() ?? false);
     async function applyKill(action: "stopCurrent" | "resumeAll" | "revoke" | "grant") {
         if (!ctx.killswitch || ksBusy) return;
         ksBusy = true;
@@ -2126,6 +2130,34 @@
         <LvRow label="文档闪卡序号角标" hint="在思源文档内的闪卡块左上角显示文档级连续序号（#1, #2...），轻量自愈不写脏数据">
             <LvSwitch bind:checked={draft.docCardBadgeEnabled} />
         </LvRow>
+        {#if ctx.presentationPrivacy}
+            <LvRow label={t.menuPresentationPrivacy ?? "演示私密模式"} hint="录屏或投屏时对敏感路径、卡组名称和块标识自动脱敏">
+                {#snippet children()}
+                    <button
+                        type="button"
+                        class="b3-button b3-button--outline lv-btn-tool"
+                        aria-pressed={privacyEnabled}
+                        onclick={() => {
+                            ctx.presentationPrivacy?.toggle();
+                            privacyEnabled = ctx.presentationPrivacy?.isEnabled?.() ?? !privacyEnabled;
+                        }}
+                    >
+                        <LvIcon name="eye" size={12} />
+                        <span>{privacyEnabled ? (t.menuPresentationPrivacyActive ?? "演示私密模式（已开启）") : (t.menuPresentationPrivacy ?? "演示私密模式")}</span>
+                    </button>
+                {/snippet}
+            </LvRow>
+        {/if}
+        {#if ctx.openOnboarding}
+            <LvRow label={t.menuOnboarding ?? "上手指南"} hint={t.dashboard?.onboardingHint ?? "五分钟上手：三步创建你的第一组复习卡"}>
+                {#snippet children()}
+                    <button type="button" class="b3-button b3-button--outline lv-btn-tool" onclick={() => ctx.openOnboarding?.()}>
+                        <LvIcon name="lightbulb" size={12} />
+                        <span>{t.menuOnboarding ?? "上手指南"}</span>
+                    </button>
+                {/snippet}
+            </LvRow>
+        {/if}
         <LvRow label="块操作中心动作管理" hint="自定义编辑器块胶囊展开菜单中显示的动作，支持场景预设、单项开关与星标置顶">
             {#snippet children()}
                 <div class="lv-settings-action-panel" style="width: 100%; margin-top: 6px;">

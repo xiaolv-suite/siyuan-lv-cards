@@ -56,8 +56,10 @@
         showMessage(`已引入素材「${title}」`, 2000, "info");
     }
 
-    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onClose, closeLabel, embedded = false, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null }: {
+    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null }: {
         i18n: any;
+        aiConfigured?: boolean;
+        openSettings?: () => void;
         /** 预填材料（leech 改写联动） */
         initialSource?: string;
         /** 带有来源身份的预填材料（收件箱联动）；正文仍由用户在本次发送前核对 */
@@ -986,6 +988,23 @@ TCP 建立连接需要进行三次握手：
 
     {#if step === 1}
         <div class="lv-aiwiz-step" transition:fade={{ duration: getMotionDuration("normal") }}>
+            {#if aiConfigured === false && !embedded}
+                <div class="lv-aiwiz-config-notice" role="status">
+                    <div class="lv-aiwiz-config-notice-copy">
+                        <LvIcon name="warning" size={15} />
+                        <div>
+                            <strong>{t.aiNotConfiguredTitle ?? "尚未配置 AI 模型或 API 密钥"}</strong>
+                            <p>{t.aiNotConfiguredDesc ?? "请先在设置中选择思源内置 AI 或填写自定义服务商密钥后再生成；也可随时切换回「手工制卡」离线制卡。"}</p>
+                        </div>
+                    </div>
+                    {#if openSettings}
+                        <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={() => openSettings?.()}>
+                            <LvIcon name="settings" size={13} />
+                            <span>{t.aiNotConfiguredAction ?? "前往设置配置"}</span>
+                        </button>
+                    {/if}
+                </div>
+            {/if}
             <!-- T02 完整工作面（docs/13 §4）：左=来源清单与载入，右=材料编辑与参数 -->
             <div class="lv-wb">
                 <div class="lv-wb-side">
@@ -1667,6 +1686,29 @@ TCP 建立连接需要进行三次握手：
         max-width: 48em;
         text-wrap: pretty;
         line-height: var(--lv-lh-reading, 1.65);
+    }
+    .lv-aiwiz-config-notice {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-3);
+        margin-bottom: var(--lv-sp-3);
+        padding: 10px 14px;
+        border: 1px solid color-mix(in srgb, var(--lv-color-warning) 35%, transparent);
+        border-left: 3px solid var(--lv-color-warning);
+        border-radius: var(--lv-r-m);
+        background: color-mix(in srgb, var(--lv-color-warning) 8%, var(--lv-color-surface));
+    }
+    .lv-aiwiz-config-notice-copy {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        flex: 1 1 260px;
+        min-width: 0;
+        color: var(--lv-color-warning);
+        strong { display: block; font-size: var(--lv-type-control-size); color: var(--lv-color-text); }
+        p { margin: 2px 0 0; font-size: var(--lv-type-meta-size); color: var(--lv-color-text-muted); line-height: 1.5; }
     }
     .lv-aiwiz-list {
         display: flex;

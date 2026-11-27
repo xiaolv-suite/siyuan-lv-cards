@@ -131,6 +131,10 @@ export function buildHubMountProps(
             aiConfigured: plugin.settings.aiMode === "siyuan"
                 || Boolean(plugin.settings.aiEndpoint && (plugin.settings.aiKey || plugin.settings.aiKeyConfigured || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey))),
         }),
+        presentationPrivacy: plugin.togglePresentationPrivacy ? {
+            isEnabled: () => Boolean(plugin.presentationPrivacyController?.getState().enabled),
+            toggle: () => plugin.togglePresentationPrivacy?.(),
+        } : undefined,
         openPalette: () => plugin.openPalette(),
         onTabChange: (id: string) => {
             plugin.settings.lastHubTab = id;

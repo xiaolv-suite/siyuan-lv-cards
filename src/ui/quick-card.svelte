@@ -108,6 +108,7 @@
     }
     let smartPasteModalOpen = $state(false);
     let smartPasteInputText = $state("");
+    let symbolDockOpen = $state(false);
     let symbolTab = $state<"math" | "pinyin" | "format">(loadSavedSymbolTab());
     function setSymbolTab(tab: "math" | "pinyin" | "format") {
         symbolTab = tab;
@@ -864,25 +865,6 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="lv-quickcard b3-typography" bind:this={editorRoot}>
-    <!-- 三步引导条（R57）：让首次制卡的用户一眼看懂操作路径 -->
-    <div class="lv-qc-steps" role="list" aria-label={t.quickCardStepsLabel ?? "制卡步骤"}>
-        <span class="lv-qc-step" role="listitem"><b>1</b>{t.quickCardStep1 ?? "选表达方式与卡组"}</span>
-        <LvIcon name="chevron-right" size={12} />
-        <span class="lv-qc-step" role="listitem"><b>2</b>{t.quickCardStep2 ?? "写问题与答案"}</span>
-        <LvIcon name="chevron-right" size={12} />
-        <span class="lv-qc-step" role="listitem"><b>3</b>{lvLaunchpad.isMobileFrontend() ? (t.quickCardStep3Mobile ?? "点「制卡」入库") : (t.quickCardStep3 ?? "Ctrl+Enter 一键制卡")}</span>
-        {#if onClose && embedded}
-            <button
-                type="button"
-                class="b3-button b3-button--small b3-button--text lv-qc-close-icon"
-                aria-label="关闭"
-                title="关闭"
-                onclick={onClose}
-            >
-                <LvIcon name="close" size={14} />
-            </button>
-        {/if}
-    </div>
     <div class="lv-qc-toolbar">
         <div class="lv-qc-template" role="group" aria-label={t.quickCardTemplateLabel} data-prevent-swipe="true">
             <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "qa"} aria-pressed={template === "qa"} disabled={busy} onclick={() => setTemplate("qa")} aria-keyshortcuts="Control+1 Meta+1" title={`${t.quickCardTemplateQA} (Ctrl+1)`}>
@@ -971,49 +953,6 @@
                 <div class="ft__smaller ft__on-surface lv-qc-deck-hint">{t.quickCardDeckEmptyHint ?? "当前还没有卡组：在上方输入名称，制卡时会自动创建并选中。"}</div>
             {/if}
         </div>
-    </div>
-
-    <!-- 制卡必备要素状态条（明确要素，未满足不可完成制卡） -->
-    <div class="lv-qc-mand-bar" role="group" aria-label={t.quickCardMandatoryCheck ?? "制卡必备要素"}>
-        <span class="lv-qc-mand-title">{t.quickCardMandatoryCheck ?? "制卡必备要素"}：</span>
-        <button
-            type="button"
-            class="lv-qc-mand-pill"
-            class:lv-qc-mand-ok={deckReady}
-            class:lv-qc-mand-err={!deckReady}
-            onclick={() => (newNameInputEl ? newNameInputEl.focus() : null)}
-            title={deckReady ? "卡组已指定" : "点击输入卡组名称"}
-        >
-            {#if deckReady}<LvIcon name="check" size={11} /> <span>{t.quickCardMandatoryDeckOk ?? "卡组已指定"}</span>{:else}<span>⚠️ {t.quickCardMandatoryDeckMissing ?? "必须选择或新建卡组"}</span>{/if}
-        </button>
-        <button
-            type="button"
-            class="lv-qc-mand-pill"
-            class:lv-qc-mand-ok={stemReady}
-            class:lv-qc-mand-err={!stemReady}
-            onclick={() => qTextareaEl?.focus()}
-            title={stemReady ? "题干已就绪" : "点击填写题干"}
-        >
-            {#if stemReady}<LvIcon name="check" size={11} /> <span>{t.quickCardMandatoryStemOk ?? "题干已填写"}</span>{:else}<span>⚠️ {t.quickCardMandatoryStemMissing ?? "必须填写题干内容"}</span>{/if}
-        </button>
-        <button
-            type="button"
-            class="lv-qc-mand-pill"
-            class:lv-qc-mand-ok={answerCheck.ready}
-            class:lv-qc-mand-err={!answerCheck.ready}
-            onclick={() => {
-                if (answerCheck.focusField === "a") aTextareaEl?.focus();
-                else if (answerCheck.focusField === "q") qTextareaEl?.focus();
-            }}
-            title={answerCheck.ready ? "答案要素就绪" : "点击完善答案要素"}
-        >
-            {#if answerCheck.ready}<LvIcon name="check" size={11} /> <span>{answerCheck.readyLabel}</span>{:else}<span>⚠️ {answerCheck.label}</span>{/if}
-        </button>
-        {#if !isAllMandatorySatisfied}
-            <span class="lv-qc-mand-status">{t.quickCardMandatoryPending ?? "需满足上述要素方可制卡"}</span>
-        {:else}
-            <span class="lv-qc-mand-status lv-qc-mand-status--ready"><LvIcon name="check" size={12} /> {t.quickCardMandatoryReady ?? "要素齐全，可立即制卡"}</span>
-        {/if}
     </div>
 
     <!-- 智能试题文本拆单卡片 -->
@@ -1122,9 +1061,9 @@
                 </div>
             {/if}
             <div class="lv-qc-field">
-                <div class="lv-qc-label-bar" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-                    <span class="lv-qc-label">{template === "attr-qa" ? (attrSubType === "direct" ? "题干（正文问题）" : attrSubType === "dual" ? "概念 / 术语 / 外语表达" : "背诵标题 / 提示词") : t.quickCardQ} <span class="lv-qc-count" class:lv-qc-count-warn={q.length > 60}>{q.length} 字</span></span>
-                    <span style="display: inline-flex; gap: 6px; align-items: center;">
+                <div class="lv-qc-label-bar lv-qc-label-bar--wrap" style="margin-bottom: 6px;">
+                    <span class="lv-qc-label lv-qc-label--nowrap">{template === "attr-qa" ? (attrSubType === "direct" ? "题干（正文问题）" : attrSubType === "dual" ? "概念 / 术语 / 外语表达" : "背诵标题 / 提示词") : t.quickCardQ} <span class="lv-qc-count" class:lv-qc-count-warn={q.length > 60}>{q.length} 字</span></span>
+                    <span class="lv-qc-field-tools">
                         <input
                             type="file"
                             accept="image/*"
@@ -1154,6 +1093,19 @@
                             <LvIcon name="zap" size={12} />
                             <span>{t.quickCardSmartSplit ?? "智能拆单"}</span>
                         </button>
+                        <button
+                            type="button"
+                            class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                            aria-expanded={symbolDockOpen}
+                            aria-controls="lv-qc-symbol-dock"
+                            aria-label={t.quickCardSymbolsToggle ?? "插入符号"}
+                            title={t.quickCardSymbolsTip ?? "展开数理公式、拼音与格式快捷输入栏"}
+                            onclick={(e) => { e.stopPropagation(); symbolDockOpen = !symbolDockOpen; }}
+                        >
+                            <LvIcon name="code" size={12} />
+                            <span>{t.quickCardSymbolsToggle ?? "插入符号"}</span>
+                            <LvIcon name={symbolDockOpen ? "chevron-up" : "chevron-down"} size={11} />
+                        </button>
                         {#if template === "cloze"}
                             <button
                                 type="button"
@@ -1181,8 +1133,9 @@
                         {/if}
                     </span>
                 </div>
-                <!-- 快捷数理、拼音与格式工具栏 -->
-                <div class="lv-qc-symbol-dock" role="toolbar" aria-label="快捷符号工具条">
+                <!-- 快捷数理、拼音与格式工具栏（按需展开，减少首屏挤压） -->
+                {#if symbolDockOpen}
+                <div id="lv-qc-symbol-dock" class="lv-qc-symbol-dock" role="toolbar" aria-label="快捷符号工具条">
                     <div class="lv-qc-symbol-tabs" role="tablist">
                         <button type="button" class="lv-qc-symbol-tab-btn" class:lv-qc-symbol-tab-active={symbolTab === "math"} onclick={() => setSymbolTab("math")}>{t.quickCardSymbolMath ?? "数理"}</button>
                         <button type="button" class="lv-qc-symbol-tab-btn" class:lv-qc-symbol-tab-active={symbolTab === "pinyin"} onclick={() => setSymbolTab("pinyin")}>{t.quickCardSymbolPinyin ?? "拼音"}</button>
@@ -1216,6 +1169,7 @@
                         {/if}
                     </div>
                 </div>
+                {/if}
                 <textarea
                     bind:this={qTextareaEl}
                     class="b3-text-field fn__block"
@@ -1524,6 +1478,21 @@
         <div class="ft__smaller lv-qc-error" role="alert" aria-live="assertive">{errorMsg}</div>
     {/if}
     <div class="b3-dialog__action lv-qc-actions">
+        <span
+            class="lv-qc-ready-hint"
+            class:lv-qc-ready-hint--ok={isAllMandatorySatisfied}
+            data-testid="quick-card-ready-hint"
+        >
+            {#if !deckReady}
+                ⚠️ {t.quickCardMandatoryDeckMissing ?? "必须选择或新建卡组"}
+            {:else if !stemReady}
+                ⚠️ {t.quickCardMandatoryStemMissing ?? "必须填写题干内容"}
+            {:else if !answerCheck.ready}
+                ⚠️ {answerCheck.label}
+            {:else}
+                <LvIcon name="check" size={12} /> <span>{t.quickCardMandatoryReady ?? "要素齐全，可立即制卡"}</span>
+            {/if}
+        </span>
         {#if !embedded || lvLaunchpad.isMobileFrontend()}
             <button
                 class="b3-button b3-button--cancel"
@@ -1567,31 +1536,6 @@
         overflow-y: auto;
         overflow-x: hidden;
         padding: var(--lv-sp-3) var(--lv-sp-3) 0;
-    }
-    .lv-qc-steps {
-        display: flex;
-        align-items: center;
-        gap: var(--lv-sp-2);
-        margin-bottom: var(--lv-sp-3);
-        flex-wrap: wrap;
-    }
-    .lv-qc-close-icon {
-        margin-left: auto;
-        color: var(--lv-color-text-muted);
-        cursor: pointer;
-        padding: var(--lv-sp-1);
-        min-height: 44px;
-        min-width: 44px;
-        width: 44px;
-        height: 44px;
-        border-radius: var(--lv-r-circle);
-        display: grid;
-        place-items: center;
-        touch-action: manipulation;
-    }
-    .lv-qc-close-icon:hover {
-        background: color-mix(in srgb, var(--lv-color-text) 8%, transparent);
-        color: var(--lv-color-text);
     }
     .lv-qc-doc-banner {
         display: flex;
@@ -1663,35 +1607,6 @@
         flex-direction: column;
         gap: 4px;
         font-size: var(--lv-type-meta-size);
-    }
-    .lv-qc-steps {
-        display: flex;
-        align-items: center;
-        gap: var(--lv-sp-2);
-        flex-wrap: wrap;
-        padding: 8px 12px;
-        border-radius: var(--lv-r-m);
-        background: color-mix(in srgb, var(--lv-color-brand) 5%, var(--lv-color-surface));
-        border: 1px solid color-mix(in srgb, var(--lv-color-brand) 14%, var(--lv-border));
-        color: var(--lv-color-text-muted);
-        font-size: var(--lv-type-meta-size);
-        margin-bottom: var(--lv-sp-3);
-    }
-    .lv-qc-step {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-    }
-    .lv-qc-step b {
-        display: inline-grid;
-        width: 16px;
-        height: 16px;
-        place-items: center;
-        border-radius: var(--lv-r-circle);
-        background: var(--lv-primary-soft);
-        color: var(--lv-color-brand);
-        font-size: 10px;
-        font-weight: var(--lv-fw-bold);
     }
     .lv-qc-toolbar {
         display: flex;
@@ -1797,6 +1712,9 @@
         .lv-qc-new { flex: 1 1 200px; margin: 0; }
     }
     .lv-qc-label-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-2); }
+    .lv-qc-label-bar--wrap { flex-wrap: wrap; }
+    .lv-qc-label--nowrap { white-space: nowrap; flex-shrink: 0; }
+    .lv-qc-field-tools { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: 100%; }
     .lv-qc-count {
         margin-left: 6px;
         font-size: var(--lv-type-caption-size);
@@ -2022,7 +1940,6 @@
         .lv-quickcard {
             padding: 8px 10px;
         }
-        .lv-qc-steps { display: none !important; }
         .lv-qc-toolbar {
             flex-direction: column;
             align-items: stretch;
@@ -2048,7 +1965,7 @@
                 font-size: 12.5px;
             }
         }
-        .lv-qc-deck { width: 100%; max-width: none; margin: 0; }
+        .lv-qc-deck { flex: 0 0 auto; width: 100%; max-width: none; margin: 0; }
         .lv-qc-label-bar {
             margin-bottom: 2px;
             .lv-qc-label { font-size: 12px; margin-bottom: 0; }
@@ -2092,15 +2009,6 @@
             color: var(--lv-color-brand);
             font-weight: var(--lv-fw-semibold);
         }
-        .lv-qc-mand-bar {
-            padding: 4px 8px;
-            margin-bottom: 6px;
-            gap: 4px;
-            font-size: 11px;
-            .lv-qc-mand-title { display: none; }
-            .lv-qc-mand-pill { padding: 1px 6px; font-size: 10.5px; }
-            .lv-qc-mand-status { font-size: 10.5px; }
-        }
         .lv-qc-doc-banner {
             padding: 6px 10px;
             margin-bottom: 6px;
@@ -2131,10 +2039,15 @@
             bottom: 0;
             z-index: var(--lv-z-card-control);
             margin-top: auto;
+            flex-wrap: wrap;
             justify-content: stretch;
             background: var(--lv-color-surface);
             border-top: 1px solid var(--lv-border);
             padding: var(--lv-sp-2) 0 max(var(--lv-sp-2), env(safe-area-inset-bottom));
+        }
+        .lv-qc-ready-hint {
+            width: 100%;
+            font-size: 11.5px;
         }
         .lv-qc-actions .b3-button--cancel {
             min-height: 40px;
@@ -2151,7 +2064,6 @@
         .lv-quickcard {
             padding: 8px 10px;
         }
-        .lv-qc-steps { display: none !important; }
         .lv-qc-toolbar {
             flex-direction: column;
             align-items: stretch;
@@ -2177,7 +2089,7 @@
                 font-size: 12.5px;
             }
         }
-        .lv-qc-deck { width: 100%; max-width: none; margin: 0; }
+        .lv-qc-deck { flex: 0 0 auto; width: 100%; max-width: none; margin: 0; }
         .lv-qc-label-bar {
             margin-bottom: 2px;
             .lv-qc-label { font-size: 12px; margin-bottom: 0; }
@@ -2226,15 +2138,6 @@
             color: var(--lv-color-brand);
             font-weight: var(--lv-fw-semibold);
         }
-        .lv-qc-mand-bar {
-            padding: 4px 8px;
-            margin-bottom: 6px;
-            gap: 4px;
-            font-size: 11px;
-            .lv-qc-mand-title { display: none; }
-            .lv-qc-mand-pill { padding: 1px 6px; font-size: 10.5px; }
-            .lv-qc-mand-status { font-size: 10.5px; }
-        }
         .lv-qc-doc-banner {
             padding: 6px 10px;
             margin-bottom: 6px;
@@ -2265,10 +2168,15 @@
             bottom: 0;
             z-index: var(--lv-z-card-control);
             margin-top: auto;
+            flex-wrap: wrap;
             justify-content: stretch;
             background: var(--lv-color-surface);
             border-top: 1px solid var(--lv-border);
             padding: var(--lv-sp-2) 0 max(var(--lv-sp-2), env(safe-area-inset-bottom));
+        }
+        .lv-qc-ready-hint {
+            width: 100%;
+            font-size: 11.5px;
         }
         .lv-qc-actions .b3-button--cancel {
             min-height: 40px;
@@ -2302,8 +2210,23 @@
         }
     }
     .lv-quickcard .lv-qc-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
         justify-content: flex-end;
         gap: var(--lv-sp-2);
+    }
+    .lv-qc-ready-hint {
+        margin-right: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: var(--lv-type-meta-size);
+        color: var(--lv-color-text-muted);
+    }
+    .lv-qc-ready-hint--ok {
+        color: var(--lv-color-success);
+        font-weight: var(--lv-fw-medium);
     }
     .lv-quickcard .lv-qc-actions :global(.lv-kbd2) {
         margin-left: calc(var(--lv-space-unit) * 3);
@@ -2314,57 +2237,6 @@
         opacity: 0.9;
     }
     .lv-quickcard .b3-dialog__action { justify-content: flex-end; }
-    .lv-qc-mand-bar {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-wrap: wrap;
-        margin-bottom: var(--lv-sp-3);
-        padding: 6px 12px;
-        background: var(--lv-color-surface);
-        border: 1px solid var(--lv-border);
-        border-radius: var(--lv-r-m);
-        font-size: var(--lv-type-caption-size);
-    }
-    .lv-qc-mand-title {
-        font-weight: var(--lv-fw-semibold);
-        color: var(--lv-color-text-muted);
-    }
-    .lv-qc-mand-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 2px 8px;
-        border-radius: var(--lv-r-tag);
-        font-size: 11px;
-        border: 1px solid var(--lv-border);
-        background: transparent;
-        cursor: pointer;
-        transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease, opacity 0.15s ease;
-    }
-    .lv-qc-mand-ok {
-        border-color: color-mix(in srgb, var(--lv-color-success) 40%, transparent);
-        background: color-mix(in srgb, var(--lv-color-success) 10%, transparent);
-        color: var(--lv-color-success);
-        font-weight: var(--lv-fw-medium);
-    }
-    .lv-qc-mand-err {
-        border-color: color-mix(in srgb, var(--lv-color-danger) 40%, transparent);
-        background: color-mix(in srgb, var(--lv-color-danger) 10%, transparent);
-        color: var(--lv-color-danger);
-    }
-    .lv-qc-mand-status {
-        margin-left: auto;
-        color: var(--lv-color-text-muted);
-        font-size: 11px;
-    }
-    .lv-qc-mand-status--ready {
-        color: var(--lv-color-success);
-        font-weight: var(--lv-fw-medium);
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-    }
     .lv-qc-smart-paste-card {
         margin-bottom: var(--lv-sp-3);
         padding: 12px 14px;
