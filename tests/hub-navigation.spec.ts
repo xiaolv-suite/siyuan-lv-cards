@@ -10,7 +10,10 @@ vi.mock("../src/api/riff", () => ({
     getRiffDecks: vi.fn(async () => []), getRiffDueCards: vi.fn(), removeRiffCards: vi.fn(), resetRiffCards: vi.fn(),
 }));
 vi.mock("../src/api/siyuan", () => ({ getBlockDOM: mocks.getBlockDOM, sqlQuery: vi.fn(async () => []) }));
-vi.mock("../src/api/due-shared", () => ({ dueCache: { get: vi.fn() }, invalidateDueCache: vi.fn() }));
+vi.mock("../src/api/due-shared", () => ({
+    dueCache: { get: vi.fn(async () => ({ unreviewedCount: 0, unreviewedNewCardCount: 0, unreviewedOldCardCount: 0, cards: [] })) },
+    invalidateDueCache: vi.fn(),
+}));
 vi.mock("../src/api/flashcardV2", () => ({ getFlashcardStatistics: vi.fn(), summarizeStatistics: vi.fn() }));
 vi.mock("../src/libs/dialog", () => ({ confirmDialog: vi.fn() }));
 
@@ -161,5 +164,23 @@ describe("hub navigation boundaries", () => {
         const todayView = render(Hub, { ...host.props, initialTab: "today" });
         expect(todayView.container.querySelector(".lv-pagehead, .lv-first-use")).toBeTruthy();
         todayView.unmount();
+    });
+
+    it("左侧主导航包含独立「统计」菜单，支持从侧栏与今日直达入口切换并渲染分析页", async () => {
+        const host = context();
+        const view = render(Hub, { ...host.props, initialTab: "today" });
+        const statsTab = await screen.findByRole("tab", { name: i18n.hubPrimaryStats });
+        expect(statsTab).toBeTruthy();
+
+        // 今日页保留轻量紧凑「查看学习统计」入口
+        const jumpBtn = await screen.findByTestId("dashboard-view-stats-btn");
+        await fireEvent.click(jumpBtn);
+
+        await waitFor(() => {
+            const activePrimary = view.container.querySelector(".lv-r54-sidebar [aria-selected='true']");
+            expect(activePrimary?.textContent).toContain(i18n.hubPrimaryStats);
+            expect(view.container.querySelector("#lv-stats-page")).toBeTruthy();
+        });
+        expect(view.container.querySelector("[data-testid='dashboard-7day-forecast']")).toBeTruthy();
     });
 });

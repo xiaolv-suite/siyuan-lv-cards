@@ -9,6 +9,7 @@
     import MarketplaceStudio from "./marketplace-studio.svelte";
     import StudioWorkbench from "./studio-workbench.svelte";
     import RecoveryPage from "./recovery-page.svelte";
+    import StatsPage from "./stats-page.svelte";
     import type { DashboardCtx } from "./dashboard.svelte";
     import type { ManagerCtx } from "./manager.svelte";
     import type { ExamPlan, ExamPlansData, ExamScopeKind } from "@/core/exam";
@@ -142,12 +143,14 @@
         { id: "marketplace", label: i18n.hubPrimaryMarketplace ?? "集市", icon: "store" },
         { id: "studio", label: i18n.hubPrimaryStudio ?? "制卡", icon: "plus" },
         { id: "learning", label: i18n.hubPrimaryLearning ?? "学习", icon: "learn" },
+        { id: "stats", label: i18n.hubPrimaryStats ?? "统计", icon: "chart" },
         { id: "settings", label: i18n.hubPrimarySettings ?? "设置", icon: "settings" },
     ] satisfies { id: string; label: string; icon: LvIconName; badge?: string | number; badgeLabel?: string }[]));
-    // Mobile Spec v1：手机端底部主导航收敛 ≤5 项——按手机用户心智排序：今日刷卡 → 卡库 → 学习复盘 → 集市 → 制卡（制卡靠右降级）
+    // Mobile Spec：手机端底部主导航含「今日 / 卡组 / 统计 / 学习 / 集市 / 制卡」6 个核心区（390px 均分 6 列零溢出）
     const mobileTabs = $derived([
         primaryTabs.find(t => t.id === "today"),
         primaryTabs.find(t => t.id === "library"),
+        primaryTabs.find(t => t.id === "stats"),
         primaryTabs.find(t => t.id === "learning"),
         primaryTabs.find(t => t.id === "marketplace"),
         primaryTabs.find(t => t.id === "studio"),
@@ -166,9 +169,10 @@
         { id: "recovery", label: i18n.hubTabRecovery ?? "待处理与恢复" },
     ];
     // 简洁模式隐藏高级导航，但今日建议与恢复中心仍可直达维护闭环。
-    const knownIds = new Set(["today", "library", "marketplace", "studio", "learning", "settings", "decks", "maintenance", ...legacyTabs.map(t => t.id)]);
+    const knownIds = new Set(["today", "library", "marketplace", "studio", "learning", "stats", "settings", "decks", "maintenance", ...legacyTabs.map(t => t.id)]);
     function initialRoute(id: string): string {
         if (id === "settings") return "settings";
+        if (id === "stats") return "stats";
         // 旧入口「goals」仍保留兼容，但落到完整学习页的目标与计划分面。
         if (id === "goals") return "learning";
         if (knownIds.has(id) && (id === "overview" || id === "manage" || id === "marketplace" || id === "authoring" || id === "goals" || id === "inbox" || id === "exam" || id === "decks" || id === "maintenance" || id === "recovery")) return id;
@@ -193,6 +197,7 @@
         if (route === "manage" || route === "decks" || route === "maintenance") return "library";
         if (route === "authoring" || route === "inbox") return "studio";
         if (route === "learning" || route === "goals" || route === "exam") return "learning";
+        if (route === "stats") return "stats";
         return route === "settings" ? "settings" : "today";
     }
 
@@ -624,6 +629,8 @@
                             </div>
                         </section>
                     </div>
+                {:else if active === "stats"}
+                    <StatsPage ctx={dctx} />
                 {:else if active === "learning"}
                     {#if LearningComp}
                         {#key learningViewKey}
@@ -794,6 +801,7 @@
         position: relative;
         overflow-x: hidden;
         container: lv-hub / inline-size;
+        font-family: var(--lv-font-sans, Inter, "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif);
     }
 
     /* Mobile Spec v2：紧凑单行顶栏整合标题、设置齿轮与关闭钮，桌面端隐藏，杜绝悬浮按钮遮挡子页内容 */
@@ -1238,10 +1246,10 @@
         }
         .lv-hub-mobile-nav {
             display: grid;
-            grid-template-columns: repeat(5, minmax(0, 1fr));
-            gap: calc(var(--lv-space-unit) * 1);
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 2px;
             flex: none;
-            padding: calc(var(--lv-space-unit) * 2) var(--lv-sp-2) max(calc(var(--lv-space-unit) * 2), env(safe-area-inset-bottom));
+            padding: calc(var(--lv-space-unit) * 2) var(--lv-sp-1) max(calc(var(--lv-space-unit) * 2), env(safe-area-inset-bottom));
             border-top: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
             background: color-mix(in srgb, var(--lv-color-surface) 94%, transparent);
             backdrop-filter: blur(14px) saturate(1.15);

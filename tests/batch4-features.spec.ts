@@ -4,6 +4,7 @@ import zh from "../public/i18n/zh-CN.json";
 import { defaultSettings } from "../src/core/settings";
 import Settings from "../src/ui/settings.svelte";
 import Dashboard from "../src/ui/dashboard.svelte";
+import StatsPage from "../src/ui/stats-page.svelte";
 
 vi.mock("svelte/transition", () => ({ fade: () => ({ duration: 0, css: () => "" }) }));
 vi.mock("siyuan", () => ({ showMessage: vi.fn(), openTab: vi.fn() }));
@@ -158,9 +159,15 @@ describe("Batch 4: Settings search, single-group reset, and calendar action", ()
             getLearningTargets: () => ({ new: 20, review: 50 }),
         } as any;
 
-        const view = render(Dashboard, { ctx });
+        // 今日页已瘦身，不再平铺学习日历；分析卡片统一迁入独立「统计」页（StatsPage）
+        const dashView = render(Dashboard, { ctx });
+        await screen.findByText("Deck 1");
+        expect(dashView.container.querySelectorAll(".lv-cal-day")).toHaveLength(0);
+        dashView.unmount();
 
-        // 点击日历中的某个日期单元格（找到任意一个按钮日历格）
+        const view = render(StatsPage, { ctx });
+
+        // 点击统计页学习日历中的某个日期单元格（找到任意一个按钮日历格）
         const dayBtns = await waitFor(() => {
             const btns = view.container.querySelectorAll(".lv-cal-day:not(.lv-cal-off)");
             if (btns.length === 0) throw new Error("No calendar day buttons");

@@ -7,6 +7,7 @@ import en from "../public/i18n/en.json";
 import { defaultSettings } from "../src/core/settings";
 import { computeTopbarMenuItems } from "../src/bootstrap/topbar-menu";
 import Dashboard from "../src/ui/dashboard.svelte";
+import StatsPage from "../src/ui/stats-page.svelte";
 import DeckManager from "../src/ui/deck-manager.svelte";
 import QuickCard from "../src/ui/quick-card.svelte";
 import LearningPage from "../src/ui/learning-page.svelte";
@@ -168,7 +169,7 @@ describe("doc#33 小驴闪卡去冗余与局部 UI 优化专项回归", () => {
             getDeepStatsOpen: () => true,
             getLeechCards: () => [{ blockID: "202611270001-leech1", lapses: 9 }],
         });
-        const { container } = render(Dashboard, { ctx });
+        const { container } = render(StatsPage, { ctx });
 
         const summaryBtn = await screen.findByRole("button", { name: /善意取得制度的三项法定构成要件/ });
         expect(summaryBtn.textContent?.length).toBeLessThanOrEqual(31);

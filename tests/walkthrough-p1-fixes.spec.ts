@@ -16,6 +16,7 @@ import QuickCard from "../src/ui/quick-card.svelte";
 import DeckManager from "../src/ui/deck-manager.svelte";
 import MarketplaceStudio from "../src/ui/marketplace-studio.svelte";
 import Dashboard from "../src/ui/dashboard.svelte";
+import StatsPage from "../src/ui/stats-page.svelte";
 import { lvSurfaceStack } from "../src/libs/notice";
 
 const mocks = vi.hoisted(() => ({
@@ -335,11 +336,11 @@ describe("walkthrough-gemini-c P1 & P2 专项回归 (lv_cards 20261127-02)", () 
             setDeepStatsOpen: vi.fn(),
         } as any;
 
-        render(Dashboard, { ctx });
+        render(StatsPage, { ctx });
         await screen.findByText(/这是一条会被失败刷新清理/);
 
         failSql = true;
-        await fireEvent.click(screen.getByTestId("dashboard-refresh-btn"));
+        await fireEvent.click(screen.getByTestId("stats-refresh-btn"));
         await waitFor(() => expect(screen.queryByText(/这是一条会被失败刷新清理/)).toBeNull());
     });
 
@@ -350,6 +351,9 @@ describe("walkthrough-gemini-c P1 & P2 专项回归 (lv_cards 20261127-02)", () 
             "../src/ui/quick-card.svelte",
             "../src/ui/deck-manager.svelte",
             "../src/ui/dashboard.svelte",
+            "../src/ui/stats-page.svelte",
+            "../src/ui/kit/LvHeatmap.svelte",
+            "../src/ui/kit/LvCalendar.svelte",
         ];
         for (const rel of files) {
             const content = fs.readFileSync(path.resolve(import.meta.dirname, rel), "utf8");
