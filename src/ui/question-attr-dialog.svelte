@@ -377,7 +377,7 @@
                     title="展开/收起免侵入问答使用指南与快捷键"
                 >
                     <LvIcon name="lightbulb" size={12} />
-                    <span>💡 使用指南</span>
+                    <span>使用指南</span>
                 </button>
                 <span class="lv-qa-zero-pollute-tag">🌿 零正文污染</span>
             </div>
@@ -923,7 +923,8 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        flex-wrap: wrap;
+        gap: 6px 10px;
         padding: 6px 12px;
         border-radius: var(--lv-r-m, 8px);
         background: color-mix(in srgb, var(--b3-theme-surface) 95%, transparent);
@@ -934,16 +935,19 @@
     .lv-qa-meta-left {
         display: flex;
         align-items: center;
-        gap: 8px;
+        flex-wrap: wrap;
+        gap: 6px 8px;
         min-width: 0;
-        flex: 1;
+        flex: 1 1 220px;
     }
 
     .lv-qa-meta-right {
         display: flex;
         align-items: center;
-        gap: 8px;
-        flex-shrink: 0;
+        flex-wrap: wrap;
+        gap: 6px 8px;
+        flex: 0 1 auto;
+        max-width: 100%;
     }
 
     .lv-qa-status-pill {

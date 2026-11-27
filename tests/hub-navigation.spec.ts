@@ -118,11 +118,24 @@ describe("hub navigation boundaries", () => {
         view.unmount();
 
         const view2 = render(Hub, { ...host.props, initialTab: "learning" });
-        const learnSubnav = view2.container.querySelector("nav.lv-hub-subnav")!;
+        expect(view2.container.querySelector("nav.lv-hub-subnav")).toBeNull();
+        view2.unmount();
+
+        const view3 = render(Hub, {
+            ...host.props,
+            initialTab: "learning",
+            exam: {
+                getPlans: () => [],
+                subscribe: () => () => {},
+            },
+        });
+        const learnSubnav = view3.container.querySelector("nav.lv-hub-subnav")!;
+        expect(learnSubnav.textContent).toContain(i18n.hubPrimaryLearning);
+        expect(learnSubnav.textContent).toContain(i18n.hubTabExam);
         expect(learnSubnav.textContent).not.toContain(i18n.hubTabInbox);
         expect(learnSubnav.textContent).not.toContain(i18n.hubTabMaintenance);
         expect(learnSubnav.textContent).not.toContain(i18n.hubTabRecovery);
-        view2.unmount();
+        view3.unmount();
     });
 
     it("无参数首开工作台直接落地「今日」闪卡中心主页，且保留显式 decks/library/today 深链", async () => {

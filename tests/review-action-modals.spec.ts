@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
 import ReviewActionModals from "@/ui/review/ReviewActionModals.svelte";
+import ReviewCramModal from "@/ui/review/ReviewCramModal.svelte";
+import ReviewHelpAndPeek from "@/ui/review/ReviewHelpAndPeek.svelte";
+import ReviewRescheduleModal from "@/ui/review/ReviewRescheduleModal.svelte";
+import { lvSurfaceStack } from "@/libs/notice";
 
 describe("ReviewActionModals 模态弹窗与灯箱组件", () => {
     afterEach(() => {
@@ -153,5 +157,44 @@ describe("ReviewActionModals 模态弹窗与灯箱组件", () => {
 
         await fireEvent.click(getByLabelText(/(Cancel|关闭)/));
         expect(onCloseZoomedImage).toHaveBeenCalled();
+    });
+
+    it("活跃通知胶囊在栈中时，前景弹窗首按 Esc 优先关闭自身而不被通知层吞掉", async () => {
+        const noticeDismiss = vi.fn(() => true);
+        const popNotice = lvSurfaceStack.push({ id: "lv-notice-active-card", type: "card", dismiss: noticeDismiss });
+        try {
+            const onCloseRetireModal = vi.fn();
+            render(ReviewActionModals, {
+                props: { ...defaultProps, showRetireModal: true, onCloseRetireModal },
+            });
+            const esc1 = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+            window.dispatchEvent(esc1);
+            expect(onCloseRetireModal).toHaveBeenCalledOnce();
+            expect(noticeDismiss).not.toHaveBeenCalled();
+            expect(esc1.defaultPrevented).toBe(true);
+            cleanup();
+
+            const onCloseCram = vi.fn();
+            render(ReviewCramModal, { props: { open: true, t: defaultProps.t, onClose: onCloseCram, onStart: vi.fn() } });
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            expect(onCloseCram).toHaveBeenCalledOnce();
+            expect(noticeDismiss).not.toHaveBeenCalled();
+            cleanup();
+
+            const onCloseHelp = vi.fn();
+            render(ReviewHelpAndPeek, { props: { helpOpen: true, t: defaultProps.t, onCloseHelp, onClosePeek: vi.fn() } });
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            expect(onCloseHelp).toHaveBeenCalledOnce();
+            expect(noticeDismiss).not.toHaveBeenCalled();
+            cleanup();
+
+            const onCloseReschedule = vi.fn();
+            render(ReviewRescheduleModal, { props: { open: true, t: defaultProps.t, onReschedule: vi.fn(), onClose: onCloseReschedule } });
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            expect(onCloseReschedule).toHaveBeenCalledOnce();
+            expect(noticeDismiss).not.toHaveBeenCalled();
+        } finally {
+            popNotice();
+        }
     });
 });

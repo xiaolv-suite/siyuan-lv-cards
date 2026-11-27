@@ -127,6 +127,9 @@
     let ankiFile = $state<HTMLInputElement>();
     let lvcardsFile = $state<HTMLInputElement>();
     let obFile = $state<HTMLInputElement>();
+    let mergeFile = $state<HTMLInputElement>();
+    let csvFile = $state<HTMLInputElement>();
+    let backupFile = $state<HTMLInputElement>();
 
     // BU-31：紧急停用/撤销同意（设置页本地镜像，操作后回读快照）
     // svelte-ignore state_referenced_locally -- 初值快照刻意的：操作经 applyKill 回读替换
@@ -2369,8 +2372,14 @@
         </LvRow>
         <LvRow label={t.settings.importMerge} hint={t.settings.importMergeHint}>
             {#snippet children()}
-                <input class="b3-button b3-button--outline lv-btn-tool" type="file" accept=".json,application/json" aria-label={t.settings.importMerge} disabled={revlogImportBusy} onchange={importMerge} />
-                <input class="b3-button b3-button--outline lv-btn-tool" type="file" accept=".csv,text/csv" aria-label={t.settings.importCsv} disabled={revlogImportBusy} onchange={importCsv} />
+                <button type="button" class="b3-button b3-button--outline lv-btn-tool" disabled={revlogImportBusy} onclick={() => mergeFile?.click()}>
+                    <LvIcon name="inbox" size={12} /><span>{t.settings.importMerge}</span>
+                </button>
+                <input bind:this={mergeFile} type="file" accept=".json,application/json" aria-label={t.settings.importMerge} hidden disabled={revlogImportBusy} onchange={importMerge} />
+                <button type="button" class="b3-button b3-button--outline lv-btn-tool" disabled={revlogImportBusy} onclick={() => csvFile?.click()}>
+                    <LvIcon name="inbox" size={12} /><span>{t.settings.importCsv}</span>
+                </button>
+                <input bind:this={csvFile} type="file" accept=".csv,text/csv" aria-label={t.settings.importCsv} hidden disabled={revlogImportBusy} onchange={importCsv} />
                 {#if revlogImportStatus}<span class="ft__smaller ft__on-surface" role={revlogImportBusy ? "status" : "alert"} aria-live={revlogImportBusy ? "polite" : "assertive"} aria-busy={revlogImportBusy}>{revlogImportStatus}</span>{/if}
             {/snippet}
         </LvRow>
@@ -2382,7 +2391,10 @@
                         <LvIcon name="inbox" size={12} />
                         <span>JSON</span>
                     </button>
-                    <input class="b3-button b3-button--outline lv-btn-tool" type="file" accept=".json,application/json" aria-label={t.settings.backupRestore} disabled={backupBusy} onchange={restoreBackup} />
+                    <button type="button" class="b3-button b3-button--outline lv-btn-tool" disabled={backupBusy} onclick={() => backupFile?.click()}>
+                        <LvIcon name="refresh" size={12} /><span>{t.settings.backupRestore}</span>
+                    </button>
+                    <input bind:this={backupFile} type="file" accept=".json,application/json" aria-label={t.settings.backupRestore} hidden disabled={backupBusy} onchange={restoreBackup} />
                     <span class="ft__smaller ft__on-surface">{backupBusy ? "…" : ""}</span>
                 {/snippet}
             </LvRow>
@@ -2498,6 +2510,9 @@
             display: flex;
             flex-direction: column;
             gap: var(--lv-sp-2);
+            min-width: 0;
+            max-width: 100%;
+            box-sizing: border-box;
             padding: var(--lv-sp-3) var(--lv-sp-4) var(--lv-sp-2);
             background: var(--lv-color-surface);
             border-bottom: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
@@ -2560,8 +2575,11 @@
             position: static;
             background: transparent;
             display: flex;
-            gap: var(--lv-sp-2);
-            flex-wrap: nowrap;
+            gap: 6px;
+            flex-wrap: wrap;
+            min-width: 0;
+            max-width: 100%;
+            box-sizing: border-box;
             overflow-x: auto;
             overflow-y: hidden;
             scrollbar-width: none;
@@ -2738,10 +2756,11 @@
                 padding: var(--lv-sp-3);
             }
             .lv-settings-nav-rail {
-                flex-wrap: nowrap;
+                flex-wrap: wrap;
+                gap: 6px;
+                min-width: 0;
+                max-width: 100%;
                 overflow-x: auto;
-                -webkit-overflow-scrolling: touch;
-                touch-action: pan-x;
                 scrollbar-width: none;
                 margin: 0;
                 padding: 2px 0;
@@ -2752,7 +2771,9 @@
             .lv-settings-nav-chip {
                 flex: 0 0 auto;
                 white-space: nowrap;
-                height: 32px;
+                height: 28px;
+                padding: 0 10px;
+                font-size: var(--lv-type-meta-size);
 
                 &:active {
                     transform: scale(0.96);

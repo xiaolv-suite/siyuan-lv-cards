@@ -932,16 +932,6 @@
         <div class="lv-qc-deck">
             <div class="lv-qc-label-bar">
                 <span class="lv-qc-label">{t.deckPickerTitle}{#if decks.length > 0}（{decks.length}）{/if}</span>
-                <button
-                    type="button"
-                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
-                    disabled={deckLoadBusy || busy}
-                    title={t.quickCardDeckRefresh ?? "刷新卡组列表"}
-                    aria-label={t.quickCardDeckRefresh ?? "刷新卡组列表"}
-                    onclick={() => void loadDecks()}
-                >
-                    <LvIcon name="refresh" size={12} />
-                </button>
             </div>
             {#if decks.length > 0}
                 <div class="lv-qc-deck-inputs lv-qc-deck-inputs--pick">
@@ -951,6 +941,16 @@
                         {/each}
                     </select>
                     <input class="b3-text-field lv-qc-new" aria-label={t.deckNewName} placeholder={t.deckNewName} bind:value={newName} bind:this={newNameInputEl} disabled={busy} />
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small b3-button--outline lv-btn-tool lv-qc-deck-refresh"
+                        disabled={deckLoadBusy || busy}
+                        title={t.quickCardDeckRefresh ?? "刷新卡组列表"}
+                        aria-label={t.quickCardDeckRefresh ?? "刷新卡组列表"}
+                        onclick={() => void loadDecks()}
+                    >
+                        <LvIcon name="refresh" size={12} />
+                    </button>
                 </div>
                 <!-- Mobile Spec v1：牌组 chips 选择（手机端替代下拉直选，桌面端隐藏） -->
                 <div class="lv-qc-deck-chips" role="listbox" aria-label={t.deckPickerTitle} data-prevent-swipe="true">
@@ -982,6 +982,16 @@
                         bind:this={newNameInputEl}
                         disabled={busy}
                     />
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small b3-button--outline lv-btn-tool lv-qc-deck-refresh"
+                        disabled={deckLoadBusy || busy}
+                        title={t.quickCardDeckRefresh ?? "刷新卡组列表"}
+                        aria-label={t.quickCardDeckRefresh ?? "刷新卡组列表"}
+                        onclick={() => void loadDecks()}
+                    >
+                        <LvIcon name="refresh" size={12} />
+                    </button>
                 </div>
             {/if}
             {#if deckLoadError}
@@ -1757,10 +1767,14 @@
         flex-wrap: wrap;
         align-items: center;
         gap: var(--lv-sp-2);
-        select { flex: 1 1 180px; min-width: 0; }
-        .lv-qc-new { flex: 1 1 200px; min-width: 0; margin: 0; }
+        select { flex: 1 1 150px; min-width: 0; }
+        .lv-qc-new { flex: 1 1 160px; min-width: 0; margin: 0; }
+        .lv-qc-deck-refresh { flex: 0 0 auto; margin-left: auto; }
     }
-    .lv-qc-label-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-2); }
+    .lv-qc-label-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-2); min-height: 28px; }
+    .lv-qc-label-bar > .lv-qc-label { margin-bottom: 0; }
+    .lv-qc-editor > .lv-qc-field > .lv-qc-label-bar { min-height: 32px; }
+    .lv-qc-editor > .lv-qc-field > .lv-qc-label-bar > .lv-qc-label { font-size: var(--lv-type-body-size); }
     .lv-qc-label-bar--wrap { flex-wrap: wrap; }
     .lv-qc-label--nowrap { white-space: nowrap; flex-shrink: 0; }
     .lv-qc-field-tools { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: 100%; }
@@ -1874,8 +1888,8 @@
         max-width: 48em;
         text-wrap: pretty;
     }
-    .lv-qc-preview { display: flex; min-width: 0; flex-direction: column; gap: var(--lv-sp-2); margin: 0; }
-    .lv-qc-preview-heading { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--lv-space-unit) * 4); font-size: var(--lv-type-body-size); font-weight: var(--lv-fw-semibold); }
+    .lv-qc-preview { display: flex; min-width: 0; flex-direction: column; gap: 6px; margin: 0; }
+    .lv-qc-preview-heading { display: flex; justify-content: space-between; align-items: center; min-height: 32px; gap: calc(var(--lv-space-unit) * 4); font-size: var(--lv-type-body-size); font-weight: var(--lv-fw-semibold); }
     .lv-qc-preview-tags { display: inline-flex; align-items: center; gap: var(--lv-sp-2); }
     .lv-qc-preview-sub { margin-bottom: calc(var(--lv-space-unit) * 1); color: var(--lv-color-text-muted); font-size: var(--lv-type-meta-size); }
     .lv-qc-reveal {

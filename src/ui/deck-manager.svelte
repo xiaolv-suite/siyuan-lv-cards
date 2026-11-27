@@ -869,7 +869,6 @@
 <style>
     .lv-deck-manager {
         padding: var(--lv-sp-4);
-        padding-bottom: 200px;
         max-width: 1200px;
         margin: 0 auto;
     }
@@ -888,8 +887,10 @@
         align-items: center;
         gap: 8px;
         margin: 0 0 2px;
-        font-size: 16px;
-        font-weight: 600;
+        font-size: var(--lv-type-display-size, 24px);
+        font-weight: var(--lv-fw-heading, 600);
+        line-height: var(--lv-lh-title, 1.35);
+        letter-spacing: -0.025em;
         color: var(--lv-color-text);
     }
     .lv-dm-subtitle {
@@ -1046,7 +1047,7 @@
     }
     .lv-dm-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(308px, 100%), 1fr));
         gap: var(--lv-sp-3);
     }
     .lv-dm-deck-card {
@@ -1085,7 +1086,7 @@
         cursor: pointer;
         text-align: left;
         min-width: 0;
-        flex: 1 1 auto;
+        flex: 1 1 0;
     }
     .lv-dm-deck-name {
         margin: 0;
@@ -1109,6 +1110,7 @@
         display: inline-flex;
         align-items: center;
         gap: 3px;
+        white-space: nowrap;
         flex-shrink: 0;
     }
     .lv-btn-pinned {
@@ -1123,6 +1125,10 @@
         max-width: 105px;
     }
     .lv-dm-origin-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
         font-size: 10px;
         padding: 1px 6px;
         border-radius: 4px;
@@ -1173,9 +1179,9 @@
     }
     .lv-dm-card-actions {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
         margin-top: auto;
         padding-top: 6px;
         border-top: 1px solid var(--lv-border);
@@ -1183,6 +1189,8 @@
         .b3-button {
             flex: 0 0 auto;
             white-space: nowrap;
+            padding: 3px 8px;
+            gap: 4px;
         }
     }
     .lv-dm-more-wrap {

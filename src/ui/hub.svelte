@@ -520,7 +520,7 @@
             {#if !loadQuickCardView}<span id="lv-r54-new-card-hint" class="lv-sr-only">{i18n.hubManualUnavailable ?? "当前宿主未提供手工制卡入口"}</span>{/if}
         </aside>
         <section class="lv-r54-content">
-            {#if (primaryFor(active) === "library" && uiMode !== "simple") || (primaryFor(active) === "studio" && inbox) || primaryFor(active) === "learning" || active === "recovery"}
+            {#if (primaryFor(active) === "library" && uiMode !== "simple") || (primaryFor(active) === "studio" && inbox) || (primaryFor(active) === "learning" && exam && uiMode !== "simple") || active === "recovery"}
             <div class="lv-hub-bar">
                 {#if primaryFor(active) === "library" && uiMode !== "simple"}
                     <nav class="lv-hub-subnav" aria-label={i18n.hubPrimaryLibrary ?? "卡组"}>
@@ -533,12 +533,10 @@
                         <button class:lv-hub-subnav-active={active === "authoring"} class="lv-hub-subnav-btn" aria-current={active === "authoring" ? "page" : undefined} onclick={() => switchTab("authoring")}>{i18n.hubTabAuthoring ?? "制卡工坊"}</button>
                         <button class:lv-hub-subnav-active={active === "inbox"} class="lv-hub-subnav-btn" aria-current={active === "inbox" ? "page" : undefined} onclick={() => switchTab("inbox")}>{i18n.hubTabInbox}{#if inboxOpenCount > 0} ({inboxOpenCount}){/if}</button>
                     </nav>
-                {:else if primaryFor(active) === "learning"}
+                {:else if primaryFor(active) === "learning" && exam && uiMode !== "simple"}
                     <nav class="lv-hub-subnav" aria-label={i18n.hubSecondaryLabel ?? "学习工具"}>
                         <button class:lv-hub-subnav-active={active === "learning"} class="lv-hub-subnav-btn" aria-current={active === "learning" ? "page" : undefined} onclick={() => switchTab("learning")}>{i18n.hubPrimaryLearning ?? "学习"}</button>
-                        {#if exam && uiMode !== "simple"}
-                            <button class:lv-hub-subnav-active={active === "exam"} class="lv-hub-subnav-btn" aria-current={active === "exam" ? "page" : undefined} onclick={() => switchTab("exam")}>{i18n.hubTabExam}</button>
-                        {/if}
+                        <button class:lv-hub-subnav-active={active === "exam"} class="lv-hub-subnav-btn" aria-current={active === "exam" ? "page" : undefined} onclick={() => switchTab("exam")}>{i18n.hubTabExam}</button>
                     </nav>
                 {:else if active === "recovery"}
                     <nav class="lv-hub-subnav" aria-label={i18n.hubPrimaryToday ?? "今日"}>
@@ -1225,7 +1223,9 @@
         .lv-hub-subnav { margin: 0 0 var(--lv-sp-1); }
         .lv-hub-panel :global(.lv-pagehead-titles),
         .lv-hub-panel :global(.lv-studio-heading),
-        .lv-hub-panel :global(.lv-pagehead:not(.lv-pagehead--with-actions)) {
+        .lv-hub-panel :global(.lv-pagehead:not(.lv-pagehead--with-actions)),
+        .lv-hub-panel :global(.lv-dm-header),
+        .lv-hub-panel :global(.lv-market-head) {
             display: none !important;
         }
         .lv-hub-panel :global(.lv-pagehead.lv-pagehead--with-actions) {

@@ -387,11 +387,11 @@
             </div>
         </div>
         <div class="lv-market-stats-meta">
-            <span class="lv-chip sm lv-chip--acc">
-                {currentSourceUrl === "official"
-                    ? text("studio.sourceModeBuiltIn", "📦 内置精选 · 离线立即可用")
-                    : text("studio.sourceModeNetwork", "🌐 自定义网络订阅 · 需联网")}
-            </span>
+            {#if currentSourceUrl !== "official"}
+                <span class="lv-chip sm lv-chip--acc">
+                    {text("studio.sourceModeNetwork", "🌐 自定义网络订阅 · 需联网")}
+                </span>
+            {/if}
             <span>{text("studio.interopDesc", "支持开箱一键入库，并可导出 .lvcards 标准包")}</span>
         </div>
     </div>
@@ -834,8 +834,10 @@
     }
 
     .lv-market-title {
-        font-size: 18px;
-        font-weight: 700;
+        font-size: var(--lv-type-display-size, 24px);
+        font-weight: var(--lv-fw-heading, 600);
+        line-height: var(--lv-lh-title, 1.35);
+        letter-spacing: -0.025em;
         margin: 0;
         display: inline-flex;
         align-items: center;
@@ -853,6 +855,7 @@
     }
 
     .lv-market-subtitle {
+        flex-basis: 100%;
         font-size: 12px;
         color: var(--b3-theme-on-surface);
         opacity: 0.75;

@@ -559,6 +559,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         dialogHandle = svelteDialog({
             title: plugin.i18n.cardQuestionTitle ?? "设置属性问答卡 (问题 · 自定义答案)",
             component: QuestionAttrComp,
+            width: "min(860px, 94vw)",
             props: {
                 blockID: targetId,
                 initialQuestion: currentQ,

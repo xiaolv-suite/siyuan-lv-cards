@@ -437,7 +437,7 @@
     .lv-studio-tool[hidden] { display: none !important; }
     .lv-studio-tool { min-width: 0; }
     .lv-studio-heading { margin: 0 0 var(--lv-sp-4); }
-    .lv-studio-heading h2 { margin: calc(var(--lv-space-unit) * 2) 0 calc(var(--lv-space-unit) * 2 + var(--lv-space-hairline)); font-size: var(--lv-type-page-size); line-height: var(--lv-lh-reading-tight); text-wrap: balance; }
+    .lv-studio-heading h2 { margin: calc(var(--lv-space-unit) * 2) 0 calc(var(--lv-space-unit) * 2 + var(--lv-space-hairline)); font-size: var(--lv-type-display-size); font-weight: var(--lv-fw-heading); letter-spacing: -0.025em; line-height: var(--lv-lh-body); text-wrap: balance; }
     .lv-studio-heading p { margin: 0; color: var(--lv-color-text-muted); font-size: var(--lv-type-body-size); line-height: 1.65; max-width: 48em; text-wrap: pretty; }
     .lv-studio-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-3); margin-bottom: var(--lv-sp-3); }
     .lv-studio-modes {
