@@ -7,6 +7,8 @@ import * as ankiPackage from "../src/core/anki-package";
 import * as lvCardsPackage from "../src/core/lvcards-package";
 import * as obsidianImport from "../src/core/obsidian-import";
 import { showMessage } from "siyuan";
+import { sqlQuery } from "../src/api/siyuan";
+import { getRiffDecks, createRiffDeck } from "../src/api/riff";
 import Settings from "../src/ui/settings.svelte";
 
 const mocks = vi.hoisted(() => ({
@@ -301,5 +303,87 @@ describe("settings import workflow", () => {
         expect(mocks.getNotebooks).not.toHaveBeenCalled();
         expect(mocks.createDoc).not.toHaveBeenCalled();
         expect(mocks.addCards).not.toHaveBeenCalled();
+    });
+
+    it("adds explicit SQL LIMIT (>= 200) for >64-card Obsidian SR and Anki .apkg imports so all blocks pair and enroll", async () => {
+        const count = 70;
+        const obMarkdown = Array.from({ length: count }, (_, i) => `问题 ${i + 1} :: 答案 ${i + 1}`).join("\n");
+        mocks.confirm.mockResolvedValue(true);
+        mocks.getNotebooks.mockResolvedValue([{ id: "nb-1", name: "Obsidian SR Import" }, { id: "nb-2", name: "Anki 导入" }]);
+        mocks.createDoc.mockResolvedValue("doc-70");
+        vi.mocked(getRiffDecks).mockResolvedValue([]);
+        vi.mocked(createRiffDeck).mockResolvedValue({ id: "deck-70", name: "Import Deck", size: 0, created: "", updated: "" });
+        mocks.addCards.mockResolvedValue(null);
+
+        // 1) Obsidian SR >64 张卡导入
+        vi.mocked(sqlQuery).mockImplementation(async (stmt: string) => {
+            expect(stmt).toMatch(/LIMIT\s+(\d+)/i);
+            const limitMatch = stmt.match(/LIMIT\s+(\d+)/i);
+            expect(Number(limitMatch?.[1])).toBeGreaterThanOrEqual(count * 2);
+            return Array.from({ length: count }, (_, i) => ({
+                id: `ob-blk-${i}`,
+                markdown: `问题 ${i + 1} ==答案 ${i + 1}==`,
+            }));
+        });
+
+        const view = render(Settings, { ctx: makeCtx(), initialSection: "imports" });
+        const obInput = fileInput(view.container, ".md,.markdown,text/markdown");
+        const obFile = { name: "large-ob.md", text: async () => obMarkdown } as unknown as File;
+        Object.defineProperty(obInput, "files", { configurable: true, value: [obFile] });
+        await fireEvent.change(obInput);
+
+        await waitFor(() => expect(mocks.addCards).toHaveBeenCalledTimes(1));
+        expect(mocks.addCards.mock.calls[0][1]).toHaveLength(count);
+
+        // 2) Anki .apkg >64 张卡导入
+        mocks.addCards.mockClear();
+        vi.mocked(sqlQuery).mockClear();
+        vi.spyOn(ankiPackage, "parseAnkiPackage").mockReturnValue({
+            kind: "apkg",
+            models: [{ id: "1", name: "Basic", fieldNames: ["Front", "Back"], templateNames: ["Card 1"] }],
+            decks: [{ id: "10", name: "LargeAnki" }],
+            notes: Array.from({ length: count }, (_, i) => ({
+                guid: `guid-${i}`,
+                modelId: "1",
+                fields: [`Anki Q ${i + 1}`, `Anki A ${i + 1}`],
+                tags: [],
+                sortField: `Anki Q ${i + 1}`,
+                mod: 1,
+            })),
+            cards: Array.from({ length: count }, (_, i) => ({
+                id: `card-${i}`,
+                noteGuid: `guid-${i}`,
+                deckId: "10",
+                ord: 0,
+                type: 0,
+                queue: 0,
+                due: 0,
+                ivl: 0,
+                factor: 0,
+                reps: 0,
+                lapses: 0,
+            })),
+            media: [],
+            issues: [],
+            revlogCount: 0,
+        });
+        vi.mocked(sqlQuery).mockImplementation(async (stmt: string) => {
+            expect(stmt).toMatch(/LIMIT\s+(\d+)/i);
+            const limitMatch = stmt.match(/LIMIT\s+(\d+)/i);
+            expect(Number(limitMatch?.[1])).toBeGreaterThanOrEqual(count * 2);
+            return Array.from({ length: count }, (_, i) => ({
+                id: `anki-blk-${i}`,
+                content: `Anki Q ${i + 1} ==Anki A ${i + 1}==`,
+                markdown: `Anki Q ${i + 1} ==Anki A ${i + 1}==`,
+            }));
+        });
+
+        const ankiInput = fileInput(view.container, ".apkg,.colpkg");
+        const ankiFile = { name: "large.apkg", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File;
+        Object.defineProperty(ankiInput, "files", { configurable: true, value: [ankiFile] });
+        await fireEvent.change(ankiInput);
+
+        await waitFor(() => expect(mocks.addCards).toHaveBeenCalledTimes(1));
+        expect(mocks.addCards.mock.calls[0][1]).toHaveLength(count);
     });
 });

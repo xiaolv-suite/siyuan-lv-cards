@@ -221,4 +221,35 @@ describe("AI wizard advanced interactions (R54 Parity)", () => {
             { docId: "20261031-doc-os", label: "操作系统导论" },
         );
     });
+
+    it("ignores Escape and Ctrl+Enter during IME composition (isComposing / keyCode 229)", async () => {
+        const onClose = vi.fn();
+        render(AIWizard, {
+            i18n: mockI18n,
+            generate: vi.fn(),
+            onCreate: vi.fn(),
+            onClose,
+            closeLabel: "Close",
+            recoveryJob: {
+                id: "review-job-ime",
+                sourceLabel: "IME Test",
+                candidates: [{ q: "中文题目？", a: "中文答案", origIndex: 0 }],
+            },
+        });
+
+        await screen.findByDisplayValue("中文题目？");
+
+        // 第 2 步中文输入法合成期按 Escape（isComposing / keyCode 229）不应退回第 1 步或关闭弹窗
+        await fireEvent.keyDown(window, { key: "Escape", isComposing: true });
+        await fireEvent.keyDown(window, { key: "Escape", keyCode: 229 });
+        await fireEvent.keyDown(window, { key: "Enter", ctrlKey: true, isComposing: true });
+        expect(screen.getByDisplayValue("中文题目？")).toBeTruthy();
+        expect(onClose).not.toHaveBeenCalled();
+
+        // 非合成期按 Escape 才退回第 1 步，再按才关闭
+        await fireEvent.keyDown(window, { key: "Escape" });
+        expect(onClose).not.toHaveBeenCalled();
+        await fireEvent.keyDown(window, { key: "Escape" });
+        expect(onClose).toHaveBeenCalledOnce();
+    });
 });

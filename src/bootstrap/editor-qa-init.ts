@@ -626,19 +626,23 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         }
                     } else if (!isAlreadyCard) {
                         try {
-                            const allDecks = await getRiffDecks().then(d => Array.isArray(d) ? d : []).catch(() => []);
+                            const allDecks = await getRiffDecks().then(d => Array.isArray(d) ? d : []);
                             const defaultDeck = allDecks.find((d: any) => d.name === "小驴闪卡") || allDecks[0];
                             if (defaultDeck) {
                                 targetDeckID = defaultDeck.id;
                             } else {
-                                const newDeck = await createRiffDeck("小驴闪卡").catch(() => null);
+                                const newDeck = await createRiffDeck("小驴闪卡");
                                 if (newDeck) targetDeckID = newDeck.id;
                             }
-                            if (targetDeckID) {
-                                await addRiffCards(targetDeckID, [targetId]).catch(() => {});
+                            if (!targetDeckID) {
+                                plugin.showNotice(plugin.i18n.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
+                                return false;
                             }
+                            await addRiffCards(targetDeckID, [targetId]);
                         } catch (deckErr: any) {
                             lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
+                            plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
+                            return false;
                         }
                     }
 

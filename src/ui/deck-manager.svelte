@@ -11,6 +11,7 @@
         type RiffDeck,
     } from "@/api/riff";
     import { sqlQuery } from "@/api/siyuan";
+    import { dueCache } from "@/api/due-shared";
     import { confirmDialog } from "@/libs/dialog";
     import {
         discoverLegacyDecks,
@@ -157,11 +158,12 @@
         loading = true;
         errorMsg = "";
         try {
-            const [rawDecks, cardsIndex] = await Promise.all([
+            const [rawDecks, cardsIndex, dueData] = await Promise.all([
                 getRiffDecks(),
                 // 2026-11-21 走查修复（候选⑫定案）：头部「{n} 张闪卡」改用内核卡片索引 total，
                 // 与桌面卡库/中心总览同口径（原 Σ卡包 size 重复计入组关系且恒含测试卡包）。
                 getRiffCards("", 1, 1),
+                getRevlog ? (dueCache?.get?.("")?.catch(() => null) ?? Promise.resolve(null)) : Promise.resolve(null),
             ]);
             if (seq !== loadDecksSeq) return;
             decks = rawDecks ?? [];
@@ -176,6 +178,13 @@
                 const dueMap = new Map<string, DeckDashDue>();
                 for (const d of decks) {
                     dueMap.set(d.id, { due: 0, newCards: 0 });
+                }
+                for (const card of dueData?.cards ?? []) {
+                    if (!card?.deckID) continue;
+                    const dueEntry = dueMap.get(card.deckID) ?? { due: 0, newCards: 0 };
+                    dueEntry.due += 1;
+                    if (card.state === 0) dueEntry.newCards += 1;
+                    dueMap.set(card.deckID, dueEntry);
                 }
                 const rows = buildDeckDashboard(entries, decks.map(d => d.id), dueMap);
                 const map = new Map<string, DeckDashboardRow>();

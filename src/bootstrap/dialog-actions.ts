@@ -910,7 +910,7 @@ export async function openPluginMarkerCards(plugin: any): Promise<void> {
         onPicked: async (deckID: string) => {
             const safe = rootID.replace(/'/g, "''");
             const [rows, { extractMarkerCardItems }] = await Promise.all([
-                sqlQuery(`SELECT id, markdown FROM blocks WHERE root_id='${safe}' AND type IN ('p','h') ORDER BY sort, id`),
+                sqlQuery(`SELECT id, markdown FROM blocks WHERE root_id='${safe}' AND type IN ('p','h') ORDER BY sort, id LIMIT 2000`),
                 loadHubServices(),
             ]);
             const { items } = extractMarkerCardItems(rows);

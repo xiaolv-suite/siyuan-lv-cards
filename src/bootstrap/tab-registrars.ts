@@ -774,7 +774,7 @@ export function buildReviewMountProps(
                 const root = await sqlQuery(`SELECT root_id FROM blocks WHERE id='${safe}' LIMIT 1`);
                 if (!root.length) { return []; }
                 const rootId = String(root[0].root_id ?? "").replace(/'/g, "''");
-                const sibs = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${rootId}' AND type IN ('p','t','h','c','ta','tb') ORDER BY sort, id`);
+                const sibs = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${rootId}' AND type IN ('p','t','h','c','ta','tb') ORDER BY sort, id LIMIT 2000`);
                 const idx = sibs.findIndex((b) => String(b.id) === blockID);
                 if (idx < 0) { return []; }
                 const window = sibs.slice(Math.max(0, idx - 2), idx + 3).filter((b) => String(b.id) !== blockID);

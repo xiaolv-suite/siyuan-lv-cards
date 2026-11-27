@@ -11,6 +11,8 @@ const {
     addRiffCards,
     sqlQuery,
     confirmDialog,
+    dueCacheGet,
+    buildDeckDashboardSpy,
 } = vi.hoisted(() => ({
     getRiffDecks: vi.fn(),
     createRiffDeck: vi.fn(),
@@ -20,6 +22,8 @@ const {
     addRiffCards: vi.fn(),
     sqlQuery: vi.fn(),
     confirmDialog: vi.fn(),
+    dueCacheGet: vi.fn(),
+    buildDeckDashboardSpy: vi.fn(),
 }));
 
 vi.mock("@/api/riff", () => ({
@@ -30,6 +34,21 @@ vi.mock("@/api/riff", () => ({
     getRiffCards,
     addRiffCards,
 }));
+
+vi.mock("@/api/due-shared", () => ({
+    dueCache: { get: dueCacheGet },
+}));
+
+vi.mock("@/core/deck-dashboard", async () => {
+    const actual = await vi.importActual<typeof import("@/core/deck-dashboard")>("@/core/deck-dashboard");
+    return {
+        ...actual,
+        buildDeckDashboard: (...args: Parameters<typeof actual.buildDeckDashboard>) => {
+            buildDeckDashboardSpy(...args);
+            return actual.buildDeckDashboard(...args);
+        },
+    };
+});
 
 vi.mock("@/api/siyuan", () => ({
     sqlQuery,
@@ -255,6 +274,34 @@ describe("deck-manager 卡包管理组件", () => {
         // 按名称升序且置顶 d3：d3 在最前，剩下的按名称升序 (A卡包 -> B卡包)
         const res3 = sortDecksWithPins(sampleDecks, ["d3"], "name-asc");
         expect(res3.map(d => d.id)).toEqual(["d3", "d2", "d1"]);
+    });
+
+    it("由 dueCache 注入真实各卡组到期计数与新卡数给 buildDeckDashboard()", async () => {
+        dueCacheGet.mockResolvedValue({
+            cards: [
+                { deckID: "deck-1", cardID: "c1", blockID: "b1", lapses: 0, reps: 0, state: 0, lastReview: 0, nextDues: {} },
+                { deckID: "deck-1", cardID: "c2", blockID: "b2", lapses: 0, reps: 2, state: 2, lastReview: 1, nextDues: {} },
+                { deckID: "deck-2", cardID: "c3", blockID: "b3", lapses: 1, reps: 3, state: 2, lastReview: 1, nextDues: {} },
+            ],
+            unreviewedCount: 3,
+            unreviewedNewCardCount: 1,
+            unreviewedOldCardCount: 2,
+        });
+
+        render(DeckManager, {
+            i18n: mockI18n,
+            getRevlog: () => ({ entries: [] }),
+        });
+        await screen.findByText("英语核心词");
+
+        await waitFor(() => {
+            expect(dueCacheGet).toHaveBeenCalledWith("");
+            expect(buildDeckDashboardSpy).toHaveBeenCalled();
+        });
+        const dueMap = buildDeckDashboardSpy.mock.calls.at(-1)?.[2] as Map<string, { due: number; newCards: number }>;
+        expect(dueMap.get("deck-1")).toEqual({ due: 2, newCards: 1 });
+        expect(dueMap.get("deck-2")).toEqual({ due: 1, newCards: 0 });
+        expect(dueMap.get("deck-3")).toEqual({ due: 0, newCards: 0 });
     });
 });
 

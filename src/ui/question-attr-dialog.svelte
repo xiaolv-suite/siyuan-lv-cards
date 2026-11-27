@@ -325,6 +325,7 @@
     }
 
     function handleKeydown(e: KeyboardEvent) {
+        if (e.isComposing || e.keyCode === 229) return;
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
             e.preventDefault();
             void handleSave();
@@ -335,6 +336,7 @@
     }
 
     function handleDialogKeydown(e: KeyboardEvent) {
+        if (e.isComposing || e.keyCode === 229) return;
         const isInputField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
             e.preventDefault();

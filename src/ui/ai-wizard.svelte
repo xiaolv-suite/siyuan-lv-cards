@@ -897,6 +897,7 @@ TCP 建立连接需要进行三次握手：
     }
 
     function onKeydown(e: KeyboardEvent) {
+        if (e.isComposing || e.keyCode === 229) return;
         if (creating) return;
         if (e.key === "Escape") {
             if (previewOpen) {

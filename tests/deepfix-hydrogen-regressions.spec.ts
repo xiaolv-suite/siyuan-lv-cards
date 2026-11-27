@@ -164,6 +164,41 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
             expect(onClose).not.toHaveBeenCalled();
         });
 
+        it("QuestionAttrDialog 键盘监听在中文 IME 合成期（isComposing / keyCode 229）不误触关闭或保存", async () => {
+            const onSave = vi.fn();
+            const onClose = vi.fn();
+            const { container } = render(QuestionAttrDialog, {
+                blockID: "blk-qa-ime",
+                initialSubtype: "recite",
+                initialQuestion: "中文提问",
+                initialAnswer: "中文答案",
+                isAlreadyCard: true,
+                previewText: "正文素材",
+                t: zh,
+                aiSettings: {},
+                onSave,
+                onClear: vi.fn(),
+                onClose,
+            });
+
+            const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+            const input = container.querySelector("input, textarea") as HTMLElement;
+            expect(dialog).toBeTruthy();
+            expect(input).toBeTruthy();
+
+            await fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+            await fireEvent.keyDown(input, { key: "Escape", keyCode: 229 });
+            await fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, isComposing: true });
+            await fireEvent.keyDown(dialog, { key: "Escape", isComposing: true });
+            await fireEvent.keyDown(dialog, { key: "Escape", keyCode: 229 });
+            await fireEvent.keyDown(dialog, { key: "Enter", ctrlKey: true, keyCode: 229 });
+            expect(onClose).not.toHaveBeenCalled();
+            expect(onSave).not.toHaveBeenCalled();
+
+            await fireEvent.keyDown(dialog, { key: "Escape" });
+            expect(onClose).toHaveBeenCalledOnce();
+        });
+
         it("refreshFloatingPill 仅刷新胶囊视觉，绝不覆写原有 __lvOpenBlockActions 与 __lvEditQuestion 闭包", () => {
             const wysiwyg = document.createElement("div");
             wysiwyg.className = "protyle-wysiwyg";

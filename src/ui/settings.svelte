@@ -238,12 +238,12 @@
             const docID = await createDocWithMd(nbId, `Obsidian SR/${base} ${localDate(Date.now())}`, composeObsidianImportMarkdown(fresh));
             if (!docID) { throw new Error("createDocWithMd 返回空"); }
             // 一卡一段落对位：真实内核下 createDocWithMd 后 SQLite 索引存在异步延迟，若首查未齐则短退避重试
-            const obStmt = `SELECT id, markdown FROM blocks WHERE root_id='${docID}' AND type IN ('p','h','u','o') ORDER BY sort`;
-            let blockRows = await sqlQuery(obStmt);
+            const obStmt = `SELECT id, markdown FROM blocks WHERE root_id=${sqlString(docID)} AND type IN ('p','h','u','o') ORDER BY sort LIMIT ${Math.max(200, fresh.length * 2)}`;
+            let blockRows = (await sqlQuery(obStmt)) ?? [];
             if (blockRows.length < fresh.length && Boolean((globalThis as any).window?.siyuan?.ws)) {
                 for (let retry = 0; retry < 5 && blockRows.length < fresh.length; retry++) {
                     await new Promise(r => setTimeout(r, 250));
-                    blockRows = await sqlQuery(obStmt);
+                    blockRows = (await sqlQuery(obStmt)) ?? [];
                 }
             }
             if (blockRows.length !== fresh.length) {
@@ -534,12 +534,12 @@
             const base = file.name.replace(/\.(apkg|colpkg)$/i, "");
             const docID = await createDocWithMd(nbId, `Anki/${base} ${localDate(Date.now())}`, composeImportMarkdown(fresh));
             if (!docID) throw new Error("createDocWithMd 返回空");
-            const ankiStmt = `SELECT id, content, markdown FROM blocks WHERE root_id='${docID}' AND type='p' ORDER BY sort`;
-            let blockRows = await sqlQuery(ankiStmt);
+            const ankiStmt = `SELECT id, content, markdown FROM blocks WHERE root_id=${sqlString(docID)} AND type='p' ORDER BY sort LIMIT ${Math.max(200, fresh.length * 2)}`;
+            let blockRows = (await sqlQuery(ankiStmt)) ?? [];
             if (blockRows.length < fresh.length && Boolean((globalThis as any).window?.siyuan?.ws)) {
                 for (let retry = 0; retry < 5 && blockRows.length < fresh.length; retry++) {
                     await new Promise(r => setTimeout(r, 250));
-                    blockRows = await sqlQuery(ankiStmt);
+                    blockRows = (await sqlQuery(ankiStmt)) ?? [];
                 }
             }
             const { byGuid } = pairImportedBlocks(
