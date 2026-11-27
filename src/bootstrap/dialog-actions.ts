@@ -436,11 +436,13 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
         const openedPrefsJson = JSON.stringify(plugin.settings?.blockActionPreferences ?? { disabledActionIds: [], pinnedActionIds: [] });
 
         let unbindVv: (() => void) | null = null;
+        let beforeClose: (() => boolean | "keep") | null = null;
         const { close, dialog } = svelteDialog({
             title: plugin.i18n.settingsTitle,
             component: SettingsPanel,
             width: mobile ? "100vw" : "min(620px, 94vw)",
             height: mobile ? "100dvh" : "min(860px, calc(100vh - 48px))",
+            onBeforeDismiss: () => beforeClose?.(),
             callback: () => {
                 unbindVv?.();
                 unbindVv = null;
@@ -451,6 +453,9 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                     i18n: plugin.i18n,
                     settings: plugin.settings,
                     close: () => close(),
+                    registerBeforeClose: (fn: (() => boolean | "keep") | null) => {
+                        beforeClose = fn;
+                    },
                     save: async (s: LvCardsSettings & { __clearSecrets?: Partial<Record<CardsSecretField, boolean>> }) => {
                         const previous = plugin.settings;
                         const clearFlags = s.__clearSecrets || {};
@@ -478,7 +483,7 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
 
                         let bindOk = false;
                         if (Object.keys(secretUpdates).length > 0) {
-                            const bindRes = await bindCardsSecretSlots({ updates: secretUpdates });
+                            const bindRes = await bindCardsSecretSlots({ updates: secretUpdates, plugin });
                             if (!bindRes.ok && !bindRes.readOnlyFallback) {
                                 throw new Error(`保存安全密钥失败：${bindRes.reason}`);
                             }

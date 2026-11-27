@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onMount } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import {
         type MarketplaceCatalog,
@@ -90,7 +91,7 @@
     let loadingCatalog = $state(false);
     let catalogError = $state<string | null>(null);
 
-    $effect(() => {
+    onMount(() => {
         customSources = loadMarketplaceSources();
         void refreshCatalog(currentSourceUrl);
     });
@@ -627,7 +628,7 @@
                                                     role="button"
                                                     tabindex="0"
                                                     onclick={() => { previewFlipped[flipKey] = !isFlipped; }}
-                                                    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { previewFlipped[flipKey] = !isFlipped; } }}
+                                                    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); previewFlipped[flipKey] = !isFlipped; } }}
                                                 >
                                                     {#if !isFlipped}
                                                         <div class="lv-preview-face front">

@@ -449,6 +449,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 updates: pendingUpdates,
                 host: (this as any).secretHost ?? (this as any).host,
                 fetchFn: (this as any).secretFetchFn ?? (this as any).fetchFn,
+                plugin: this,
             });
             for (const field of pendingFields) {
                 const configuredField = `${field}Configured` as "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured";

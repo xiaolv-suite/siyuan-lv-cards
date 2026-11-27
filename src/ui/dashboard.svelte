@@ -1620,7 +1620,7 @@
         &:hover {
             background: var(--lv-indigo-accent, var(--lv-color-brand));
             border-color: var(--lv-indigo-accent, var(--lv-color-brand));
-            color: #ffffff;
+            color: var(--lv-color-on-brand);
         }
     }
 

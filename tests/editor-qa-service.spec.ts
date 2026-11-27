@@ -322,12 +322,17 @@ describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () =
         expect(onEdit).not.toHaveBeenCalledWith("block-888");
     });
 
-    it("触屏路径（移动端无 hover 语义）：touchstart 在 document.body 挂载脱离式胶囊，且 touchmove 瞬时隐藏", () => {
+    it("触屏路径（移动端无 hover 语义）：touchstart 不闪现，轻触 touchend 在 document.body 挂载脱离式胶囊，滑动 touchmove > 8px 抑制挂载", () => {
         (window as any).ontouchstart = null;
         const service = startEditorQaService({ onEditQuestion: vi.fn(), onOpenBlockActions: vi.fn() });
 
         const { wysiwyg, block, content, attr } = createWysiwygBlock("b-touch");
-        content.dispatchEvent(new Event("touchstart", { bubbles: true }));
+        // touchstart 滑屏不闪现挂载
+        content.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [{ clientX: 10, clientY: 10 } as any] }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+
+        // 无位移轻触结束 touchend 才挂载脱离式胶囊
+        content.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
 
         const pill = document.getElementById(FLOATING_PILL_ID) as HTMLButtonElement;
         expect(pill).toBeTruthy();
@@ -338,12 +343,15 @@ describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () =
         expect(block.hasAttribute("data-lv-selected")).toBe(false);
         expect(attr.childElementCount).toBe(0);
 
-        // 移动端滑动手势 touchmove 立即卸载脱离式胶囊，防止悬空误触
-        document.dispatchEvent(new Event("touchmove", { bubbles: true }));
+        // 移动端滑动手势 touchmove 立即卸载脱离式胶囊，且随后的 touchend 不再误挂载
+        document.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [{ clientX: 10, clientY: 40 } as any] }));
+        expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
+        content.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
         expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
 
         // 再次轻触挂载，销毁后一并清理
-        content.dispatchEvent(new Event("touchstart", { bubbles: true }));
+        content.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [{ clientX: 10, clientY: 10 } as any] }));
+        content.dispatchEvent(new TouchEvent("touchend", { bubbles: true }));
         expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
         service.dispose();
         expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
@@ -427,6 +435,7 @@ describe("editor-qa-service 零侵入脱离式浮动胶囊编辑器服务", () =
 
         const { block, content } = createWysiwygBlock("b-focus-test");
         content.dispatchEvent(new Event("touchstart", { bubbles: true }));
+        content.dispatchEvent(new Event("touchend", { bubbles: true }));
         expect(getActiveSelectedBlock()).toBe(block);
         expect(block.hasAttribute("data-lv-selected")).toBe(false);
         expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();

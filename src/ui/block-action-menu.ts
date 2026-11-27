@@ -34,6 +34,7 @@ import {
     type EcosystemPresence,
     buildBlockActionMenu,
 } from "../core/block-actions";
+import { lvSurfaceStack } from "@/libs/notice";
 
 export interface BlockActionMenuOptions {
     /** 当前块快照（决定哪些动作可用） */
@@ -620,11 +621,14 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
             backdrop-filter: blur(2px);
             -webkit-backdrop-filter: blur(2px);
         `;
-        mobileMask.addEventListener("pointerdown", (e) => {
+        const swallowMask = (e: Event) => {
             e.preventDefault();
             e.stopPropagation();
             closeBlockActionMenu();
-        });
+        };
+        mobileMask.addEventListener("pointerdown", swallowMask);
+        mobileMask.addEventListener("touchend", swallowMask, { passive: false });
+        mobileMask.addEventListener("click", swallowMask);
         document.body.appendChild(mobileMask);
     }
 
@@ -649,6 +653,7 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
     const onKeyDown = (e: KeyboardEvent) => {
         if (e.key === "Escape") {
             e.preventDefault();
+            e.stopPropagation();
             closeBlockActionMenu();
             anchor.focus?.();
             return;
@@ -724,12 +729,25 @@ export function openBlockActionMenu(options: BlockActionMenuOptions): () => void
         });
     };
 
+    const surfaceId = `lv-bam_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const popSurface = lvSurfaceStack?.push?.({
+        id: surfaceId,
+        type: "menu",
+        dismiss: () => {
+            if (!menu.isConnected) return false;
+            closeBlockActionMenu();
+            anchor.focus?.();
+            return true;
+        },
+    });
+
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("scroll", onScrollOrResize, { passive: true, capture: true });
     window.addEventListener("resize", onScrollOrResize, { passive: true });
 
     const cleanup = () => {
+        popSurface?.();
         document.removeEventListener("pointerdown", onPointerDown, true);
         document.removeEventListener("keydown", onKeyDown, true);
         window.removeEventListener("scroll", onScrollOrResize, true);

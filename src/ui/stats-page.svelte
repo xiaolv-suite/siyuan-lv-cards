@@ -2,6 +2,7 @@
     import { onMount } from "svelte";
     import { openTab } from "siyuan";
     import { getRiffCards, getRiffDecks, type RiffDeck } from "@/api/riff";
+    import { dueCache } from "@/api/due-shared";
     import { friendlyError } from "@/api/errors";
     import { sqlQuery } from "@/api/siyuan";
     import { showMessage } from "@/libs/notice";
@@ -118,6 +119,7 @@
 
     let forecastRawCards = $state<ForecastCardInput[]>([]);
     let smoothLoadEnabled = $state(readPersistedSmoothLoad());
+    let dueSummary = $state<{ dueCount: number; newCount: number; oldCount: number } | null>(null);
     let forecast7Days = $state<ForecastDay[]>([]);
     let forecast7Max = $state(1);
     let forecast7Total = $state(0);
@@ -225,10 +227,16 @@
     }
 
     function buildReportMd(): string {
+        const todayForecast = forecast7Days[0];
+        const fallbackNew = todayForecast?.news ?? 0;
+        const fallbackOld = todayForecast?.reviews ?? 0;
+        const dueCount = dueSummary ? dueSummary.dueCount : (fallbackNew + fallbackOld);
+        const newCount = dueSummary ? dueSummary.newCount : fallbackNew;
+        const oldCount = dueSummary ? dueSummary.oldCount : fallbackOld;
         return renderDashboardReportMarkdown({
-            dueCount: 0,
-            newCount: 0,
-            oldCount: 0,
+            dueCount,
+            newCount,
+            oldCount,
             todayReview,
             targetReview: ctx.getDailyTargets().review,
             streak,
@@ -358,11 +366,18 @@
         loading = true;
         errorMsg = "";
         try {
-            const [deckList, cardsIndex] = await Promise.all([
+            const [deckList, cardsIndex, dueRes] = await Promise.all([
                 getRiffDecks(),
                 getRiffCards("", 1, 1),
+                dueCache?.get?.("")?.catch(() => null) ?? Promise.resolve(null),
             ]);
             if (seq !== refreshSeq) return;
+            if (dueRes && typeof dueRes.unreviewedCount === "number") {
+                const dc = dueRes.unreviewedCount ?? 0;
+                const nc = dueRes.unreviewedNewCardCount ?? 0;
+                const oc = dueRes.unreviewedOldCardCount ?? Math.max(0, dc - nc);
+                dueSummary = { dueCount: dc, newCount: nc, oldCount: oc };
+            }
 
             decks = deckList.filter(d => (d.size ?? 0) > 0);
             totalCards = (typeof cardsIndex?.total === "number" && cardsIndex.total > 0)

@@ -309,7 +309,7 @@ export async function executeBlockAction(
         || isBlockElementReadOnly(activeEl)
         || isBlockElementReadOnly(options?.anchor),
     );
-    if (readOnly && (WRITE_BLOCK_ACTION_IDS.has(action.id) || (action as any).mutatesBlock === true || (action as any).readonlySafe === false)) {
+    if (readOnly && (WRITE_BLOCK_ACTION_IDS.has(action.id) || (action as any).mutatesBlock === true || (action as any).readOnlySafe === false || (action as any).readonlySafe === false)) {
         showMessage(execMsg(host, "executor.readonlyBlocked", "当前文档处于只读锁定状态，已拦截写入操作"), 2400, "info");
         return;
     }

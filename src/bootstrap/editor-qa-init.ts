@@ -3,7 +3,7 @@
  * 统管实时编辑器块装饰、免侵入属性问答设置、挖空制卡、块操作中心与遮挡卡挂载。
  */
 
-import { startEditorQaService, decorateEditorBlock, suppressCapsuleAfterBlockDelete } from "@/core/editor-qa-service";
+import { startEditorQaService, refreshFloatingPill, suppressCapsuleAfterBlockDelete } from "@/core/editor-qa-service";
 import { loadQuestionAttrDialog, loadOcclusionEditor, loadBlockActionRuntime } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
 import { BLOCK_ACTIONS, isBlockElementReadOnly, WRITE_BLOCK_ACTION_IDS } from "@/core/block-actions";
@@ -181,6 +181,7 @@ export function setupEditorQaIntegration(plugin: any) {
 
     const qaService = startEditorQaService({
         targetContainer: centerContainer as HTMLElement | undefined,
+        eventBus: plugin?.eventBus,
         isEnabled: () => lvBlockAssistant.isEnabled(),
         onDisableCleanup: () => {
             closeLoadedBlockActionMenu();
@@ -590,11 +591,11 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     const newHint = (payload.hint ?? "").trim();
                     if (subtype === "direct" && !newA) {
                         plugin.showNotice("直接问答型必须填写背面答案", 2000, "info");
-                        return;
+                        return false;
                     }
                     if (subtype !== "direct" && !newQ) {
                         plugin.showNotice("提问内容不能为空", 2000, "info");
-                        return;
+                        return false;
                     }
                     const patch = buildAttrQaSubtypeAttrs({
                         subtype,
@@ -608,7 +609,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         await setBlockAttrs(targetId, patch as any);
                     } catch {
                         await new Promise(r => setTimeout(r, 80));
-                        await setBlockAttrs(targetId, patch as any).catch(() => {});
+                        await setBlockAttrs(targetId, patch as any);
                     }
 
                     let targetDeckID = payload.targetDeckID || "";
@@ -620,6 +621,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                             lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
                             if (explicitPick) {
                                 plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
+                                return false;
                             }
                         }
                     } else if (!isAlreadyCard) {
@@ -640,16 +642,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         }
                     }
 
-                    const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${targetId}"], [data-node-id="${targetId}"]`);
-                    blockEls.forEach((blockEl) => {
-                        for (const [k, v] of Object.entries(patch)) {
-                            if (v === null || v === "") blockEl.removeAttribute(k);
-                            else blockEl.setAttribute(k, v);
-                        }
-                        if (findFloatingPillAnchor(targetId)) {
-                            decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
-                        }
-                    });
+                    refreshFloatingPill(targetId);
                     try {
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA, subtype } }));
                     } catch {}
@@ -662,22 +655,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     try {
                         await removePluginCardsFromDeck(plugin, [targetId]);
                     } catch {}
-                    const blockEls = document.querySelectorAll(`.protyle-wysiwyg [data-node-id="${targetId}"], [data-node-id="${targetId}"]`);
-                    blockEls.forEach((blockEl) => {
-                        blockEl.removeAttribute("custom-riff-title");
-                        blockEl.removeAttribute("custom-riff-answer");
-                        blockEl.removeAttribute("custom-lv-question");
-                        blockEl.removeAttribute("custom-lv-answer");
-                        blockEl.removeAttribute("custom-card-title");
-                        blockEl.removeAttribute("custom-card-answer");
-                        blockEl.removeAttribute("custom-lv-card-type");
-                        blockEl.removeAttribute("custom-lv-attr-subtype");
-                        blockEl.removeAttribute("custom-lv-hint");
-                        blockEl.removeAttribute("custom-lv-bidi");
-                        if (findFloatingPillAnchor(targetId)) {
-                            decorateEditorBlock(blockEl as HTMLElement, (id) => void openPluginCardQuestionDialog(plugin, id), (id, anchor) => void openPluginBlockActionCenter(plugin, id, anchor));
-                        }
-                    });
+                    refreshFloatingPill(targetId);
                     try {
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: "", answer: "" } }));
                     } catch {}

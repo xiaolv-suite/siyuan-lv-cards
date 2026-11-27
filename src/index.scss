@@ -3676,7 +3676,7 @@ pre,
         }
 
         .lv-card-badge-pill__quick-slot {
-            gap: 4px;
+            gap: 8px;
             margin-left: 3px;
         }
 
@@ -3689,7 +3689,7 @@ pre,
             &::before {
                 content: "";
                 position: absolute;
-                inset: -8px -4px;
+                inset: -8px -3px;
                 border-radius: 6px;
             }
         }

@@ -45,6 +45,7 @@
         settings: LvCardsSettings;
         save: (s: LvCardsSettings) => void | Promise<void>;
         close: () => void;
+        registerBeforeClose?: (fn: (() => boolean | "keep") | null) => void;
         exportRevlog: () => void;
         clearRevlog: () => void;
         /** 备份与恢复中心（可选——旧宿主不传则不显示） */
@@ -1277,18 +1278,38 @@
         || Boolean(clearSecrets.aiKey || clearSecrets.aiFallbackKey || clearSecrets.ankiClientKey)
     );
 
-    function requestClose() {
-        if (saveBusy) return;
+    let unsavedConfirmOpen = false;
+
+    function requestClose(): boolean | "keep" {
+        if (saveBusy) return "keep";
+        if (searchInput && typeof document !== "undefined" && document.activeElement === searchInput && searchQuery) {
+            searchQuery = "";
+            return "keep";
+        }
         if (!isDirty) {
             ctx.close();
-            return;
+            return true;
         }
+        if (unsavedConfirmOpen) return "keep";
+        unsavedConfirmOpen = true;
         confirmDialog({
             title: t.settings.unsavedTitle,
             content: `<div class="b3-typography">${t.settings.unsavedDesc}</div>`,
-            confirm: () => ctx.close(),
+            confirm: () => {
+                unsavedConfirmOpen = false;
+                ctx.close();
+            },
+            cancel: () => {
+                unsavedConfirmOpen = false;
+            },
         });
+        return "keep";
     }
+
+    $effect(() => {
+        ctx.registerBeforeClose?.(requestClose);
+        return () => ctx.registerBeforeClose?.(null);
+    });
 
     async function save() {
         if (saveBusy) return;

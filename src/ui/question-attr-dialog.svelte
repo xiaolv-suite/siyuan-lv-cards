@@ -36,8 +36,8 @@
             aiCostBudgetEnabled?: boolean;
             aiCostMonthlyCap?: number;
         };
-        onSave: (payload: { question: string; answer: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean }) => Promise<void>;
-        onClear: () => Promise<void>;
+        onSave: (payload: { question: string; answer: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean }) => Promise<boolean | void>;
+        onClear: () => Promise<boolean | void>;
         onClose: () => void;
     }
 
@@ -145,7 +145,10 @@
         previewFace = previewFace === "front" ? "back" : "front";
     }
 
+    let aiSeq = 0;
+
     function cancelAiSuggest() {
+        aiSeq += 1;
         if (aiAbortCtrl) {
             aiAbortCtrl.abort();
             aiAbortCtrl = null;
@@ -155,6 +158,7 @@
     }
 
     onDestroy(() => {
+        aiSeq += 1;
         if (aiAbortCtrl) {
             aiAbortCtrl.abort();
             aiAbortCtrl = null;
@@ -227,12 +231,13 @@
             ? maskSensitive(rawText, parseSensitiveList()).masked
             : rawText;
 
+        const seq = ++aiSeq;
         isAiGenerating = true;
         aiElapsedSec = 0;
         const ctrl = new AbortController();
         aiAbortCtrl = ctrl;
         let timer: any = setInterval(() => {
-            if (isAiGenerating) aiElapsedSec += 1;
+            if (isAiGenerating && seq === aiSeq) aiElapsedSec += 1;
             else clearInterval(timer);
         }, 1000);
 
@@ -250,6 +255,7 @@
                 prompt,
                 { timeoutMs: 25000, signal: ctrl.signal }
             );
+            if (seq !== aiSeq || ctrl.signal.aborted) return;
 
             const extracted = extractSuggestedQuestionFromAiResponse(res);
             if (!extracted.ok) {
@@ -260,13 +266,15 @@
             textareaEl?.focus();
             showMessage(t?.cardQuestionAiSuccess ?? "AI 已生成推荐问题，右侧实时卡面已同步更新", 2000, "info");
         } catch (err: any) {
-            if (!ctrl.signal.aborted) {
+            if (seq === aiSeq && !ctrl.signal.aborted) {
                 showMessage(err?.message || "AI 拟题失败，请检查 AI 配置", 3000, "error");
             }
         } finally {
             clearInterval(timer);
-            isAiGenerating = false;
-            aiAbortCtrl = null;
+            if (seq === aiSeq) {
+                isAiGenerating = false;
+                if (aiAbortCtrl === ctrl) aiAbortCtrl = null;
+            }
         }
     }
 
@@ -274,7 +282,7 @@
         if (isSaving) return;
         isSaving = true;
         try {
-            await onSave({
+            const res = await onSave({
                 question: subtype === "direct" ? "" : question.trim(),
                 answer: answer.trim(),
                 targetDeckID: !isAlreadyCard ? (selectedDeckID || undefined) : undefined,
@@ -282,7 +290,9 @@
                 hint: subtype === "recite" ? hint.trim() : "",
                 bidi: subtype === "dual" ? bidiEnabled : false,
             });
-            onClose();
+            if (res !== false) {
+                onClose();
+            }
         } catch (err: any) {
             showMessage(err?.message || "保存失败", 3000, "error");
         } finally {
@@ -294,8 +304,10 @@
         if (isClearing) return;
         isClearing = true;
         try {
-            await onClear();
-            onClose();
+            const res = await onClear();
+            if (res !== false) {
+                onClose();
+            }
         } catch (err: any) {
             showMessage(err?.message || "清除失败", 3000, "error");
         } finally {
