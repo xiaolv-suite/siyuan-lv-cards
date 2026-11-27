@@ -152,6 +152,72 @@ describe("小驴闪卡：今日页瘦身、独立「统计」菜单与雾靛（M
         expect(container.querySelector("[data-testid='dashboard-7day-forecast']")).toBeTruthy();
     });
 
+    it("统计分区筛选 Tab 满足 WAI-ARIA roving tabindex 与 ArrowRight/ArrowLeft/Home/End 键盘导航", async () => {
+        const ctx = makeCtx();
+        const { container } = render(StatsPage, { ctx });
+        await waitFor(() => expect(container.querySelector(".lv-curve")).toBeTruthy());
+
+        const tabs = screen.getAllByRole("tab");
+        expect(tabs).toHaveLength(4);
+
+        // 初始仅激活 tab 为 tabindex="0"，其余为 "-1"
+        expect(tabs.map(el => el.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1"]);
+        expect(tabs.map(el => el.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"]);
+
+        tabs[0].focus();
+        expect(document.activeElement).toBe(tabs[0]);
+
+        // ArrowRight: all -> activity
+        expect(await fireEvent.keyDown(tabs[0], { key: "ArrowRight" })).toBe(false);
+        expect(tabs.map(el => el.getAttribute("tabindex"))).toEqual(["-1", "0", "-1", "-1"]);
+        expect(tabs.map(el => el.getAttribute("aria-selected"))).toEqual(["false", "true", "false", "false"]);
+        expect(document.activeElement).toBe(tabs[1]);
+        expect(container.querySelector("#sec-stats-heatmap")).toBeTruthy();
+        expect(container.querySelector("[data-testid='dashboard-7day-forecast']")).toBeNull();
+
+        // ArrowRight: activity -> forecast
+        expect(await fireEvent.keyDown(tabs[1], { key: "ArrowRight" })).toBe(false);
+        expect(tabs.map(el => el.getAttribute("tabindex"))).toEqual(["-1", "-1", "0", "-1"]);
+        expect(tabs.map(el => el.getAttribute("aria-selected"))).toEqual(["false", "false", "true", "false"]);
+        expect(document.activeElement).toBe(tabs[2]);
+        expect(container.querySelector("#sec-stats-heatmap")).toBeNull();
+        expect(container.querySelector("[data-testid='dashboard-7day-forecast']")).toBeTruthy();
+
+        // ArrowLeft: forecast -> activity -> all
+        expect(await fireEvent.keyDown(tabs[2], { key: "ArrowLeft" })).toBe(false);
+        expect(document.activeElement).toBe(tabs[1]);
+        expect(await fireEvent.keyDown(tabs[1], { key: "ArrowLeft" })).toBe(false);
+        expect(tabs.map(el => el.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1"]);
+        expect(tabs.map(el => el.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"]);
+        expect(document.activeElement).toBe(tabs[0]);
+
+        // ArrowLeft 循环从首项跳到末项: all -> retention
+        expect(await fireEvent.keyDown(tabs[0], { key: "ArrowLeft" })).toBe(false);
+        expect(tabs.map(el => el.getAttribute("tabindex"))).toEqual(["-1", "-1", "-1", "0"]);
+        expect(tabs.map(el => el.getAttribute("aria-selected"))).toEqual(["false", "false", "false", "true"]);
+        expect(document.activeElement).toBe(tabs[3]);
+        expect(container.querySelector("#sec-stats-heatmap")).toBeNull();
+        expect(container.querySelector("[data-testid='dashboard-7day-forecast']")).toBeNull();
+        expect(container.querySelector(".lv-curve")).toBeTruthy();
+
+        // ArrowRight 循环从末项跳到首项: retention -> all
+        expect(await fireEvent.keyDown(tabs[3], { key: "ArrowRight" })).toBe(false);
+        expect(tabs.map(el => el.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1"]);
+        expect(tabs.map(el => el.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"]);
+        expect(document.activeElement).toBe(tabs[0]);
+
+        // End -> retention, Home -> all
+        expect(await fireEvent.keyDown(tabs[0], { key: "End" })).toBe(false);
+        expect(tabs.map(el => el.getAttribute("tabindex"))).toEqual(["-1", "-1", "-1", "0"]);
+        expect(tabs.map(el => el.getAttribute("aria-selected"))).toEqual(["false", "false", "false", "true"]);
+        expect(document.activeElement).toBe(tabs[3]);
+
+        expect(await fireEvent.keyDown(tabs[3], { key: "Home" })).toBe(false);
+        expect(tabs.map(el => el.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1"]);
+        expect(tabs.map(el => el.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"]);
+        expect(document.activeElement).toBe(tabs[0]);
+    });
+
     it("统计页在预测接口失败时暴露错误提示并支持显式重试", async () => {
         mocks.getRiffCards
             .mockResolvedValueOnce({ blocks: [], total: 10, pageCount: 1 })

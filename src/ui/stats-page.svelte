@@ -47,6 +47,27 @@
     const sp = $derived(t.statsPage ?? {});
 
     let filter = $state<StatsFilter>("all");
+    const filterTabs = $derived<{ id: StatsFilter; label: string }[]>([
+        { id: "all", label: sp.filterAll ?? "全部视图" },
+        { id: "activity", label: sp.filterActivity ?? "热力与日历" },
+        { id: "forecast", label: sp.filterForecast ?? "到期预报" },
+        { id: "retention", label: sp.filterRetention ?? "记忆与难点" },
+    ]);
+
+    function onFilterTabKeydown(e: KeyboardEvent, idx: number) {
+        const count = filterTabs.length;
+        if (count === 0) return;
+        let next: number | null = null;
+        if (e.key === "ArrowRight") next = (idx + 1) % count;
+        else if (e.key === "ArrowLeft") next = (idx - 1 + count) % count;
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = count - 1;
+        if (next === null) return;
+        e.preventDefault();
+        filter = filterTabs[next].id;
+        const tablist = (e.currentTarget as HTMLElement | null)?.closest('[role="tablist"]');
+        tablist?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+    }
     let loading = $state(true);
     let hasLoadedSnapshot = $state(false);
     let errorMsg = $state("");
@@ -530,20 +551,17 @@
             </div>
 
             <div class="lv-stats-toolbar">
-                <div class="lv-stats-pills" role="tablist" aria-label="统计分区筛选">
-                    {#each [
-                        { id: "all", label: sp.filterAll ?? "全部视图" },
-                        { id: "activity", label: sp.filterActivity ?? "热力与日历" },
-                        { id: "forecast", label: sp.filterForecast ?? "到期预报" },
-                        { id: "retention", label: sp.filterRetention ?? "记忆与难点" },
-                    ] as item (item.id)}
+                <div class="lv-stats-pills" role="tablist" aria-orientation="horizontal" aria-label="统计分区筛选">
+                    {#each filterTabs as item, idx (item.id)}
                         <button
                             type="button"
                             role="tab"
                             aria-selected={filter === item.id}
+                            tabindex={filter === item.id ? 0 : -1}
                             class="lv-stats-pill"
                             class:is-active={filter === item.id}
-                            onclick={() => (filter = item.id as StatsFilter)}
+                            onclick={() => (filter = item.id)}
+                            onkeydown={(e) => onFilterTabKeydown(e, idx)}
                         >
                             {item.label}
                         </button>
