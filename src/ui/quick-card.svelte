@@ -6,7 +6,7 @@
     import { parsePastedQuestionText } from "@/core/question-splitter";
     import { extractDroppedBlockText } from "@/core/drag-drop";
     import { compressImageFile } from "@/core/image-compress";
-    import { showMessage, lvLaunchpad } from "@/libs/notice";
+    import { showMessage, lvLaunchpad, lvSurfaceStack } from "@/libs/notice";
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
 
@@ -109,6 +109,34 @@
     let smartPasteModalOpen = $state(false);
     let smartPasteInputText = $state("");
     let symbolDockOpen = $state(false);
+
+    $effect(() => {
+        if (!smartPasteModalOpen) return;
+        const pop = lvSurfaceStack?.push?.({
+            id: "lv-qc-smart-paste",
+            type: "dialog",
+            dismiss: () => {
+                if (!smartPasteModalOpen || editorRoot?.closest("[hidden], [inert]")) return false;
+                smartPasteModalOpen = false;
+                return true;
+            },
+        });
+        return () => pop?.();
+    });
+
+    $effect(() => {
+        if (!symbolDockOpen) return;
+        const pop = lvSurfaceStack?.push?.({
+            id: "lv-qc-symbol-dock",
+            type: "menu",
+            dismiss: () => {
+                if (!symbolDockOpen || editorRoot?.closest("[hidden], [inert]")) return false;
+                symbolDockOpen = false;
+                return true;
+            },
+        });
+        return () => pop?.();
+    });
     let symbolTab = $state<"math" | "pinyin" | "format">(loadSavedSymbolTab());
     function setSymbolTab(tab: "math" | "pinyin" | "format") {
         symbolTab = tab;
@@ -845,19 +873,31 @@
     }
 
     function onKeydown(e: KeyboardEvent) {
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat && !e.defaultPrevented
-            && e.target instanceof Node && editorRoot?.contains(e.target) && !editorRoot.closest("[hidden], [inert]")) {
+        if (e.isComposing || e.keyCode === 229) return;
+        const inEditor = editorRoot && !editorRoot.closest("[hidden], [inert]")
+            && e.target instanceof Node && editorRoot.contains(e.target);
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat && !e.defaultPrevented && inEditor) {
             e.preventDefault();
             confirm();
-        } else if ((e.ctrlKey || e.metaKey) && (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4" || e.key === "5") && !e.repeat
-            && e.target instanceof Node && editorRoot?.contains(e.target) && !editorRoot.closest("[hidden], [inert]")) {
+        } else if ((e.ctrlKey || e.metaKey) && (e.key === "1" || e.key === "2" || e.key === "3" || e.key === "4" || e.key === "5") && !e.repeat && inEditor) {
             // R58/R59/R60 模板快捷键：Ctrl+1/2/3/4/5 切换表达模板
             e.preventDefault();
             setTemplate(e.key === "1" ? "qa" : e.key === "2" ? "cloze" : e.key === "3" ? "superblock" : e.key === "4" ? "choice" : "formula");
-        } else if (e.key === "Escape" && !busy && !embedded
-            && e.target instanceof Node && editorRoot?.contains(e.target) && !editorRoot.closest("[hidden], [inert]")) {
-            e.preventDefault();
-            onClose();
+        } else if (e.key === "Escape" && !e.defaultPrevented && editorRoot && !editorRoot.closest("[hidden], [inert]")
+            && e.target instanceof Node && (editorRoot.contains(e.target) || e.target === document.body || e.target === document.documentElement)) {
+            if (smartPasteModalOpen) {
+                e.preventDefault();
+                e.stopPropagation();
+                smartPasteModalOpen = false;
+            } else if (symbolDockOpen) {
+                e.preventDefault();
+                e.stopPropagation();
+                symbolDockOpen = false;
+            } else if (!busy && !embedded) {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+            }
         }
     }
 </script>
@@ -1610,22 +1650,30 @@
     }
     .lv-qc-toolbar {
         display: flex;
+        flex-wrap: wrap;
         align-items: flex-end;
         justify-content: space-between;
-        gap: calc(var(--lv-space-unit) * 10);
+        gap: var(--lv-sp-3);
         margin-bottom: var(--lv-sp-4);
         padding-bottom: var(--lv-sp-3);
         border-bottom: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
     }
     .lv-qc-template {
         display: inline-flex;
+        max-width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
         padding: calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline));
         border-radius: var(--lv-r-pill);
         background: color-mix(in srgb, var(--lv-color-text) 6%, transparent);
         border: 1px solid var(--lv-border);
         gap: calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline));
+        box-sizing: border-box;
+        &::-webkit-scrollbar { display: none; }
     }
     .lv-qc-template button {
+        flex: none;
+        white-space: nowrap;
         display: inline-flex;
         align-items: center;
         gap: calc(var(--lv-space-unit) * 3);
@@ -1703,13 +1751,14 @@
     }
     .lv-qc-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lv-sp-4); align-items: start; }
     .lv-qc-editor { min-width: 0; }
-    .lv-qc-deck { flex: 1 1 320px; max-width: 520px; margin: 0; }
+    .lv-qc-deck { flex: 1 1 360px; max-width: 520px; min-width: min(320px, 100%); margin: 0; }
     .lv-qc-deck-inputs {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: var(--lv-sp-2);
-        select { flex: 1 1 180px; }
-        .lv-qc-new { flex: 1 1 200px; margin: 0; }
+        select { flex: 1 1 180px; min-width: 0; }
+        .lv-qc-new { flex: 1 1 200px; min-width: 0; margin: 0; }
     }
     .lv-qc-label-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-2); }
     .lv-qc-label-bar--wrap { flex-wrap: wrap; }
@@ -1954,8 +2003,10 @@
             scrollbar-width: none;
             flex-wrap: nowrap;
             -webkit-overflow-scrolling: touch;
-            padding: 2px;
+            padding: 2px 20px 2px 2px;
             gap: 3px;
+            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+            mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
             &::-webkit-scrollbar { display: none; }
             button {
                 flex: none;
@@ -2078,8 +2129,10 @@
             scrollbar-width: none;
             flex-wrap: nowrap;
             -webkit-overflow-scrolling: touch;
-            padding: 2px;
+            padding: 2px 20px 2px 2px;
             gap: 3px;
+            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+            mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
             &::-webkit-scrollbar { display: none; }
             button {
                 flex: none;

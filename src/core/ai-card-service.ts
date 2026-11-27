@@ -58,7 +58,7 @@ import {
     AI_DENY_LIST_DATA,
     AI_KILL_SWITCH_DATA,
 } from "@/bootstrap/storage-keys";
-import type { LvCardsSettings } from "./settings";
+import { hasSiyuanAiApiKey, type LvCardsSettings } from "./settings";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "./secrets";
 
 function cloneStore<T>(value: T): T {
@@ -301,7 +301,9 @@ export class AICardService {
         // 3. 前置可用性检查
         const elig = checkEligibility({
             hasMaterial: source.trim().length > 0,
-            aiConfigured: settings.aiMode === "siyuan" || Boolean(settings.aiEndpoint && (resolvedAiKey || settings.aiKeyConfigured)),
+            aiConfigured: settings.aiMode === "siyuan"
+                ? hasSiyuanAiApiKey()
+                : Boolean(settings.aiEndpoint && (resolvedAiKey || settings.aiKeyConfigured)),
             online: typeof navigator !== "undefined" ? navigator.onLine : undefined,
             sensitive: denyHit,
             costExceeded: budget.exceeded,

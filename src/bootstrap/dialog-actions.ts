@@ -25,7 +25,7 @@ import { validateCardEntry } from "@/core/card-entry-gate";
 import { executeQuickCardCreation } from "@/core/card-operations";
 import { serializeQaCard } from "@/core/flashcard-quality";
 import { isSelectableModel } from "@/core/ai-model-registry";
-import { normalizeSettings, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings";
+import { normalizeSettings, stripSecretsForStorage, hasSiyuanAiApiKey, type LvCardsSettings } from "@/core/settings";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField } from "@/core/secrets";
 import { normalizeRevlog, mergeRevlog, localDate } from "@/core/revlog";
 import { budgetState } from "@/core/ai-cost-ledger";
@@ -807,7 +807,8 @@ export async function createAIWizardView(
         throw new Error((plugin.i18n as any).recoveryCenter?.aiReviewUnavailable ?? "This AI review can no longer be restored safely.");
     }
     const aiConfigured = plugin.settings?.aiMode === "siyuan"
-        || Boolean(plugin.settings?.aiEndpoint && (plugin.settings?.aiKey || plugin.settings?.aiKeyConfigured || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey)));
+        ? hasSiyuanAiApiKey()
+        : Boolean(plugin.settings?.aiEndpoint && (plugin.settings?.aiKey || plugin.settings?.aiKeyConfigured || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey)));
     return {
         Component,
         ...(view.mount ? { mount: view.mount } : {}),

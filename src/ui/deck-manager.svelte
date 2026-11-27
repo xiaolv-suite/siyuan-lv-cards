@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { showMessage } from "@/libs/notice";
+    import { showMessage, lvSurfaceStack } from "@/libs/notice";
     import {
         getRiffDecks,
         createRiffDeck,
@@ -88,6 +88,20 @@
     let moreMenuDeckId = $state<string | null>(null);
     let exportBusy = $state(false);
 
+    $effect(() => {
+        if (!moreMenuDeckId) return;
+        const pop = lvSurfaceStack?.push?.({
+            id: "lv-dm-more-menu",
+            type: "menu",
+            dismiss: () => {
+                if (!moreMenuDeckId) return false;
+                moreMenuDeckId = null;
+                return true;
+            },
+        });
+        return () => pop?.();
+    });
+
     function toggleMoreMenu(deckId: string, e: MouseEvent) {
         e.stopPropagation();
         moreMenuDeckId = moreMenuDeckId === deckId ? null : deckId;
@@ -101,7 +115,9 @@
     }
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.key === "Escape" && moreMenuDeckId) {
+        if (e.key === "Escape" && moreMenuDeckId && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
+            e.preventDefault();
+            e.stopPropagation();
             moreMenuDeckId = null;
         }
     }

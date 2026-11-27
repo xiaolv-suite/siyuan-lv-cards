@@ -3522,8 +3522,6 @@
   "executor.actionFailedRetry": "该操作未能完成，请稍后重试",
   "studio.cartHeader": "🛒 闪卡篮 ({n})",
   "studio.sourceAdd": "🌐 自定义网络订阅（需联网）",
-  "studio.deltaPreviewTitle": "演示：基于模拟本地数据的差量预览（暂未写入本地）",
-  "studio.deltaDemoNote": "🧪 演示预览：当前基于模拟本地数据演示差量算法，确认执行不会写入任何更改。正式版将自动比对本地已安装卡片与集市远端新版，绝对保留本地历史复习排期、错题状态与间隔记忆参数，仅增量补全新卡与正文修订。",
   "attrQaSubtypeLabel": "属性问答子型",
   "cardTypeBadgeAttrDirect": "属性问答 · 直接",
   "cardTypeBadgeAttrDual": "属性问答 · 双面"

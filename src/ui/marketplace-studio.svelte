@@ -28,7 +28,7 @@
     } from "@/core/marketplace-cart";
     import { serializeLvCardsPackage } from "@/core/lvcards-package";
     import { localDate } from "@/core/revlog";
-    import { showMessage } from "@/libs/notice";
+    import { showMessage, lvSurfaceStack } from "@/libs/notice";
 
     interface Props {
         i18n: any;
@@ -57,6 +57,29 @@
     // 跨学科闪卡篮 (Cart & Selective Stash)
     let cart = $state<MarketplaceCartItem[]>([]);
     let cartDrawerOpen = $state(false);
+
+    $effect(() => {
+        if (!cartDrawerOpen) return;
+        const pop = lvSurfaceStack?.push?.({
+            id: "lv-market-cart-drawer",
+            type: "drawer",
+            dismiss: () => {
+                if (!cartDrawerOpen) return false;
+                cartDrawerOpen = false;
+                return true;
+            },
+        });
+        return () => pop?.();
+    });
+
+    function onWindowKeydown(e: KeyboardEvent) {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === "Escape" && cartDrawerOpen && !e.defaultPrevented) {
+            e.preventDefault();
+            e.stopPropagation();
+            cartDrawerOpen = false;
+        }
+    }
 
     // 自定义订阅源管理
     let customSources = $state<CustomMarketplaceSource[]>([]);
@@ -255,6 +278,8 @@
         }
     }
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 <div class="lv-marketplace-studio">
     <!-- 顶栏与生态大标题 -->
@@ -976,6 +1001,20 @@
         gap: 6px;
         flex-wrap: wrap;
         min-width: 0;
+        max-width: 100%;
+    }
+
+    .lv-market-source-selector .lv-select,
+    .lv-select {
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        background-color: var(--b3-theme-surface);
+        color: var(--b3-theme-on-background);
+        border: 1px solid var(--b3-border-color, var(--lv-border));
+        border-radius: var(--lv-r-control, 6px);
+        padding: 4px 8px;
+        font-size: 12px;
     }
 
     .lv-market-categories {
@@ -1381,7 +1420,7 @@
         &.lv-btn--primary {
             background: var(--b3-theme-primary);
             border-color: var(--b3-theme-primary);
-            color: var(--b3-theme-on-primary, #ffffff);
+            color: var(--lv-color-on-brand, #ffffff);
             font-weight: 500;
             &:hover {
                 filter: brightness(1.08);

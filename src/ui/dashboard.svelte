@@ -679,7 +679,11 @@
                 const ids = leech.map(l => `'${String(l.blockID).replace(/'/g, "''")}'`).join(",");
                 void sqlQuery(`SELECT id, content, markdown FROM blocks WHERE id IN (${ids}) LIMIT 10`)
                     .then((rows: any) => {
-                        if (seq !== refreshSeq || !Array.isArray(rows)) return;
+                        if (seq !== refreshSeq) return;
+                        if (!Array.isArray(rows)) {
+                            leechSummaries = {};
+                            return;
+                        }
                         const next: Record<string, string> = {};
                         for (const r of rows) {
                             const id = String(r?.id ?? "");
@@ -688,7 +692,9 @@
                         }
                         leechSummaries = next;
                     })
-                    .catch(() => {});
+                    .catch(() => {
+                        if (seq === refreshSeq) leechSummaries = {};
+                    });
             } else {
                 leechSummaries = {};
             }
@@ -795,12 +801,12 @@
         </div>
     {/if}
     {#if examChip}
-        <div class="lv-glass lv-exam-banner" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-            <div style="display: inline-flex; align-items: center; gap: calc(var(--lv-space-unit) * 4); min-width: 0;">
+        <div class="lv-glass lv-exam-banner" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+            <div style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: calc(var(--lv-space-unit) * 4); min-width: 0;">
                 <LvChip tone={examChip.days <= 7 ? "error" : "warn"}><LvIcon name="graduation" size={14} /> {examChip.name} · {t.exam.daysLeft.replace("${n}", String(examChip.days))}</LvChip>
                 <span class="ft__smaller ft__on-surface">{t.exam.examChipHint}</span>
             </div>
-            <div style="display: inline-flex; gap: 6px; align-items: center;">
+            <div style="display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center;">
                 {#if hasExamBridge}
                     <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => openExamModuleSafely("practice")} title="打开小驴考试做题练习台">
                         <LvIcon name="graduation" size={12} />

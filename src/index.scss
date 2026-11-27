@@ -700,6 +700,7 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     --b3-theme-on-surface: var(--lv-color-text-muted);
     --b3-theme-on-surface-light: var(--lv-color-text-muted);
     --b3-theme-primary: var(--lv-color-brand);
+    --b3-theme-on-primary: var(--lv-color-on-brand);
     --b3-theme-primary-light: var(--lv-primary-soft);
     --b3-theme-success: var(--lv-color-success);
     --b3-theme-warning: var(--lv-color-warning);

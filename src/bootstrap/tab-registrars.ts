@@ -26,7 +26,7 @@ import { extractMediaRefs } from "@/core/media-refs";
 import { sourceHealthHistories } from "@/core/source-health-store";
 import { isSuspended } from "@/core/suspend-today";
 import { isContextFresh, removeContext, type EntryKind } from "@/core/entry-context";
-import { normalizeSettings } from "@/core/settings";
+import { normalizeSettings, hasSiyuanAiApiKey } from "@/core/settings";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 import { normalizeSessionState, type SessionState } from "@/core/session-state";
 import { isGoalActive, daysUntilDeadline, type LearningGoal } from "@/core/learning-goal";
@@ -129,7 +129,8 @@ export function buildHubMountProps(
         openSettings: (onSaved?: () => void) => plugin.openSettingsDialog(onSaved),
         getSettingsHealth: () => ({
             aiConfigured: plugin.settings.aiMode === "siyuan"
-                || Boolean(plugin.settings.aiEndpoint && (plugin.settings.aiKey || plugin.settings.aiKeyConfigured || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey))),
+                ? hasSiyuanAiApiKey()
+                : Boolean(plugin.settings.aiEndpoint && (plugin.settings.aiKey || plugin.settings.aiKeyConfigured || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey))),
         }),
         presentationPrivacy: plugin.togglePresentationPrivacy ? {
             isEnabled: () => Boolean(plugin.presentationPrivacyController?.getState().enabled),
