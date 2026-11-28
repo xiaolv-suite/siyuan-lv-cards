@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v0.233.8** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v0.233.9** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v0.233.8-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v0.233.9-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -25,14 +25,16 @@
 
 ---
 
-## 🚀 本次更新要点（v0.233.8 · 2026-11-27 稳定优化版）
+## 🚀 本次更新要点（v0.233.9 · 2026-11-28 第二版正式版）
 
-- **块助手零 DOM 侵入与删块瞬时隐身**：强化删块/退格/合并及编辑快捷键瞬时隐身与焦点防反弹，移动端轻触 `0ms` 执行即隐，并合入全生态 `lv-kit` 零 Protyle DOM 残留治理与 Batch 1 A1–A4 规范；
-- **星线首页、牌组与快速制卡降噪重塑**：优化仪表盘、牌组管理与快速制卡信息密度（保留星线视觉风格），替换原生 `prompt`/`confirm` 弹窗并补齐筛选空态；
-- **复习弹窗栈与多端走查清零**：复习弹窗全面接入 `lvSurfaceStack` 分级 Esc 退场，修复暗色集市对比度、思源 AI 密钥校验、快速制卡换行及深浅/移动端（`390×844`）细节，严守零 `:has(` 与主包体积红线。
+- **全生态底座 v200 极致瘦身与原生罗盘图标**：接入 5 件根平铺确定性分包按需加载，主包体积压降至 ~490 KiB 极速启动；收编唯一块助手（默认关闭、原生菜单融合、400ms 点选防抖），恢复小驴罗盘思源 3.8+ `litheness` 24×24 线性四宫格图标并全量加固内联线性 SVG；
+- **SiYuan v3.9 双轨兼容与跨机容灾**：全面支持 SiYuan v3.9 新旧闪卡双轨制卡，接入 `lvSnapshotVault` 联合灾备向导与全链路 `lvAiGate` 隐私闸门；
+- **极速渲染守门**：严格保持零 `:has(`、零高模糊与主包 `<= 1300 KiB` 预算红线。
 
 <details>
-<summary>展开查看历史版本更新记录（v0.233.7 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+<summary>展开查看历史版本更新记录（v0.233.8 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+
+- **v0.233.8**：块助手零 DOM 侵入瞬时隐身硬化、星线首页/牌组/快速制卡降噪重塑、复习弹窗 `lvSurfaceStack` 栈与多轮走查盲区清零。
 
 - **v0.233.7**：全生态大重构里程碑正式版，直达「今日」总览主页、三大共享中枢、`.lv-ai-thinking` 等待卡、Zero-Touch 块助手、零 `:has()` 60fps 优化与启动槽位分级。
 - **v0.233.6**：三大共享中枢与块助手隔离、`.lv-ai-thinking` 等待卡与启动存储槽位分级减负。

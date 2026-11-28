@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v0.233.8** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v0.233.9** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,14 +23,17 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v0.233.8 (2026-11-27 Maintenance Release)
+## 🆕 What's New In v0.233.9 (2026-11-28 V2 Release)
 
-- **Zero-Touch Block Assistant & Instant Delete/Hide Hardening**: Enforced synchronous capsule hiding on delete-block/edit shortcuts with post-delete focus-bounce suppression, `0ms` mobile touchend execution, and `lv-kit` zero-Protyle-DOM-residue + Batch 1 A1–A4 alignment;
-- **Decluttered Starline Dashboard, Deck Manager & Quick Card**: Streamlined visual density across the dashboard, deck manager, and quick-card views, replaced native `prompt`/`confirm` dialogs, and added filtered empty states;
-- **Review Modal Stack & UI Polish**: Wired review modals into `lvSurfaceStack`, fixed dark market contrast, SiYuan AI key validation, quick-card wrapping, and QA/settings/hub/decks polish.
+- **Shared `lv-kit` v200 Slimming (~490 KiB Bundle) & Litheness Compass Icon**: Adopted deterministic 5-chunk on-demand loading, unified Block Assistant governance (off by default, native menu integration), and restored SiYuan 3.8+ `litheness` 24×24 outline compass icon with `fill:none!important` guards across all inline outline SVGs;
+- **SiYuan v3.9 Dual-Track, Cross-Device Vault & AI Privacy Gate**: Added SiYuan v3.9 dual-track card compatibility, integrated `lvSnapshotVault` disaster recovery with fail-closed pointer checks, and enforced `lvAiGate` privacy confirmation across AI flows;
+- **Performance & Budget Gate**: Keeps zero `:has(`, zero heavy blur, and main bundle strictly well below `1300 KiB`.
 
 <details>
-<summary>View Historical Release Highlights (v0.233.7 and earlier)</summary>
+<summary>View Historical Release Highlights (v0.233.8 and earlier)</summary>
+
+### v0.233.8
+* Zero-Touch Block Assistant delete/hide hardening, decluttered Starline dashboard/deck manager/quick-card, review modal `lvSurfaceStack`, and dark/mobile UI polish.
 
 ### v0.233.7
 * Direct Overview landing, shared Launchpad/AI Router/Block Assistant hubs, `.lv-ai-thinking` AI wait cards, zero `:has()` / zero heavy-blur 60fps polish, and tiered boot storage reduction.
