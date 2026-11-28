@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
     import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault, resolveLvAiDestinationLabel } from "@/libs/notice";
+    import { createLvAiProgressTracker, safeNodeContains, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
     import { MODULE_DEFS } from "@/core/modules";
     import { scopeCustomCardCss } from "@/core/card-face";
     import { PERSONA_PRESETS, type PersonaPreset } from "@/core/personas";
@@ -23,13 +24,14 @@
     import { detectSqlite, openSqliteFile } from "@/api/anki-host";
     import { getNotebooks, createNotebook, createDocWithMd, sqlQuery, setBlockAttrs } from "@/api/siyuan";
     import { createRiffDeck, getRiffDecks, getRiffCards } from "@/api/riff";
+    import * as dueSharedApi from "@/api/due-shared";
     import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
     import { parseAnkiPackage } from "@/core/anki-package";
     import { buildImportPreview } from "@/core/anki-preview";
     import { composeImportMarkdown, pairImportedBlocks, partitionNew, normalizeLedger, mergeLedger } from "@/core/anki-import";
     import { validateFlashcardMarkdown } from "@/core/flashcard-quality";
     import { validateCardEntry } from "@/core/card-entry-gate";
-    import { parseLvCardsPackage, previewLvCardsImport } from "@/core/lvcards-package";
+    import { parseLvCardsPackage, previewLvCardsImport, normalizeImportedLvCard } from "@/core/lvcards-package";
     import { LvCardsImportError, pairLvCardsBlocks, readLvCardsDeckIDs, readLvCardsExisting, sqlString, applyPackageCardMetadata } from "@/core/lvcards-import";
     import { inspectLvCardsImportDiff, buildImportExecutionPlan, type ImportResolveAction } from "@/core/lvcards-diff-inspector";
     // Obsidian SR 导入（v0.202.0）：块级解析 → 计划（去重/剥 tag）→ 一卡一段落落库 → 按序对位
@@ -37,7 +39,6 @@
     import { getBridgeSafely, type CheckinBridgeApi, type CheckinItem } from "@/libs/ecosystem-bridge-kit";
     import { localDate } from "@/core/revlog";
     import { aiChat, isAICanceled } from "@/api/ai";
-    import { createLvAiProgressTracker, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
 
     export interface SettingsCtx {
         i18n: any;
@@ -110,14 +111,14 @@
             return;
         }
         const next = e.relatedTarget as HTMLElement | null;
-        if (next && root?.contains(next) && (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement)) {
+        if (next && safeNodeContains(root, next) && (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement)) {
             inputFocused = true;
             return;
         }
         const active = typeof document !== "undefined" ? document.activeElement : null;
         inputFocused = Boolean(
             active
-            && root?.contains(active)
+            && safeNodeContains(root, active)
             && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement),
         );
     }
@@ -319,7 +320,11 @@
                 lvcardsStatus = { kind: "warn", text: t.settings.lvcardsImportFail.replace("${m}", (parsedRes as { ok: false; error: string }).error) };
                 return;
             }
-            const pkg = parsedRes.package;
+            const rawPkg = parsedRes.package;
+            const pkg = {
+                ...rawPkg,
+                cards: rawPkg.cards.map(c => normalizeImportedLvCard(c).card),
+            };
             if (pkg.cards.length === 0) {
                 lvcardsStatus = { kind: "info", text: t.settings.lvcardsImportEmpty };
                 return;
@@ -409,7 +414,7 @@
                 };
                 return;
             }
-            if (toImportCards.some(card => !validateCardEntry({ blockID: card.id, markdown: card.markdown }).ok)) {
+            if (toImportCards.some(card => !validateCardEntry({ blockID: card.id, markdown: card.markdown, attrs: card.extraAttrs }).ok)) {
                 lvcardsStatus = { kind: "warn", text: t.settings.lvcardsImportInvalid };
                 return;
             }
@@ -452,11 +457,28 @@
             }
             if (!deckID?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
             addRequested = true;
-            await addRiffCards(deckID, blockIDs);
+            const hasExtraQaAttrs = toImportCards.some(c => c.extraAttrs && Object.keys(c.extraAttrs).length > 0);
+            if (hasExtraQaAttrs) {
+                await applyPackageCardMetadata(toImportCards, blockIDs, setBlockAttrs);
+            }
+            const rawV2Status = ctx.getV2Status?.();
+            const v2State = rawV2Status === "Active" || rawV2Status === "Preparing" || rawV2Status === "LegacyDiverged"
+                ? rawV2Status
+                : null;
+            const enrollFn = Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack")
+                ? (dueSharedApi as any).enrollCardsDualTrack
+                : undefined;
+            if (v2State && typeof enrollFn === "function") {
+                await enrollFn({ v2State, deckID, blockIDs, legacyAddFn: addRiffCards });
+            } else {
+                await addRiffCards(deckID, blockIDs);
+            }
             const enrolledIDs = new Set(await readLvCardsDeckIDs(deckID, getRiffCards));
             if (blockIDs.some(id => !enrolledIDs.has(id))) throw new LvCardsImportError("enrollment-mismatch");
-            // 恢复可选元数据（助记便签 memo、标签 tags）至新块属性，必须与实际落盘的 toImportCards 对齐（TODO-08）
-            await applyPackageCardMetadata(toImportCards, blockIDs, setBlockAttrs);
+            if (!hasExtraQaAttrs) {
+                // 恢复可选元数据（助记便签 memo、标签 tags）至新块属性，必须与实际落盘的 toImportCards 对齐（TODO-08）
+                await applyPackageCardMetadata(toImportCards, blockIDs, setBlockAttrs);
+            }
             if (toUpdateMeta.length > 0) {
                 await applyPackageCardMetadata(
                     toUpdateMeta.map(u => ({ id: u.blockId, markdown: u.markdown, kind: "qa" as const, memo: u.memo, tags: u.tags })),
@@ -510,7 +532,7 @@
             } finally {
                 closeDb?.();
             }
-            const preview = buildImportPreview(pkg);
+            const preview = buildImportPreview(pkg, { splitMultiCloze: true, splitReversed: true });
             const rawLedger = ctx.ankiLedger ? await ctx.ankiLedger.load() : [];
             const ledger = normalizeLedger(rawLedger);
             const { fresh, already } = partitionNew(preview.cards, ledger);
@@ -771,9 +793,9 @@
     onMount(() => {
         if (typeof queueMicrotask === "function") {
             queueMicrotask(() => {
-                if (searchInput && document.contains(searchInput)) {
+                if (searchInput && safeNodeContains(document, searchInput)) {
                     const active = document.activeElement;
-                    if (!active || active === document.body || !searchInput.closest(".lv-settings")?.contains(active)) {
+                    if (!active || active === document.body || !safeNodeContains(searchInput.closest?.(".lv-settings"), active)) {
                         try { searchInput.focus({ preventScroll: true }); } catch {}
                     }
                 }

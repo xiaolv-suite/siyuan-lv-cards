@@ -3,7 +3,7 @@ import { EXTERNAL_CARD_INTAKE_DATA } from "../bootstrap/storage-keys";
 import { withExternalIntakeLock } from "../libs/external-intake-lock";
 
 export interface IntakeReceipt { createdBlockID: string; blockID: string; kind: "extract" | "atomic"; enrolled: boolean; }
-export interface IntakeInput { content: string; sourceBlockId?: string; sourceDocId?: string; sourceTitle?: string; requestId?: string; tags?: string[]; }
+export interface IntakeInput { content: string; sourceBlockId?: string; sourceDocId?: string; sourceTitle?: string; deckName?: string; requestId?: string; tags?: string[]; cardAttrs?: Record<string, string>; }
 interface IntakeEntry { key: string; identity: string; kind: "extract" | "atomic"; notebook: string; path: string; docID?: string; blockID?: string; deckID?: string; phase: "intent" | "created" | "done"; }
 interface IntakeJournal { v: 1; entries: IntakeEntry[]; }
 export const INTAKE_JOURNAL = EXTERNAL_CARD_INTAKE_DATA;
@@ -55,8 +55,9 @@ export interface IntakeDependencies {
     create(notebook: string, path: string, markdown: string): Promise<string | null>;
     attrs(id: string, attrs: Record<string, string>): Promise<void>;
     firstBlock(docID: string): Promise<string>;
-    ensureDeck(): Promise<string>; enroll(deckID: string, blockID: string): Promise<void>;
+    ensureDeck(deckName?: string): Promise<string>; enroll(deckID: string, blockID: string): Promise<void>;
     inbox(docID: string): Promise<void>;
+    markSourceCarded?: (sourceBlockId: string, createdBlockId: string) => Promise<void>;
 }
 
 export function createExternalCardIntake(deps: IntakeDependencies) {
@@ -118,6 +119,7 @@ export function createExternalCardIntake(deps: IntakeDependencies) {
                         ...(source ? { "custom-lv-source-block": source } : {}),
                         ...(input.sourceDocId ? { "custom-lv-source-doc": input.sourceDocId } : {}),
                         ...(input.tags?.length ? { "custom-riff-tags": input.tags.join(" ") } : {}),
+                        ...(input.cardAttrs ?? {}),
                     };
                     await deps.attrs(entry.docID!, attrs);
                     if (kind === "extract") {
@@ -127,9 +129,14 @@ export function createExternalCardIntake(deps: IntakeDependencies) {
                         entry.blockID ||= await deps.firstBlock(entry.docID!);
                         if (!entry.blockID) throw new Error("Created atomic card block not confirmed");
                         await deps.attrs(entry.blockID, attrs);
-                        entry.deckID ||= await deps.ensureDeck();
+                        entry.deckID ||= await deps.ensureDeck(input.deckName);
                         await deps.save(journal);
                         await deps.enroll(entry.deckID, entry.blockID);
+                        if (input.sourceBlockId && deps.markSourceCarded) {
+                            try {
+                                await deps.markSourceCarded(input.sourceBlockId, entry.blockID);
+                            } catch { /* 回写来源已制卡状态为旁路增强，不阻断入库回执 */ }
+                        }
                     }
                     entry.phase = "done";
                     await deps.save(journal);

@@ -9,7 +9,7 @@
 import { Dialog } from "siyuan";
 import type { Component } from "svelte";
 import { trapFocus, type FocusTrap } from "./focus-trap";
-import { lvSurfaceStack } from "./lv-notice-kit";
+import { lvSurfaceStack, safeNodeContains } from "./lv-notice-kit";
 
 /**
  * AT-17（v0.174.0）：对话框组件挂载器注入点。
@@ -293,10 +293,10 @@ export const svelteDialog = (args: {
             // Another dialog or command destination may already own focus when
             // the host's delayed destroyCallback arrives. Do not reclaim it.
             const active = document.activeElement;
-            if (active && active !== document.body && !dialogHandle?.element.contains(active)) {
+            if (active && active !== document.body && !safeNodeContains(dialogHandle?.element, active)) {
                 return;
             }
-            if (prevFocus && document.contains(prevFocus)) {
+            if (prevFocus && safeNodeContains(document, prevFocus)) {
                 prevFocus.focus();
             }
         } catch { /* 焦点归还旁路 */ }

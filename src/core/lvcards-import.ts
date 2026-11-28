@@ -118,7 +118,9 @@ export async function applyPackageCardMetadata(
         const blockID = blockIDs[i];
         if (!card || !blockID?.trim()) continue;
 
-        const attrs: Record<string, string> = {};
+        const attrs: Record<string, string> = {
+            ...(card.extraAttrs ?? {}),
+        };
         if (typeof card.memo === "string" && card.memo.trim()) {
             attrs.memo = card.memo.trim();
         }

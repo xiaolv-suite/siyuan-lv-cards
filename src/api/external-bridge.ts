@@ -91,6 +91,7 @@ export interface CardsBridgeApi {
         sourceDocId?: string;
         sourceBlockId?: string;
         requestId?: string;
+        qid?: string;
     }): Promise<ActionResult<IntakeReceipt>>;
     generateDailyTaskMarkdown(options?: { customPrefix?: string }): Promise<ActionResult<{ markdown: string; dueCount: number }>>;
     getTodaySummaryText(options?: { customPrefix?: string }): Promise<ActionResult<{ text: string; dueCount: number }>>;
@@ -128,6 +129,7 @@ export interface CardReviewedEventDetail {
     source: "plugin" | "native";
     occurredAt: string;
     idempotencyKey: string;
+    qid?: string;
 }
 
 export function dispatchCardReviewedEvent(detail: {
@@ -137,18 +139,21 @@ export function dispatchCardReviewedEvent(detail: {
     rating: number;
     source: "plugin" | "native";
     ts?: number;
+    qid?: string;
 }): void {
     if (typeof window === "undefined" || !window.dispatchEvent) return;
     try {
         const ts = detail.ts ?? Date.now();
+        const { qid, ...rest } = detail;
         window.dispatchEvent(new CustomEvent("lv-cards:reviewed", {
             detail: {
-                ...detail,
+                ...rest,
                 plugin: "lv-cards",
                 v: 1,
                 ts,
                 occurredAt: new Date(ts).toISOString(),
                 idempotencyKey: `${detail.cardID}:${ts}`,
+                ...(qid ? { qid } : {}),
             },
         }));
     } catch {}
@@ -194,8 +199,50 @@ export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
         createCard: async (options) => {
             if (!host.createCard) return { ok: false, code: "not-supported", message: "Atomic card creation is not supported" };
             try {
-                const content = options.back?.trim() ? `${options.front.trim()} ==${options.back.trim()}==` : options.front.trim();
-                const receipt = await host.createCard({ content, sourceDocId: options.sourceDocId, sourceBlockId: options.sourceBlockId, sourceTitle: options.deckName, tags: options.tags, requestId: options.requestId });
+                const rawFront = String(options.front ?? "").trim();
+                const rawBack = String(options.back ?? "").trim();
+                const inferredQid = String(
+                    options.qid
+                    || (options.requestId?.startsWith("exam-wrong:") ? options.requestId.slice("exam-wrong:".length) : "")
+                    || "",
+                ).trim();
+                const extraAttrs: Record<string, string> = {};
+                if (inferredQid) {
+                    extraAttrs["custom-exam-card-qid"] = inferredQid;
+                }
+
+                let content = rawFront;
+                if (rawBack) {
+                    const safeInline = !rawBack.includes("\n") && !rawBack.includes("==") && !rawFront.includes("==");
+                    if (safeInline) {
+                        content = `${rawFront} ==${rawBack}==`;
+                    } else {
+                        // 多行反思/上下文或含 == 时安全走免侵入 direct 属性问答，避免破坏挖空语法
+                        extraAttrs["custom-lv-attr-subtype"] = "direct";
+                        extraAttrs["custom-lv-answer"] = rawBack.replace(/[\r\n]+/g, " ").trim();
+                        extraAttrs["custom-riff-answer"] = rawBack.replace(/[\r\n]+/g, " ").trim();
+                    }
+                } else if (rawFront && !rawFront.includes("==") && !/::/.test(rawFront)) {
+                    // 普通高亮划词无背面时，自动按「摘录 + 反思」结构安全入库
+                    const reflectionPrompt = options.deckName
+                        ? `💡 反思与要点（来自《${options.deckName.trim()}》）：请结合原文回顾该摘录的核心含义与启发`
+                        : "💡 反思与要点：请回顾该摘录的核心含义、适用场景与个人启发";
+                    content = rawFront.startsWith(">") ? rawFront : `> 📌 摘录：${rawFront}`;
+                    extraAttrs["custom-lv-attr-subtype"] = "direct";
+                    extraAttrs["custom-lv-answer"] = reflectionPrompt;
+                    extraAttrs["custom-riff-answer"] = reflectionPrompt;
+                }
+
+                const receipt = await host.createCard({
+                    content,
+                    sourceDocId: options.sourceDocId,
+                    sourceBlockId: options.sourceBlockId,
+                    sourceTitle: options.deckName,
+                    deckName: options.deckName,
+                    tags: options.tags,
+                    requestId: options.requestId,
+                    ...(Object.keys(extraAttrs).length > 0 ? { cardAttrs: extraAttrs } : {}),
+                });
                 if (!receipt?.ok) return receipt?.ok === false ? receipt : { ok: false, code: "create-card-failed", message: "Atomic card was not created" };
                 if (!receipt.data.createdBlockID || receipt.data.kind !== "atomic" || !receipt.data.enrolled) return { ok: false, code: "write-unknown", message: "Atomic card receipt is not verifiable", details: receipt.data };
                 return receipt;

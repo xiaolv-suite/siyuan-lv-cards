@@ -111,26 +111,33 @@ export function replaceAnkiClozes(
     return { text: out, matches };
 }
 
-/** 完形填空：{{cN::答案(::提示)?}} → ==答案==；提示丢弃记损失（允许答案内含单冒号如 09:30 与嵌套 {} 公式） */
-function stripCloze(html: string, losses: string[]): { text: string; cloze: boolean; ordinals: number[] } {
+/** 完形填空：{{cN::答案(::提示)?}} → ==答案==；指定 targetOrdinal 时仅遮蔽目标序号，其余序号展平为明文上下文 */
+function stripCloze(
+    html: string,
+    losses: string[],
+    targetOrdinal?: number,
+): { text: string; cloze: boolean; ordinals: number[] } {
     let cloze = false;
     const ordinals = new Set<number>();
     const { text } = replaceAnkiClozes(html, (token) => {
-        cloze = true;
         ordinals.add(token.ordinal);
+        if (targetOrdinal !== undefined && token.ordinal !== targetOrdinal) {
+            return token.answer;
+        }
+        cloze = true;
         if (token.hint) losses.push(`完形提示「${token.hint}」无法迁入普通问答，已丢弃`);
         return `==${token.answer}==`;
     });
     return { text, cloze, ordinals: [...ordinals].sort((a, b) => a - b) };
 }
 
-export function cleanAnkiField(html: string): CleanResult {
+export function cleanAnkiField(html: string, options?: { targetOrdinal?: number }): CleanResult {
     const losses: string[] = [];
     const mediaRefs: string[] = [];
     let s = String(html ?? "");
 
     // 1) 完形填空
-    const clozeR = stripCloze(s, losses);
+    const clozeR = stripCloze(s, losses, options?.targetOrdinal);
     s = clozeR.text;
 
     // 2) Anki 音频/媒体标记：[sound:xxx]

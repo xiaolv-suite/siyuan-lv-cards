@@ -7,6 +7,14 @@
 /** 迁移状态机：Legacy（纯旧数据）/ Preparing / Active（V2 生效）/ LegacyDiverged（迁移后旧侧又有写入）/ Unknown（端点在但状态不可识别） */
 export type FlashcardV2State = "Legacy" | "Preparing" | "Active" | "LegacyDiverged" | "Unknown";
 
+export type FlashcardV2Track = "track-a" | "track-b" | "track-c";
+
+export function resolveV2Track(state?: FlashcardV2State | null): FlashcardV2Track {
+    if (state === "Active") return "track-c";
+    if (state === "Preparing" || state === "LegacyDiverged") return "track-b";
+    return "track-a";
+}
+
 export const V2_STATES: readonly FlashcardV2State[] = ["Legacy", "Preparing", "Active", "LegacyDiverged"];
 
 export interface MigrationStatus {

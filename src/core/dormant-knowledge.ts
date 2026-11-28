@@ -16,6 +16,14 @@ export interface DormantKnowledgeCandidate {
 }
 
 const HIGHLIGHT_REGEX = /==([\s\S]*?)==/g;
+const FENCED_CODE_REGEX = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
+const INLINE_CODE_REGEX = /`[^`\n]*`/g;
+
+function stripCodeForHighlightScan(md: string): string {
+    return String(md ?? "")
+        .replace(FENCED_CODE_REGEX, " ")
+        .replace(INLINE_CODE_REGEX, " ");
+}
 
 /**
  * 清理纯文本摘要
@@ -44,14 +52,19 @@ export function isBlockEnrolledAsCard(ial?: any, markdown?: string): boolean {
         ialStr.includes("custom-riff-decks") ||
         ialStr.includes("custom-flashcard") ||
         ialStr.includes("custom-riff-title") ||
-        ialStr.includes("custom-lv-question")
+        ialStr.includes("custom-lv-question") ||
+        ialStr.includes("custom-lv-answer") ||
+        ialStr.includes("custom-riff-answer") ||
+        ialStr.includes("custom-lv-card-type")
     ) {
         return true;
     }
     if (
         mdStr.includes("custom-riff-decks") ||
         mdStr.includes("custom-riff-title") ||
-        mdStr.includes("custom-lv-question")
+        mdStr.includes("custom-lv-question") ||
+        mdStr.includes("custom-lv-answer") ||
+        mdStr.includes("custom-riff-answer")
     ) {
         return true;
     }
@@ -59,10 +72,10 @@ export function isBlockEnrolledAsCard(ial?: any, markdown?: string): boolean {
 }
 
 /**
- * 从候选块列表中识别所有包含高亮但尚未制卡的沉睡知识块
+ * 从候选块列表中识别所有包含高亮但尚未制卡的沉睡知识块（自动过滤代码块与行内代码比较符 ==）
  */
 export function findDormantKnowledgeBlocks(
-    blocks: Array<{ id: string; markdown?: string; ial?: string }>,
+    blocks: Array<{ id: string; type?: string; markdown?: string; ial?: string }>,
     limit = 10,
     v2SourceBlockIDs?: ReadonlySet<string>,
 ): DormantKnowledgeCandidate[] {
@@ -70,8 +83,11 @@ export function findDormantKnowledgeBlocks(
 
     for (const b of blocks) {
         if (!b.id) continue;
+        if (b.type === "c") continue;
         const md = String(b.markdown ?? "").trim();
         if (!md) continue;
+        // 整块围栏代码块直接跳过
+        if (/^(?:```|~~~)/.test(md)) continue;
 
         // 尊重 SiYuan v3.9 data-flashcard-source="false" 显式排除标记，不误算入未制卡也不误制卡
         if (isBlockFlashcardExcluded(b.ial) || isBlockFlashcardExcluded(md)) {
@@ -83,11 +99,12 @@ export function findDormantKnowledgeBlocks(
             continue;
         }
 
-        // 提取块内包含的高亮文本
+        // 剥离行内代码与围栏代码块后再提取高亮，杜绝 `a == b` 等代码符号误判
+        const scannable = stripCodeForHighlightScan(md);
         const highlights: string[] = [];
         let match: RegExpExecArray | null;
         const regex = new RegExp(HIGHLIGHT_REGEX);
-        while ((match = regex.exec(md)) !== null) {
+        while ((match = regex.exec(scannable)) !== null) {
             const hit = (match[1] ?? "").trim();
             if (hit && !highlights.includes(hit)) {
                 highlights.push(hit);

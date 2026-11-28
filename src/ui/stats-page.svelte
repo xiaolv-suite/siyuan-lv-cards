@@ -2,7 +2,7 @@
     import { onMount } from "svelte";
     import { openTab } from "siyuan";
     import { getRiffCards, getRiffDecks, type RiffDeck } from "@/api/riff";
-    import { listDecksDualTrack, queryCardsDualTrack, loadDueQueueDualTrack, fetchV2StatisticsSafe, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import { listDecksDualTrack, queryCardsDualTrack, summarizeV2OverviewDualTrack, fetchV2StatisticsSafe, hasV2TransportAvailable } from "@/api/v2-adapter";
     import { dueCache } from "@/api/due-shared";
     import { friendlyError } from "@/api/errors";
     import { sqlQuery } from "@/api/siyuan";
@@ -391,29 +391,42 @@
         errorMsg = "";
         try {
             const v2State = (ctx as any).getV2State?.() ?? ctx.getV2Status?.()?.state ?? null;
-            const [deckList, cardsIndex, dueRes] = (v2State === "Active" && hasV2TransportAvailable())
-                ? await Promise.all([
-                    listDecksDualTrack(v2State),
-                    queryCardsDualTrack({ v2State, page: 1, pageSize: 1 }),
-                    loadDueQueueDualTrack({ v2State, scopeKey: "" }).catch(() => null),
-                ])
-                : await Promise.all([
+            let deckList: RiffDeck[] = [];
+            let cardsTotal = 0;
+            if (v2State === "Active" && hasV2TransportAvailable()) {
+                deckList = await listDecksDualTrack(v2State);
+                if (seq !== refreshSeq) return;
+                const v2Overview = await summarizeV2OverviewDualTrack(v2State, deckList).catch(() => null);
+                if (seq !== refreshSeq) return;
+                if (v2Overview) {
+                    dueSummary = {
+                        dueCount: v2Overview.dueCount,
+                        newCount: v2Overview.newCount,
+                        oldCount: v2Overview.oldCount,
+                    };
+                    cardsTotal = v2Overview.totalCards;
+                }
+            } else {
+                const [rawDecks, cardsIndex, dueRes] = await Promise.all([
                     getRiffDecks(),
                     getRiffCards("", 1, 1),
                     dueCache?.get?.("")?.catch(() => null) ?? Promise.resolve(null),
                 ]);
-            if (seq !== refreshSeq) return;
-            if (dueRes && typeof dueRes.unreviewedCount === "number") {
-                const dc = dueRes.unreviewedCount ?? 0;
-                const nc = dueRes.unreviewedNewCardCount ?? 0;
-                const oc = dueRes.unreviewedOldCardCount ?? Math.max(0, dc - nc);
-                dueSummary = { dueCount: dc, newCount: nc, oldCount: oc };
+                if (seq !== refreshSeq) return;
+                deckList = rawDecks;
+                if (dueRes && typeof dueRes.unreviewedCount === "number") {
+                    const dc = dueRes.unreviewedCount ?? 0;
+                    const nc = dueRes.unreviewedNewCardCount ?? 0;
+                    const oc = dueRes.unreviewedOldCardCount ?? Math.max(0, dc - nc);
+                    dueSummary = { dueCount: dc, newCount: nc, oldCount: oc };
+                }
+                cardsTotal = Number(cardsIndex?.total ?? 0);
             }
 
             decks = deckList.filter(d => (d.size ?? 0) > 0);
-            totalCards = (typeof cardsIndex?.total === "number" && cardsIndex.total > 0)
-                ? cardsIndex.total
-                : (deckList.reduce((acc, d) => acc + (d.size ?? 0), 0) || (cardsIndex?.total ?? 0));
+            totalCards = cardsTotal > 0
+                ? cardsTotal
+                : deckList.reduce((acc, d) => acc + (d.size ?? 0), 0);
 
             const nextRevlog = ctx.getRevlog();
             revlog = nextRevlog;

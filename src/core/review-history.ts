@@ -43,6 +43,8 @@ export interface ReviewHistorySnapshot<TCard = any> {
     dismissedBlockID?: string;
     /** 若本次操作为 S 今天不学（仅今日暂缓），记录被暂缓的 cardID 以供撤销时恢复 */
     suspendedCardID?: string;
+    /** V2 Active 模式下的内核评分事件 ID，供 undoReviewDualTrack 真撤销 */
+    v2EventID?: string;
     /** 单调递增快照序号（标量值，避免 Svelte 5 $state Proxy === 比对失配） */
     snapshotSeq?: number;
 }
@@ -71,6 +73,7 @@ export function createReviewHistorySnapshot<TCard>(input: {
     revlogAppended?: boolean;
     dismissedBlockID?: string;
     suspendedCardID?: string;
+    v2EventID?: string;
     snapshotSeq?: number;
 }): ReviewHistorySnapshot<TCard> {
     return {
@@ -92,6 +95,7 @@ export function createReviewHistorySnapshot<TCard>(input: {
         ...(input.revlogAppended !== undefined ? { revlogAppended: input.revlogAppended } : {}),
         ...(input.dismissedBlockID ? { dismissedBlockID: input.dismissedBlockID } : {}),
         ...(input.suspendedCardID ? { suspendedCardID: input.suspendedCardID } : {}),
+        ...(input.v2EventID ? { v2EventID: input.v2EventID } : {}),
         ...(input.snapshotSeq !== undefined ? { snapshotSeq: input.snapshotSeq } : {}),
     };
 }

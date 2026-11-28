@@ -6,7 +6,7 @@
  * AR-2 关闭一次性与焦点归还；svelteDialog 接线时 restoreOnRelease=false 防双重归还）。
  */
 
-import { lvSurfaceStack, type LvSurfaceHandle } from "./lv-notice-kit";
+import { lvSurfaceStack, safeNodeContains, type LvSurfaceHandle } from "./lv-notice-kit";
 
 const FOCUSABLE_SELECTOR = "a[href],button,input,select,textarea,[tabindex]";
 
@@ -31,7 +31,7 @@ export function getFocusable(container: HTMLElement): HTMLElement[] {
                 // 禁用 fieldset 的首个 legend 例外；仍须继续检查外层 fieldset。
                 if (formControl && ancestor.matches("fieldset[disabled]")) {
                     const legend = [...ancestor.children].find(child => child.tagName === "LEGEND");
-                    if (!legend?.contains(el)) return false;
+                    if (!safeNodeContains(legend, el)) return false;
                 }
             }
             return true;
@@ -77,11 +77,11 @@ export function trapFocus(container: HTMLElement, opts: TrapOptions = {}): Focus
         if (opts.initialFocus) {
             if (typeof opts.initialFocus === "function") {
                 const target = opts.initialFocus();
-                if (target instanceof HTMLElement && container.contains(target)) return target;
+                if (target instanceof HTMLElement && safeNodeContains(container, target)) return target;
             } else if (typeof opts.initialFocus === "string") {
                 const target = container.querySelector<HTMLElement>(opts.initialFocus);
                 if (target) return target;
-            } else if (opts.initialFocus instanceof HTMLElement && container.contains(opts.initialFocus)) {
+            } else if (opts.initialFocus instanceof HTMLElement && safeNodeContains(container, opts.initialFocus)) {
                 return opts.initialFocus;
             }
         }
@@ -155,7 +155,7 @@ export function trapFocus(container: HTMLElement, opts: TrapOptions = {}): Focus
         released = true;
         popSurface?.();
         container.removeEventListener("keydown", onKeydown, true);
-        if (restoreOnRelease && prevFocus && document.contains(prevFocus)) {
+        if (restoreOnRelease && prevFocus && safeNodeContains(document, prevFocus)) {
             try {
                 prevFocus.focus({ preventScroll: true });
             } catch { /* 归还旁路 */ }

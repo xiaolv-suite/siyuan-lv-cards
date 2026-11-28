@@ -3,7 +3,9 @@
  * 统筹与 Riff 内核卡片生命周期的读写交互、知识对象自动派生与卡片关系图端点清理。
  */
 
+import * as dueSharedApi from "../api/due-shared";
 import { addRiffCards, invalidateDueCache } from "../api/due-shared";
+import type { FlashcardV2State } from "../api/v2-contract";
 import { getRiffCardsByBlockIDs, removeRiffCards } from "../api/riff";
 import * as siyuanApi from "../api/siyuan";
 import { appendBlock, createDocWithMd, setBlockAttrs } from "../api/siyuan";
@@ -157,6 +159,7 @@ export interface QuickCardFlowInput {
     inPlaceDocID?: string;
     /** R59 题型属性（选择题/判断题/填空）：写入 custom-exam-* 块属性供复习端交互组件识别 */
     examAttrs?: Record<string, string>;
+    v2State?: FlashcardV2State | null;
     mutateKnowledgeObjects?: (mutator: (next: KnowledgeObjectsData) => void) => Promise<unknown>;
 }
 
@@ -212,7 +215,19 @@ export async function executeQuickCardCreation(
             }
         }
 
-        await addRiffCards(input.deckID, [blkId]);
+        const enrollFn = Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack")
+            ? (dueSharedApi as any).enrollCardsDualTrack
+            : undefined;
+        if (typeof enrollFn === "function" && input.v2State === "Active") {
+            await enrollFn({
+                v2State: input.v2State,
+                deckID: input.deckID,
+                blockIDs: [blkId],
+                legacyAddFn: addRiffCards,
+            });
+        } else {
+            await addRiffCards(input.deckID, [blkId]);
+        }
         return blkId;
     });
 

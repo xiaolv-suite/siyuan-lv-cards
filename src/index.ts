@@ -68,6 +68,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         showNotice: (m, t, i) => this.showNotice(m, t, i), withDocLock: (d, a) => this.hostBridge.withDocLock(d, a),
         targetNotebook: () => this.targetNotebook(), rememberSourceFingerprint: (b, d, m) => this.rememberSourceFingerprint(b, d, m),
         getSecret: (name: string) => (this as any).getSecret?.(name) ?? "",
+        getV2State: () => this.flashcardV2?.state ?? null,
         eventBus: this.eventBus, persistJobs: (p) => this.persistAIJobs(p), persistJobsOnce: (id) => this.persistAIJobsOnce(id),
     });
 
@@ -104,6 +105,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public settings: LvCardsSettings = defaultSettings(); public revlog: RevlogData = emptyRevlog();
     public saveRevlogTimer: ReturnType<typeof setTimeout> | null = null; public flashcardV2: MigrationStatus | null = null;
     public readonly v2SourceIndex = new V2SourceIndex();
+    public readonly blockQidCache = new Map<string, string>();
+    public readonly wrongQuestionBlockMap = new Map<string, string>();
     public topbarController: TopbarController | null = null; public badgeTimer: ReturnType<typeof setInterval> | null = null;
     public badgeTimerUnsub: (() => void) | null = null; public presentationPrivacyController = createPresentationPrivacyController();
     public onboardingTimer: ReturnType<typeof setTimeout> | null = null;

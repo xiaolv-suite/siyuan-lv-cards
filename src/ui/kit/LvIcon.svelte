@@ -3,7 +3,7 @@
         | "home" | "cards" | "plus" | "learn" | "settings" | "inbox" | "search" | "question" | "bell"
         | "book" | "target" | "lightbulb" | "calendar" | "graduation" | "flag" | "zap" | "eye" | "edit" | "refresh"
         | "moon" | "ban" | "timer" | "image" | "code" | "message" | "warning" | "dice" | "flame" | "star" | "check"
-        | "trash" | "close" | "swap" | "list" | "store" | "table" | "download" | "chart" | "chevron-up" | "chevron-down" | "chevron-right" | "chevron-left";
+        | "trash" | "close" | "swap" | "list" | "store" | "table" | "download" | "chart" | "pause" | "play" | "chevron-up" | "chevron-down" | "chevron-right" | "chevron-left";
 
     let { name, size = 18 }: { name: LvIconName; size?: number } = $props();
 
@@ -88,6 +88,8 @@
         table: "M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18",
         download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
         chart: "M3 3v18h18M18 17V9M13 17V5M8 17v-3",
+        pause: "M10 4H6v16h4V4zm8 0h-4v16h4V4z",
+        play: "m6 3 14 9-14 9V3z",
         "chevron-up": "m18 15-6-6-6 6",
         "chevron-down": "m6 9 6 6 6-6",
         "chevron-right": "m9 18 6-6-6-6",

@@ -3,13 +3,27 @@
     import { rafThrottle } from "@/libs/throttle";
     import { openTab } from "siyuan";
     import { showMessage, notifyInline, lvActivity, lvLaunchpad, lvNotify } from "@/libs/notice";
-    import { isNativeDockVisible, showDocTreeNativeMenu, toggleNativeDock } from "@/libs/lv-notice-kit";
+    import { isNativeDockVisible, safeNodeContains, showDocTreeNativeMenu, toggleNativeDock } from "@/libs/lv-notice-kit";
     import {
         getRiffDecks, getRiffDueCardsForScope, reviewRiffCard, skipReviewRiffCard,
         batchSetRiffCardsDueTime, getRiffCards, getNotebookRiffCards, getTreeRiffCards,
         type RiffDueCard, type RiffDeck, type Rating,
     } from "@/api/riff";
-    import { loadDueQueueDualTrack, reviewCardDualTrack, getV2MigrationNotice, type DualTrackDueCard } from "@/api/v2-adapter";
+    import {
+        loadDueQueueDualTrack,
+        reviewCardDualTrack,
+        undoReviewDualTrack,
+        fetchV2RenderModelSafe,
+        finishV2SessionSafe,
+        listDecksDualTrack,
+        queryCardsDualTrack,
+        summarizeV2OverviewDualTrack,
+        getV2MigrationNotice,
+        hasV2TransportAvailable,
+        type DualTrackDueCard,
+    } from "@/api/v2-adapter";
+    import { buildV2FacePlan, applyV2ClozeMaskToHtml } from "@/core/v2-face-renderer";
+    import { buildMemoryStatusSummary } from "@/core/memory-status";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { getNotebooks, getBlockAttrs, getBlockDOM, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
     import * as siyuanApi from "@/api/siyuan";
@@ -266,7 +280,47 @@
     let currentRiffAnswer = $state("");
     let currentCardAttrs = $state<Record<string, string> | null>(null);
     let cardHtml = $state("");
-    let maskedCardHtml = $derived(maskMarkedAnswersForQuestion(cardHtml, currentRiffTitle, currentRiffAnswer));
+    let v2NextDues = $state<Record<string, string> | null>(null);
+    let v2CustomMaskedHtml = $state("");
+    let v2CustomAnswerHtml = $state("");
+    let v2ActiveOcclusionIDs = $state<string[]>([]);
+    let v2StepBackBlocks = $state<string[]>([]);
+    let v2StepRevealed = $state(0);
+    let activeV2SessionID = "";
+    const effectiveCardHtml = $derived(v2CustomAnswerHtml || cardHtml);
+    let maskedCardHtml = $derived.by(() => {
+        if (v2StepBackBlocks.length > 0 && !showAnswer) {
+            const revealedParts = v2StepBackBlocks.slice(0, v2StepRevealed);
+            const remaining = v2StepBackBlocks.length - v2StepRevealed;
+            const frontBase = v2CustomMaskedHtml || cardHtml;
+            const sep = revealedParts.length > 0 ? '<hr class="lv-v2-face-sep"/>' : "";
+            const stepHint = remaining > 0
+                ? `<div class="lv-v2-step-placeholder">… 还有 ${remaining} 条待揭示（按 Space 逐条揭示）</div>`
+                : "";
+            return `${frontBase}${sep}${revealedParts.join("\n")}${stepHint}`;
+        }
+        if (v2CustomMaskedHtml) {
+            return v2CustomMaskedHtml;
+        }
+        if (v2ActiveOcclusionIDs.length > 0) {
+            return applyV2ClozeMaskToHtml(cardHtml, v2ActiveOcclusionIDs, false);
+        }
+        return maskMarkedAnswersForQuestion(cardHtml, currentRiffTitle, currentRiffAnswer);
+    });
+    const memoryStatus = $derived(
+        current
+            ? buildMemoryStatusSummary({
+                state: current.state,
+                reps: current.reps,
+                lapses: current.lapses,
+                stability: (current as any).stability,
+                difficulty: (current as any).difficulty,
+                retrievability: (current as any).retrievability,
+                lastReview: current.lastReview,
+                leechThreshold: eff().leechThreshold,
+            })
+            : null,
+    );
     let canReverseRecall = $derived(isReversedRecallAllowed(currentCardAttrs, cardHtml, currentRiffTitle, currentRiffAnswer));
     $effect(() => {
         if (!canReverseRecall && reversedRecall) {
@@ -331,6 +385,15 @@
     let remainingDue = $state<number | null>(null);
     $effect(() => {
         if (!sessionDone) return;
+        const v2State = ctx.getV2State?.() ?? null;
+        if (v2State === "Active" && hasV2TransportAvailable()) {
+            void finishV2SessionSafe(v2State, activeV2SessionID);
+            activeV2SessionID = "";
+            void summarizeV2OverviewDualTrack(v2State)
+                .then((ov) => (remainingDue = ov?.dueCount ?? null))
+                .catch(() => (remainingDue = null));
+            return;
+        }
         dueCache.get?.("")
             ?.then((d) => (remainingDue = d?.unreviewedCount ?? null))
             ?.catch(() => (remainingDue = null));
@@ -498,7 +561,7 @@
         if (isDisposed || typeof window === "undefined" || !window.visualViewport) return;
         const res = computeKeyboardViewportState(window.innerHeight, window.visualViewport.height);
         keyboardInset = res.keyboardInset;
-        if (res.isKeyboardOpen && document.activeElement && rootEl?.contains(document.activeElement)) {
+        if (res.isKeyboardOpen && document.activeElement && safeNodeContains(rootEl, document.activeElement)) {
             (document.activeElement as HTMLElement).scrollIntoView?.({ block: "nearest", behavior: (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) ? "auto" : "smooth" });
         }
     });
@@ -864,15 +927,91 @@
             const domPromise = getBlockDOM(blockID);
             const attrsPromise = getBlockAttrs(blockID).catch(() => ({}));
             const breadcrumbPromise = resolveCardBreadcrumbsFast(blockID);
+            const activeCard = current;
+            const isV2ActiveCard = Boolean((activeCard as any)?.isV2Card && (ctx.getV2State?.() ?? null) === "Active");
+            const renderModelPromise = isV2ActiveCard && activeCard?.cardID
+                ? fetchV2RenderModelSafe(activeCard.cardID)
+                : Promise.resolve(null);
 
-            const [dom, attrs, breadcrumbRes] = await Promise.all([
+            const [dom, attrs, breadcrumbRes, renderModel] = await Promise.all([
                 domPromise,
                 attrsPromise,
                 breadcrumbPromise,
+                renderModelPromise,
             ]);
 
             if (seq !== loadSeq) {
                 return; // 已切到新卡，丢弃旧响应
+            }
+
+            // V2 RenderModel 接线：评分间隔预报（ratingIntervals -> nextDues）、FSRS 状态更新与多块/分组挖空卡面装配
+            if (renderModel && activeCard?.cardID === current?.cardID) {
+                if (renderModel.ratingIntervals && typeof renderModel.ratingIntervals === "object") {
+                    const ri = renderModel.ratingIntervals as Record<string, unknown>;
+                    const mapped: Record<string, string> = {};
+                    if (ri["1"] ?? ri.again) mapped["1"] = String(ri["1"] ?? ri.again);
+                    if (ri["2"] ?? ri.hard) mapped["2"] = String(ri["2"] ?? ri.hard);
+                    if (ri["3"] ?? ri.good) mapped["3"] = String(ri["3"] ?? ri.good);
+                    if (ri["4"] ?? ri.easy) mapped["4"] = String(ri["4"] ?? ri.easy);
+                    if (Object.keys(mapped).length > 0) {
+                        v2NextDues = mapped;
+                        current = { ...current!, nextDues: mapped };
+                    }
+                }
+                if (renderModel.reviewState) {
+                    const rs = renderModel.reviewState as any;
+                    current = {
+                        ...current!,
+                        ...(typeof rs.stability === "number" ? { stability: rs.stability } : {}),
+                        ...(typeof rs.difficulty === "number" ? { difficulty: rs.difficulty } : {}),
+                        ...(typeof rs.retrievability === "number" ? { retrievability: rs.retrievability } : {}),
+                        ...(typeof rs.reps === "number" ? { reps: rs.reps } : {}),
+                        ...(typeof rs.lapses === "number" ? { lapses: rs.lapses } : {}),
+                        ...(rs.stateRevisionID ? { v2StateRevisionID: String(rs.stateRevisionID) } : {}),
+                    } as any;
+                }
+                const facePlan = buildV2FacePlan(renderModel, { optionOrder: (activeCard as any)?.v2OptionOrder });
+                v2ActiveOcclusionIDs = facePlan.activeOcclusionIDs;
+                const extraRefIDs = [...new Set([...facePlan.frontRefIDs, ...facePlan.backRefIDs])]
+                    .filter(id => id && id !== blockID)
+                    .slice(0, 20);
+                const refDomMap = new Map<string, string>([[blockID, dom]]);
+                if (extraRefIDs.length > 0) {
+                    const fetchedDoms = await Promise.all(
+                        extraRefIDs.map(async (id) => [id, await getBlockDOM(id).catch(() => "")] as const),
+                    );
+                    if (seq !== loadSeq) return;
+                    for (const [id, d] of fetchedDoms) {
+                        if (d) refDomMap.set(id, d);
+                    }
+                }
+                if (facePlan.revealMode === "steps" && facePlan.backRefIDs.length > 0) {
+                    const frontRaw = facePlan.frontRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n") || dom;
+                    v2CustomMaskedHtml = facePlan.activeOcclusionIDs.length > 0
+                        ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, false)
+                        : frontRaw;
+                    v2StepBackBlocks = facePlan.backRefIDs.map(id => refDomMap.get(id) ?? "").filter(Boolean);
+                    v2StepRevealed = 0;
+                    v2CustomAnswerHtml = [
+                        facePlan.activeOcclusionIDs.length > 0
+                            ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, true)
+                            : frontRaw,
+                        ...v2StepBackBlocks,
+                    ].join('<hr class="lv-v2-face-sep"/>');
+                } else if (facePlan.isMultiBlock && (facePlan.backRefIDs.length > 0 || facePlan.frontRefIDs.length > 1)) {
+                    const frontRaw = facePlan.frontRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n") || dom;
+                    const backRaw = facePlan.backRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n");
+                    v2CustomMaskedHtml = facePlan.activeOcclusionIDs.length > 0
+                        ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, false)
+                        : frontRaw;
+                    const fullRaw = [frontRaw, backRaw].filter(Boolean).join('<hr class="lv-v2-face-sep"/>');
+                    v2CustomAnswerHtml = facePlan.activeOcclusionIDs.length > 0
+                        ? applyV2ClozeMaskToHtml(fullRaw, facePlan.activeOcclusionIDs, true)
+                        : fullRaw;
+                } else if (facePlan.activeOcclusionIDs.length > 0) {
+                    v2CustomMaskedHtml = applyV2ClozeMaskToHtml(dom, facePlan.activeOcclusionIDs, false);
+                    v2CustomAnswerHtml = applyV2ClozeMaskToHtml(dom, facePlan.activeOcclusionIDs, true);
+                }
             }
 
             if (shouldInvalidateCardDerivedState(cardHtml, dom)) {
@@ -1043,7 +1182,42 @@
                 if (seq !== queueSeq) {
                     return; // 旧响应：不改队列、卡面、计数或计时器
                 }
+                if (data && (data as any).v2SessionID) {
+                    activeV2SessionID = String((data as any).v2SessionID);
+                }
                 cards = data.cards ?? [];
+                if ((cramActive || isCramMode) && v2State === "Active" && cards.length === 0 && hasV2TransportAvailable()) {
+                    try {
+                        const deckID = scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
+                        const allV2 = await queryCardsDualTrack({
+                            v2State,
+                            deckID,
+                            rootID: scopeKey.startsWith("doc:") ? scopeKey.slice(4) : undefined,
+                            page: 1,
+                            pageSize: 100,
+                            includeSuspended: false,
+                        });
+                        for (const b of allV2.blocks ?? []) {
+                            const rc = (b as any).riffCard;
+                            const cid = String(rc?.cardID ?? rc?.id ?? b.id ?? "");
+                            if (!cid || kernelReviewedIDs.includes(cid)) continue;
+                            cards.push({
+                                cardID: cid,
+                                deckID: String(rc?.deckID ?? deckID),
+                                blockID: String(b.id),
+                                state: Number(rc?.state ?? 0),
+                                reps: Number(rc?.reps ?? 0),
+                                lapses: Number(rc?.lapses ?? 0),
+                                due: rc?.due ?? "",
+                                stability: rc?.stability,
+                                difficulty: rc?.difficulty,
+                                retrievability: rc?.retrievability,
+                                isV2Card: true,
+                                v2SessionID: activeV2SessionID || undefined,
+                            } as unknown as QueueCard);
+                        }
+                    } catch { /* 静默降级 */ }
+                }
                 if ((cramActive || isCramMode) && v2State !== "Active") {
                     // Cram 突击快刷模式下，按当前范围（卡组/笔记本/文档/全局）拉取全量卡片并与到期队列去重合并
                     try {
@@ -1372,6 +1546,12 @@
         occlBox = null;
         occlHidden = [];
         cardHtml = ""; // AS-3：切卡先清卡面——新卡加载失败显示占位而非上一张的残留内容
+        v2NextDues = null;
+        v2CustomMaskedHtml = "";
+        v2CustomAnswerHtml = "";
+        v2ActiveOcclusionIDs = [];
+        v2StepBackBlocks = [];
+        v2StepRevealed = 0;
         currentCardAttrs = null;
         currentRiffTitle = "";
         currentRiffAnswer = "";
@@ -1580,6 +1760,18 @@
     }
 
     function revealNextClozeOrAll(forceAll = false): boolean {
+        if (v2StepBackBlocks.length > 0 && v2StepRevealed < v2StepBackBlocks.length) {
+            if (forceAll) {
+                v2StepRevealed = v2StepBackBlocks.length;
+                return false;
+            }
+            v2StepRevealed += 1;
+            triggerHaptic(8);
+            if (v2StepRevealed >= v2StepBackBlocks.length) {
+                revealAnswer();
+            }
+            return true;
+        }
         const res = stepNextCloze(cardEl, forceAll);
         if (res.revealed) {
             stepRevealedCount = advanceClozeStep(stepRevealedCount, res.allRevealed, revealAnswer);
@@ -1718,7 +1910,7 @@
 
     let historySnapshotSeq = 0;
 
-    function pushHistory(opts?: { revlogAppended?: boolean; dismissedBlockID?: string; suspendedCardID?: string }): ReviewHistorySnapshot | null {
+    function pushHistory(opts?: { revlogAppended?: boolean; dismissedBlockID?: string; suspendedCardID?: string; v2EventID?: string }): ReviewHistorySnapshot | null {
         if (!current) return null;
         const seq = ++historySnapshotSeq;
         const snap = createReviewHistorySnapshot({
@@ -1740,6 +1932,7 @@
             revlogAppended: opts?.revlogAppended ?? false,
             dismissedBlockID: opts?.dismissedBlockID,
             suspendedCardID: opts?.suspendedCardID,
+            v2EventID: opts?.v2EventID,
             snapshotSeq: seq,
         });
         pushReviewHistory(history, snap);
@@ -1764,6 +1957,15 @@
         if (!snap) {
             showMessage(t.review.undoNone, 1800, "info");
             return;
+        }
+        if (snap.v2EventID && (ctx.getV2State?.() ?? null) === "Active" && snap.current?.cardID) {
+            void undoReviewDualTrack({
+                v2State: "Active",
+                cardID: snap.current.cardID,
+                reviewEventID: snap.v2EventID,
+            }).catch((e: any) => {
+                showMessage(friendlyError(e, t), 3000, "error");
+            });
         }
         if (snap.revlogAppended) {
             ctx.rollbackRevlog?.(snap.current?.cardID);
@@ -1868,6 +2070,7 @@
             const wasNew = isCardNew(ctx.getRevlog(), current.cardID);
             playSfx(rating);
             const v2State = ctx.getV2State?.() ?? null;
+            let v2EventID: string | undefined;
             if (v2State === "Active" && (current as any).isV2Card) {
                 const v2Res = await reviewCardDualTrack({
                     v2State,
@@ -1877,6 +2080,10 @@
                     isCram: cramActive,
                     durationMs: Date.now() - cardShownAt,
                 });
+                v2EventID = v2Res.eventID;
+                if (v2Res.nextStateRevisionID && current) {
+                    (current as any).v2StateRevisionID = v2Res.nextStateRevisionID;
+                }
                 if (v2Res.buriedSiblingIDs.length > 0) {
                     showMessage(`已自动埋藏 ${v2Res.buriedSiblingIDs.length} 张同源兄弟卡`, 2600, "info");
                 }
@@ -1886,9 +2093,19 @@
             writeSucceeded = true;
             // AQ-13：作答耗时按设置封顶（后台停留/离席不制造超长样本），原生事件无此字段保持 N/A
             const dur = computeAnswerDuration(cardShownAt, eff().answerTimeCapSec);
-            ctx.appendRevlog({ cardID: current.cardID, deckID: current.deckID, blockID: current.blockID, rating, source: "plugin", ...(dur !== undefined ? { dur } : {}) });
+            const cardQid = currentCardAttrs?.["custom-exam-card-qid"] || currentCardAttrs?.["custom-exam-qid"];
+            ctx.appendRevlog({
+                cardID: current.cardID,
+                deckID: current.deckID,
+                blockID: current.blockID,
+                rating,
+                source: "plugin",
+                ...(dur !== undefined ? { dur } : {}),
+                ...(cardQid ? { qid: cardQid } : {}),
+            } as any);
             if (history.length > 0) {
                 history[history.length - 1].revlogAppended = true;
+                if (v2EventID) history[history.length - 1].v2EventID = v2EventID;
             }
             if (rating === 1) {
                 const nextForgotten = new Set(forgottenCardIDs);
@@ -2217,7 +2434,7 @@
     }
 
     function dueText(rating: string): string {
-        return formatNextDueByRating(current?.nextDues, rating);
+        return formatNextDueByRating(v2NextDues ?? current?.nextDues, rating);
     }
 
     /** 键盘双通道去重（AJ 复核）：容器与 window 都绑了 onKeydown，
@@ -2844,7 +3061,11 @@
         loadQueue();
         loadReturnCheck(); // BI-10：长期返场检查（只读，触发=长间隔或大积压）
         // 范围选择器数据源（失败静默：仅影响下拉项，不影响默认全部复习；若记忆卡组已空且存在其它有卡卡组则自愈切回全局，全库无卡或示例卡组为空时自动补齐内置示例卡）
-        getRiffDecks().then(d => {
+        const initialV2State = ctx.getV2State?.() ?? null;
+        const deckLoader = initialV2State === "Active" && hasV2TransportAvailable()
+            ? listDecksDualTrack(initialV2State)
+            : getRiffDecks();
+        deckLoader.then(d => {
             decks = d;
             const totalSize = d.reduce((acc, x) => acc + (Number(x.size) || 0), 0);
             const curDeck = scopeKey.startsWith("deck:") ? d.find(x => x.id === scopeKey.slice(5)) : null;
@@ -3392,11 +3613,11 @@
                             </div>
                         {/if}
                         <ReviewCardBody
-                            {cardHtml}
+                            cardHtml={effectiveCardHtml}
                             {faceError}
                             currentCardID={current?.cardID ?? ""}
                             showAnswer={showAnswer || isPeekingAnswer}
-                            maskedCardHtml={isPeekingAnswer ? cardHtml : maskedCardHtml}
+                            maskedCardHtml={isPeekingAnswer ? effectiveCardHtml : maskedCardHtml}
                             {interactiveQuiz}
                             {selectedChoiceKeys}
                             {userJudgeChoice}
@@ -3484,6 +3705,22 @@
                             onRevealAnswer={revealAnswer}
                             onSpeakAnswer={speakAnswer}
                         />
+                        {#if memoryStatus && !(eff().hideMetaUntilAnswer && !showAnswer)}
+                            <div class="lv-memory-strip" data-testid="review-memory-status-strip" role="note">
+                                <span class={`lv-memory-dot lv-memory-dot--${memoryStatus.riskTone}`} aria-hidden="true"></span>
+                                <span class="lv-memory-item">{memoryStatus.stateLabel}</span>
+                                {#if memoryStatus.stabilityText}
+                                    <span class="lv-memory-sep" aria-hidden="true">·</span>
+                                    <span class="lv-memory-item">稳定度 {memoryStatus.stabilityText}</span>
+                                {/if}
+                                {#if memoryStatus.difficultyText}
+                                    <span class="lv-memory-sep" aria-hidden="true">·</span>
+                                    <span class="lv-memory-item">难度 {memoryStatus.difficultyText}</span>
+                                {/if}
+                                <span class="lv-memory-sep" aria-hidden="true">·</span>
+                                <span class="lv-memory-item">{memoryStatus.riskLabel}</span>
+                            </div>
+                        {/if}
                     </div>
                     <ReviewContextDrawer
                         open={ctxOpen}
@@ -3974,6 +4211,53 @@
             0% { transform: translateY(20px) scale(0.6); opacity: 0; }
             30% { opacity: 0.9; }
             100% { transform: translateY(-40px) scale(1.1); opacity: 0; }
+        }
+
+        /* 复习卡底部克制记忆状态微条 */
+        .lv-memory-strip {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: var(--lv-sp-1);
+            margin-top: var(--lv-sp-3);
+            padding: var(--lv-sp-1) var(--lv-sp-3);
+            border-radius: var(--lv-r-pill);
+            background: color-mix(in srgb, var(--lv-color-canvas) 75%, transparent);
+            border: 1px solid color-mix(in srgb, var(--lv-border) 65%, transparent);
+            color: var(--lv-color-text-muted);
+            font-size: var(--lv-type-meta-size);
+            line-height: var(--lv-lh-meta);
+            font-variant-numeric: tabular-nums;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .lv-memory-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: var(--lv-r-circle);
+            flex-shrink: 0;
+            background: var(--lv-color-data);
+        }
+        .lv-memory-dot--low { background: var(--lv-color-success); }
+        .lv-memory-dot--medium { background: var(--lv-color-warning); }
+        .lv-memory-dot--high { background: var(--lv-color-danger); }
+        .lv-memory-dot--new { background: var(--lv-color-brand); }
+        .lv-memory-sep { opacity: 0.45; }
+        :global(.lv-v2-face-sep) {
+            border: 0;
+            border-top: 1px dashed var(--lv-border);
+            margin: var(--lv-sp-3) 0;
+        }
+        :global(.lv-v2-step-placeholder) {
+            margin-top: var(--lv-sp-2);
+            padding: var(--lv-sp-2) var(--lv-sp-3);
+            border-radius: var(--lv-r-m);
+            border: 1px dashed var(--lv-primary-border);
+            background: var(--lv-primary-soft);
+            color: var(--lv-color-brand);
+            font-size: var(--lv-type-control-size);
+            text-align: center;
         }
 
         @media (prefers-reduced-motion: reduce) {

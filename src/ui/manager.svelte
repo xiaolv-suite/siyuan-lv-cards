@@ -1,14 +1,28 @@
 <script lang="ts">
     import { onMount, tick, untrack } from "svelte";
     import { openTab } from "siyuan";
-    import { getBlockAttrs, sqlQuery } from "@/api/siyuan";
+    import * as siyuanApi from "@/api/siyuan";
     import { extractDecksFromIal } from "@/core/deck-management";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { showMessage } from "@/libs/notice";
     import { getRiffCards, getRiffCardsByBlockIDs, getRiffDecks, createRiffDeck, removeRiffCards, resetRiffCards, type SearchBlock, type RiffDeck } from "@/api/riff";
-    import { listDecksDualTrack, queryCardsDualTrack } from "@/api/v2-adapter";
+    import {
+        listDecksDualTrack,
+        queryCardsDualTrack,
+        manageV2CardsSafe,
+        createReviewSetOrRiffDeck,
+        setV2ReviewSetMembershipsSafe,
+        hasV2TransportAvailable,
+    } from "@/api/v2-adapter";
     import { type FlashcardV2State } from "@/api/v2-contract";
-    import { addRiffCards, invalidateDueCache } from "@/api/due-shared";
+    import * as dueSharedApi from "@/api/due-shared";
+    import { invalidateDueCache } from "@/api/due-shared";
+
+    const getSqlQueryFn = () => (Object.prototype.hasOwnProperty.call(siyuanApi, "sqlQuery") ? (siyuanApi as any).sqlQuery : undefined) as ((sql: string) => Promise<any[]>) | undefined;
+    const getBlockAttrsFn = () => (Object.prototype.hasOwnProperty.call(siyuanApi, "getBlockAttrs") ? (siyuanApi as any).getBlockAttrs : undefined) as ((id: string) => Promise<Record<string, string>>) | undefined;
+    const getSetBlockAttrsFn = () => (Object.prototype.hasOwnProperty.call(siyuanApi, "setBlockAttrs") ? (siyuanApi as any).setBlockAttrs : undefined) as ((id: string, attrs: Record<string, string>) => Promise<void>) | undefined;
+    const getAddRiffCardsFn = () => (Object.prototype.hasOwnProperty.call(dueSharedApi, "addRiffCards") ? (dueSharedApi as any).addRiffCards : undefined) as ((deckID: string, blockIDs: string[]) => Promise<unknown>) | undefined;
+    const getEnrollDualTrackFn = () => (Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack") ? (dueSharedApi as any).enrollCardsDualTrack : undefined) as ((opts: any) => Promise<unknown>) | undefined;
     import { friendlyError } from "@/api/errors";
     import { confirmDialog } from "@/libs/dialog";
     import { trapFocus } from "@/libs/focus-trap";
@@ -48,6 +62,10 @@
         /** 星标收藏卡片 ID 集合（对标 Quizlet Starred / Anki Flagged） */
         getStarredCardIDs?: () => string[];
         toggleStarCard?: (blockID: string) => Promise<boolean>;
+        /** 暂停状态读写（Track A 与 today-suspend / custom-lv-dismissed 对齐） */
+        isSuspendedCard?: (cardID: string) => boolean;
+        suspendCards?: (cardIDs: string[]) => Promise<void>;
+        unsuspendCards?: (cardIDs: string[]) => Promise<void>;
         /** 状态过滤（M6·FR2）：新卡=本地 revlog 无记录 */
         isNewBlock: (blockID: string) => boolean;
         /** 遗忘次数映射（272）：lapses 排序用 */
@@ -149,8 +167,9 @@
     let sortMode = $state<"default" | "path" | "content" | "lapses">("default");
     let leechOnly = $state(false);
     let starredOnly = $state(false);
-    let statusFilter = $state<"all" | "new" | "review" | "due">("all");
+    let statusFilter = $state<"all" | "new" | "review" | "due" | "suspended">("all");
     let cardTypeFilter = $state<"all" | "outline-cloze" | "superblock" | "attr-qa" | "sequence" | "doc-review">("all");
+    let tagFilter = $state("");
     let dueSet = $state(new Set<string>());
     let loadSeq = 0;  // AR-6：分页/刷新请求序号
     let dueSeq = 0;   // AR-6：到期清单请求序号
@@ -159,7 +178,7 @@
     let savedList = $state<{ name: string; filter: string }[]>([]);
     let pickedSaved = $state("");
     let selected: string[] = $state([]);
-    let batchBusy = $state<"remove" | "reset" | null>(null);
+    let batchBusy = $state<"remove" | "reset" | "suspend" | "unsuspend" | null>(null);
     let batchError = $state("");
     let detail: SearchBlock | null = $state(null);
     let detailRelations: { relation: { from: string; to: string; type: string; createdAt: number }; direction: "outgoing" | "incoming" }[] = $state([]);
@@ -272,11 +291,56 @@
         return starredSet;
     });
 
+    function getBlockTags(b: SearchBlock): string[] {
+        const out = new Set<string>();
+        const rcTags = (b as any)?.riffCard?.tags;
+        if (Array.isArray(rcTags)) {
+            for (const tag of rcTags) if (typeof tag === "string" && tag.trim()) out.add(tag.trim());
+        }
+        const directTags = (b as any)?.tags;
+        if (Array.isArray(directTags)) {
+            for (const tag of directTags) if (typeof tag === "string" && tag.trim()) out.add(tag.trim());
+        } else if (typeof directTags === "string" && directTags.trim()) {
+            for (const tag of directTags.split(/[,\s]+/)) if (tag.trim()) out.add(tag.trim());
+        }
+        const ialRaw = typeof (b as any)?.ial === "string"
+            ? (b as any).ial
+            : ((b as any)?.ial && typeof (b as any).ial === "object" ? JSON.stringify((b as any).ial) : "");
+        if (ialRaw) {
+            for (const attrKey of ["custom-card-tags", "custom-riff-tags", "tags"]) {
+                const m = ialRaw.match(new RegExp(`${attrKey}=["']([^"']+)["']`));
+                if (m?.[1]) {
+                    for (const tag of m[1].split(/[,\s]+/)) if (tag.trim()) out.add(tag.trim());
+                }
+            }
+        }
+        return Array.from(out);
+    }
+
+    function isCardSuspended(b: SearchBlock): boolean {
+        const rc = (b as any)?.riffCard;
+        if (rc?.suspended) return true;
+        if (blockMatchesAttr(b, "custom-lv-dismissed", "true")) return true;
+        const cid = String(rc?.cardID ?? rc?.id ?? "");
+        if (cid && ctx.isSuspendedCard?.(cid)) return true;
+        if (ctx.isSuspendedCard?.(b.id)) return true;
+        return false;
+    }
+
+    const availableTags = $derived.by(() => {
+        const set = new Set<string>();
+        for (const b of blocks) {
+            for (const tag of getBlockTags(b)) set.add(tag);
+        }
+        if (tagFilter && !set.has(tagFilter)) set.add(tagFilter);
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+    });
+
     const hasActiveFilters = $derived(
-        Boolean(filterText.trim() || statusFilter !== "all" || cardTypeFilter !== "all" || leechOnly || starredOnly || sortMode !== "default" || pickedSaved)
+        Boolean(filterText.trim() || statusFilter !== "all" || cardTypeFilter !== "all" || tagFilter || leechOnly || starredOnly || sortMode !== "default" || pickedSaved)
     );
     const hasResultFilters = $derived(
-        Boolean(filterText.trim() || statusFilter !== "all" || cardTypeFilter !== "all" || leechOnly || starredOnly)
+        Boolean(filterText.trim() || statusFilter !== "all" || cardTypeFilter !== "all" || tagFilter || leechOnly || starredOnly)
     );
 
     let mobileFiltersOpen = $state(false);
@@ -285,51 +349,145 @@
         + (sortMode !== "default" ? 1 : 0)
         + (statusFilter !== "all" ? 1 : 0)
         + (cardTypeFilter !== "all" ? 1 : 0)
+        + (tagFilter ? 1 : 0)
         + (leechOnly ? 1 : 0)
         + (starredOnly ? 1 : 0)
     );
 
+    function applyFilterAndSort(source: SearchBlock[], lowerFilter: string): SearchBlock[] {
+        let arr = source.filter(b => {
+            if (!lowerFilter) return true;
+            const plain = getPlainText(b.id, b.content).toLowerCase();
+            const hpath = String(b.hPath ?? "").toLowerCase();
+            const qaQ = getAttrQaQuestion(b).toLowerCase();
+            const qaA = getAttrQaAnswer(b).toLowerCase();
+            return plain.includes(lowerFilter) || hpath.includes(lowerFilter) || qaQ.includes(lowerFilter) || qaA.includes(lowerFilter);
+        });
+        if (leechOnly && leechBlockIDSet) {
+            arr = arr.filter(b => leechBlockIDSet.has(b.id));
+        }
+        if (starredOnly && starredIDSet) {
+            arr = arr.filter(b => starredIDSet.has(b.id));
+        }
+        if (tagFilter) {
+            arr = arr.filter(b => getBlockTags(b).includes(tagFilter));
+        }
+        if (statusFilter === "new") {
+            arr = arr.filter(b => ctx.isNewBlock(b.id));
+        } else if (statusFilter === "review") {
+            arr = arr.filter(b => !ctx.isNewBlock(b.id));
+        } else if (statusFilter === "due") {
+            arr = arr.filter(b => dueSet.has(b.id));
+        } else if (statusFilter === "suspended") {
+            arr = arr.filter(b => isCardSuspended(b));
+        }
+        if (cardTypeFilter === "outline-cloze") {
+            arr = arr.filter(b => (b.content?.includes("NodeList") || b.content?.includes("<ul") || b.content?.includes("<ol") || b.content?.includes("NodeListItem")) && (b.content?.includes("lv-masked") || b.content?.includes("data-type=\"mark\"")));
+        } else if (cardTypeFilter === "superblock") {
+            arr = arr.filter(b => b.content?.includes("NodeSuperBlock") || b.content?.includes("data-type=\"NodeSuperBlock\"") || b.content?.includes("{{{col") || b.content?.includes("{{{row"));
+        } else if (cardTypeFilter === "attr-qa") {
+            arr = arr.filter(b => isAttrQaBlock(b));
+        } else if (cardTypeFilter === "sequence") {
+            arr = arr.filter(b => (b as any).type === "l" || blockMatchesAttr(b, "custom-lv-card-type", "sequence") || b.content?.includes("NodeList") || b.content?.includes("NodeListItem") || isSequenceCard(b.content));
+        } else if (cardTypeFilter === "doc-review") {
+            arr = arr.filter(b => (b as any).type === "d" || blockMatchesAttr(b, "custom-lv-note-review", "true"));
+        }
+        if (sortMode === "path") {
+            return [...arr].sort((a, b) => ((a.hPath as string) ?? "").localeCompare((b.hPath as string) ?? ""));
+        }
+        if (sortMode === "content") {
+            return [...arr].sort((a, b) => getPlainText(a.id, a.content).localeCompare(getPlainText(b.id, b.content)));
+        }
+        if (sortMode === "lapses") {
+            return [...arr].sort((a, b) => (lapsesMap[b.id] ?? 0) - (lapsesMap[a.id] ?? 0));
+        }
+        return arr;
+    }
+
+    let libraryQueryActive = $state(false);
     let filteredBlocks = $derived(
-        (() => {
-            const lowerFilter = deferredFilter ? deferredFilter.toLowerCase() : "";
-            let arr = blocks.filter(b => !lowerFilter || getPlainText(b.id, b.content).toLowerCase().includes(lowerFilter));
-            if (leechOnly && leechBlockIDSet) {
-                arr = arr.filter(b => leechBlockIDSet.has(b.id));
-            }
-            if (starredOnly && starredIDSet) {
-                arr = arr.filter(b => starredIDSet.has(b.id));
-            }
-            if (statusFilter === "new") {
-                arr = arr.filter(b => ctx.isNewBlock(b.id));
-            } else if (statusFilter === "review") {
-                arr = arr.filter(b => !ctx.isNewBlock(b.id));
-            } else if (statusFilter === "due") {
-                arr = arr.filter(b => dueSet.has(b.id));
-            }
-            if (cardTypeFilter === "outline-cloze") {
-                arr = arr.filter(b => (b.content?.includes("NodeList") || b.content?.includes("<ul") || b.content?.includes("<ol") || b.content?.includes("NodeListItem")) && (b.content?.includes("lv-masked") || b.content?.includes("data-type=\"mark\"")));
-            } else if (cardTypeFilter === "superblock") {
-                arr = arr.filter(b => b.content?.includes("NodeSuperBlock") || b.content?.includes("data-type=\"NodeSuperBlock\"") || b.content?.includes("{{{col") || b.content?.includes("{{{row"));
-            } else if (cardTypeFilter === "attr-qa") {
-                arr = arr.filter(b => isAttrQaBlock(b));
-            } else if (cardTypeFilter === "sequence") {
-                arr = arr.filter(b => (b as any).type === "l" || blockMatchesAttr(b, "custom-lv-card-type", "sequence") || b.content?.includes("NodeList") || b.content?.includes("NodeListItem") || isSequenceCard(b.content));
-            } else if (cardTypeFilter === "doc-review") {
-                arr = arr.filter(b => (b as any).type === "d" || blockMatchesAttr(b, "custom-lv-note-review", "true"));
-            }
-            if (sortMode === "path") {
-                return [...arr].sort((a, b) => ((a.hPath as string) ?? "").localeCompare((b.hPath as string) ?? ""));
-            }
-            if (sortMode === "content") {
-                return [...arr].sort((a, b) => getPlainText(a.id, a.content).localeCompare(getPlainText(b.id, b.content)));
-            }
-            if (sortMode === "lapses") {
-                // 遗忘次数降序（272）：烂卡优先（使用响应式派生表，避免每次比较重复扫表）
-                return [...arr].sort((a, b) => (lapsesMap[b.id] ?? 0) - (lapsesMap[a.id] ?? 0));
-            }
-            return arr;
-        })()
+        libraryQueryActive
+            ? blocks
+            : applyFilterAndSort(blocks, deferredFilter ? deferredFilter.toLowerCase() : "")
     );
+
+    async function fetchAllV2CardsForLibrary(v2State: FlashcardV2State, deckID: string): Promise<SearchBlock[]> {
+        const out: SearchBlock[] = [];
+        const seen = new Set<string>();
+        const maxPages = 10;
+        const batchSize = 100;
+        for (let p = 1; p <= maxPages; p++) {
+            const res = await queryCardsDualTrack({
+                v2State,
+                deckID,
+                page: p,
+                pageSize: batchSize,
+                ...(statusFilter === "suspended" ? { suspended: true } : {}),
+                ...(tagFilter ? { tagID: tagFilter } : {}),
+            });
+            for (const b of res.blocks ?? []) {
+                if (!b.id || seen.has(b.id)) continue;
+                seen.add(b.id);
+                out.push(b);
+            }
+            if (p >= res.pageCount || (res.blocks?.length ?? 0) < batchSize) break;
+        }
+        return out;
+    }
+
+    async function fetchAllRiffCardsForLibrary(deckID: string): Promise<SearchBlock[]> {
+        const kw = deferredFilter.trim();
+        const sqlFn = getSqlQueryFn();
+        if (kw && typeof sqlFn === "function") {
+            try {
+                const safeKw = kw.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_");
+                const deckClause = deckID
+                    ? ` AND ial LIKE '%${deckID.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_")}%'`
+                    : "";
+                const rows = await sqlFn(
+                    `SELECT id, root_id, box, content, markdown, hpath, ial, type, name FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND (content LIKE '%${safeKw}%' ESCAPE '\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\' OR hpath LIKE '%${safeKw}%' ESCAPE '\\' OR ial LIKE '%${safeKw}%' ESCAPE '\\') ORDER BY updated DESC LIMIT 300`,
+                );
+                if (Array.isArray(rows) && rows.length > 0) {
+                    const seen = new Set<string>();
+                    const mapped: SearchBlock[] = [];
+                    for (const r of rows) {
+                        const id = String(r?.id ?? "");
+                        if (!id || seen.has(id)) continue;
+                        seen.add(id);
+                        mapped.push({
+                            id,
+                            rootID: r.root_id ? String(r.root_id) : undefined,
+                            box: r.box ? String(r.box) : undefined,
+                            type: r.type ? String(r.type) : undefined,
+                            name: r.name ? String(r.name) : undefined,
+                            content: String(r.content || r.markdown || ""),
+                            hPath: r.hpath ? String(r.hpath) : undefined,
+                            ial: r.ial,
+                        } as SearchBlock);
+                    }
+                    return mapped;
+                }
+            } catch {
+                // 回落分页拉取
+            }
+        }
+        // 多页拉取兜底（支持未进 SQL 索引或跨页状态/标签筛选）
+        const out: SearchBlock[] = [];
+        const seen = new Set<string>();
+        const maxPages = 10;
+        const batchSize = 100;
+        for (let p = 1; p <= maxPages; p++) {
+            const res = await getRiffCards(deckID, p, batchSize);
+            if (!res || !Array.isArray(res.blocks)) break;
+            for (const b of res.blocks) {
+                if (!b.id || seen.has(b.id)) continue;
+                seen.add(b.id);
+                out.push(b);
+            }
+            if (p >= Math.max(1, res.pageCount ?? 1) || res.blocks.length === 0) break;
+        }
+        return out;
+    }
 
     async function load() {
         // AR-6：快速分页/刷新并发时只接受最后一次响应
@@ -340,35 +498,66 @@
         selected = [];
         try {
             const v2State = ctx.getV2State?.() ?? null;
+            const isV2 = v2State === "Active" && hasV2TransportAvailable();
             if (availableDecks.length === 0) {
                 try {
-                    const dl = v2State === "Active" ? await listDecksDualTrack(v2State) : (getRiffDecks ? await getRiffDecks() : []);
+                    const dl = isV2 ? await listDecksDualTrack(v2State) : (getRiffDecks ? await getRiffDecks() : []);
                     availableDecks = dl ?? [];
                 } catch { /* 旁路 */ }
             }
-            const cards = v2State === "Active"
-                ? await queryCardsDualTrack({ v2State, deckID: deckScope?.id ?? "", page, pageSize: PAGE_SIZE })
-                : await getRiffCards(deckScope?.id ?? "", page, PAGE_SIZE);
-            if (seq !== loadSeq) {
-                return; // 旧页响应不覆盖筛选、页码与选择
+            const sqlFn = getSqlQueryFn();
+            const needsFullLibrarySearch = Boolean(
+                deferredFilter.trim()
+                || tagFilter
+                || statusFilter === "suspended"
+                || (typeof sqlFn === "function" && (statusFilter !== "all" || cardTypeFilter !== "all" || leechOnly || starredOnly || sortMode === "lapses")),
+            );
+            if (needsFullLibrarySearch && (isV2 || typeof sqlFn === "function" || tagFilter || statusFilter === "suspended")) {
+                const pool = isV2
+                    ? await fetchAllV2CardsForLibrary(v2State!, deckScope?.id ?? "")
+                    : await fetchAllRiffCardsForLibrary(deckScope?.id ?? "");
+                if (seq !== loadSeq) return;
+                for (const b of pool) {
+                    plainTextCache.set(b.id, stripHtml(b.content));
+                }
+                const matched = applyFilterAndSort(pool, deferredFilter.trim().toLowerCase());
+                const nextTotal = matched.length;
+                const nextPageCount = Math.max(1, Math.ceil(nextTotal / PAGE_SIZE));
+                if (page > nextPageCount) {
+                    page = nextPageCount;
+                }
+                const start = (page - 1) * PAGE_SIZE;
+                libraryQueryActive = true;
+                blocks = matched.slice(start, start + PAGE_SIZE);
+                selected = [];
+                total = nextTotal;
+                pageCount = nextPageCount;
+            } else {
+                libraryQueryActive = false;
+                const cards = isV2
+                    ? await queryCardsDualTrack({ v2State, deckID: deckScope?.id ?? "", page, pageSize: PAGE_SIZE })
+                    : await getRiffCards(deckScope?.id ?? "", page, PAGE_SIZE);
+                if (seq !== loadSeq) {
+                    return; // 旧页响应不覆盖筛选、页码与选择
+                }
+                const nextPageCount = Math.max(1, cards.pageCount);
+                if (page > nextPageCount) {
+                    page = nextPageCount;
+                    void load();
+                    return;
+                }
+                // 同一块可同时属于内置卡组与自定义卡组（Svelte each 键不可重复）——按块 ID 去重，一行一内容
+                const seen = new Set<string>();
+                blocks = (cards.blocks ?? []).filter(b => {
+                    if (!b.id || seen.has(b.id)) return false;
+                    seen.add(b.id);
+                    plainTextCache.set(b.id, stripHtml(b.content));
+                    return true;
+                });
+                selected = [];
+                total = cards.total;
+                pageCount = nextPageCount;
             }
-            const nextPageCount = Math.max(1, cards.pageCount);
-            if (page > nextPageCount) {
-                page = nextPageCount;
-                void load();
-                return;
-            }
-            // 同一块可同时属于内置卡组与自定义卡组（Svelte each 键不可重复）——按块 ID 去重，一行一内容
-            const seen = new Set<string>();
-            blocks = (cards.blocks ?? []).filter(b => {
-                if (!b.id || seen.has(b.id)) return false;
-                seen.add(b.id);
-                plainTextCache.set(b.id, stripHtml(b.content));
-                return true;
-            });
-            selected = [];
-            total = cards.total;
-            pageCount = nextPageCount;
         } catch (e: any) {
             if (disposed) return;
             if (seq === loadSeq) {
@@ -554,6 +743,7 @@
         deferredFilter = "";
         statusFilter = "all";
         cardTypeFilter = "all";
+        tagFilter = "";
         sortMode = "default";
         pickedSaved = "";
         leechOnly = false;
@@ -603,6 +793,46 @@
         showMessage(t.manager.obExportDone.replace("${n}", String(lines.filter(l => l.kind === "qa").length)).replace("${c}", String(lines.filter(l => l.kind === "cloze").length)), 2500, "info");
     }
 
+    async function resolveSelectedDeckMappings(blockIDs: string[]): Promise<Map<string, string[]>> {
+        const deckToIds = new Map<string, string[]>();
+        const addDeck = (deckId: string, blkId: string) => {
+            const clean = String(deckId || "").trim();
+            if (!clean) return;
+            const list = deckToIds.get(clean) ?? [];
+            if (!list.includes(blkId)) list.push(blkId);
+            deckToIds.set(clean, list);
+        };
+        const blockById = new Map(blocks.map(b => [b.id, b]));
+        for (const id of blockIDs) {
+            const foundDecks = new Set<string>();
+            if (deckScope?.id) foundDecks.add(deckScope.id);
+            const blk = blockById.get(id) as any;
+            if (blk?.ial) {
+                for (const d of extractDecksFromIal(String(blk.ial))) foundDecks.add(d);
+            }
+            if (blk?.riffCard?.deckID) foundDecks.add(String(blk.riffCard.deckID));
+            const attrsFn = getBlockAttrsFn();
+            if (foundDecks.size === 0 && typeof attrsFn === "function") {
+                try {
+                    const attrs = await attrsFn(id);
+                    for (const d of String(attrs?.["custom-riff-decks"] || "").split(",").map(s => s.trim()).filter(Boolean)) {
+                        foundDecks.add(d);
+                    }
+                } catch {}
+            }
+            for (const d of foundDecks) addDeck(d, id);
+        }
+        return deckToIds;
+    }
+
+    function resolveSelectedV2CardIDs(blockIDs: string[]): string[] {
+        const blockById = new Map(blocks.map(b => [b.id, b]));
+        return blockIDs.map(id => {
+            const blk = blockById.get(id) as any;
+            return String(blk?.riffCard?.cardID ?? blk?.riffCard?.id ?? id);
+        }).filter(Boolean);
+    }
+
     function batchRemove() {
         if (selected.length === 0 || batchBusy) return;
         const blockIDs = [...selected];
@@ -615,8 +845,24 @@
                 batchBusy = "remove";
                 batchError = "";
                 try {
-                    const targetDeckID = deckScope?.id ?? "";
-                    await removeRiffCards(targetDeckID, blockIDs);
+                    const v2State = ctx.getV2State?.() ?? null;
+                    if (v2State === "Active" && hasV2TransportAvailable()) {
+                        const cardIDs = resolveSelectedV2CardIDs(blockIDs);
+                        if (deckScope?.id) {
+                            await setV2ReviewSetMembershipsSafe(deckScope.id, blockIDs, "remove");
+                        } else {
+                            await manageV2CardsSafe("remove", cardIDs).catch(() => manageV2CardsSafe("delete", cardIDs));
+                        }
+                    } else {
+                        const deckToIds = await resolveSelectedDeckMappings(blockIDs);
+                        if (deckToIds.size > 0) {
+                            for (const [dId, ids] of deckToIds.entries()) {
+                                await removeRiffCards(dId, ids);
+                            }
+                        } else {
+                            await removeRiffCards("", blockIDs);
+                        }
+                    }
                     if (ctx.detachCards) {
                         await ctx.detachCards(blockIDs);
                     }
@@ -646,8 +892,12 @@
                 batchBusy = "reset";
                 batchError = "";
                 try {
-                    // 🧪 type="0" + blockIDs 的块级重置语义待 docs/18 实测
-                    await resetRiffCards("0", "", "", blockIDs);
+                    const v2State = ctx.getV2State?.() ?? null;
+                    if (v2State === "Active" && hasV2TransportAvailable()) {
+                        await manageV2CardsSafe("reset", resolveSelectedV2CardIDs(blockIDs));
+                    } else {
+                        await resetRiffCards("0", "", "", blockIDs);
+                    }
                     invalidateDueCache(); // AT-4：重置调度数据改变到期数
                     selected = [];
                     showMessage(t.manager.batchResetDone.replace("${n}", String(count)), 2000, "info");
@@ -660,6 +910,46 @@
                 }
             },
         });
+    }
+
+    async function batchSuspend(suspend: boolean) {
+        if (selected.length === 0 || batchBusy) return;
+        const blockIDs = [...selected];
+        const cardIDs = resolveSelectedV2CardIDs(blockIDs);
+        batchBusy = suspend ? "suspend" : "unsuspend";
+        batchError = "";
+        try {
+            const v2State = ctx.getV2State?.() ?? null;
+            if (v2State === "Active" && hasV2TransportAvailable()) {
+                await manageV2CardsSafe(suspend ? "suspend" : "unsuspend", cardIDs);
+            } else {
+                const setAttrsFn = getSetBlockAttrsFn();
+                if (suspend) {
+                    await ctx.suspendCards?.(cardIDs);
+                    if (typeof setAttrsFn === "function") {
+                        await Promise.all(blockIDs.map(id => setAttrsFn(id, { "custom-lv-dismissed": "true" }).catch(() => {})));
+                    }
+                } else {
+                    await ctx.unsuspendCards?.(cardIDs);
+                    if (typeof setAttrsFn === "function") {
+                        await Promise.all(blockIDs.map(id => setAttrsFn(id, { "custom-lv-dismissed": "" }).catch(() => {})));
+                    }
+                }
+            }
+            invalidateDueCache();
+            selected = [];
+            showMessage(
+                suspend ? `已暂停 ${blockIDs.length} 张卡片` : `已恢复 ${blockIDs.length} 张卡片`,
+                2200,
+                "info",
+            );
+            await load();
+        } catch (e: any) {
+            batchError = friendlyError(e, t);
+            showMessage(batchError, 3500, "error");
+        } finally {
+            batchBusy = null;
+        }
     }
 
     let showDeckModal = $state(false);
@@ -675,7 +965,10 @@
         selectedDeckId = "";
         newDeckNameInput = "";
         try {
-            availableDecks = (await getRiffDecks?.()) ?? [];
+            const v2State = ctx.getV2State?.() ?? null;
+            availableDecks = (v2State === "Active" && hasV2TransportAvailable())
+                ? await listDecksDualTrack(v2State)
+                : ((await getRiffDecks?.()) ?? []);
             if (availableDecks.length > 0) {
                 const firstOther = availableDecks.find(d => d.id !== deckScope?.id) ?? availableDecks[0];
                 selectedDeckId = firstOther.id;
@@ -690,11 +983,14 @@
         if (deckActionBusy || selected.length === 0) return;
         let targetDeckId = selectedDeckId;
         let targetDeckName = "";
+        const v2State = ctx.getV2State?.() ?? null;
 
         if (newDeckNameInput.trim()) {
             try {
                 deckActionBusy = true;
-                const created = (await createRiffDeck?.(newDeckNameInput.trim())) as any;
+                const created = (v2State === "Active" && hasV2TransportAvailable())
+                    ? await createReviewSetOrRiffDeck(v2State, newDeckNameInput.trim())
+                    : ((await createRiffDeck?.(newDeckNameInput.trim())) as any);
                 targetDeckId = created?.id ?? created?.deck?.id ?? "";
                 targetDeckName = newDeckNameInput.trim();
             } catch (e: any) {
@@ -716,9 +1012,26 @@
         batchError = "";
         const blockIDs = [...selected];
         try {
-            await addRiffCards(targetDeckId, blockIDs);
-            if (modalMode === "move" && deckScope?.id && deckScope.id !== targetDeckId) {
-                await removeRiffCards(deckScope.id, blockIDs);
+            const enrollFn = getEnrollDualTrackFn();
+            const addFn = getAddRiffCardsFn();
+            if (typeof enrollFn === "function") {
+                await enrollFn({ v2State, deckID: targetDeckId, blockIDs, legacyAddFn: addFn });
+            } else if (typeof addFn === "function") {
+                await addFn(targetDeckId, blockIDs);
+            }
+            if (modalMode === "move") {
+                if (v2State === "Active" && hasV2TransportAvailable()) {
+                    if (deckScope?.id && deckScope.id !== targetDeckId) {
+                        await setV2ReviewSetMembershipsSafe(deckScope.id, blockIDs, "remove");
+                    }
+                } else {
+                    const deckToIds = await resolveSelectedDeckMappings(blockIDs);
+                    for (const [dId, ids] of deckToIds.entries()) {
+                        if (dId !== targetDeckId) {
+                            await removeRiffCards(dId, ids);
+                        }
+                    }
+                }
             }
             invalidateDueCache();
             const doneMsg = modalMode === "move"
@@ -753,7 +1066,8 @@
                         for (const d of extractDecksFromIal(String(b.ial))) deckIDs.add(d);
                     }
                     if (deckIDs.size === 0) {
-                        const attrs = await getBlockAttrs(b.id).catch(() => ({} as Record<string, string>));
+                        const attrsFn = getBlockAttrsFn();
+                        const attrs = typeof attrsFn === "function" ? await attrsFn(b.id).catch(() => ({} as Record<string, string>)) : ({} as Record<string, string>);
                         for (const d of String(attrs?.["custom-riff-decks"] || "").split(",").map(s => s.trim()).filter(Boolean)) {
                             deckIDs.add(d);
                         }
@@ -919,9 +1233,10 @@
     async function openNativeDocMenu(block: SearchBlock, e: MouseEvent) {
         let boxId = typeof block.box === "string" ? block.box : "";
         let rootId = typeof block.rootID === "string" ? block.rootID : "";
-        if (!boxId || !rootId) {
+        const sqlFn = getSqlQueryFn();
+        if ((!boxId || !rootId) && typeof sqlFn === "function") {
             try {
-                const rows = await sqlQuery(`SELECT box, root_id FROM blocks WHERE id = '${block.id.replace(/'/g, "''")}' LIMIT 1`);
+                const rows = await sqlFn(`SELECT box, root_id FROM blocks WHERE id = '${block.id.replace(/'/g, "''")}' LIMIT 1`);
                 if (rows && rows[0]) {
                     boxId = boxId || String(rows[0].box ?? "");
                     rootId = rootId || String(rows[0].root_id ?? "");
@@ -1148,7 +1463,22 @@
             <option value="new">{t.manager.statusNew}</option>
             <option value="review">{t.manager.statusReview}</option>
             <option value="due">{t.manager.statusDue}</option>
+            <option value="suspended">{t.manager.statusSuspended ?? "状态：已暂停"}</option>
         </select>
+        {#if availableTags.length > 0}
+            <select
+                class="b3-select lv-sort"
+                bind:value={tagFilter}
+                onchange={() => { page = 1; selected = []; resetScrollPosition(); void load(); }}
+                title="按标签筛选"
+                aria-label="按标签筛选"
+            >
+                <option value="">标签：全部</option>
+                {#each availableTags as tag (tag)}
+                    <option value={tag}>#{tag}</option>
+                {/each}
+            </select>
+        {/if}
         <select class="b3-select lv-sort" bind:value={cardTypeFilter} onchange={applyCardTypeFilter} title={t.manager.cardTypeFilter ?? "卡型"} aria-label={t.manager.cardTypeFilter ?? "卡型"}>
             <option value="all">{t.manager.cardTypeAll ?? "卡型：全部"}</option>
             <option value="attr-qa">{t.manager.cardTypeAttrQa ?? "卡型：属性问答"}</option>
@@ -1259,11 +1589,15 @@
                 <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={() => openBatchDeckModal("add")}>
                     <LvIcon name="plus" size={14} /> <span>{t.manager.batchAddDeck ?? "加入卡组"}</span>
                 </button>
-                {#if deckScope}
-                    <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={() => openBatchDeckModal("move")}>
-                        <LvIcon name="book" size={14} /> <span>{t.manager.batchMoveDeck ?? "移动到卡组"}</span>
-                    </button>
-                {/if}
+                <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={() => openBatchDeckModal("move")}>
+                    <LvIcon name="book" size={14} /> <span>{t.manager.batchMoveDeck ?? "移动到卡组"}</span>
+                </button>
+                <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={() => void batchSuspend(true)}>
+                    <LvIcon name="pause" size={14} /> <span>{batchBusy === "suspend" ? t.dashboard.loading : (t.manager.batchSuspend ?? "暂停")}</span>
+                </button>
+                <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={() => void batchSuspend(false)}>
+                    <LvIcon name="play" size={14} /> <span>{batchBusy === "unsuspend" ? t.dashboard.loading : (t.manager.batchUnsuspend ?? "恢复")}</span>
+                </button>
                 <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={exportSelected}><LvIcon name="book" size={14} /> <span>{t.manager.exportCsv}</span></button>
                 <!-- W3：导出 Obsidian SR markdown（qa/挖空自动分型；可用我们的导入器回导） -->
                 <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} title={t.manager.obExportHint} onclick={exportObsidianSr}><LvIcon name="cards" size={14} /> <span>{t.manager.obExport}</span></button>
@@ -1291,7 +1625,12 @@
             </p>
             <div style="margin-bottom: var(--lv-sp-2)">
                 <div class="ft__smaller" style="margin-bottom: calc(var(--lv-space-unit) * 2); color: var(--lv-color-text-muted)">{t.deckPickerTitle ?? "选择已有卡组"}</div>
-                <select class="b3-select fn__block" bind:value={selectedDeckId} disabled={deckActionBusy || availableDecks.length === 0}>
+                <select
+                    class="b3-select fn__block"
+                    bind:value={selectedDeckId}
+                    onchange={(e) => { selectedDeckId = (e.currentTarget as HTMLSelectElement).value; }}
+                    disabled={deckActionBusy || availableDecks.length === 0}
+                >
                     {#each availableDecks as d (d.id)}
                         <option value={d.id}>{d.name}</option>
                     {/each}

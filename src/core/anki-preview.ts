@@ -24,6 +24,10 @@ export interface PreviewCard {
     cloze: boolean;
     /** 附加字段并入答案尾部的内容（模型第 3+ 字段） */
     extraAnswer: string;
+    /** 反向卡标记（双面卡拆出的第 2 张） */
+    isReversed?: boolean;
+    /** 完形拆分序号 */
+    clozeOrdinal?: number;
 }
 
 export interface PreviewLoss {
@@ -49,7 +53,14 @@ export interface ImportPreview {
     clozeGuids: string[];
 }
 
-export function buildImportPreview(pkg: AnkiPackage): ImportPreview {
+export interface BuildImportPreviewOptions {
+    /** 将包含多个完形序号（c1/c2/...）的单卡按序号拆分为多张独立挖空卡 */
+    splitMultiCloze?: boolean;
+    /** 将双面/正反模板卡拆分为正向卡 + 反向卡（默认 true） */
+    splitReversed?: boolean;
+}
+
+export function buildImportPreview(pkg: AnkiPackage, options: BuildImportPreviewOptions = {}): ImportPreview {
     const cards: PreviewCard[] = [];
     const losses: PreviewLoss[] = [];
     const mediaSet = new Set(pkg.media);
@@ -58,18 +69,64 @@ export function buildImportPreview(pkg: AnkiPackage): ImportPreview {
 
     const modelsById = new Map(pkg.models.map((m) => [m.id, m]));
     const deckNameById = new Map((pkg.decks ?? []).map((d) => [d.id, d.name]));
-    const deckByGuid = new Map(pkg.cards.map((c) => [c.noteGuid, c.deckId]));
-    const cardCountByGuid = new Map<string, number>();
-    for (const card of pkg.cards) cardCountByGuid.set(card.noteGuid, (cardCountByGuid.get(card.noteGuid) ?? 0) + 1);
+    const cardsByGuid = new Map<string, typeof pkg.cards>();
+    for (const card of pkg.cards) {
+        const list = cardsByGuid.get(card.noteGuid) ?? [];
+        list.push(card);
+        cardsByGuid.set(card.noteGuid, list);
+    }
+
+    const pushClozeSplits = (
+        note: AnkiPackage["notes"][number],
+        model: AnkiPackage["models"][number],
+        plan: ReturnType<typeof planForModel>,
+        sameField: boolean,
+        ordinals: number[],
+        deckId: string,
+        mediaRefs: string[],
+        extraAnswer: string,
+    ) => {
+        let addedAny = false;
+        for (const ord of ordinals) {
+            const qOrd = cleanAnkiField(note.fields[plan.questionField] ?? "", { targetOrdinal: ord });
+            const aOrd = sameField ? qOrd : cleanAnkiField(note.fields[plan.answerField] ?? "", { targetOrdinal: ord });
+            const ordAnswer = sameField
+                ? extraAnswer
+                : [aOrd.text, extraAnswer].filter(Boolean).join("\n\n");
+            if (!qOrd.text.trim() || (!hasMarkedAnswer(qOrd.text) && !hasMarkedAnswer(ordAnswer))) {
+                losses.push({ guid: `${note.guid}:c${ord}`, reason: `完形 c${ord} 清洗后无有效挖空，已跳过` });
+                continue;
+            }
+            if (ord === ordinals[0]) {
+                losses.push(...qOrd.losses.map((reason) => ({ guid: note.guid, reason: `问面：${reason}` })));
+                if (!sameField) {
+                    losses.push(...aOrd.losses.map((reason) => ({ guid: note.guid, reason: `答面：${reason}` })));
+                }
+            }
+            cards.push({
+                guid: `${note.guid}:c${ord}`,
+                deckId,
+                deckName: deckNameById.get(deckId) ?? "",
+                modelName: model.name,
+                question: qOrd.text,
+                answer: ordAnswer,
+                tags: note.tags,
+                mediaRefs,
+                fingerprint: cardFingerprint(qOrd.text),
+                cloze: true,
+                extraAnswer,
+                clozeOrdinal: ord,
+            });
+            addedAny = true;
+        }
+        if (addedAny) clozeGuids.add(note.guid);
+    };
 
     for (const note of pkg.notes) {
-        const generatedCardCount = cardCountByGuid.get(note.guid) ?? 0;
+        const noteCards = cardsByGuid.get(note.guid) ?? [];
+        const generatedCardCount = noteCards.length;
         if (generatedCardCount === 0) {
             losses.push({ guid: note.guid, reason: "该笔记没有生成的 Anki 卡片，已跳过" });
-            continue;
-        }
-        if (generatedCardCount > 1) {
-            losses.push({ guid: note.guid, reason: `该笔记生成了 ${generatedCardCount} 张 Anki 卡（不同模板或完形序号）；当前无法忠实拆分，已跳过` });
             continue;
         }
         const model = modelsById.get(note.modelId);
@@ -84,13 +141,11 @@ export function buildImportPreview(pkg: AnkiPackage): ImportPreview {
         }
 
         const cleanQ = cleanAnkiField(note.fields[plan.questionField] ?? "");
-        losses.push(...cleanQ.losses.map((reason) => ({ guid: note.guid, reason: `问面：${reason}` })));
-
         const sameField = Boolean(plan.singleField) || plan.answerField === plan.questionField || plan.answerField < 0;
         const answerClean = sameField ? cleanQ : cleanAnkiField(note.fields[plan.answerField] ?? "");
-        if (!sameField) {
-            losses.push(...answerClean.losses.map((reason) => ({ guid: note.guid, reason: `答面：${reason}` })));
-        }
+        const isCloze = cleanQ.cloze || (!sameField && answerClean.cloze);
+        const ordinals = [...new Set([...cleanQ.clozeOrdinals, ...(sameField ? [] : answerClean.clozeOrdinals)])];
+
         let extraAnswer = "";
         for (const idx of plan.extraFields) {
             const extra = cleanAnkiField(note.fields[idx] ?? "");
@@ -100,10 +155,81 @@ export function buildImportPreview(pkg: AnkiPackage): ImportPreview {
         const answer = sameField
             ? extraAnswer
             : [answerClean.text, extraAnswer].filter(Boolean).join("\n\n");
-        const isCloze = cleanQ.cloze || (!sameField && answerClean.cloze);
+
+        const mediaRefs = [...new Set([...cleanQ.mediaRefs, ...(sameField ? [] : answerClean.mediaRefs)])];
+        const deckId = noteCards[0]?.deckId ?? "";
+
+        if (generatedCardCount > 1) {
+            if (isCloze && ordinals.length >= 2) {
+                for (const ref of mediaRefs) {
+                    if (!mediaSet.has(ref)) {
+                        mediaMissing += 1;
+                        losses.push({ guid: note.guid, reason: `媒体缺失：包内无「${ref}」（导入后将以占位文本呈现）` });
+                    }
+                }
+                pushClozeSplits(note, model, plan, sameField, ordinals, deckId, mediaRefs, extraAnswer);
+                continue;
+            }
+            const looksReversedModel = !isCloze && !sameField && options.splitReversed !== false
+                && (model.templateNames.length >= 2 || generatedCardCount === 2);
+            if (looksReversedModel) {
+                losses.push(...cleanQ.losses.map((reason) => ({ guid: note.guid, reason: `问面：${reason}` })));
+                losses.push(...answerClean.losses.map((reason) => ({ guid: note.guid, reason: `答面：${reason}` })));
+                for (const ref of mediaRefs) {
+                    if (!mediaSet.has(ref)) {
+                        mediaMissing += 1;
+                        losses.push({ guid: note.guid, reason: `媒体缺失：包内无「${ref}」（导入后将以占位文本呈现）` });
+                    }
+                }
+                if (validateQaDraft(cleanQ.text, answer).length === 0) {
+                    cards.push({
+                        guid: note.guid,
+                        deckId: noteCards[0]?.deckId ?? deckId,
+                        deckName: deckNameById.get(noteCards[0]?.deckId ?? deckId) ?? "",
+                        modelName: model.name,
+                        question: cleanQ.text,
+                        answer,
+                        tags: note.tags,
+                        mediaRefs,
+                        fingerprint: cardFingerprint(cleanQ.text),
+                        cloze: false,
+                        extraAnswer,
+                    });
+                } else {
+                    losses.push({ guid: note.guid, reason: "双面卡正向清洗后不完整，已跳过" });
+                }
+                const revAnswer = [cleanQ.text, extraAnswer].filter(Boolean).join("\n\n");
+                if (validateQaDraft(answerClean.text, revAnswer).length === 0) {
+                    const revDeckId = noteCards[1]?.deckId ?? deckId;
+                    cards.push({
+                        guid: `${note.guid}:rev`,
+                        deckId: revDeckId,
+                        deckName: deckNameById.get(revDeckId) ?? "",
+                        modelName: `${model.name} (反向)`,
+                        question: answerClean.text,
+                        answer: revAnswer,
+                        tags: note.tags,
+                        mediaRefs,
+                        fingerprint: cardFingerprint(answerClean.text),
+                        cloze: false,
+                        extraAnswer,
+                        isReversed: true,
+                    });
+                } else {
+                    losses.push({ guid: `${note.guid}:rev`, reason: "双面卡反向清洗后不完整，已跳过" });
+                }
+                continue;
+            }
+            losses.push({ guid: note.guid, reason: `该笔记生成了 ${generatedCardCount} 张 Anki 卡（不同模板或完形序号）；当前无法忠实拆分，已跳过` });
+            continue;
+        }
+
+        losses.push(...cleanQ.losses.map((reason) => ({ guid: note.guid, reason: `问面：${reason}` })));
+        if (!sameField) {
+            losses.push(...answerClean.losses.map((reason) => ({ guid: note.guid, reason: `答面：${reason}` })));
+        }
 
         // 媒体核对：引用了包里不存在的文件 → 损失（卡保留但标注）
-        const mediaRefs = [...new Set([...cleanQ.mediaRefs, ...(sameField ? [] : answerClean.mediaRefs)])];
         for (const ref of mediaRefs) {
             if (!mediaSet.has(ref)) {
                 mediaMissing += 1;
@@ -120,8 +246,11 @@ export function buildImportPreview(pkg: AnkiPackage): ImportPreview {
                 losses.push({ guid: note.guid, reason: "完形填空没有可遮挡的非空答案（无法成卡）" });
                 continue;
             }
-            const ordinals = [...new Set([...cleanQ.clozeOrdinals, ...(sameField ? [] : answerClean.clozeOrdinals)])];
             if (ordinals.length > 1) {
+                if (options.splitMultiCloze) {
+                    pushClozeSplits(note, model, plan, sameField, ordinals, deckId, mediaRefs, extraAnswer);
+                    continue;
+                }
                 losses.push({ guid: note.guid, reason: `多个完形删除序号 ${ordinals.join(", ")} 无法忠实拆分，已跳过` });
                 continue;
             }
@@ -137,7 +266,6 @@ export function buildImportPreview(pkg: AnkiPackage): ImportPreview {
             }
         }
 
-        const deckId = deckByGuid.get(note.guid) ?? "";
         cards.push({
             guid: note.guid,
             deckId,

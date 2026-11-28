@@ -8,6 +8,7 @@ import { localDate, appendRevlog as doAppendRevlog, rollbackLastRevlogEntry, cal
 import { setBlockAttrs } from "@/api/siyuan";
 import { buildLeechAttrs } from "@/core/block-attributes";
 import { invalidateDueCache } from "@/api/due-shared";
+import { detectFlashcardV2 } from "@/api/v2-detect";
 import { dispatchCardReviewedEvent } from "@/api/external-bridge";
 import {
     normalizeNativeCardAction,
@@ -87,6 +88,16 @@ export class SessionLifecycleService {
                     try {
                         invalidateDueCache();
                         this.plugin.refreshDueBadge();
+                        if (cmd === "syncMergeResult") {
+                            void detectFlashcardV2().then((s) => {
+                                if (!this.plugin.isUnloading && !this.plugin.isUnloaded) {
+                                    this.plugin.flashcardV2 = s;
+                                    if (s?.state === "Active") {
+                                        void this.plugin.refreshV2SourceIndexSoon?.();
+                                    }
+                                }
+                            }).catch(() => {});
+                        }
                         (this.plugin.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent());
                     } catch {}
                 }, 1500);
@@ -170,7 +181,7 @@ export class SessionLifecycleService {
         } catch {}
     };
 
-    public appendRevlog(entry: Omit<RevlogEntry, "ts"> & { ts?: number }): void {
+    public appendRevlog(entry: Omit<RevlogEntry, "ts"> & { ts?: number; qid?: string }): void {
         if (!this.plugin.persistedRevlogSnapshot) {
             this.plugin.persistedRevlogSnapshot = cloneStore(this.plugin.revlog);
         }
@@ -178,7 +189,8 @@ export class SessionLifecycleService {
         const today = todayDate();
         const prevCount = (this.plugin.revlog.days[today]?.new ?? 0) + (this.plugin.revlog.days[today]?.review ?? 0);
         const streakBefore = calcStreak(this.plugin.revlog);
-        doAppendRevlog(this.plugin.revlog, { ts: entry.ts ?? Date.now(), ...entry } as RevlogEntry);
+        const { qid: explicitQid, ...revlogFields } = entry;
+        doAppendRevlog(this.plugin.revlog, { ts: entry.ts ?? Date.now(), ...revlogFields } as RevlogEntry);
         const streakAfter = calcStreak(this.plugin.revlog);
         this.scheduleRevlogSave();
 
@@ -201,6 +213,7 @@ export class SessionLifecycleService {
             this.plugin.showNotice(this.plugin.i18n.dailyTargetReached, 3000, "info");
         }
         try {
+            const resolvedQid = explicitQid || (entryBlockID ? this.plugin.blockQidCache?.get?.(entryBlockID) : undefined);
             (this.plugin.eventBus as any).emit(LV_EVENTS.reviewed, reviewedEvent({
                 cardID: entry.cardID, deckID: entry.deckID, blockID: entry.blockID,
                 rating: entry.rating, source: entry.source,
@@ -215,6 +228,7 @@ export class SessionLifecycleService {
                 rating: entry.rating,
                 source: entry.source,
                 ts: entry.ts,
+                ...(resolvedQid ? { qid: resolvedQid } : {}),
             });
         } catch {}
     }

@@ -185,8 +185,19 @@ export const createBasicFlashcardSource = (payload: Record<string, unknown>) =>
 export const createAdvancedFlashcardSource = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("createAdvancedSource", payload);
 
-export const setFlashcardEditLater = (payload: { cardIDs: string[]; note?: string; clear?: boolean; operationID?: string }) =>
-    v2Post<Record<string, unknown>>("setCardEditLater", payload);
+export const setFlashcardEditLater = (payload: {
+    operationID?: string;
+    cardID: string;
+    enabled: boolean;
+    note?: string;
+    changedAt: number;
+}) => v2Post<Record<string, unknown>>("setCardEditLater", payload);
+
+export const saveFlashcardEntity = (payload: Record<string, unknown>) =>
+    v2Post<Record<string, unknown>>("saveEntity", payload);
+
+export const setFlashcardReviewSetMemberships = (payload: Record<string, unknown>) =>
+    v2Post<Record<string, unknown>>("setReviewSetMemberships", payload);
 
 export const saveFlashcardTag = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("saveTag", payload);

@@ -27,6 +27,8 @@ export interface LvPackageCard {
         difficulty?: number;
         stability?: number;
     };
+    /** 可选块属性（如考试题号、direct 属性问答背面等） */
+    extraAttrs?: Record<string, string>;
 }
 
 export interface LvCardsPackage {
@@ -251,5 +253,65 @@ export function previewLvCardsImport(
         newCards,
         duplicateCards,
         updatedCards,
+    };
+}
+
+function escapeExamBlockLeading(line: string): string {
+    return line
+        .replace(/^(#{1,6})(?=\s|$)/, "\\$1")
+        .replace(/^([>*+-])(?=\s|$)/, "\\$1")
+        .replace(/^(\d+)\.(?=\s|$)/, "$1\\.")
+        .replace(/^(`{3,}|~{3,})/, (m) => "\\" + m);
+}
+
+/**
+ * 兼容解析小驴考试等外部工具导出的多块结构 `.lvcards` 卡片（含 `## 题目 ... --- ... ## 答案` 或结构化 question/answer 字段）：
+ * 自动规范化为单块可入组 Markdown + 免侵入属性问答补丁（custom-lv-attr-subtype="direct" + custom-lv-answer）。
+ * 原生单块闪卡（不含结构化拆分需求）原样透传，100% 向后兼容。
+ */
+export function normalizeImportedLvCard(card: LvPackageCard): { card: LvPackageCard; attrs?: Record<string, string> } {
+    const rawMd = String(card.markdown ?? "").replace(/\r\n?/g, "\n").trim();
+    const hasStructuredPair = Boolean(card.question?.trim() && card.answer?.trim());
+    const examSectionMatch = rawMd.match(/^##\s*题目\s*\n+([\s\S]*?)\n+---\s*\n+##\s*答案\s*\n+([\s\S]*)$/);
+    const looksMultiBlockExam = Boolean(examSectionMatch) || (hasStructuredPair && (rawMd.includes("\n\n") || /^##\s*题目/.test(rawMd)));
+
+    if (!looksMultiBlockExam && !hasStructuredPair) {
+        return { card, attrs: card.extraAttrs };
+    }
+    // 若本身已经是合法单行挖空/分隔符问答且无多块结构，保持原样
+    if (!looksMultiBlockExam && !rawMd.includes("\n\n") && /(?<!=)==(?!=)[\s\S]+?(?<!=)==(?!=)/.test(rawMd)) {
+        return { card, attrs: card.extraAttrs };
+    }
+
+    const qSource = (card.question?.trim() || examSectionMatch?.[1]?.trim() || rawMd).trim();
+    let aSource = (card.answer?.trim() || examSectionMatch?.[2]?.trim() || "").trim();
+    if (!qSource || !aSource) {
+        return { card, attrs: card.extraAttrs };
+    }
+    // 剥离考试模板末尾附加的思路拓展引用，避免重复（memo 已独立承载）
+    aSource = aSource.replace(/\n+>\s*💡\s*\*\*思路拓展[\s\S]*$/m, "").trim() || aSource;
+
+    let singleBlockQ = escapeExamBlockLeading(qSource.replace(/\s*\n+\s*/g, " / ").trim());
+    if (singleBlockQ.includes("==") && !/(?<!=)==(?!=)[\s\S]+?(?<!=)==(?!=)/.test(singleBlockQ)) {
+        singleBlockQ = singleBlockQ.replace(/==/g, "＝");
+    }
+    const cleanA = aSource.replace(/\s*[\r\n]+\s*/g, " ").trim();
+    const attrs: Record<string, string> = {
+        ...(card.extraAttrs ?? {}),
+        "custom-lv-card-type": "qa",
+        "custom-lv-attr-subtype": "direct",
+        "custom-lv-answer": cleanA,
+    };
+    if (card.id && !card.id.startsWith("gen-")) {
+        attrs["custom-exam-card-qid"] = card.id;
+    }
+
+    return {
+        card: {
+            ...card,
+            markdown: singleBlockQ,
+            extraAttrs: attrs,
+        },
+        attrs,
     };
 }

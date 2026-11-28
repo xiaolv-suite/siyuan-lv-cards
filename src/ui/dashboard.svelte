@@ -2,7 +2,7 @@
     import { onMount } from "svelte";
     import type { App } from "siyuan";
     import { getRiffDecks, getRiffCards, type RiffDeck } from "@/api/riff";
-    import { listDecksDualTrack, queryCardsDualTrack, loadDueQueueDualTrack, getV2MigrationNotice, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import { listDecksDualTrack, summarizeV2OverviewDualTrack, getV2MigrationNotice, hasV2TransportAvailable } from "@/api/v2-adapter";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { dueCache } from "@/api/due-shared";
     import { isSessionLive, type EndReason } from "@/core/session-state";
@@ -136,30 +136,68 @@
     let dormantCount = $state(0);
     let dormantCandidates = $state<DormantKnowledgeCandidate[]>([]);
     let dormantAwakening = $state(false);
+    let dormantOffset = $state(0);
+    let dormantHasMore = $state(false);
+    let dormantLoading = $state(false);
     let dormantSeq = 0;
 
-    async function scanDormantKnowledge() {
+    async function scanDormantKnowledge(targetOffset = dormantOffset) {
         const seq = ++dormantSeq;
+        dormantLoading = true;
         try {
-            const rows = await sqlQuery("SELECT id, markdown, ial FROM blocks WHERE markdown LIKE '%==%==' AND ial NOT LIKE '%custom-riff-decks%' AND ial NOT LIKE '%data-flashcard-source=\"false\"%' LIMIT 20");
-            if (seq !== dormantSeq) return;
-            if (Array.isArray(rows)) {
+            let offset = Math.max(0, targetOffset);
+            let foundCandidates: DormantKnowledgeCandidate[] = [];
+            let hasMore = false;
+            const pageLimit = 10;
+            const sqlBatch = 30;
+            // 若前 30 条均为代码块/行内代码等号或已制卡块，最多顺延 3 批继续探测，防止代码块饿死休眠扫描
+            for (let attempt = 0; attempt < 3; attempt++) {
+                const rows = await sqlQuery(
+                    `SELECT id, type, markdown, ial FROM blocks WHERE type != 'c' AND markdown LIKE '%==%==' AND ial NOT LIKE '%custom-riff-decks%' AND ial NOT LIKE '%custom-lv-question%' AND ial NOT LIKE '%data-flashcard-source="false"%' ORDER BY updated DESC LIMIT ${sqlBatch} OFFSET ${offset}`,
+                );
+                if (seq !== dormantSeq) return;
+                if (!Array.isArray(rows) || rows.length === 0) {
+                    hasMore = false;
+                    break;
+                }
                 const mapped = rows.map((r: any) => ({
                     id: String(r.id ?? ""),
+                    type: r.type ? String(r.type) : undefined,
                     markdown: String(r.markdown ?? ""),
                     ial: typeof r.ial === "string" ? r.ial : (r.ial ? JSON.stringify(r.ial) : ""),
                 }));
-                const candidates = findDormantKnowledgeBlocks(mapped, 10, ctx.getV2SourceBlockIDs?.());
-                if (seq !== dormantSeq) return;
-                dormantCandidates = candidates;
-                dormantCount = candidates.length;
+                const candidates = findDormantKnowledgeBlocks(mapped, pageLimit, ctx.getV2SourceBlockIDs?.());
+                if (candidates.length > 0 || rows.length < sqlBatch) {
+                    foundCandidates = candidates;
+                    hasMore = rows.length >= sqlBatch;
+                    break;
+                }
+                offset += sqlBatch;
             }
+            if (seq !== dormantSeq) return;
+            dormantOffset = offset;
+            dormantCandidates = foundCandidates;
+            dormantCount = foundCandidates.length;
+            dormantHasMore = hasMore;
         } catch {
             if (seq === dormantSeq) {
                 dormantCandidates = [];
                 dormantCount = 0;
+                dormantHasMore = false;
             }
+        } finally {
+            if (seq === dormantSeq) dormantLoading = false;
         }
+    }
+
+    function nextDormantBatch() {
+        if (dormantLoading) return;
+        void scanDormantKnowledge(dormantOffset + 30);
+    }
+
+    function prevDormantBatch() {
+        if (dormantLoading || dormantOffset <= 0) return;
+        void scanDormantKnowledge(Math.max(0, dormantOffset - 30));
     }
 
     async function awakenDormantKnowledge() {
@@ -363,25 +401,36 @@
                 // 非阻断提示：迁移分歧/准备态明确告知用户
                 showMessage(v2MigNotice, 4500, "info");
             }
-            const [deckList, due, cardsIndex] = (v2State === "Active" && hasV2TransportAvailable())
-                ? await Promise.all([
-                    listDecksDualTrack(v2State),
-                    loadDueQueueDualTrack({ v2State, scopeKey: "" }),
-                    queryCardsDualTrack({ v2State, page: 1, pageSize: 1 }),
-                ])
-                : await Promise.all([
+            let deckList: RiffDeck[] = [];
+            let due: { unreviewedCount: number; unreviewedNewCardCount: number; unreviewedOldCardCount: number };
+            if (v2State === "Active" && hasV2TransportAvailable()) {
+                deckList = await listDecksDualTrack(v2State);
+                if (seq !== refreshSeq) return;
+                const overview = await summarizeV2OverviewDualTrack(v2State, deckList);
+                if (seq !== refreshSeq) return;
+                due = {
+                    unreviewedCount: overview.dueCount,
+                    unreviewedNewCardCount: overview.newCount,
+                    unreviewedOldCardCount: overview.oldCount,
+                };
+                totalCards = overview.totalCards > 0
+                    ? overview.totalCards
+                    : deckList.reduce((acc, d) => acc + (d.size ?? 0), 0);
+            } else {
+                const [rawDecks, riffDue, cardsIndex] = await Promise.all([
                     getRiffDecks(),
                     dueCache.get(""), // AT-4：与 badge/挑战/配对等并发读取共享缓存，评分后经 invalidate 拉新
                     // 2026-11-21 走查修复（候选⑫定案）：「卡片总数」改用内核卡片索引 total——
                     // 原 Σ(卡包 size) 会重复计入组关系且恒含测试卡包（评审工作区曾虚高至 1,420 vs 真实 6）。
                     getRiffCards("", 1, 1),
                 ]);
-            if (seq !== refreshSeq) {
-                return; // 旧响应：不改统计与到期数
+                if (seq !== refreshSeq) return;
+                deckList = rawDecks;
+                due = riffDue;
+                totalCards = (typeof cardsIndex?.total === "number" && cardsIndex.total > 0)
+                    ? cardsIndex.total
+                    : (deckList.reduce((acc, d) => acc + (d.size ?? 0), 0) || (cardsIndex?.total ?? 0));
             }
-            totalCards = (typeof cardsIndex?.total === "number" && cardsIndex.total > 0)
-                ? cardsIndex.total
-                : (deckList.reduce((acc, d) => acc + (d.size ?? 0), 0) || (cardsIndex?.total ?? 0));
             decks = deckList.filter(d => {
                 if ((d.size ?? 0) > 0) return true;
                 return totalCards === 0 && !/^(lv-exam-preflight-|lv-dbg|e2e-)/i.test(d.name || "");
@@ -901,7 +950,7 @@
         {/if}
 
         <!-- T08 待处理与恢复：有待办才展开卡片，空态只用一行静默底栏，不堆空盒子 -->
-        {#if inboxOpen === 0 && suspended === 0 && !unfinishedAI && dormantCount === 0}
+        {#if inboxOpen === 0 && suspended === 0 && !unfinishedAI && dormantCount === 0 && dormantOffset === 0}
             <div class="lv-todo-quiet">
                 <div class="lv-todo-quiet-left">
                     <LvIcon name="check" size={14} />
@@ -949,13 +998,31 @@
                         {:else if ctx.openAIWizard}<button class="b3-button b3-button--small" onclick={() => ctx.openAIWizard?.()}>{t.dashboard.todoAIAct}</button>{/if}
                     </div>
                 {/if}
-                {#if dormantCount > 0}
+                {#if dormantCount > 0 || dormantOffset > 0}
                     <div class="lv-todo-row">
-                        <span>{t.dashboard.todoDormant ? t.dashboard.todoDormant.replace("${n}", String(dormantCount)) : `发现 ${dormantCount} 处包含重点高亮但尚未制卡的沉睡知识`}</span>
-                        <button class="b3-button b3-button--small lv-btn-primary" disabled={dormantAwakening} onclick={awakenDormantKnowledge}>
-                            <LvIcon name="lightbulb" size={12} />
-                            <span>{dormantAwakening ? (t.dashboard?.todoSuspendedSaving ?? "收纳中…") : (t.dashboard.todoDormantAct ?? "去唤醒")}</span>
-                        </button>
+                        <span>
+                            {dormantCount > 0
+                                ? (t.dashboard.todoDormant ? t.dashboard.todoDormant.replace("${n}", String(dormantCount)) : `发现 ${dormantCount} 处包含重点高亮但尚未制卡的沉睡知识`)
+                                : "本批暂无更多沉睡高亮"}
+                        </span>
+                        <div class="fn__flex" style="gap: var(--lv-sp-1); align-items: center;">
+                            {#if dormantOffset > 0}
+                                <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={dormantLoading} onclick={prevDormantBatch}>
+                                    <span>上一批</span>
+                                </button>
+                            {/if}
+                            {#if dormantHasMore}
+                                <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={dormantLoading} onclick={nextDormantBatch}>
+                                    <span>换一批</span>
+                                </button>
+                            {/if}
+                            {#if dormantCount > 0}
+                                <button class="b3-button b3-button--small lv-btn-primary" disabled={dormantAwakening} onclick={awakenDormantKnowledge}>
+                                    <LvIcon name="lightbulb" size={12} />
+                                    <span>{dormantAwakening ? (t.dashboard?.todoSuspendedSaving ?? "收纳中…") : (t.dashboard.todoDormantAct ?? "去唤醒")}</span>
+                                </button>
+                            {/if}
+                        </div>
                     </div>
                 {/if}
             </LvSection>

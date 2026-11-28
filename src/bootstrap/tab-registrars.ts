@@ -307,6 +307,13 @@ export function buildHubMountProps(
             },
             getStarredCardIDs: () => plugin.settings.starredCards,
             toggleStarCard: async (id: string) => plugin.toggleStarCard(id),
+            isSuspendedCard: (cardID: string) => isSuspended(plugin.suspendToday, cardID),
+            suspendCards: async (cardIDs: string[]) => {
+                if (cardIDs.length > 0) await plugin.suspendTodayMutations.suspend(cardIDs);
+            },
+            unsuspendCards: async (cardIDs: string[]) => {
+                if (cardIDs.length > 0) await plugin.suspendTodayMutations.unsuspend(cardIDs);
+            },
             isNewBlock: (blockID: string) => !plugin.getRevlogBlockIndex().reviewedSet.has(blockID),
             getLapsesMap: () => plugin.getRevlogBlockIndex().lapsesMap,
             getBlockHistory: (blockID: string) =>

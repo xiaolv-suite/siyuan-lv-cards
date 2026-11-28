@@ -18,7 +18,7 @@ import {
 import { lvLog } from "@/libs/log";
 import { localDate, calcStreak } from "@/core/revlog";
 import { rollDateIfNeeded } from "@/core/suspend-today";
-import { cachedDueCount, dueCache, invalidateDueCache, addRiffCards } from "@/api/due-shared";
+import { cachedDueCount, dueCache, invalidateDueCache, addRiffCards, enrollCardsDualTrack } from "@/api/due-shared";
 import { mountCardsBridge } from "@/api/external-bridge";
 import { registerRaikiriModuleSafely } from "@/libs/ecosystem-bridge-kit";
 import { createExternalCardIntake, INTAKE_JOURNAL, type IntakeInput } from "@/core/external-card-intake";
@@ -86,22 +86,75 @@ export async function createCardFromWrongQuestion(plugin: any, payload: any): Pr
         const answer = String(payload.answer || payload.standardAnswer || "").trim();
         const analysis = String(payload.analysis || payload.explanation || payload.memo || "").trim();
         const sourceBlockId = payload.blockId || payload.blockID;
+        const qid = String(payload.qid || payload.questionId || payload.id || "").trim();
+        const v2State = plugin?.flashcardV2?.state ?? null;
+
+        const cacheQid = (blkId: string) => {
+            if (!blkId || !qid) return;
+            if (!plugin.blockQidCache) plugin.blockQidCache = new Map<string, string>();
+            plugin.blockQidCache.set(blkId, qid);
+            if (!plugin.wrongQuestionBlockMap) plugin.wrongQuestionBlockMap = new Map<string, string>();
+            plugin.wrongQuestionBlockMap.set(qid, blkId);
+        };
 
         const riff = await import("@/api/riff");
-        const decks = await riff.getRiffDecks().catch(() => []);
-        let deckID = decks[0]?.id ?? "";
+        const decks = v2State === "Active"
+            ? await import("@/api/v2-adapter").then(m => m.listDecksDualTrack(v2State)).catch(() => [])
+            : await riff.getRiffDecks().catch(() => []);
+        const preferredDeckName = String(payload.deckName || "小驴考试错题回炉").trim();
+        let deckID = decks.find((d: any) => d?.name === preferredDeckName)?.id ?? decks[0]?.id ?? "";
         if (!deckID) {
             try {
-                const created = await riff.createRiffDeck("小驴考试错题回炉");
-                deckID = created.id;
+                const created = v2State === "Active"
+                    ? await import("@/api/v2-adapter").then(m => m.createReviewSetOrRiffDeck(v2State, preferredDeckName))
+                    : await riff.createRiffDeck(preferredDeckName);
+                deckID = created?.id ?? "";
             } catch {
                 deckID = "default";
             }
         }
 
+        // 按题号 qid 幂等去重：已建卡则不重复建块，直接确保入组并同步映射
+        if (qid) {
+            let existingCardBlockId: string = plugin?.wrongQuestionBlockMap?.get?.(qid) ?? "";
+            if (!existingCardBlockId) {
+                try {
+                    const safeQid = qid.replace(/'/g, "''").replace(/\\/g, "\\\\");
+                    const rows = await sqlQuery(
+                        `SELECT id FROM blocks WHERE ial LIKE '%custom-exam-card-qid="${safeQid}"%' LIMIT 1`,
+                    ).catch(() => []);
+                    if (Array.isArray(rows) && rows[0]?.id) {
+                        existingCardBlockId = String(rows[0].id);
+                    }
+                } catch {}
+            }
+            if (existingCardBlockId) {
+                cacheQid(existingCardBlockId);
+                try {
+                    await retryTransientKernel(() => enrollCardsDualTrack({
+                        v2State,
+                        deckID,
+                        blockIDs: [existingCardBlockId],
+                        legacyAddFn: addRiffCards,
+                    }), 2, 500);
+                } catch {}
+                return true;
+            }
+        }
+
         if (sourceBlockId) {
             try {
-                await retryTransientKernel(() => addRiffCards(deckID, [String(sourceBlockId)]), 2, 500);
+                const sid = String(sourceBlockId);
+                if (qid) {
+                    try { await setBlockAttrs(sid, { "custom-exam-card-qid": qid }); } catch {}
+                    cacheQid(sid);
+                }
+                await retryTransientKernel(() => enrollCardsDualTrack({
+                    v2State,
+                    deckID,
+                    blockIDs: [sid],
+                    legacyAddFn: addRiffCards,
+                }), 2, 500);
                 notifyBatchCardCreation(`已自动同步错题到待复习闪卡`);
                 return true;
             } catch {}
@@ -120,14 +173,21 @@ export async function createCardFromWrongQuestion(plugin: any, payload: any): Pr
         const defaultNb = preferredNb?.id;
         if (!defaultNb) return false;
 
+        const examAttrs: Record<string, string> = {};
+        if (payload.examType) examAttrs["custom-exam-type"] = String(payload.examType);
+        if (qid) examAttrs["custom-exam-card-qid"] = qid;
+
         const created = await retryTransientKernel(() => executeQuickCardCreation({
             nbId: defaultNb,
             deckID,
             markdown: cardMd,
             sourceBlockID: sourceBlockId ? String(sourceBlockId) : undefined,
             sourceTitle: payload.examName || payload.paperName || "小驴考试错题",
-            examAttrs: payload.examType ? { "custom-exam-type": String(payload.examType) } : undefined,
+            examAttrs: Object.keys(examAttrs).length > 0 ? examAttrs : undefined,
+            v2State,
         }), 2, 500);
+
+        cacheQid(created.blockID);
 
         if (analysis) {
             try {
@@ -182,12 +242,41 @@ export function getExternalIntake(plugin: any) {
             if (!first?.id) throw new Error("Atomic card block not confirmed");
             return first.id;
         },
-        ensureDeck: async () => {
+        ensureDeck: async (preferredDeckName?: string) => {
+            const v2State = plugin?.flashcardV2?.state ?? null;
+            const targetName = String(preferredDeckName ?? "").trim();
             const riff = await import("@/api/riff");
-            const decks = await riff.getRiffDecks();
-            return decks[0]?.id || (await riff.createRiffDeck("外部原子卡")).id;
+            const decks = v2State === "Active"
+                ? await import("@/api/v2-adapter").then(m => m.listDecksDualTrack(v2State)).catch(() => [])
+                : await riff.getRiffDecks();
+            if (targetName) {
+                const matched = decks.find((d: any) => d?.name === targetName);
+                if (matched?.id) return matched.id;
+                const created = v2State === "Active"
+                    ? await import("@/api/v2-adapter").then(m => m.createReviewSetOrRiffDeck(v2State, targetName))
+                    : await riff.createRiffDeck(targetName);
+                if (created?.id) return created.id;
+            }
+            if (decks[0]?.id) return decks[0].id;
+            const fallbackCreated = v2State === "Active"
+                ? await import("@/api/v2-adapter").then(m => m.createReviewSetOrRiffDeck(v2State, "外部原子卡"))
+                : await riff.createRiffDeck("外部原子卡");
+            return fallbackCreated?.id ?? "";
         },
-        enroll: async (deck: string, block: string) => { await addRiffCards(deck, [block]); },
+        enroll: async (deck: string, block: string) => {
+            await enrollCardsDualTrack({
+                v2State: plugin?.flashcardV2?.state ?? null,
+                deckID: deck,
+                blockIDs: [block],
+                legacyAddFn: addRiffCards,
+            });
+        },
+        markSourceCarded: async (sourceBlockId: string, createdBlockId: string) => {
+            await setBlockAttrs(sourceBlockId, {
+                "custom-lv-carded": "true",
+                "custom-lv-card-block": createdBlockId,
+            });
+        },
         inbox: async (docID: string) => {
             const current = await readPluginJsonFile(plugin.name, INBOX_DATA) as { version?: number; items?: unknown } | null;
             if (current && (current.version !== 1 || !Array.isArray(current.items))) throw new Error("Invalid material inbox; no replacement written");
@@ -210,7 +299,7 @@ export function receiveCardsExtract(plugin: any, envelope: ExtractEnvelope) {
 
 export function createCardsExternalAtomicCard(plugin: any, input: IntakeInput) {
     const content = input.content.replace(/\s*\n+\s*/g, " ").trim();
-    const decision = validateCardEntry({ blockID: "external-draft", markdown: content });
+    const decision = validateCardEntry({ blockID: "external-draft", markdown: content, attrs: input.cardAttrs });
     if (!decision.ok) return Promise.resolve({ ok: false as const, code: "invalid-card", message: "Atomic card requires an independently recallable question and answer" });
     return getExternalIntake(plugin)({ ...input, content }, "atomic");
 }
@@ -678,14 +767,39 @@ export function setupEcosystemIntegrations(plugin: any): void {
         actionPlugin: "siyuan-lv-cards",
         actionName: "create-card",
         execute: async (payload: any) => {
-            const content = String(payload?.front || "").trim() + (payload?.back ? ` ==${String(payload.back).replace(/\s*\n+\s*/g, " ").trim()}==` : "");
+            const front = String(payload?.front || "").trim();
+            const back = String(payload?.back || "").trim();
+            if (!front) return false;
+            const targetDeckName = String(payload?.deckName || payload?.sourceTitle || "小驴拾遗").trim() || "小驴拾遗";
+            let content = front;
+            const cardAttrs: Record<string, string> = {};
+            if (back) {
+                const safeInline = !back.includes("\n") && !back.includes("==") && !front.includes("==");
+                if (safeInline) {
+                    content = `${front} ==${back}==`;
+                } else {
+                    cardAttrs["custom-lv-attr-subtype"] = "direct";
+                    cardAttrs["custom-lv-answer"] = back.replace(/[\r\n]+/g, " ").trim();
+                    cardAttrs["custom-riff-answer"] = back.replace(/[\r\n]+/g, " ").trim();
+                }
+            } else if (!front.includes("==") && !/::/.test(front)) {
+                const reflection = payload?.sourceTitle
+                    ? `💡 反思与要点（来自《${String(payload.sourceTitle).trim()}》）：请结合原文回顾该摘录的核心含义与启发`
+                    : "💡 反思与要点：请回顾该摘录的核心含义、适用场景与个人启发";
+                content = front.startsWith(">") ? front : `> 📌 摘录：${front}`;
+                cardAttrs["custom-lv-attr-subtype"] = "direct";
+                cardAttrs["custom-lv-answer"] = reflection;
+                cardAttrs["custom-riff-answer"] = reflection;
+            }
             return (await createCardsExternalAtomicCard(plugin, {
                 content,
                 sourceBlockId: payload?.sourceBlockId,
                 sourceDocId: payload?.sourceDocId,
                 sourceTitle: payload?.sourceTitle,
+                deckName: targetDeckName,
                 tags: payload?.tags,
                 requestId: payload?.requestId,
+                ...(Object.keys(cardAttrs).length > 0 ? { cardAttrs } : {}),
             })).ok;
         },
     }));

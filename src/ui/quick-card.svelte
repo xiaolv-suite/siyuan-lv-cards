@@ -7,6 +7,7 @@
     import { extractDroppedBlockText } from "@/core/drag-drop";
     import { compressImageFile } from "@/core/image-compress";
     import { showMessage, lvLaunchpad, lvSurfaceStack } from "@/libs/notice";
+    import { safeNodeContains } from "@/libs/lv-notice-kit";
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
 
@@ -875,7 +876,7 @@
     function onKeydown(e: KeyboardEvent) {
         if (e.isComposing || e.keyCode === 229) return;
         const inEditor = editorRoot && !editorRoot.closest("[hidden], [inert]")
-            && e.target instanceof Node && editorRoot.contains(e.target);
+            && safeNodeContains(editorRoot, e.target);
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat && !e.defaultPrevented && inEditor) {
             e.preventDefault();
             confirm();
@@ -884,7 +885,7 @@
             e.preventDefault();
             setTemplate(e.key === "1" ? "qa" : e.key === "2" ? "cloze" : e.key === "3" ? "superblock" : e.key === "4" ? "choice" : "formula");
         } else if (e.key === "Escape" && !e.defaultPrevented && editorRoot && !editorRoot.closest("[hidden], [inert]")
-            && e.target instanceof Node && (editorRoot.contains(e.target) || e.target === document.body || e.target === document.documentElement)) {
+            && (safeNodeContains(editorRoot, e.target) || e.target === document.body || e.target === document.documentElement)) {
             if (smartPasteModalOpen) {
                 e.preventDefault();
                 e.stopPropagation();

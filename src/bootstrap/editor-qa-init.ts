@@ -26,7 +26,7 @@ import {
     isBlockV2FlashcardSource,
     type AttrQaSubtype,
 } from "@/core/block-attributes";
-import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
+import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError } from "@/api/due-shared";
 import { removeCardsFromDeckFlow } from "@/core/card-operations";
 import { extractDecksFromIal } from "@/core/deck-management";
 import { svelteDialog } from "@/libs/dialog";
@@ -218,8 +218,11 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
         return;
     }
-    if (plugin?.flashcardV2?.state === "LegacyDiverged") {
-        plugin.showNotice("检测到思源闪卡 V2 存在同步分歧（LegacyDiverged），请先在思源原生闪卡面板完成迁移后再写入", 3600, "error");
+    if (plugin?.flashcardV2?.state === "LegacyDiverged" || plugin?.flashcardV2?.state === "Preparing") {
+        const tip = plugin.flashcardV2.state === "LegacyDiverged"
+            ? "检测到思源闪卡 V2 存在同步分歧（LegacyDiverged），请先在思源原生闪卡面板完成迁移后再写入"
+            : "思源闪卡 V2 正在迁移准备中（Preparing），暂受写保护，请稍后再试";
+        plugin.showNotice(tip, 3600, "error");
         return;
     }
 
@@ -384,7 +387,13 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                             skippedDuplicateEnroll = true;
                         } else {
                             try {
-                                await addRiffCards(targetDeckID, [targetId]);
+                                await enrollCardsDualTrack({
+                                    v2State: plugin?.flashcardV2?.state ?? null,
+                                    deckID: targetDeckID,
+                                    blockIDs: [targetId],
+                                    mode: "basic",
+                                    legacyAddFn: addRiffCards,
+                                });
                                 existingDeckIDs.add(targetDeckID);
                                 plugin?.v2SourceIndex?.markBlockAdded?.(targetId, "", "basic", targetDeckID);
                             } catch (deckErr: any) {
@@ -395,7 +404,10 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         }
                     } else if (!isAlreadyCard) {
                         try {
-                            const allDecks = await getRiffDecks().then(d => Array.isArray(d) ? d : []);
+                            const v2State = plugin?.flashcardV2?.state ?? null;
+                            const allDecks = v2State === "Active"
+                                ? await import("@/api/v2-adapter").then(m => m.listDecksDualTrack(v2State)).catch(() => [])
+                                : await getRiffDecks().then(d => Array.isArray(d) ? d : []);
                             const defaultDeck = allDecks.find((d: any) => d.name === "小驴闪卡") || allDecks[0];
                             if (defaultDeck) {
                                 targetDeckID = defaultDeck.id;
@@ -407,7 +419,13 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                 plugin.showNotice(plugin.i18n.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
                                 return false;
                             }
-                            await addRiffCards(targetDeckID, [targetId]);
+                            await enrollCardsDualTrack({
+                                v2State,
+                                deckID: targetDeckID,
+                                blockIDs: [targetId],
+                                mode: "basic",
+                                legacyAddFn: addRiffCards,
+                            });
                             existingDeckIDs.add(targetDeckID);
                             plugin?.v2SourceIndex?.markBlockAdded?.(targetId, "", "basic", targetDeckID);
                         } catch (deckErr: any) {
@@ -446,7 +464,10 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 onClose: () => dialogHandle?.close(),
             },
         });
-        void getRiffDecks().then((decks) => {
+        const loadDecksPromise = plugin?.flashcardV2?.state === "Active"
+        ? import("@/api/v2-adapter").then(m => m.listDecksDualTrack("Active"))
+        : getRiffDecks();
+    void loadDecksPromise.then((decks) => {
             if (Array.isArray(decks) && decks.length > 0) {
                 document.dispatchEvent(new CustomEvent("lv-cards:decks-updated", { detail: { blockID: targetId, decks } }));
             }
@@ -543,7 +564,13 @@ export async function openPluginOcclusionEditor(plugin: any, blockID: string, de
     }
     const OcclusionEditor = await loadOcclusionEditor();
     svelteDialog(buildOcclusionEditorDialogArgs(plugin.i18n, OcclusionEditor, blockID, async () => {
-        await addRiffCards(deckID, [blockID]);
+        await enrollCardsDualTrack({
+            v2State: plugin?.flashcardV2?.state ?? null,
+            deckID,
+            blockIDs: [blockID],
+            mode: "occlusion",
+            legacyAddFn: addRiffCards,
+        });
         await plugin.rememberSourceFingerprint(blockID);
         plugin?.v2SourceIndex?.markBlockAdded?.(blockID, "", "image-occlusion", deckID);
         lvBlockAssistant.refreshCapsule(blockID);

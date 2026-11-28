@@ -19,8 +19,9 @@ import {
     setBlockAttrs,
 } from "@/api/siyuan";
 import { getAllEditor } from "siyuan";
-import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
+import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError } from "@/api/due-shared";
 import { notifyBatchCardCreation } from "@/libs/notice";
+import { safeNodeContains } from "@/libs/lv-notice-kit";
 import { validateCardEntry } from "@/core/card-entry-gate";
 import { executeQuickCardCreation } from "@/core/card-operations";
 import { serializeQaCard } from "@/core/flashcard-quality";
@@ -193,7 +194,12 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
             onConfirm: async (deckID: string) => {
                 if (!opts.skipAdd) {
                     try {
-                        await addRiffCards(deckID, blockIDs);
+                        await enrollCardsDualTrack({
+                            v2State: plugin?.flashcardV2?.state ?? null,
+                            deckID,
+                            blockIDs,
+                            legacyAddFn: addRiffCards,
+                        });
                         await Promise.all(blockIDs.map(id => plugin.rememberSourceFingerprint(id)));
                     } catch (error) {
                         const errText = formatRiffCardEntryError(error, plugin.i18n);
@@ -235,6 +241,7 @@ export async function createQuickCard(
         sourceTitle: options?.sourceTitle,
         inPlaceDocID: options?.inPlace && options.sourceDocID ? options.sourceDocID : undefined,
         examAttrs: options?.examAttrs,
+        v2State: plugin?.flashcardV2?.state ?? null,
         mutateKnowledgeObjects: (mutator: any) => plugin.knowledgeObjectsMutations(mutator),
     });
     await plugin.rememberSourceFingerprint(created.blockID, created.docID, markdown);
@@ -549,7 +556,7 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         },
                     },
                     redetectV2: async () => {
-                        plugin.flashcardV2 = await detectFlashcardV2();
+                        plugin.flashcardV2 = await detectFlashcardV2({ force: true });
                         const state = plugin.flashcardV2 ? plugin.flashcardV2.state : "N/A (<3.9.0)";
                         plugin.settings.gatewayState = state;
                         plugin.saveSettingsSoon();
@@ -683,10 +690,10 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
         const ensureSettingsFocused = () => {
             if (!dialog.element.isConnected) return;
             const openDialogs = document.querySelectorAll(".b3-dialog--open");
-            if (openDialogs.length > 0 && openDialogs[openDialogs.length - 1] !== dialog.element && !dialog.element.contains(openDialogs[openDialogs.length - 1])) {
+            if (openDialogs.length > 0 && openDialogs[openDialogs.length - 1] !== dialog.element && !safeNodeContains(dialog.element, openDialogs[openDialogs.length - 1])) {
                 return;
             }
-            if (dialog.element.contains(document.activeElement)) return;
+            if (safeNodeContains(dialog.element, document.activeElement)) return;
             const target = (dialog.element.querySelector(
                 ".lv-settings input:not([disabled]):not([type='hidden']), .lv-settings button:not([disabled]), .b3-dialog__close, button:not([disabled]), [tabindex]:not([tabindex='-1'])",
             ) as HTMLElement | null) ?? dialog.element;
@@ -874,7 +881,12 @@ export async function openPluginMarkerCards(plugin: any): Promise<void> {
                         const wholeIds = picked.filter((p: any) => p.kind === "whole").map((p: any) => p.blockID);
                         const allCardIds = [...qaIds, ...wholeIds];
                         if (allCardIds.length > 0) {
-                            await addRiffCards(deckID, allCardIds);
+                            await enrollCardsDualTrack({
+                                v2State: plugin?.flashcardV2?.state ?? null,
+                                deckID,
+                                blockIDs: allCardIds,
+                                legacyAddFn: addRiffCards,
+                            });
                             await Promise.all(allCardIds.map((id) => plugin.rememberSourceFingerprint(id, docID)));
                             plugin.showNotice(plugin.i18n.deckAdded.replace("${n}", String(allCardIds.length)), 2000, "info");
                         }

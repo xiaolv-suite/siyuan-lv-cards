@@ -118,6 +118,62 @@ export function detectLanguage(text: string): "zh-CN" | "en-US" {
 }
 
 /**
+ * 净化待朗读文本：剥离 KaTeX MathML 隐藏层、HTML 标签、LaTeX 公式源码与 Markdown 符号，
+ * 防止 TTS 朗读公式源码（如 dollar backslash frac）或重复朗读公式。
+ */
+export function sanitizeTextForSpeech(raw: string): string {
+    let s = String(raw ?? "");
+    if (!s.trim()) return "";
+
+    // 1. 先移除 KaTeX / MathJax / 原生 <math> 隐藏语义层，避免与可视化层混读或重复朗读
+    s = s.replace(/<span\b[^>]*class\s*=\s*["'][^"']*katex-mathml[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, " ");
+    s = s.replace(/<math\b[\s\S]*?<\/math>/gi, " ");
+    s = s.replace(/<annotation\b[\s\S]*?<\/annotation>/gi, " ");
+    s = s.replace(/<mjx-assistive-mml\b[\s\S]*?<\/mjx-assistive-mml>/gi, " ");
+
+    // 2. 剥离剩余 HTML 标签并解码常用实体
+    s = s
+        .replace(/<[^>]*>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;|&apos;/gi, "'");
+
+    // 3. 剥离 LaTeX 数学公式源码（块级 $$...$$ / \[...\] / \begin{...}...\end{...} 与行内 $...$ / \(...\)）
+    s = s
+        .replace(/\\begin\{[a-zA-Z*]+\}[\s\S]*?\\end\{[a-zA-Z*]+\}/g, " ")
+        .replace(/\$\$[\s\S]*?\$\$/g, " ")
+        .replace(/\\\[[\s\S]*?\\\]/g, " ")
+        .replace(/\\\([\s\S]*?\\\)/g, " ")
+        .replace(/(?<!\\)\$(?!\s)([^$\n]*?)(?<!\s|\\)\$/g, " ")
+        .replace(/\$[^$\n]+\$/g, " ")
+        .replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})*/g, " ");
+
+    // 4. 剥离 Markdown 符号与思源块引语法
+    s = s
+        .replace(/```[\w-]*\s*([\s\S]*?)```/g, " $1 ")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/\(\(\s*[^\s"')]+\s+["']([^"']+)["']\s*\)\)/g, "$1")
+        .replace(/\(\(\s*[^\s)]+\s*\)\)/g, " ")
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/==([^=]+)==/g, "$1")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/__([^_]+)__/g, "$1")
+        .replace(/\*([^*\n]+)\*/g, "$1")
+        .replace(/~~([^~]+)~~/g, "$1")
+        .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+        .replace(/^\s{0,3}(?:>+|[-*+]|\d+\.)\s+/gm, "")
+        .replace(/[|*_~`>#]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    return s;
+}
+
+/**
  * TTS 语音朗读文本
  */
 export function speakReviewText(
@@ -126,13 +182,14 @@ export function speakReviewText(
     synth: SpeechSynthesis | undefined = typeof window !== "undefined" ? window.speechSynthesis : undefined,
     UtteranceClass: any = typeof SpeechSynthesisUtterance !== "undefined" ? SpeechSynthesisUtterance : undefined,
 ): SpeechSynthesisUtterance | null {
-    if (!synth || !text || !UtteranceClass) {
+    const cleanText = sanitizeTextForSpeech(text);
+    if (!synth || !cleanText || !UtteranceClass) {
         return null;
     }
 
     try {
-        const u = new UtteranceClass(text);
-        u.lang = detectLanguage(text);
+        const u = new UtteranceClass(cleanText);
+        u.lang = detectLanguage(cleanText);
         if (config.ttsRate) {
             u.rate = config.ttsRate;
         }
@@ -163,7 +220,8 @@ export function speakAnswerText(
     if (!config.ttsEnabled) {
         return null;
     }
-    const text = expectedText || (cardHtml || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const raw = expectedText || cardHtml || "";
+    const text = sanitizeTextForSpeech(raw);
     if (!text) {
         return null;
     }

@@ -10,7 +10,7 @@
         addRiffCards,
         type RiffDeck,
     } from "@/api/riff";
-    import { listDecksDualTrack, queryCardsDualTrack, loadDueQueueDualTrack, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import { listDecksDualTrack, summarizeV2OverviewDualTrack, hasV2TransportAvailable } from "@/api/v2-adapter";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { isBlockFlashcardExcluded } from "@/core/block-attributes";
     import { sqlQuery } from "@/api/siyuan";
@@ -164,44 +164,63 @@
         errorMsg = "";
         try {
             const v2State = getV2State?.() ?? null;
-            const [rawDecks, cardsIndex, dueData] = (v2State === "Active" && hasV2TransportAvailable())
-                ? await Promise.all([
-                    listDecksDualTrack(v2State),
-                    queryCardsDualTrack({ v2State, page: 1, pageSize: 1 }),
-                    getRevlog ? loadDueQueueDualTrack({ v2State, scopeKey: "" }).catch(() => null) : Promise.resolve(null),
-                ])
-                : await Promise.all([
+            const isV2 = v2State === "Active" && hasV2TransportAvailable();
+            if (isV2) {
+                const rawDecks = await listDecksDualTrack(v2State);
+                if (seq !== loadDecksSeq) return;
+                const overview = await summarizeV2OverviewDualTrack(v2State, rawDecks);
+                if (seq !== loadDecksSeq) return;
+                decks = rawDecks ?? [];
+                realCardsTotal = overview.totalCards > 0
+                    ? overview.totalCards
+                    : decks.reduce((sum, d) => sum + (d.size ?? 0), 0);
+                if (getRevlog) {
+                    const revlog = getRevlog();
+                    const entries = revlog?.entries ?? [];
+                    const dueMap = new Map<string, DeckDashDue>();
+                    for (const d of decks) {
+                        const sumDue = overview.perDeckSummary[d.id]?.due ?? 0;
+                        dueMap.set(d.id, { due: sumDue, newCards: 0 });
+                    }
+                    const rows = buildDeckDashboard(entries, decks.map(d => d.id), dueMap);
+                    const map = new Map<string, DeckDashboardRow>();
+                    for (const r of rows) map.set(r.deckID, r);
+                    dashboardRows = map;
+                }
+            } else {
+                const [rawDecks, cardsIndex, dueData] = await Promise.all([
                     getRiffDecks(),
                     // 2026-11-21 走查修复（候选⑫定案）：头部「{n} 张闪卡」改用内核卡片索引 total，
                     // 与桌面卡库/中心总览同口径（原 Σ卡包 size 重复计入组关系且恒含测试卡包）。
                     getRiffCards("", 1, 1),
                     getRevlog ? (dueCache?.get?.("")?.catch(() => null) ?? Promise.resolve(null)) : Promise.resolve(null),
                 ]);
-            if (seq !== loadDecksSeq) return;
-            decks = rawDecks ?? [];
-            realCardsTotal = (typeof cardsIndex?.total === "number" && cardsIndex.total > 0)
-                ? cardsIndex.total
-                : (decks.reduce((sum, d) => sum + (d.size ?? 0), 0) || (cardsIndex?.total ?? 0));
+                if (seq !== loadDecksSeq) return;
+                decks = rawDecks ?? [];
+                realCardsTotal = (typeof cardsIndex?.total === "number" && cardsIndex.total > 0)
+                    ? cardsIndex.total
+                    : (decks.reduce((sum, d) => sum + (d.size ?? 0), 0) || (cardsIndex?.total ?? 0));
 
-            // 聚合复习与保持率数据
-            if (getRevlog) {
-                const revlog = getRevlog();
-                const entries = revlog?.entries ?? [];
-                const dueMap = new Map<string, DeckDashDue>();
-                for (const d of decks) {
-                    dueMap.set(d.id, { due: 0, newCards: 0 });
+                // 聚合复习与保持率数据
+                if (getRevlog) {
+                    const revlog = getRevlog();
+                    const entries = revlog?.entries ?? [];
+                    const dueMap = new Map<string, DeckDashDue>();
+                    for (const d of decks) {
+                        dueMap.set(d.id, { due: 0, newCards: 0 });
+                    }
+                    for (const card of dueData?.cards ?? []) {
+                        if (!card?.deckID) continue;
+                        const dueEntry = dueMap.get(card.deckID) ?? { due: 0, newCards: 0 };
+                        dueEntry.due += 1;
+                        if (card.state === 0) dueEntry.newCards += 1;
+                        dueMap.set(card.deckID, dueEntry);
+                    }
+                    const rows = buildDeckDashboard(entries, decks.map(d => d.id), dueMap);
+                    const map = new Map<string, DeckDashboardRow>();
+                    for (const r of rows) map.set(r.deckID, r);
+                    dashboardRows = map;
                 }
-                for (const card of dueData?.cards ?? []) {
-                    if (!card?.deckID) continue;
-                    const dueEntry = dueMap.get(card.deckID) ?? { due: 0, newCards: 0 };
-                    dueEntry.due += 1;
-                    if (card.state === 0) dueEntry.newCards += 1;
-                    dueMap.set(card.deckID, dueEntry);
-                }
-                const rows = buildDeckDashboard(entries, decks.map(d => d.id), dueMap);
-                const map = new Map<string, DeckDashboardRow>();
-                for (const r of rows) map.set(r.deckID, r);
-                dashboardRows = map;
             }
         } catch (e: any) {
             if (seq !== loadDecksSeq) return;

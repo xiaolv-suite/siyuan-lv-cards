@@ -1,7 +1,7 @@
 import { computeBadgeDescriptor } from "@/core/badge-reminder";
 import { cachedDueCount } from "@/api/due-shared";
 import { lvLog } from "@/libs/log";
-import { lvTicker } from "@/libs/lv-notice-kit";
+import { lvTicker, safeNodeContains } from "@/libs/lv-notice-kit";
 import { todayKey, type ExamPlan } from "@/core/exam";
 import type { subMenu } from "siyuan";
 
@@ -91,14 +91,14 @@ export class TopbarController {
             this.host.addIcons(this.iconSvg);
         }
         // 优先复用当前持有的连通节点
-        if (this.topBarElement && this.topBarElement.isConnected && document.contains(this.topBarElement)) {
+        if (this.topBarElement && this.topBarElement.isConnected && safeNodeContains(document, this.topBarElement)) {
             return this.topBarElement;
         }
         // 优先在 DOM 树中探测思源可能已挂载的既有元素（杜绝重复调用 addTopBar 产生双重节点与顶栏闪烁）
         if (typeof document !== "undefined") {
             const existing = document.getElementById("plugin_siyuan-lv-cards:topbar-lv-cards")
                 || document.getElementById("topbar-lv-cards");
-            if (existing && existing.isConnected && document.contains(existing)) {
+            if (existing && existing.isConnected && safeNodeContains(document, existing)) {
                 this.topBarElement = existing;
                 return this.topBarElement;
             }

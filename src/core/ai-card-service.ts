@@ -48,7 +48,8 @@ import {
     getRecoverableJobSummaries,
     cancelAllActiveJobs,
 } from "./ai-job-recovery";
-import { addRiffCards, invalidateDueCache } from "@/api/due-shared";
+import { addRiffCards, enrollCardsDualTrack, invalidateDueCache } from "@/api/due-shared";
+import type { FlashcardV2State } from "@/api/v2-contract";
 import { createDocWithMd, appendBlock, setBlockAttrs, sqlQuery } from "@/api/siyuan";
 import { cardsCreatedEvent, LV_EVENTS } from "@/libs/events";
 import { notifyBatchCardCreation } from "@/libs/notice";
@@ -88,6 +89,7 @@ export interface AICardServiceOptions {
     targetNotebook: () => Promise<{ id: string; name: string } | null>;
     rememberSourceFingerprint: (blockID: string, docID?: string, md?: string) => Promise<void>;
     getSecret?: (name: string) => string;
+    getV2State?: () => FlashcardV2State | null;
     eventBus?: any;
     persistJobs?: (previous: AIJobsData) => Promise<void>;
     persistJobsOnce?: (operationId: string) => Promise<void>;
@@ -628,7 +630,12 @@ export class AICardService {
                 }
 
                 await new Promise(r => setTimeout(r, 60));
-                await addRiffCards(deckID, [blockID]);
+                await enrollCardsDualTrack({
+                    v2State: this.options.getV2State?.() ?? null,
+                    deckID,
+                    blockIDs: [blockID],
+                    legacyAddFn: addRiffCards,
+                });
                 await this.options.rememberSourceFingerprint(blockID, docID, cardMarkdown);
 
                 if (job) {

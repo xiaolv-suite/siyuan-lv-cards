@@ -4,6 +4,7 @@
  * 保持直连不经缓存。条目按 scope key（""=全部卡包，"deck:x"，"notebook:y"，"tree:z"）隔离。
  * 失效时机（invalidate）：appendRevlog（插件/原生评分漏斗）、cards-created、改期（batchSetRiffCardsDueTime）。
  */
+import { fetchSyncPost } from "siyuan";
 import { addRiffCards as kernelAddRiffCards, getRiffDueCardsForScope, type RiffDueCardsData } from "./riff";
 import { createDueCache } from "../libs/due-cache";
 import { flushTransaction, getBlockAttrs, getBlockMarkdown, SQL_QUERY_CHUNK_SIZE, SQL_QUERY_CONCURRENCY, sqlQuery } from "./siyuan";
@@ -12,6 +13,9 @@ import { hasDelimitedQa } from "../core/delimited-qa";
 import { validateCardEntries, type CardEntryDecision } from "../core/card-entry-gate";
 import { isBlockFlashcardExcluded } from "../core/block-attributes";
 import { mapChunksOrdered } from "../core/query-chunks";
+import { resolveV2Track, type FlashcardV2State } from "./v2-contract";
+import { requestWithPolicy } from "../libs/request";
+import { unwrapKernelData } from "../libs/kernel-response";
 
 export const dueCache = createDueCache<RiffDueCardsData>({ fetcher: key => getRiffDueCardsForScope(key) });
 
@@ -176,4 +180,94 @@ export const addRiffCards = async (deckID: string, blockIDs: string[]) => {
     }
     invalidateDueCache();
     return r;
+};
+
+function makeEnrollOpId(): string {
+    try {
+        if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+            return crypto.randomUUID();
+        }
+    } catch {}
+    return `lv-enroll-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export interface EnrollCardsDualTrackOptions {
+    v2State?: FlashcardV2State | null;
+    deckID: string;
+    blockIDs: string[];
+    mode?: "quick" | "basic" | "cloze" | "occlusion";
+    /** 兼容测试 mock：允许调用方传入自身作用域内的 addRiffCards 绑定 */
+    legacyAddFn?: (deckID: string, blockIDs: string[]) => Promise<unknown>;
+}
+
+/**
+ * 统一双轨制卡入组网关（Alt+Q / AI 制卡 / 外部桥接 / 快捷制卡 / 导入共用）：
+ * - Track A（Legacy / null / Unknown）：直走经典 Riff `addRiffCards`，0 次 V2 请求；
+ * - Track B（Preparing / LegacyDiverged）：写入保护拦截，防止制造跨端同步分歧；
+ * - Track C（Active）：经结构门禁校验后走 V2 `createQuickSources` + `setReviewSetMemberships`（按需回退兼容层）。
+ */
+export const enrollCardsDualTrack = async (options: EnrollCardsDualTrackOptions): Promise<unknown> => {
+    const { v2State, deckID, blockIDs, legacyAddFn = addRiffCards } = options;
+    const track = resolveV2Track(v2State);
+    if (track === "track-b") {
+        const msg = v2State === "LegacyDiverged"
+            ? "检测到思源闪卡 V2 存在旧版同步写入分歧（LegacyDiverged），已拦截入组以防损坏事件日志，请先在原生闪卡完成迁移。"
+            : "思源闪卡 V2 正在迁移准备中（Preparing），写入操作暂受保护，请稍后重试。";
+        throw new Error(msg);
+    }
+
+    const uniqueBlockIDs = [...new Set(blockIDs.map(id => String(id ?? "")).filter(Boolean))];
+    if (track !== "track-c" || typeof fetchSyncPost !== "function") {
+        return legacyAddFn(deckID, uniqueBlockIDs);
+    }
+    if (uniqueBlockIDs.length === 0) {
+        return null;
+    }
+
+    const decisions = await validateRiffCardEntries(uniqueBlockIDs);
+    if (decisions.some(decision => !decision.ok)) {
+        throw new RiffCardEntryGateError(decisions);
+    }
+
+    try {
+        const createResp: any = await requestWithPolicy(
+            () => (fetchSyncPost as any)("/api/flashcard/createQuickSources", {
+                operationID: makeEnrollOpId(),
+                blockIDs: uniqueBlockIDs,
+                ...(deckID ? { reviewSetIDs: [deckID] } : {}),
+            }),
+            { timeoutMs: 4000, readOnly: false, retries: 0 },
+        );
+        const createdData = unwrapKernelData<any>(createResp);
+        if (deckID) {
+            const sourceIDs: string[] = [];
+            if (Array.isArray(createdData?.sources)) {
+                for (const s of createdData.sources) {
+                    const sid = String(s?.id ?? s?.sourceID ?? "");
+                    if (sid) sourceIDs.push(sid);
+                }
+            }
+            if (sourceIDs.length > 0) {
+                try {
+                    await requestWithPolicy(
+                        () => (fetchSyncPost as any)("/api/flashcard/setReviewSetMemberships", {
+                            operationID: makeEnrollOpId(),
+                            reviewSetID: deckID,
+                            sourceIDs,
+                            action: "add",
+                            changedAt: Date.now(),
+                        }),
+                        { timeoutMs: 4000, readOnly: false, retries: 0 },
+                    );
+                } catch {
+                    // createQuickSources 已传 reviewSetIDs，此处仅补强会员关系
+                }
+            }
+        }
+        invalidateDueCache();
+        return createdData;
+    } catch {
+        // 兼容早期 V2 仅通过 legacy 代理入组或 deckID 为旧 Riff 卡组 ID 的场景
+        return legacyAddFn(deckID, uniqueBlockIDs);
+    }
 };
