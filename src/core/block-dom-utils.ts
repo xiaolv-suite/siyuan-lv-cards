@@ -5,7 +5,7 @@ export function findFloatingPillAnchor(blockID: string): HTMLElement | null {
     const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
         ? CSS.escape(blockID)
         : blockID.replace(/"/g, '\\"');
-    return document.querySelector(`#lv-cards-floating-pill[data-block-id="${escaped}"]`) as HTMLElement | null;
+    return document.querySelector(`#lv-shared-block-capsule[data-block-id="${escaped}"]`) as HTMLElement | null;
 }
 
 /**

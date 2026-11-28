@@ -17,9 +17,8 @@ import { handleClozeClick, revealSingleCloze } from "../src/core/cloze-stepper";
 import { handleCardContentClick } from "../src/core/card-interactions";
 import { maskMarkedAnswersForQuestion, renderUnifiedCardFace, sanitizeReviewCardDomHtml } from "../src/core/card-face";
 import { normalizeMediaRef } from "../src/core/media-refs";
-import { startEditorQaService, decorateEditorBlock } from "../src/core/editor-qa-service";
-import { BLOCK_ACTIONS, inferBlockKindFromElement, isBlockElementReadOnly, resolveBlockActions } from "../src/core/block-actions";
-import { buildBlockSnapshot, executeBlockAction, findActiveProtyleBlockElement } from "../src/core/block-action-executor";
+import { isCardEditorBlock, isBlockElementReadOnly, isValidEditorBlock } from "../src/core/editor-qa-service";
+import { findActiveProtyleBlockElement } from "../src/core/block-dom-utils";
 import { purgeCardFromReviewHistory } from "../src/core/review-history";
 import { lvAi, lvBlockAssistant } from "../src/libs/notice";
 import { aiChat } from "../src/api/ai";
@@ -259,8 +258,8 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
         });
     });
 
-    describe("3. [P1-R9-CARDS-2 & msg#3893] 块助手深水区与复习区彻底隔离", () => {
-        it("卡块退化为普通块时不残留双胶囊僵尸，且识别 custom-lv-question/custom-riff-answer/custom-lv-attr-subtype 并严守 .protyle-attr 零注入", async () => {
+    describe("3. [P1-R9-CARDS-2 & msg#3893] 唯一块助手深水区与复习区彻底隔离", () => {
+        it("卡块识别 custom-lv-question/custom-riff-answer/data-flashcard-source 且严守 .protyle-attr 零注入与 0 #lv-cards-floating-pill", () => {
             const wysiwyg = document.createElement("div");
             wysiwyg.className = "protyle-wysiwyg";
             document.body.appendChild(wysiwyg);
@@ -269,62 +268,27 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             block.setAttribute("data-node-id", "b-attr3");
             block.setAttribute("data-type", "NodeParagraph");
             block.setAttribute("custom-lv-question", "属性题干");
-            block.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
             const attr = document.createElement("div");
             attr.className = "protyle-attr";
             block.appendChild(attr);
             wysiwyg.appendChild(block);
 
-            const svc = startEditorQaService({
-                targetContainer: wysiwyg,
-                onEditQuestion: vi.fn(),
-                isEnabled: () => true,
-            });
-            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            expect(isCardEditorBlock(block)).toBe(true);
             expect(attr.childElementCount).toBe(0);
-            expect(document.querySelectorAll("#lv-cards-floating-pill.lv-card-badge-pill--card")).toHaveLength(1);
+            expect(document.getElementById("lv-cards-floating-pill")).toBeNull();
 
-            // 模拟卡片退化为普通块后再悬浮触发普通胶囊复用
             block.removeAttribute("custom-lv-question");
-            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            const pills = document.querySelectorAll(".lv-card-badge-pill");
-            expect(pills).toHaveLength(1);
-            expect(pills[0].classList.contains("lv-card-badge-pill--ordinary")).toBe(true);
-            expect(attr.childElementCount).toBe(0);
+            expect(isCardEditorBlock(block)).toBe(false);
 
-            // 动态添加 custom-riff-answer 属性块并悬停
             const block2 = document.createElement("div");
             block2.setAttribute("data-node-id", "b-ans-only");
             block2.setAttribute("custom-riff-answer", "背面答案");
-            block2.getBoundingClientRect = () => ({ top: 160, left: 40, right: 640, bottom: 200, width: 600, height: 40, x: 40, y: 160, toJSON: () => ({}) } as DOMRect);
-            const attr2 = document.createElement("div");
-            attr2.className = "protyle-attr";
-            block2.appendChild(attr2);
             wysiwyg.appendChild(block2);
-            block2.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            expect(document.querySelectorAll("#lv-cards-floating-pill.lv-card-badge-pill--card")).toHaveLength(1);
-            expect(attr2.childElementCount).toBe(0);
+            expect(isCardEditorBlock(block2)).toBe(true);
             expect(wysiwyg.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
-
-            svc.dispose();
         });
 
-        it("onTitleEditEvent 遵守总开关门控", () => {
-            const onEdit = vi.fn();
-            let enabled = false;
-            const svc = startEditorQaService({
-                onEditQuestion: onEdit,
-                isEnabled: () => enabled,
-            });
-            document.dispatchEvent(new CustomEvent("flashcard-title-edit", { detail: { blockId: "blk-off" } }));
-            expect(onEdit).not.toHaveBeenCalled();
-            enabled = true;
-            document.dispatchEvent(new CustomEvent("flashcard-title-edit", { detail: { blockId: "blk-on" } }));
-            expect(onEdit).toHaveBeenCalledWith("blk-on");
-            svc.dispose();
-        });
-
-        it("[msg#3893] 复习区 .lv-review .lv-card-content 内即使有 [data-node-id][custom-riff-decks]，editor-qa-service 也 100% 忽略", () => {
+        it("[msg#3893] 复习区 .lv-review .lv-card-content 内即使有 [data-node-id][custom-riff-decks]，isValidEditorBlock 也 100% 忽略", () => {
             const reviewRoot = document.createElement("div");
             reviewRoot.className = "lv-review";
             const cardContent = document.createElement("div");
@@ -339,26 +303,13 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             reviewRoot.appendChild(cardContent);
             document.body.appendChild(reviewRoot);
 
-            const onOpenBam = vi.fn();
-            const svc = startEditorQaService({
-                targetContainer: document.body,
-                onEditQuestion: vi.fn(),
-                onOpenBlockActions: onOpenBam,
-                isEnabled: () => true,
-            });
-            svc.scan(document);
-            embeddedBlock.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
+            expect(isValidEditorBlock(embeddedBlock)).toBe(false);
             expect(attr.querySelector(".lv-card-badge-pill")).toBeNull();
-            expect(decorateEditorBlock(embeddedBlock, vi.fn(), onOpenBam)).toBe(false);
-            expect(onOpenBam).not.toHaveBeenCalled();
 
             // 复习区 HTML 清洗会移除 .protyle-attr 与 custom-* 属性
             const clean = sanitizeReviewCardDomHtml(cardContent.innerHTML);
             expect(clean).not.toContain("protyle-attr");
             expect(clean).not.toContain("custom-riff-decks");
-
-            svc.dispose();
         });
 
         it("[msg#3893] 点击复习区挖空（普通 mark 与 delimited-qa）100% 揭晓并可阻止冒泡", () => {
@@ -413,32 +364,15 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             const activeFound = findActiveProtyleBlockElement("shared-id-1");
             expect(activeFound).toBe(blkRight);
             expect(isBlockElementReadOnly(blkRight)).toBe(true);
-            expect(inferBlockKindFromElement(blkRight)).toBe("av");
 
-            const snap = await buildBlockSnapshot("shared-id-1");
-            expect(snap.blockKind).toBe("av");
+            const snap = lvBlockAssistant.getBlockSnapshot("shared-id-1", blkRight);
             expect(snap.isAv).toBe(true);
             expect(snap.isReadOnly).toBe(true);
 
-            const filtered = resolveBlockActions(snap, {});
+            const filtered = lvBlockAssistant.getAvailableActions(snap);
             expect(filtered.some(a => a.id === "edit-card-qa")).toBe(false);
             expect(filtered.some(a => a.id === "morph-block-type")).toBe(false);
             expect(filtered.some(a => a.id === "copy-block-id")).toBe(true);
-
-            const openCardQuestionDialog = vi.fn();
-            const editAction = BLOCK_ACTIONS.find(a => a.id === "edit-card-qa")!;
-            await executeBlockAction(editAction, "shared-id-1", {
-                i18n: {},
-                openCardQuestionDialog,
-                openDeckPicker: vi.fn(),
-                makeClozeCard: vi.fn(),
-                openOcclusionFlow: vi.fn(),
-                addInboxItems: vi.fn(() => 0),
-                removeCardsFromDeck: vi.fn(),
-                addDocToReview: vi.fn(),
-                removeDocFromReview: vi.fn(),
-            }, undefined, snap);
-            expect(openCardQuestionDialog).not.toHaveBeenCalled();
 
             // 额外验证 custom-sy-readonly 与 custom-siyuan-readonly 均判为只读
             const blkSyRo = document.createElement("div");
@@ -554,10 +488,12 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             expect(spyChat).toHaveBeenCalledTimes(1);
         });
 
-        it("index.scss @media print 隐藏 .lv-card-badge-pill 且不污染宿主全局 button；ai-wizard 含 IME 守卫", () => {
+        it("index.scss @media print 隐藏 .lv-cards-tooltip 且不污染宿主全局 button；lv-notice-kit 打印隐藏唯一胶囊；ai-wizard 含 IME 守卫", () => {
             const scss = fs.readFileSync(path.resolve(__dirname, "..", "src", "index.scss"), "utf-8");
-            expect(scss).toMatch(/@media print\s*\{[\s\S]*\.lv-card-badge-pill/);
+            expect(scss).toMatch(/@media print\s*\{[\s\S]*\.lv-cards-tooltip/);
             expect(scss).not.toMatch(/@media print\s*\{[^}]*\bbutton\b/);
+            const kit = fs.readFileSync(path.resolve(__dirname, "..", "src", "libs", "lv-notice-kit.ts"), "utf-8");
+            expect(kit).toMatch(/@media print\{[^}]*#lv-shared-block-capsule/);
 
             const wiz = fs.readFileSync(path.resolve(__dirname, "..", "src", "ui", "ai-wizard.svelte"), "utf-8");
             expect(wiz).toContain("e.isComposing || e.keyCode === 229");

@@ -117,21 +117,15 @@ test("=== 1. 轨道 A 启动减负静态与架构守门测试 ===", () => {
         assert.match(indexSource, pattern, `UI入口 ${name} 必须带有 .catch(...) 异常兜底`);
     }
 
-    // 6. MutationObserver 范围限定与 onunload 断开
-    assert.match(
-        editorQaSource,
-        /const center = options\.targetContainer\s*\|\|\s*\(typeof document !== "undefined"\s*\?\s*\(document\.querySelector\("\.layout__center"\)/,
-        "editor-qa-service 必须优先限定 MutationObserver 到 .layout__center 中心容器"
-    );
-    assert.match(
-        editorQaSource,
-        /if \(observer\) \{\s*observer\.disconnect\(\);\s*observer = null;\s*\}/,
-        "editor-qa-service dispose 必须调用 observer.disconnect()"
+    // 6. 唯一块助手收编：闪卡不再自建 MutationObserver 与重复悬浮胶囊，onunload 正常释放
+    assert.ok(
+        !editorQaSource.includes("MutationObserver") && !editorQaSource.includes("lv-cards-floating-pill"),
+        "editor-qa-service 必须已剥离重复 MutationObserver 与 #lv-cards-floating-pill"
     );
     assert.match(
         indexSource,
         /if \(this\.editorQaService\) \{\s*this\.editorQaService\.dispose\(\);\s*this\.editorQaService = undefined;\s*\}/,
-        "onunload 必须调用 this.editorQaService.dispose() 彻底断开 observer"
+        "onunload 必须调用 this.editorQaService.dispose() 彻底清理"
     );
 });
 

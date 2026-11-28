@@ -6,6 +6,8 @@
  * 提取核心重点提炼为沉睡知识候选集，引导用户一键收纳进闪卡库，打破“只画线不复习”的知识沉睡孤岛。
  */
 
+import { isBlockFlashcardExcluded, isBlockV2FlashcardSource } from "./block-attributes";
+
 export interface DormantKnowledgeCandidate {
     blockID: string;
     markdown: string;
@@ -32,6 +34,12 @@ function cleanExcerpt(md: string): string {
 export function isBlockEnrolledAsCard(ial?: any, markdown?: string): boolean {
     const ialStr = typeof ial === "string" ? ial : (ial ? JSON.stringify(ial) : "");
     const mdStr = String(markdown ?? "");
+    if (isBlockFlashcardExcluded(ialStr) || isBlockFlashcardExcluded(mdStr)) {
+        return false;
+    }
+    if (isBlockV2FlashcardSource(ialStr) || isBlockV2FlashcardSource(mdStr)) {
+        return true;
+    }
     if (
         ialStr.includes("custom-riff-decks") ||
         ialStr.includes("custom-flashcard") ||
@@ -56,6 +64,7 @@ export function isBlockEnrolledAsCard(ial?: any, markdown?: string): boolean {
 export function findDormantKnowledgeBlocks(
     blocks: Array<{ id: string; markdown?: string; ial?: string }>,
     limit = 10,
+    v2SourceBlockIDs?: ReadonlySet<string>,
 ): DormantKnowledgeCandidate[] {
     const candidates: DormantKnowledgeCandidate[] = [];
 
@@ -64,8 +73,13 @@ export function findDormantKnowledgeBlocks(
         const md = String(b.markdown ?? "").trim();
         if (!md) continue;
 
-        // 排除已制卡块
-        if (isBlockEnrolledAsCard(b.ial, md)) {
+        // 尊重 SiYuan v3.9 data-flashcard-source="false" 显式排除标记，不误算入未制卡也不误制卡
+        if (isBlockFlashcardExcluded(b.ial) || isBlockFlashcardExcluded(md)) {
+            continue;
+        }
+
+        // 排除已制卡块（含 V2 内存卡源索引）
+        if (v2SourceBlockIDs?.has(b.id) || isBlockEnrolledAsCard(b.ial, md)) {
             continue;
         }
 

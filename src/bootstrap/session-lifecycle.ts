@@ -9,7 +9,13 @@ import { setBlockAttrs } from "@/api/siyuan";
 import { buildLeechAttrs } from "@/core/block-attributes";
 import { invalidateDueCache } from "@/api/due-shared";
 import { dispatchCardReviewedEvent } from "@/api/external-bridge";
-import { normalizeNativeCardAction, NativeEventDeduper } from "@/core/native-events";
+import {
+    normalizeNativeCardAction,
+    normalizeFlashcardV2CardShown,
+    normalizeFlashcardV2RatingCompleted,
+    normalizeFlashcardV2Undone,
+    NativeEventDeduper,
+} from "@/core/native-events";
 import { LV_EVENTS, reviewedEvent, streakChangedEvent, storesChangedEvent } from "@/libs/events";
 import { loadHubServices } from "@/bootstrap/chunk-loaders";
 import { confirmDialogBool } from "@/libs/dialog";
@@ -25,6 +31,7 @@ const todayDate = () => localDate(Date.now());
 export class SessionLifecycleService {
     private readonly plugin: any;
     private readonly nativeDeduper = new NativeEventDeduper();
+    private readonly v2SourceIdByCard = new Map<string, string>();
 
     constructor(plugin: any) {
         this.plugin = plugin;
@@ -36,7 +43,7 @@ export class SessionLifecycleService {
         if (cmd === "syncMergeResult") return true;
         try {
             if (typeof detail.data === "string") {
-                return /riff|custom-riff|custom-lv-question|flashcard/i.test(detail.data);
+                return /riff|custom-riff|custom-lv-question|flashcard|data-flashcard-source/i.test(detail.data);
             }
             if (Array.isArray(detail.data)) {
                 for (let i = 0; i < detail.data.length; i++) {
@@ -59,7 +66,7 @@ export class SessionLifecycleService {
                 return false;
             }
             const raw = JSON.stringify(detail.data || "");
-            return /riff|custom-riff|custom-lv-question|flashcard/i.test(raw);
+            return /riff|custom-riff|custom-lv-question|flashcard|data-flashcard-source/i.test(raw);
         } catch {
             return false;
         }
@@ -109,6 +116,57 @@ export class SessionLifecycleService {
                 rating: normalized.rating,
                 source: "native",
             });
+        } catch {}
+    };
+
+    public onV2CardShown = (event: CustomEvent): void => {
+        try {
+            const shown = normalizeFlashcardV2CardShown(event?.detail);
+            if (!shown || !shown.sourceID) return;
+            this.v2SourceIdByCard.set(shown.cardID, shown.sourceID);
+            if (this.v2SourceIdByCard.size > 1000) {
+                const firstKey = this.v2SourceIdByCard.keys().next().value;
+                if (firstKey) this.v2SourceIdByCard.delete(firstKey);
+            }
+        } catch {}
+    };
+
+    public onV2RatingCompleted = (event: CustomEvent): void => {
+        try {
+            const ev = normalizeFlashcardV2RatingCompleted(event?.detail, this.v2SourceIdByCard, Date.now());
+            if (!ev) return;
+            if (this.nativeDeduper.seen(ev.eventID || undefined, ev.cardID, ev.ts)) {
+                return;
+            }
+            if (!ev.isReinforcement) {
+                this.appendRevlog({
+                    ts: ev.ts,
+                    cardID: ev.cardID,
+                    deckID: ev.deckID,
+                    blockID: ev.blockID,
+                    rating: ev.rating,
+                    source: "native",
+                });
+            } else {
+                invalidateDueCache();
+                this.plugin.refreshDueBadge();
+            }
+            if (ev.buriedSiblingIDs.length > 0 && typeof this.plugin.showNotice === "function") {
+                this.plugin.showNotice(`已自动埋藏 ${ev.buriedSiblingIDs.length} 张同源兄弟卡`, 2600, "info");
+            }
+        } catch {}
+    };
+
+    public onV2ReviewUndone = (event: CustomEvent): void => {
+        try {
+            const undone = normalizeFlashcardV2Undone(event?.detail);
+            if (!undone) return;
+            if (!undone.reviewMode || undone.reviewMode === "normal") {
+                this.rollbackRevlog(undone.cardID);
+            } else {
+                invalidateDueCache();
+                this.plugin.refreshDueBadge();
+            }
         } catch {}
     };
 
@@ -191,6 +249,7 @@ export class SessionLifecycleService {
         const next = cloneStore(this.plugin.revlog);
         this.plugin.storageCoordinator.save(REVLOG_DATA, next).then(() => {
             this.plugin.persistedRevlogSnapshot = next;
+            this.plugin.scheduleVaultAutoBackup?.();
         }).catch(() => {
             if (version === this.plugin.revlogMutationVersion) {
                 this.plugin.revlog = cloneStore(this.plugin.persistedRevlogSnapshot ?? next);

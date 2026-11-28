@@ -6,6 +6,8 @@
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { showMessage } from "@/libs/notice";
     import { getRiffCards, getRiffCardsByBlockIDs, getRiffDecks, createRiffDeck, removeRiffCards, resetRiffCards, type SearchBlock, type RiffDeck } from "@/api/riff";
+    import { listDecksDualTrack, queryCardsDualTrack } from "@/api/v2-adapter";
+    import { type FlashcardV2State } from "@/api/v2-contract";
     import { addRiffCards, invalidateDueCache } from "@/api/due-shared";
     import { friendlyError } from "@/api/errors";
     import { confirmDialog } from "@/libs/dialog";
@@ -29,6 +31,7 @@
         /** BI-17：管理器视图状态持久化（可选——旧宿主不传则不恢复筛选） */
         view?: { initial: string | null; save: (v: string) => void };
         app: any;
+        getV2State?: () => FlashcardV2State | null;
         openDoc?: (id: string, zoomIn?: boolean) => void;
         openOnboarding?: () => void;
         savedFilters: () => { name: string; filter: string }[];
@@ -336,13 +339,16 @@
         // 新请求对应新结果，旧页面的选择不能作用于新分页或筛选结果。
         selected = [];
         try {
-            if (availableDecks.length === 0 && getRiffDecks) {
+            const v2State = ctx.getV2State?.() ?? null;
+            if (availableDecks.length === 0) {
                 try {
-                    const dl = await getRiffDecks();
+                    const dl = v2State === "Active" ? await listDecksDualTrack(v2State) : (getRiffDecks ? await getRiffDecks() : []);
                     availableDecks = dl ?? [];
                 } catch { /* 旁路 */ }
             }
-            const cards = await getRiffCards(deckScope?.id ?? "", page, PAGE_SIZE);
+            const cards = v2State === "Active"
+                ? await queryCardsDualTrack({ v2State, deckID: deckScope?.id ?? "", page, pageSize: PAGE_SIZE })
+                : await getRiffCards(deckScope?.id ?? "", page, PAGE_SIZE);
             if (seq !== loadSeq) {
                 return; // 旧页响应不覆盖筛选、页码与选择
             }

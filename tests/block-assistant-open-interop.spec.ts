@@ -1,12 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lvBlockAssistant } from "../src/libs/lv-notice-kit";
-import { buildBlockActionMenu } from "../src/core/block-actions";
 
 describe("小驴全能块助手开放互通与多插件单例竞选测试", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         delete (window as any).__LV_BLOCK_ASSISTANT_HUB__;
         delete (window as any).LvBlockAssistant;
+        lvBlockAssistant.setEnabled(true);
+    });
+
+    afterEach(() => {
+        lvBlockAssistant.setEnabled(false);
     });
 
     it("挂载 window.LvBlockAssistant 全局开放 API，支持第三方插件一键注册动作", () => {
@@ -53,31 +57,27 @@ describe("小驴全能块助手开放互通与多插件单例竞选测试", () =
         expect(mindmapAction?.label).toContain("思维导图");
     });
 
-    it("多小驴插件并发运行时，自动进行 Leader 单例竞选与优雅注销交接", () => {
-        const leaderOpenFn = vi.fn();
+    it("多小驴插件并发运行时，闪卡以被动 Leader 注册不自杀共享胶囊，且优雅注销交接", () => {
+        // 1. 闪卡被动注册 Leader（不传 custom openMenuFn），共享胶囊保持接管
+        const cleanLeader = lvBlockAssistant.ensureLeader("siyuan-lv-cards");
+        expect((window as any).__LV_BLOCK_ASSISTANT_HUB__.leaderPlugin).toBe("siyuan-lv-cards");
+        expect(lvBlockAssistant.getSharedCapsuleStatus().cardsLeaderActive).toBe(false);
+
+        // 2. 第二个插件（如小驴打卡）启动，不会强抢当前被动 Leader
         const backupOpenFn = vi.fn();
-
-        // 1. 第一个插件（如小驴闪卡）启动并当选 Leader
-        const cleanLeader = lvBlockAssistant.ensureLeader("siyuan-lv-cards", leaderOpenFn);
+        const cleanBackup = lvBlockAssistant.ensureLeader("siyuan-checkin");
         expect((window as any).__LV_BLOCK_ASSISTANT_HUB__.leaderPlugin).toBe("siyuan-lv-cards");
-
-        // 2. 第二个插件（如小驴打卡）启动，成为 Provider，不抢夺 Leader
-        const cleanBackup = lvBlockAssistant.ensureLeader("siyuan-checkin", backupOpenFn);
-        expect((window as any).__LV_BLOCK_ASSISTANT_HUB__.leaderPlugin).toBe("siyuan-lv-cards");
-
-        // 调用打开菜单，由当前 Leader 执行
-        const anchor = document.createElement("button");
-        lvBlockAssistant.openMenu("b-leader-test", anchor);
-        expect(leaderOpenFn).toHaveBeenCalledWith("b-leader-test", anchor);
-        expect(backupOpenFn).not.toHaveBeenCalled();
 
         // 3. 第一个插件卸载，第二个插件平滑自动当选为新 Leader 接管
         cleanLeader();
         expect((window as any).__LV_BLOCK_ASSISTANT_HUB__.leaderPlugin).toBe("siyuan-checkin");
+        cleanBackup();
 
+        // 4. 若某旧插件带自定义 openMenuFn 显式注册，仍可正常触发并在卸载后清理
+        const cleanCustom = lvBlockAssistant.ensureLeader("siyuan-checkin", backupOpenFn);
+        const anchor = document.createElement("button");
         lvBlockAssistant.openMenu("b-backup-test", anchor);
         expect(backupOpenFn).toHaveBeenCalledWith("b-backup-test", anchor);
-
-        cleanBackup();
+        cleanCustom();
     });
 });

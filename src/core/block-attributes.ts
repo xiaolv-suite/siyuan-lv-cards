@@ -26,6 +26,42 @@ export const ATTR_LV_ATTR_SUBTYPE = "custom-lv-attr-subtype";
 export const ATTR_LV_HINT = "custom-lv-hint";
 export const ATTR_LV_BIDI = "custom-lv-bidi";
 export const ATTR_LV_OCCLUSION = "custom-lv-occlusion";
+export const ATTR_DATA_FLASHCARD_SOURCE = "data-flashcard-source";
+
+/**
+ * 判断块是否被显式标记为非闪卡来源（SiYuan v3.9 `data-flashcard-source="false"`）。
+ * 支持传入 DOM Element、属性字典或原始 IAL 字符串。
+ */
+export function isBlockFlashcardExcluded(
+    source?: { getAttribute?: (name: string) => string | null } | Record<string, string> | string | null,
+): boolean {
+    if (!source) return false;
+    if (typeof source === "string") {
+        return /data-flashcard-source\s*=\s*["']?false["']?/i.test(source);
+    }
+    if (typeof (source as any).getAttribute === "function") {
+        return String((source as any).getAttribute(ATTR_DATA_FLASHCARD_SOURCE) || "").trim().toLowerCase() === "false";
+    }
+    const val = (source as Record<string, unknown>)[ATTR_DATA_FLASHCARD_SOURCE];
+    return String(val ?? "").trim().toLowerCase() === "false";
+}
+
+/**
+ * 判断块是否被标记为 V2 闪卡来源（`data-flashcard-source="true"`）。
+ */
+export function isBlockV2FlashcardSource(
+    source?: { getAttribute?: (name: string) => string | null } | Record<string, string> | string | null,
+): boolean {
+    if (!source || isBlockFlashcardExcluded(source)) return false;
+    if (typeof source === "string") {
+        return /data-flashcard-source\s*=\s*["']?true["']?/i.test(source);
+    }
+    if (typeof (source as any).getAttribute === "function") {
+        return String((source as any).getAttribute(ATTR_DATA_FLASHCARD_SOURCE) || "").trim().toLowerCase() === "true";
+    }
+    const val = (source as Record<string, unknown>)[ATTR_DATA_FLASHCARD_SOURCE];
+    return String(val ?? "").trim().toLowerCase() === "true";
+}
 
 /**
  * 零标记属性问答 3 子型：

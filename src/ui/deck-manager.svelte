@@ -10,6 +10,9 @@
         addRiffCards,
         type RiffDeck,
     } from "@/api/riff";
+    import { listDecksDualTrack, queryCardsDualTrack, loadDueQueueDualTrack, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import { type FlashcardV2State } from "@/api/v2-contract";
+    import { isBlockFlashcardExcluded } from "@/core/block-attributes";
     import { sqlQuery } from "@/api/siyuan";
     import { dueCache } from "@/api/due-shared";
     import { confirmDialog } from "@/libs/dialog";
@@ -40,6 +43,7 @@
         openManagerDeck?: (deckID: string, deckName: string) => void;
         getRevlog?: () => any;
         openQuickCard?: () => void;
+        getV2State?: () => FlashcardV2State | null;
     }
 
     let {
@@ -48,6 +52,7 @@
         openManagerDeck,
         getRevlog,
         openQuickCard,
+        getV2State,
     }: Props = $props();
 
     const t = $derived(i18n);
@@ -158,13 +163,20 @@
         loading = true;
         errorMsg = "";
         try {
-            const [rawDecks, cardsIndex, dueData] = await Promise.all([
-                getRiffDecks(),
-                // 2026-11-21 走查修复（候选⑫定案）：头部「{n} 张闪卡」改用内核卡片索引 total，
-                // 与桌面卡库/中心总览同口径（原 Σ卡包 size 重复计入组关系且恒含测试卡包）。
-                getRiffCards("", 1, 1),
-                getRevlog ? (dueCache?.get?.("")?.catch(() => null) ?? Promise.resolve(null)) : Promise.resolve(null),
-            ]);
+            const v2State = getV2State?.() ?? null;
+            const [rawDecks, cardsIndex, dueData] = (v2State === "Active" && hasV2TransportAvailable())
+                ? await Promise.all([
+                    listDecksDualTrack(v2State),
+                    queryCardsDualTrack({ v2State, page: 1, pageSize: 1 }),
+                    getRevlog ? loadDueQueueDualTrack({ v2State, scopeKey: "" }).catch(() => null) : Promise.resolve(null),
+                ])
+                : await Promise.all([
+                    getRiffDecks(),
+                    // 2026-11-21 走查修复（候选⑫定案）：头部「{n} 张闪卡」改用内核卡片索引 total，
+                    // 与桌面卡库/中心总览同口径（原 Σ卡包 size 重复计入组关系且恒含测试卡包）。
+                    getRiffCards("", 1, 1),
+                    getRevlog ? (dueCache?.get?.("")?.catch(() => null) ?? Promise.resolve(null)) : Promise.resolve(null),
+                ]);
             if (seq !== loadDecksSeq) return;
             decks = rawDecks ?? [];
             realCardsTotal = (typeof cardsIndex?.total === "number" && cardsIndex.total > 0)
@@ -224,7 +236,9 @@
             `;
             const rows = await sqlQuery(query);
             if (Array.isArray(rows)) {
-                const rawBlocks: RawScannedBlock[] = rows.map((r: any) => ({
+                const rawBlocks: RawScannedBlock[] = rows
+                    .filter((r: any) => !isBlockFlashcardExcluded(r?.ial))
+                    .map((r: any) => ({
                     id: String(r.id ?? ""),
                     root_id: r.root_id ? String(r.root_id) : undefined,
                     markdown: String(r.markdown ?? ""),

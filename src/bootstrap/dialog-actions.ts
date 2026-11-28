@@ -20,7 +20,7 @@ import {
 } from "@/api/siyuan";
 import { getAllEditor } from "siyuan";
 import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
-import { notifyBatchCardCreation, lvBlockAssistant } from "@/libs/notice";
+import { notifyBatchCardCreation } from "@/libs/notice";
 import { validateCardEntry } from "@/core/card-entry-gate";
 import { executeQuickCardCreation } from "@/core/card-operations";
 import { serializeQaCard } from "@/core/flashcard-quality";
@@ -31,9 +31,8 @@ import { normalizeRevlog, mergeRevlog, localDate } from "@/core/revlog";
 import { budgetState } from "@/core/ai-cost-ledger";
 import { normalizeObLedger, normalizeLedger } from "@/core/import-ledgers";
 import { disableTarget, enableTarget, revokeConsent, grantConsent } from "@/core/ai-kill-switch";
-import { detectFlashcardV2 } from "@/api/flashcardV2";
+import { detectFlashcardV2 } from "@/api/v2-detect";
 import { LV_EVENTS, gatewayChangedEvent } from "@/libs/events";
-import { BLOCK_ACTIONS } from "@/core/block-actions";
 import {
     buildRepairDrillDialogArgs,
     buildChallengeDialogArgs,
@@ -375,52 +374,6 @@ export async function createSampleCards(plugin: any, nbId: string): Promise<stri
     }
 }
 
-function readLatestBlockActionStore(): { version: number; enabledActionIds: string[]; pinnedActionIds: string[]; updatedAt?: number; [k: string]: any } {
-    try {
-        if (typeof localStorage !== "undefined") {
-            const raw = localStorage.getItem("lv_block_action_store_v1");
-            if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === "object") {
-                    return {
-                        ...parsed,
-                        version: typeof parsed.version === "number" ? parsed.version : 1,
-                        enabledActionIds: Array.isArray(parsed.enabledActionIds) ? parsed.enabledActionIds : [],
-                        pinnedActionIds: Array.isArray(parsed.pinnedActionIds) ? parsed.pinnedActionIds : [],
-                    };
-                }
-            }
-        }
-    } catch {}
-    const fallback = lvBlockAssistant.getStoreConfig();
-    return {
-        ...fallback,
-        version: typeof fallback?.version === "number" ? fallback.version : 1,
-        enabledActionIds: Array.isArray(fallback?.enabledActionIds) ? fallback.enabledActionIds : [],
-        pinnedActionIds: Array.isArray(fallback?.pinnedActionIds) ? fallback.pinnedActionIds : [],
-    };
-}
-
-function mergePrefsFromStoreCfg(
-    curStoreCfg: { enabledActionIds?: string[]; pinnedActionIds?: string[] } | null | undefined,
-    fallbackPrefs?: { disabledActionIds?: string[]; pinnedActionIds?: string[] },
-): { disabledActionIds: string[]; pinnedActionIds: string[] } {
-    if (!curStoreCfg || !Array.isArray(curStoreCfg.enabledActionIds)) {
-        return {
-            disabledActionIds: [...(fallbackPrefs?.disabledActionIds ?? [])],
-            pinnedActionIds: [...(fallbackPrefs?.pinnedActionIds ?? [])],
-        };
-    }
-    const enabledSet = new Set(curStoreCfg.enabledActionIds);
-    if (enabledSet.has("toggle-block-fold")) enabledSet.add("toggle-fold-block");
-    if (enabledSet.has("toggle-fold-block")) enabledSet.add("toggle-block-fold");
-    const disabledActionIds = BLOCK_ACTIONS.map(a => a.id).filter(id => !enabledSet.has(id));
-    const pinnedActionIds = Array.isArray(curStoreCfg.pinnedActionIds)
-        ? [...curStoreCfg.pinnedActionIds]
-        : [...(fallbackPrefs?.pinnedActionIds ?? [])];
-    return { disabledActionIds, pinnedActionIds };
-}
-
 export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void, initialSection?: "imports"): Promise<void> {
     try {
         const mobile = plugin.isMobileHost();
@@ -429,11 +382,6 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
             loadHubServices(),
             typeof plugin.ensureTier2Loaded === "function" ? plugin.ensureTier2Loaded().catch(() => {}) : Promise.resolve(),
         ]);
-        const latestStoreOnOpen = readLatestBlockActionStore();
-        if ((latestStoreOnOpen.updatedAt ?? 0) > 0 && plugin.settings) {
-            plugin.settings.blockActionPreferences = mergePrefsFromStoreCfg(latestStoreOnOpen, plugin.settings.blockActionPreferences);
-        }
-        const openedPrefsJson = JSON.stringify(plugin.settings?.blockActionPreferences ?? { disabledActionIds: [], pinnedActionIds: [] });
 
         let unbindVv: (() => void) | null = null;
         let beforeClose: (() => boolean | "keep") | null = null;
@@ -506,30 +454,9 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         s.ankiClientKey = nextAnkiKey.key;
                         s.ankiClientKeyConfigured = nextAnkiKey.configured;
 
-                        // 保存闪卡设置前同步读取最新 lv_block_action_store_v1，避免覆写资产库刚刚修改的同仓配置
-                        const curStoreCfg = readLatestBlockActionStore();
-                        const submittedPrefsJson = JSON.stringify(s.blockActionPreferences ?? { disabledActionIds: [], pinnedActionIds: [] });
-                        const prefsModifiedInSettings = submittedPrefsJson !== openedPrefsJson;
-                        if (!prefsModifiedInSettings && (curStoreCfg.updatedAt ?? 0) > 0) {
-                            s.blockActionPreferences = mergePrefsFromStoreCfg(curStoreCfg, s.blockActionPreferences);
-                        }
-
                         plugin.settings = s;
                         try {
                             await plugin.saveSettingsNow();
-                            if (prefsModifiedInSettings && s.blockActionPreferences) {
-                                const latestBeforeWrite = readLatestBlockActionStore();
-                                const localIds = new Set(BLOCK_ACTIONS.map(a => a.id));
-                                const preservedExternalEnabled = (latestBeforeWrite.enabledActionIds || []).filter((id: string) => !localIds.has(id));
-                                const localEnabled = BLOCK_ACTIONS
-                                    .map(a => a.id)
-                                    .filter(id => !s.blockActionPreferences?.disabledActionIds?.includes(id));
-                                lvBlockAssistant.saveStoreConfig({
-                                    ...latestBeforeWrite,
-                                    enabledActionIds: Array.from(new Set([...localEnabled, ...preservedExternalEnabled])),
-                                    pinnedActionIds: Array.from(new Set(s.blockActionPreferences?.pinnedActionIds || [])),
-                                });
-                            }
                         } catch (e) {
                             plugin.settings = previous;
                             plugin.setupBadgeTimer();

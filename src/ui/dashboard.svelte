@@ -2,6 +2,8 @@
     import { onMount } from "svelte";
     import type { App } from "siyuan";
     import { getRiffDecks, getRiffCards, type RiffDeck } from "@/api/riff";
+    import { listDecksDualTrack, queryCardsDualTrack, loadDueQueueDualTrack, getV2MigrationNotice, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import { type FlashcardV2State } from "@/api/v2-contract";
     import { dueCache } from "@/api/due-shared";
     import { isSessionLive, type EndReason } from "@/core/session-state";
     import { decideTodayAction } from "@/core/today-decision";
@@ -29,6 +31,8 @@
         openDoc?: (id: string, zoomIn?: boolean) => void;
         getRevlog: () => RevlogData;
         getV2Status: () => MigrationStatus | null;
+        getV2State?: () => FlashcardV2State | null;
+        getV2SourceBlockIDs?: () => ReadonlySet<string> | undefined;
         getDailyTargets: () => { new: number; review: number };
         openReview: (options?: { scope?: string; cram?: boolean }) => void;
         /** 启动指定卡包/范围复习 */
@@ -137,7 +141,7 @@
     async function scanDormantKnowledge() {
         const seq = ++dormantSeq;
         try {
-            const rows = await sqlQuery("SELECT id, markdown, ial FROM blocks WHERE markdown LIKE '%==%==' AND ial NOT LIKE '%custom-riff-decks%' LIMIT 20");
+            const rows = await sqlQuery("SELECT id, markdown, ial FROM blocks WHERE markdown LIKE '%==%==' AND ial NOT LIKE '%custom-riff-decks%' AND ial NOT LIKE '%data-flashcard-source=\"false\"%' LIMIT 20");
             if (seq !== dormantSeq) return;
             if (Array.isArray(rows)) {
                 const mapped = rows.map((r: any) => ({
@@ -145,7 +149,7 @@
                     markdown: String(r.markdown ?? ""),
                     ial: typeof r.ial === "string" ? r.ial : (r.ial ? JSON.stringify(r.ial) : ""),
                 }));
-                const candidates = findDormantKnowledgeBlocks(mapped, 10);
+                const candidates = findDormantKnowledgeBlocks(mapped, 10, ctx.getV2SourceBlockIDs?.());
                 if (seq !== dormantSeq) return;
                 dormantCandidates = candidates;
                 dormantCount = candidates.length;
@@ -353,13 +357,25 @@
         errorMsg = "";
         ctx.onDueCount?.(null);
         try {
-            const [deckList, due, cardsIndex] = await Promise.all([
-                getRiffDecks(),
-                dueCache.get(""), // AT-4：与 badge/挑战/配对等并发读取共享缓存，评分后经 invalidate 拉新
-                // 2026-11-21 走查修复（候选⑫定案）：「卡片总数」改用内核卡片索引 total——
-                // 原 Σ(卡包 size) 会重复计入组关系且恒含测试卡包（评审工作区曾虚高至 1,420 vs 真实 6）。
-                getRiffCards("", 1, 1),
-            ]);
+            const v2State = ctx.getV2Status?.()?.state ?? null;
+            const v2MigNotice = getV2MigrationNotice(v2State);
+            if (v2MigNotice && !errorMsg) {
+                // 非阻断提示：迁移分歧/准备态明确告知用户
+                showMessage(v2MigNotice, 4500, "info");
+            }
+            const [deckList, due, cardsIndex] = (v2State === "Active" && hasV2TransportAvailable())
+                ? await Promise.all([
+                    listDecksDualTrack(v2State),
+                    loadDueQueueDualTrack({ v2State, scopeKey: "" }),
+                    queryCardsDualTrack({ v2State, page: 1, pageSize: 1 }),
+                ])
+                : await Promise.all([
+                    getRiffDecks(),
+                    dueCache.get(""), // AT-4：与 badge/挑战/配对等并发读取共享缓存，评分后经 invalidate 拉新
+                    // 2026-11-21 走查修复（候选⑫定案）：「卡片总数」改用内核卡片索引 total——
+                    // 原 Σ(卡包 size) 会重复计入组关系且恒含测试卡包（评审工作区曾虚高至 1,420 vs 真实 6）。
+                    getRiffCards("", 1, 1),
+                ]);
             if (seq !== refreshSeq) {
                 return; // 旧响应：不改统计与到期数
             }

@@ -9,6 +9,8 @@
         batchSetRiffCardsDueTime, getRiffCards, getNotebookRiffCards, getTreeRiffCards,
         type RiffDueCard, type RiffDeck, type Rating,
     } from "@/api/riff";
+    import { loadDueQueueDualTrack, reviewCardDualTrack, getV2MigrationNotice, type DualTrackDueCard } from "@/api/v2-adapter";
+    import { type FlashcardV2State } from "@/api/v2-contract";
     import { getNotebooks, getBlockAttrs, getBlockDOM, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
     import * as siyuanApi from "@/api/siyuan";
     import { isCardNew, calcStreak, isLeechCard, DEFAULT_LEECH_THRESHOLD, type RevlogData } from "@/core/revlog";
@@ -132,6 +134,7 @@
 
     export interface ReviewCtx {
         i18n: any;
+        getV2State?: () => FlashcardV2State | null;
         app: any;
         /** 实时读取设置（保存后热生效，无需重建面板） */
         settings: () => ReviewSettings;
@@ -1024,12 +1027,24 @@
                     c => !kernelReviewedIDs.includes(c.cardID) && !sessionSkipped.includes(c.cardID),
                 );
             } else {
-                const data = await getRiffDueCardsForScope(scopeKey, kernelReviewedIDs);
+                const v2State = ctx.getV2State?.() ?? null;
+                const v2Notice = getV2MigrationNotice(v2State);
+                if (v2Notice) {
+                    showMessage(v2Notice, 4500, "info");
+                }
+                const data = v2State === "Active"
+                    ? await loadDueQueueDualTrack({
+                        v2State,
+                        scopeKey,
+                        reviewedIDs: kernelReviewedIDs,
+                        isCram: cramActive || isCramMode,
+                    })
+                    : await getRiffDueCardsForScope(scopeKey, kernelReviewedIDs);
                 if (seq !== queueSeq) {
                     return; // 旧响应：不改队列、卡面、计数或计时器
                 }
                 cards = data.cards ?? [];
-                if (cramActive || isCramMode) {
+                if ((cramActive || isCramMode) && v2State !== "Active") {
                     // Cram 突击快刷模式下，按当前范围（卡组/笔记本/文档/全局）拉取全量卡片并与到期队列去重合并
                     try {
                         const deckID = scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
@@ -1852,7 +1867,22 @@
             }
             const wasNew = isCardNew(ctx.getRevlog(), current.cardID);
             playSfx(rating);
-            await reviewRiffCard(current.deckID, current.cardID, rating, reviewedIDs);
+            const v2State = ctx.getV2State?.() ?? null;
+            if (v2State === "Active" && (current as any).isV2Card) {
+                const v2Res = await reviewCardDualTrack({
+                    v2State,
+                    card: current as unknown as DualTrackDueCard,
+                    rating,
+                    reviewedIDs,
+                    isCram: cramActive,
+                    durationMs: Date.now() - cardShownAt,
+                });
+                if (v2Res.buriedSiblingIDs.length > 0) {
+                    showMessage(`已自动埋藏 ${v2Res.buriedSiblingIDs.length} 张同源兄弟卡`, 2600, "info");
+                }
+            } else {
+                await reviewRiffCard(current.deckID, current.cardID, rating, reviewedIDs);
+            }
             writeSucceeded = true;
             // AQ-13：作答耗时按设置封顶（后台停留/离席不制造超长样本），原生事件无此字段保持 N/A
             const dur = computeAnswerDuration(cardShownAt, eff().answerTimeCapSec);

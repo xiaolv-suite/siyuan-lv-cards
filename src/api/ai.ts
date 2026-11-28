@@ -8,14 +8,21 @@
 import { AICanceledError, AIHttpError, extractAIErrorCode, isAICanceled, isRecoverableAIError, parseRetryAfter } from "./ai-errors";
 import { classifyAiFailure, nextLadderStep, type LadderStep } from "../core/ai-degradation";
 import { RequestError, requestWithPolicy } from "../libs/request";
-import { lvAi } from "../libs/lv-notice-kit";
+import { lvAi, assertLvAiChannelAllowed, resolveLvAiDestinationLabel, LvAiPolicyBlockedError } from "../libs/lv-notice-kit";
 import { getSharedAiRouter } from "../libs/lv-ai-router";
 
 // 错误分类从零依赖模块再导出（单测不经 siyuan 包解析；调用方仍从 @/api/ai 引入）
-export { AICanceledError, AIHttpError, extractAIErrorCode, isAICanceled, isRecoverableAIError, parseRetryAfter };
+export { AICanceledError, AIHttpError, extractAIErrorCode, isAICanceled, isRecoverableAIError, parseRetryAfter, LvAiPolicyBlockedError };
 // BU-28 阶梯分类/决策随调用层暴露（向导/审计可呈现实际降级路径）
 export { classifyAiFailure, nextLadderStep };
 export type { LadderStep };
+
+export function describeAiDestination(cfg: { mode?: string; endpoint?: string }) {
+    return resolveLvAiDestinationLabel({
+        channel: cfg?.mode === "siyuan" ? "siyuan" : "custom",
+        endpoint: cfg?.mode === "siyuan" ? "/api/ai/chat" : (cfg?.endpoint || ""),
+    });
+}
 
 export interface AIConfig {
     mode: "siyuan" | "custom";
@@ -97,6 +104,7 @@ export async function aiChat(cfg: AIConfig, system: string, user: string, opts: 
     try {
         const router = getSharedAiRouter();
         const outcome = await router.chat({
+            source: "siyuan-lv-cards",
             messages: [
                 { role: "system", content: system },
                 { role: "user", content: user },
@@ -188,6 +196,19 @@ async function chatCompletions(cfg: AIConfig, system: string, user: string, opts
     if (opts.signal?.aborted) {
         throw new AICanceledError();
     }
+    const hasExplicitKey = Boolean(cfg.apiKey && String(cfg.apiKey).trim());
+    const sharedCfg = !hasExplicitKey
+        ? (lvAi.getConfig() as (ReturnType<typeof lvAi.getConfig> & { hasSecret?: boolean; apiKey?: string }) | null)
+        : null;
+    const usesSharedKey = !hasExplicitKey && Boolean(sharedCfg && (sharedCfg.apiKey || sharedCfg.hasSecret));
+    const effectiveEndpoint = cfg.endpoint || sharedCfg?.endpoint || "";
+    assertLvAiChannelAllowed({
+        pluginId: "siyuan-lv-cards",
+        source: "闪卡",
+        channel: "custom",
+        endpoint: effectiveEndpoint,
+        usesSharedKey,
+    });
     const timeoutMs = opts.timeoutMs !== undefined ? opts.timeoutMs : 90000;
     opts.onProvider?.("primary");
     try {

@@ -587,6 +587,7 @@
                         openManagerDeck={openManagerDeck}
                         getRevlog={dashboardBase.getRevlog}
                         openQuickCard={dctx.openQuickCard}
+                        getV2State={dashboardBase.getV2State}
                     />
                 {:else if active === "marketplace"}
                     <MarketplaceStudio

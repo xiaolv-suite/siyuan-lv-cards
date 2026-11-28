@@ -8,6 +8,7 @@ import { buildDocInitialAttrs, buildDocRemoveAttrs } from "@/core/document-revie
 import { extractBlockIDs, computeBlockMenuItems, addBlockMenuItems, BLOCK_MENU_ICON_CLASS } from "@/bootstrap/block-menu";
 import { openBlockTypeMorphPicker, morphBlockTypeTo } from "@/libs/lv-notice-kit";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
+import { isBlockFlashcardExcluded, isBlockV2FlashcardSource } from "@/core/block-attributes";
 
 export function createEditorMenuListeners(plugin: any) {
     const addDocToReview = async (docId: string) => {
@@ -68,8 +69,11 @@ export function createEditorMenuListeners(plugin: any) {
 
             const firstEl = (detail?.blockElements?.[0] || detail?.element || (blockIDs[0] ? document.querySelector(`[data-node-id="${blockIDs[0]}"]`) : undefined)) as HTMLElement | undefined;
             const isAlreadyDocReview = Boolean(firstEl?.getAttribute("custom-lv-note-review") === "true");
-            const isAlreadyCard = Boolean(
-                firstEl?.hasAttribute("custom-riff-decks")
+            const isExcludedSource = isBlockFlashcardExcluded(firstEl);
+            const isAlreadyCard = !isExcludedSource && Boolean(
+                isBlockV2FlashcardSource(firstEl)
+                || plugin.v2SourceIndex?.hasBlock?.(blockIDs[0])
+                || firstEl?.hasAttribute("custom-riff-decks")
                 || firstEl?.hasAttribute("custom-riff-title")
                 || firstEl?.hasAttribute("custom-lv-question")
                 || firstEl?.hasAttribute("custom-lv-answer")

@@ -1,8 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { showMessage, lvEcosystem, lvBlockAssistant } from "@/libs/notice";
+    import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault, resolveLvAiDestinationLabel } from "@/libs/notice";
     import { MODULE_DEFS } from "@/core/modules";
-    import { BLOCK_ACTIONS, BLOCK_ACTION_GROUP_ORDER, BLOCK_ACTION_GROUP_LABELS, resetActionUsage } from "@/core/block-actions";
     import { scopeCustomCardCss } from "@/core/card-face";
     import { PERSONA_PRESETS, type PersonaPreset } from "@/core/personas";
     import { confirmDialog, confirmDialogBool } from "@/libs/dialog";
@@ -928,134 +927,38 @@
         draft.persona = "custom";
     }
 
-    let actionSearchQuery = $state("");
+    let baEnabled = $state(lvBlockAssistant.isEnabled());
+    let vaultBusy = $state(false);
+    let vaultStatus = $state("");
+    const aiDestInfo = $derived(
+        resolveLvAiDestinationLabel({
+            channel: draft.aiMode === "siyuan" ? "siyuan" : "custom",
+            endpoint: draft.aiMode === "siyuan" ? "/api/ai/chat" : draft.aiEndpoint,
+        }),
+    );
 
-    function isActionDisabled(id: string): boolean {
-        return Boolean(draft.blockActionPreferences?.disabledActionIds?.includes(id));
-    }
-    function toggleActionDisabled(id: string, disabled: boolean): void {
-        const prefs = draft.blockActionPreferences || { disabledActionIds: [], pinnedActionIds: [] };
-        const current = new Set(prefs.disabledActionIds || []);
-        if (disabled) {
-            current.add(id);
-            if (prefs.pinnedActionIds?.includes(id)) {
-                prefs.pinnedActionIds = prefs.pinnedActionIds.filter(item => item !== id);
-            }
-        } else {
-            current.delete(id);
-        }
-        draft.blockActionPreferences = {
-            ...prefs,
-            disabledActionIds: Array.from(current),
-        };
-    }
-    function isActionPinned(id: string): boolean {
-        return Boolean(draft.blockActionPreferences?.pinnedActionIds?.includes(id));
-    }
-    function toggleActionPinned(id: string): void {
-        const prefs = draft.blockActionPreferences || { disabledActionIds: [], pinnedActionIds: [] };
-        const list = [...(prefs.pinnedActionIds || [])];
-        const idx = list.indexOf(id);
-        if (idx !== -1) {
-            list.splice(idx, 1);
-        } else {
-            if (list.length >= 5) {
-                showMessage("优先常驻功能最多设置 5 项，请先在上方取消不需要的项", 2400, "info");
-                return;
-            }
-            list.push(id);
-            if (prefs.disabledActionIds?.includes(id)) {
-                prefs.disabledActionIds = prefs.disabledActionIds.filter(item => item !== id);
-            }
-        }
-        draft.blockActionPreferences = {
-            ...prefs,
-            pinnedActionIds: list,
-        };
-    }
-    function moveActionPinned(id: string, delta: -1 | 1): void {
-        const prefs = draft.blockActionPreferences || { disabledActionIds: [], pinnedActionIds: [] };
-        const list = [...(prefs.pinnedActionIds || [])];
-        const idx = list.indexOf(id);
-        if (idx === -1) return;
-        const nextIdx = idx + delta;
-        if (nextIdx < 0 || nextIdx >= list.length) return;
-        const [removed] = list.splice(idx, 1);
-        list.splice(nextIdx, 0, removed);
-        draft.blockActionPreferences = {
-            ...prefs,
-            pinnedActionIds: list,
-        };
-    }
-    function removeActionPinned(id: string): void {
-        const prefs = draft.blockActionPreferences || { disabledActionIds: [], pinnedActionIds: [] };
-        const list = (prefs.pinnedActionIds || []).filter(item => item !== id);
-        draft.blockActionPreferences = {
-            ...prefs,
-            pinnedActionIds: list,
-        };
-    }
-    function resolvePinnedAction(pinnedId: string): { id: string; glyph: string; label: string } | null {
-        const local = BLOCK_ACTIONS.find(a => a.id === pinnedId);
-        if (local) {
-            return {
-                id: local.id,
-                glyph: local.glyph,
-                label: t[local.labelKey] || local.fallbackLabel,
-            };
-        }
+    async function runVaultBackupNow() {
+        if (vaultBusy) return;
+        vaultBusy = true;
+        vaultStatus = "正在生成加密脱敏快照并写入容灾中心…";
         try {
-            const win = typeof window !== "undefined" ? (window as any) : null;
-            const providers = [
-                win?.__LV_BLOCK_ASSISTANT__,
-                win?.LvBlockAssistant,
-                win?.__LV_BLOCK_ASSISTANT_HUB__,
-                lvBlockAssistant,
-            ];
-            for (const provider of providers) {
-                if (typeof provider?.getActions !== "function") continue;
-                const hit = provider.getActions().find((a: any) => a && a.id === pinnedId);
-                if (hit) {
-                    return {
-                        id: hit.id,
-                        glyph: hit.glyph || "⚡",
-                        label: hit.label || hit.fallbackLabel || hit.id,
-                    };
-                }
+            const res: any = await lvSnapshotVault.runBackupNow("siyuan-lv-cards", { force: false });
+            if (res && res.ok) {
+                vaultStatus = `已完成快照备份（共 ${res.recordCount ?? 0} 条记录）`;
+                showMessage(vaultStatus, 2600, "info");
+            } else {
+                const reason = res?.reason === "empty_local_blocked"
+                    ? "检测到本机闪卡业务库为空，已触发防覆盖护栏跳过写入"
+                    : (res?.reason === "plaintext_secret_detected" ? "检测到潜在明文密钥，已熔断拦截" : (res?.reason || "未完成写入"));
+                vaultStatus = reason;
+                showMessage(reason, 3000, "info");
             }
-        } catch { /* ignore */ }
-        return null;
-    }
-    function applyActionPreset(mode: "all" | "exam" | "writing" | "minimal"): void {
-        const allIds = BLOCK_ACTIONS.map(a => a.id);
-        let disabled: string[] = [];
-        let pinned: string[] = [];
-
-        if (mode === "exam") {
-            const keep = new Set(["edit-card-qa", "make-cloze", "make-occlusion", "add-to-deck", "remove-from-deck", "to-exam-question", "exam-ai-generate", "bind-checkin-item", "copy-block-ref"]);
-            disabled = allIds.filter(id => !keep.has(id));
-            pinned = ["edit-card-qa", "to-exam-question", "bind-checkin-item"];
-            showMessage("已应用「🎓 备考复习」块动作预设", 2000, "info");
-        } else if (mode === "writing") {
-            const keep = new Set(["focus-block", "copy-embed-ref", "toggle-fold-block", "morph-block-type", "copy-block-ref", "copy-plain-text", "capture-quote-common", "to-glean-library"]);
-            disabled = allIds.filter(id => !keep.has(id));
-            pinned = ["focus-block", "copy-embed-ref"];
-            showMessage("已应用「✍️ 写作专注」块动作预设", 2000, "info");
-        } else if (mode === "minimal") {
-            const keep = new Set(["edit-card-qa", "focus-block", "copy-block-ref", "copy-embed-ref"]);
-            disabled = allIds.filter(id => !keep.has(id));
-            pinned = ["edit-card-qa"];
-            showMessage("已应用「🎯 极简模式」块动作预设", 2000, "info");
-        } else {
-            disabled = [];
-            pinned = ["edit-card-qa"];
-            showMessage("已恢复「全部启用」块动作预设", 2000, "info");
+        } catch (e: any) {
+            vaultStatus = e?.message || "备份失败";
+            showMessage(vaultStatus, 3200, "error");
+        } finally {
+            vaultBusy = false;
         }
-
-        draft.blockActionPreferences = {
-            disabledActionIds: disabled,
-            pinnedActionIds: pinned,
-        };
     }
 
     /** 画像应用 diff 预览（61·P0）：确认框逐项列出将改动的模块开关与参数 */
@@ -1749,7 +1652,7 @@
         <LvRow label={t.settings.markerEnabled} hint={t.settings.markerEnabledHint}>
             <LvSwitch bind:checked={draft.markerEnabled} />
         </LvRow>
-        <LvRow label={t.settings.aiMode}>
+        <LvRow label={t.settings.aiMode} hint={`当前去向：${aiDestInfo.label}；受小驴生态隐私开关（仅思源内置 AI / 共享密钥授权）统一闸门约束，不静默绕过外发`}>
             {#snippet children()}
                 <LvSelect
                     bind:value={draft.aiMode}
@@ -1758,6 +1661,7 @@
                         { value: "custom", label: t.settings.aiModeCustom },
                     ]}
                 />
+                <LvChip tone={aiDestInfo.kind === "siyuan" ? "primary" : "default"}>{aiDestInfo.label}</LvChip>
             {/snippet}
         </LvRow>
             {#if draft.aiMode === "custom"}
@@ -2182,152 +2086,26 @@
                 {/snippet}
             </LvRow>
         {/if}
-        <LvRow label="块操作中心动作管理" hint="自定义编辑器块胶囊展开菜单中显示的动作，支持场景预设、单项开关与星标置顶">
+        <LvRow label="启用全生态唯一块助手" hint="由小驴生态统一块助手底座接管（默认关闭，支持 Alt+B 唤醒与点选防闪烁）；闪卡问答/挖空/遮挡/移出卡包等专属动作已自动挂载">
+            <LvSwitch
+                checked={baEnabled}
+                onchange={(next: boolean) => {
+                    baEnabled = next;
+                    lvBlockAssistant.setEnabled(next);
+                }}
+            />
+        </LvRow>
+        <LvRow label="块助手功能库" hint="在全生态统一面板中配置动作开关、置顶快捷项与双击默认动作">
             {#snippet children()}
-                <div class="lv-settings-action-panel" style="width: 100%; margin-top: 6px;">
-                    <!-- 块助手资产库入口与场景预设一键切换栏 -->
-                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
-                        <button type="button" class="b3-button" style="padding: 3px 10px; font-size: 11.5px; background: var(--lv-color-brand, #6366f1); color: var(--lv-color-on-brand, #ffffff); display: inline-flex; align-items: center; gap: 4px; font-weight: 600;" onclick={() => { const hub = (window as any).LvBlockAssistant || (window as any).__LV_BLOCK_ASSISTANT_HUB__; if (hub?.openStoreDialog) hub.openStoreDialog(); }}>
-                            <span>📦</span>
-                            <span>块助手功能库</span>
-                        </button>
-                        <span style="font-size: 11.5px; opacity: 0.75; margin-left: 6px;">场景预设：</span>
-                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("all")}>
-                            全部启用
-                        </button>
-                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("exam")}>
-                            🎓 备考复习
-                        </button>
-                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("writing")}>
-                            ✍️ 写作专注
-                        </button>
-                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px;" onclick={() => applyActionPreset("minimal")}>
-                            🎯 极简模式
-                        </button>
-                        <span style="flex: 1 1 auto;"></span>
-                        <button type="button" class="b3-button b3-button--cancel" style="padding: 2px 8px; font-size: 11px; opacity: 0.72;" title="清空本地使用频次学习，菜单排序恢复默认（高频动作不再前浮）" onclick={() => { resetActionUsage(); showMessage("已重置块助手使用频次学习，排序恢复默认", 2200, "info"); }}>
-                            ♻️ 重置频次学习
-                        </button>
-                    </div>
-
-                    <!-- ⭐ 优先常驻快捷槽控制面板 (Top Priority Dock) -->
-                    <div class="lv-settings-pinned-dock" style="margin-bottom: 12px; padding: 10px 14px; background: color-mix(in srgb, var(--b3-theme-primary, #6366f1) 6%, var(--b3-theme-surface)); border: 1px solid color-mix(in srgb, var(--b3-theme-primary, #6366f1) 22%, transparent); border-radius: 10px;">
-                        <div style="font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-                            <span style="display: flex; align-items: center; gap: 6px;">
-                                <span style="color: #f59e0b;">⭐</span>
-                                <span>优先常驻功能槽 (已配置 {draft.blockActionPreferences?.pinnedActionIds?.length || 0}/5 项)</span>
-                                <span style="font-size: 11px; font-weight: normal; opacity: 0.68;">· 在胶囊与菜单最顶端展示，支持点击 ← → 调序</span>
-                            </span>
-                            {#if (draft.blockActionPreferences?.pinnedActionIds?.length || 0) > 0}
-                                <button type="button" class="b3-button b3-button--text" style="font-size: 11px; padding: 0 4px; color: var(--b3-theme-on-surface-light, #64748b);" onclick={() => { draft.blockActionPreferences = { ...draft.blockActionPreferences, pinnedActionIds: [] }; }}>
-                                    清空优先项
-                                </button>
-                            {/if}
-                        </div>
-
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                            {#each (draft.blockActionPreferences?.pinnedActionIds || []) as pinnedId, pIndex}
-                                {@const act = resolvePinnedAction(pinnedId)}
-                                {#if act}
-                                    <div class="lv-priority-pill" style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: color-mix(in srgb, #f59e0b 14%, var(--b3-theme-surface)); border: 1px solid rgba(245, 158, 11, 0.4); font-size: 12px;">
-                                        <span style="font-size: 10px; font-weight: 700; color: #d97706; background: rgba(245, 158, 11, 0.18); border-radius: 4px; padding: 1px 5px;">#{pIndex + 1}</span>
-                                        <span>{act.glyph}</span>
-                                        <span style="font-weight: 600;">{act.label}</span>
-                                        <div style="display: flex; align-items: center; gap: 2px; margin-left: 4px;">
-                                            <button type="button" style="border: none; background: transparent; color: var(--lv-color-text-muted); cursor: pointer; padding: 0 2px; font-size: 11px; opacity: {pIndex === 0 ? '0.25' : '0.85'};" disabled={pIndex === 0} onclick={() => moveActionPinned(pinnedId, -1)} title="前移一位">←</button>
-                                            <button type="button" style="border: none; background: transparent; color: var(--lv-color-text-muted); cursor: pointer; padding: 0 2px; font-size: 11px; opacity: {pIndex === (draft.blockActionPreferences?.pinnedActionIds?.length || 0) - 1 ? '0.25' : '0.85'};" disabled={pIndex === (draft.blockActionPreferences?.pinnedActionIds?.length || 0) - 1} onclick={() => moveActionPinned(pinnedId, 1)} title="后移一位">→</button>
-                                            <button type="button" style="border: none; background: transparent; cursor: pointer; padding: 0 2px; font-size: 11px; color: #ef4444; opacity: 0.8;" onclick={() => removeActionPinned(pinnedId)} title="取消优先常驻">✕</button>
-                                        </div>
-                                    </div>
-                                {/if}
-                            {/each}
-                            {#if (draft.blockActionPreferences?.pinnedActionIds?.length || 0) < 5}
-                                <div style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 8px; border: 1px dashed var(--b3-theme-surface-lighter, rgba(148, 163, 184, 0.35)); color: var(--b3-theme-on-surface-light, #94a3b8); font-size: 11.5px;">
-                                    <span>+ 在下方点击 ☆ 可添加优先项 (还可添加 {5 - (draft.blockActionPreferences?.pinnedActionIds?.length || 0)} 项)</span>
-                                </div>
-                            {/if}
-                        </div>
-                    </div>
-
-                    <!-- 搜索与精细配置折叠区 -->
-                    <div style="width: 100%;">
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
-                            <div style="font-size: 12.5px; font-weight: 600; opacity: 0.88;">
-                                ⚙️ 动作精细配置 (已启用 {BLOCK_ACTIONS.length - (draft.blockActionPreferences?.disabledActionIds?.length || 0)}/{BLOCK_ACTIONS.length} 项)
-                            </div>
-                            <div style="position: relative; width: 220px;">
-                                <input
-                                    type="text"
-                                    class="b3-text-field"
-                                    placeholder="🔍 过滤动作名称/说明..."
-                                    bind:value={actionSearchQuery}
-                                    style="width: 100%; font-size: 11.5px; padding: 4px 8px;"
-                                />
-                                {#if actionSearchQuery}
-                                    <button
-                                        type="button"
-                                        style="position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: none; background: transparent; cursor: pointer; opacity: 0.6; font-size: 11px;"
-                                        onclick={() => actionSearchQuery = ""}
-                                    >✕</button>
-                                {/if}
-                            </div>
-                        </div>
-
-                        <div style="display: flex; flex-direction: column; gap: 10px;">
-                            {#each BLOCK_ACTION_GROUP_ORDER as group}
-                                {@const groupMeta = BLOCK_ACTION_GROUP_LABELS[group]}
-                                {@const groupActions = BLOCK_ACTIONS.filter(a => a.group === group)}
-                                {@const filteredActions = groupActions.filter(a => {
-                                    if (!actionSearchQuery.trim()) return true;
-                                    const q = actionSearchQuery.trim().toLowerCase();
-                                    const name = (t[a.labelKey] || a.fallbackLabel || "").toLowerCase();
-                                    const sub = (a.subtitle || "").toLowerCase();
-                                    return name.includes(q) || sub.includes(q) || a.id.toLowerCase().includes(q);
-                                })}
-                                {#if filteredActions.length > 0}
-                                    <div style="padding: 10px 12px; background: var(--b3-theme-background); border-radius: 10px; border: 1px solid var(--b3-border-color);">
-                                        <div style="font-size: 11.5px; font-weight: 600; margin-bottom: 8px; opacity: 0.75; display: flex; align-items: center; gap: 4px;">
-                                            <span>{groupMeta?.glyph}</span>
-                                            <span>{groupMeta?.fallbackLabel}</span>
-                                            <span style="font-size: 10.5px; opacity: 0.65;">({filteredActions.length})</span>
-                                        </div>
-                                        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px;">
-                                            {#each filteredActions as action}
-                                                {@const disabled = isActionDisabled(action.id)}
-                                                {@const pinned = isActionPinned(action.id)}
-                                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--b3-theme-surface) 90%, var(--b3-theme-primary) 2%); border: 1px solid {pinned ? 'rgba(245, 158, 11, 0.45)' : 'var(--b3-theme-surface-lighter, rgba(0,0,0,0.06))'}; font-size: 12px;">
-                                                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; min-width: 0;">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={!disabled}
-                                                            onchange={(e) => toggleActionDisabled(action.id, !e.currentTarget.checked)}
-                                                        />
-                                                        <span style="font-size: 14px;">{action.glyph}</span>
-                                                        <div style="display: flex; flex-direction: column; overflow: hidden; min-width: 0;">
-                                                            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500;">{t[action.labelKey] || action.fallbackLabel}</span>
-                                                            {#if action.subtitle}
-                                                                <span style="font-size: 10.5px; color: var(--b3-theme-on-surface-light, #64748b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{action.subtitle}</span>
-                                                            {/if}
-                                                        </div>
-                                                    </label>
-                                                    <button
-                                                        type="button"
-                                                        style="border: 1px solid {pinned ? '#f59e0b' : 'var(--b3-theme-surface-lighter, rgba(148, 163, 184, 0.25))'}; background: {pinned ? 'rgba(245, 158, 11, 0.15)' : 'transparent'}; color: {pinned ? '#d97706' : 'var(--b3-theme-on-surface-light, #64748b)'}; cursor: pointer; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: {pinned ? '600' : 'normal'}; display: flex; align-items: center; gap: 3px;"
-                                                        title={pinned ? "已常驻在第 " + ((draft.blockActionPreferences?.pinnedActionIds || []).indexOf(action.id) + 1) + " 槽，点击取消" : "设为优先常驻 (排在菜单最前列)"}
-                                                        onclick={() => toggleActionPinned(action.id)}
-                                                    >
-                                                        <span>{pinned ? "⭐" : "☆"}</span>
-                                                        <span>{pinned ? "已优先" : "优先"}</span>
-                                                    </button>
-                                                </div>
-                                            {/each}
-                                        </div>
-                                    </div>
-                                {/if}
-                            {/each}
-                        </div>
-                    </div>
-                </div>
+                <button
+                    type="button"
+                    class="b3-button b3-button--outline lv-btn-tool"
+                    aria-label="打开块助手功能库"
+                    onclick={() => lvBlockAssistant.openStoreDialog()}
+                >
+                    <LvIcon name="settings" size={12} />
+                    <span>打开块助手功能库</span>
+                </button>
             {/snippet}
         </LvRow>
     </LvSection>
@@ -2420,6 +2198,32 @@
                 {/snippet}
             </LvRow>
         {/if}
+        <LvRow label="跨机容灾快照中心" hint="自动压缩脱敏并随思源资源同步（不含明文 API Key / Token；空库不覆盖云端非空快照）">
+            {#snippet children()}
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <button
+                        type="button"
+                        class="b3-button b3-button--outline lv-btn-tool"
+                        disabled={vaultBusy}
+                        onclick={runVaultBackupNow}
+                    >
+                        <LvIcon name="inbox" size={12} />
+                        <span>{vaultBusy ? "备份中…" : "立即备份到容灾中心"}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="b3-button b3-button--outline lv-btn-tool"
+                        onclick={() => void lvSnapshotVault.openRestoreWizardDialog()}
+                    >
+                        <LvIcon name="refresh" size={12} />
+                        <span>跨机恢复向导</span>
+                    </button>
+                    {#if vaultStatus}
+                        <span class="ft__smaller ft__on-surface">{vaultStatus}</span>
+                    {/if}
+                </div>
+            {/snippet}
+        </LvRow>
         <div class="lv-storage">
             <div class="fn__flex lv-st-head ft__smaller ft__on-surface">
                 <span>{t.settings.storageFileCol ?? "数据文件"}</span><div class="fn__flex-1"></div><span>{t.settings.storageLastWrite}</span>

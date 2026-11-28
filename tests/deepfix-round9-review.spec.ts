@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import Review from "../src/ui/review.svelte";
 import ReviewCardBody from "../src/ui/review/ReviewCardBody.svelte";
-import { startEditorQaService } from "../src/core/editor-qa-service";
+import { setupEditorQaIntegration } from "../src/bootstrap/editor-qa-init";
+import { lvBlockAssistant } from "../src/libs/notice";
 
 vi.mock("svelte/transition", () => ({ fade: () => ({ duration: 0, css: () => "" }) }));
 
@@ -427,12 +428,8 @@ describe("R9 review.svelte 专项回归 (P0-R9-CARDS-2 / P1-R9-CARDS-1 / msg#389
         const onOpenBlockActions = vi.fn();
         const morphSpy = vi.fn();
         (window as any).lvOpenBlockTypeMorphPicker = morphSpy;
-        const qaSvc = startEditorQaService({
-            targetContainer: document.body,
-            onEditQuestion,
-            onOpenBlockActions,
-            isEnabled: () => true,
-        });
+        const leaderDispose = lvBlockAssistant.ensureLeader("siyuan-lv-cards");
+        const qaSvc = setupEditorQaIntegration({ eventBus: { on: vi.fn(), off: vi.fn() } });
 
         try {
             // 1. 普通 <span data-type="mark"> 挖空卡（带 data-node-id 与 custom-riff-decks 及 .protyle-attr）
@@ -536,6 +533,7 @@ describe("R9 review.svelte 专项回归 (P0-R9-CARDS-2 / P1-R9-CARDS-1 / msg#389
             expect(morphSpy).not.toHaveBeenCalled();
         } finally {
             qaSvc.dispose();
+            leaderDispose();
             delete (window as any).lvOpenBlockTypeMorphPicker;
         }
     });

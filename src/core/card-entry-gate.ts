@@ -7,7 +7,7 @@
 import { hasQuestionContent, hasQuestionMediaContent, validateFlashcardMarkdown, hasMeaningfulPrompt, hasMarkedAnswer, extractValidCardAnswerAttr, isMeaningfulCardAnswerAttr } from "./flashcard-quality";
 import { parseOcclusion } from "./occlusion";
 import { hasDelimitedQa } from "./delimited-qa";
-import { ATTR_LV_ATTR_SUBTYPE, extractCardQuestionAttr } from "./block-attributes";
+import { ATTR_LV_ATTR_SUBTYPE, extractCardQuestionAttr, isBlockFlashcardExcluded } from "./block-attributes";
 
 export type CardEntryKind = "markdown" | "image-occlusion" | "memo-qa" | "free-recall" | "attribute-qa" | "qa";
 export type CardEntryIssue =
@@ -16,7 +16,8 @@ export type CardEntryIssue =
     | "missing-answer"
     | "invalid-markup"
     | "missing-question"
-    | "invalid-occlusion";
+    | "invalid-occlusion"
+    | "excluded-source";
 
 export interface CardEntryCandidate {
     blockID: string;
@@ -44,6 +45,7 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
     const blockID = String(candidate.blockID ?? "");
     const markdown = String(candidate.markdown ?? "");
     if (!blockID || candidate.exists === false) return { blockID, ok: false, issue: "missing-block" };
+    if (isBlockFlashcardExcluded(candidate.attrs)) return { blockID, ok: false, issue: "excluded-source" };
     if (!markdown.trim() && !candidate.attrs?.["custom-riff-answer"] && !candidate.attrs?.["custom-lv-answer"] && !candidate.attrs?.["custom-card-answer"] && !candidate.attrs?.["custom-exam-answer"]) {
         return { blockID, ok: false, issue: "empty-card" };
     }

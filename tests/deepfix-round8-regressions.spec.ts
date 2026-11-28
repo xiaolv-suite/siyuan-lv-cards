@@ -6,10 +6,8 @@ import path from "node:path";
 import { normalizeSettings, stripSecretsForStorage, defaultSettings } from "@/core/settings";
 import { bindCardsSecretSlots, CARDS_SECRET_SLOTS } from "@/core/secrets";
 import { formatSettingsExportJson } from "@/core/data-transfer";
-import { startEditorQaService } from "@/core/editor-qa-service";
+import { lvBlockAssistant } from "@/libs/notice";
 import { registerPluginCommands } from "@/bootstrap/commands";
-import { openBlockActionMenu, closeBlockActionMenu } from "@/ui/block-action-menu";
-import { BLOCK_ACTIONS, resolveBlockActions } from "@/core/block-actions";
 import { decideBacklogWarning } from "@/core/badge-reminder";
 import { BadgeReminderService } from "@/bootstrap/badge-reminder-service";
 import { createStorageCoordinator } from "@/core/storage-coordinator";
@@ -34,7 +32,8 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
 
     afterEach(() => {
         cleanup();
-        closeBlockActionMenu();
+        lvBlockAssistant.setEnabled(false);
+        document.querySelectorAll(".lv-bam, .lv-bam-mobile-mask, #lv-shared-block-capsule").forEach(el => el.remove());
     });
 
     describe("P0-CARDS-1: 设置密钥脱敏、Killswitch 与布局防护", () => {
@@ -113,88 +112,27 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
         });
     });
 
-    describe("P0-KIT-2: 块助手总开关、500 块单例复用性能、菜单视口钳制与过滤", () => {
-        it("总开关关闭时零注入胶囊，动态关闭立即清理所有胶囊与菜单", async () => {
-            let enabled = false;
-            const wysiwyg = document.createElement("div");
-            wysiwyg.className = "protyle-wysiwyg";
-            const block = document.createElement("div");
-            block.setAttribute("data-node-id", "b-disabled");
-            block.setAttribute("custom-riff-decks", "d1");
-            block.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
-            const attr = document.createElement("div");
-            attr.className = "protyle-attr";
-            block.appendChild(attr);
-            wysiwyg.appendChild(block);
-            document.body.appendChild(wysiwyg);
+    describe("P0-KIT-2: 唯一块助手总开关、Selection 解析、菜单视口钳制与代码块过滤", () => {
+        it("总开关关闭时零注入胶囊，动态关闭立即清理所有胶囊与菜单且 0 #lv-cards-floating-pill", async () => {
+            lvBlockAssistant.setEnabled(false);
+            const leaderDispose = lvBlockAssistant.ensureLeader("siyuan-lv-cards");
+            const anchor = document.createElement("button");
+            document.body.appendChild(anchor);
+            lvBlockAssistant.openMenu("b-disabled", anchor);
+            expect(document.querySelector(".lv-bam")).toBeNull();
+            expect(document.getElementById("lv-cards-floating-pill")).toBeNull();
 
-            const onDisableCleanup = vi.fn();
-            const svc = startEditorQaService({
-                onEditQuestion: vi.fn(),
-                isEnabled: () => enabled,
-                onDisableCleanup,
-            });
-            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            expect(document.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
-
-            // 开启后悬停挂载脱离式浮动胶囊（仅挂载于 document.body）
-            enabled = true;
-            window.dispatchEvent(new CustomEvent("lv-block-assistant-enabled-changed"));
-            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+            lvBlockAssistant.setEnabled(true);
+            lvBlockAssistant.openMenu("b-disabled", anchor);
             await waitFor(() => {
-                expect(document.querySelectorAll(".lv-card-badge-pill")).toHaveLength(1);
-                expect(wysiwyg.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
+                expect(document.querySelector(".lv-bam")).toBeTruthy();
             });
 
-            // 动态关闭：立即销毁胶囊并触发菜单清理
-            enabled = false;
-            window.dispatchEvent(new CustomEvent("lv-block-assistant-enabled-changed"));
-            expect(document.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
-            expect(onDisableCleanup).toHaveBeenCalled();
-            svc.dispose();
-        });
-
-        it("普通块悬停采用单例胶囊复用、离开卸载，且缓存 pinnedActions 仅随配置事件失效", () => {
-            const wysiwyg = document.createElement("div");
-            wysiwyg.className = "protyle-wysiwyg";
-            const blocks: HTMLElement[] = [];
-            for (let i = 0; i < 60; i++) {
-                const b = document.createElement("div");
-                b.setAttribute("data-node-id", `b-ord-${i}`);
-                b.setAttribute("data-type", "NodeParagraph");
-                b.getBoundingClientRect = () => ({ top: 100, left: 40, right: 640, bottom: 140, width: 600, height: 40, x: 40, y: 100, toJSON: () => ({}) } as DOMRect);
-                const pAttr = document.createElement("div");
-                pAttr.className = "protyle-attr";
-                b.appendChild(pAttr);
-                wysiwyg.appendChild(b);
-                blocks.push(b);
-            }
-            document.body.appendChild(wysiwyg);
-
-            const getPinnedActions = vi.fn(() => [{ id: "copy-block-ref", glyph: "🔗", label: "复制引用" }]);
-            const svc = startEditorQaService({
-                onEditQuestion: vi.fn(),
-                onOpenBlockActions: vi.fn(),
-                getPinnedActions,
-            });
-
-            // 连续 hover 60 个普通块：document.body 中始终最多只有 1 颗脱离式胶囊，wysiwyg 内 0 胶囊，且 getPinnedActions 只调 1 次
-            for (const b of blocks) {
-                b.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            }
-            expect(document.querySelectorAll(".lv-card-badge-pill--ordinary")).toHaveLength(1);
-            expect(wysiwyg.querySelectorAll(".lv-card-badge-pill")).toHaveLength(0);
-            expect(getPinnedActions).toHaveBeenCalledTimes(1);
-
-            // 鼠标离开块区域：单例胶囊卸载归零
-            document.body.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            expect(document.querySelectorAll(".lv-card-badge-pill--ordinary")).toHaveLength(0);
-
-            // 配置更新事件后失效缓存，下次 hover 重拉
-            window.dispatchEvent(new CustomEvent("lv-block-action-store-updated"));
-            blocks[0].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            expect(getPinnedActions).toHaveBeenCalledTimes(2);
-            svc.dispose();
+            lvBlockAssistant.setEnabled(false);
+            expect(document.querySelector(".lv-bam")).toBeNull();
+            expect(document.getElementById("lv-shared-block-capsule")).toBeNull();
+            expect(document.getElementById("lv-cards-floating-pill")).toBeNull();
+            leaderDispose();
         });
 
         it("关闭态 Alt+B 命令不呼出块操作中心", () => {
@@ -223,6 +161,8 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
         });
 
         it("Alt+Q 与 Alt+B 在 activeElement 为根文档容器时优先从 Selection 解析真实正文块", async () => {
+            lvBlockAssistant.setEnabled(true);
+            const leaderDispose = lvBlockAssistant.ensureLeader("siyuan-lv-cards");
             const { openPluginActiveBlockActionCenter } = await import("@/bootstrap/editor-qa-init");
             const wysiwyg = document.createElement("div");
             wysiwyg.className = "protyle-wysiwyg";
@@ -251,7 +191,7 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
 
             const fakePlugin: any = {
                 i18n: {},
-                settings: { blockActionPreferences: { disabledActionIds: [], pinnedActionIds: [] } },
+                settings: defaultSettings(),
                 showNotice: vi.fn(),
             };
             openPluginActiveBlockActionCenter(fakePlugin);
@@ -261,9 +201,12 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
                 expect(bam?.getAttribute("data-block-id")).toBe("blk-real-123");
                 expect(bam?.getAttribute("data-block-id")).not.toBe("doc-root-999");
             });
+            leaderDispose();
         });
 
-        it("openBlockActionMenu 锚点靠近视口底边时仍将菜单 top 钳制在视口内", () => {
+        it("共享底座 openMenu 锚点靠近视口底边时仍将菜单 top 钳制在视口内", async () => {
+            lvBlockAssistant.setEnabled(true);
+            const leaderDispose = lvBlockAssistant.ensureLeader("siyuan-lv-cards");
             const anchor = document.createElement("button");
             anchor.getBoundingClientRect = () => ({
                 top: 880,
@@ -281,24 +224,21 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
             Object.defineProperty(window, "innerHeight", { value: 900, configurable: true });
             Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true });
 
-            openBlockActionMenu({
-                snapshot: { blockID: "b1", blockKind: "paragraph", hasText: true },
-                presence: {},
-                anchor,
-                onAction: vi.fn(),
+            lvBlockAssistant.openMenu("b1", anchor);
+            await waitFor(() => {
+                const menu = document.querySelector(".lv-bam") as HTMLElement;
+                expect(menu).toBeTruthy();
+                const topPx = parseInt(menu.style.top, 10);
+                expect(topPx).toBeGreaterThanOrEqual(12);
+                expect(topPx).toBeLessThan(880);
             });
-
-            const menu = document.querySelector(".lv-bam") as HTMLElement;
-            expect(menu).toBeTruthy();
-            const topPx = parseInt(menu.style.top, 10);
-            expect(topPx).toBeGreaterThanOrEqual(12);
-            expect(topPx).toBeLessThan(880);
+            leaderDispose();
         });
 
         it("代码块排除 morph-block-type", () => {
-            const actions = resolveBlockActions({ blockID: "b-code", blockKind: "code", hasText: true }, {});
+            const actions = lvBlockAssistant.getEnabledActions(false, { blockID: "b-code", blockKind: "code", hasText: true });
             expect(actions.map(a => a.id)).not.toContain("morph-block-type");
-            expect(BLOCK_ACTIONS.find(a => a.id === "morph-block-type")).toBeTruthy();
+            expect(lvBlockAssistant.getActions().find(a => a.id === "morph-block-type")).toBeTruthy();
         });
     });
 

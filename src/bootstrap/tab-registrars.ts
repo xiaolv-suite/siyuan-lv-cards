@@ -147,6 +147,8 @@ export function buildHubMountProps(
             openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
             getRevlog: () => plugin.revlog,
             getV2Status: () => plugin.flashcardV2,
+            getV2State: () => plugin.flashcardV2?.state ?? null,
+            getV2SourceBlockIDs: () => (plugin as any).v2SourceIndex?.getAllSourceBlockIDs?.(),
             getDailyTargets: () => ({
                 new: plugin.settings.dailyNewTarget,
                 review: plugin.settings.dailyReviewTarget,
@@ -258,6 +260,7 @@ export function buildHubMountProps(
         managerCtx: {
             i18n: plugin.i18n,
             app: plugin.app,
+            getV2State: () => plugin.flashcardV2?.state ?? null,
             openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
             openOnboarding: () => plugin.openOnboarding(),
             uiMode: plugin.settings.uiMode,
@@ -642,6 +645,7 @@ export function buildReviewMountProps(
         ctx: {
             i18n: plugin.i18n,
             app: plugin.app,
+            getV2State: () => plugin.flashcardV2?.state ?? null,
             isMobile: typeof plugin.isMobileHost === "function" ? plugin.isMobileHost() : false,
             closeMobileReviewDialog: hooks?.onClose ?? (() => plugin.mobileDialogController.closeReview()),
             onClose: hooks?.onClose,

@@ -2,10 +2,12 @@ import { validateCardEntry, type CardEntryIssue } from "./card-entry-gate";
 import { mapChunksOrdered } from "./query-chunks";
 import { hasQuestionMediaContent, validateFlashcardMarkdown } from "./flashcard-quality";
 import { ATTR_LV_DISMISSED, ATTR_LV_CARD_TYPE, filterDismissedFromQueue, isDismissedCard } from "./incremental-learning";
+import { isBlockFlashcardExcluded } from "./block-attributes";
 
 export interface ReviewQualityCard {
     blockID: string;
     cardID?: string;
+    isV2Card?: boolean;
 }
 
 export interface ReviewQualityRow {
@@ -66,6 +68,10 @@ export function partitionReviewCardsByQuality<T extends ReviewQualityCard>(
         const exists = Boolean(row);
         const markdown = row?.markdown ?? "";
         const attrs = row?.attrs ?? parseIalAttrs(row?.ial);
+        if ((card as any).isV2Card && exists && !isBlockFlashcardExcluded(attrs)) {
+            valid.push(card);
+            continue;
+        }
         const decision = validateCardEntry({
             blockID,
             markdown,

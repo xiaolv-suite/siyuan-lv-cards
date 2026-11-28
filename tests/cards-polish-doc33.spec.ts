@@ -355,11 +355,17 @@ describe("doc#33 小驴闪卡去冗余与局部 UI 优化专项回归", () => {
         expect(zh.deckManagerDelete).toContain("原笔记完整保留");
         expect(en.deckManagerDelete).toContain("Dissolve Deck");
 
-        const floatingPillSrc = fs.readFileSync(
+        const qaServiceSrc = fs.readFileSync(
             path.resolve(import.meta.dirname, "../src/core/editor-qa-service.ts"),
             "utf8",
         );
-        expect(floatingPillSrc).toContain("lv-cards-floating-pill");
-        expect(floatingPillSrc).not.toMatch(/\.protyle-wysiwyg[^.\n]*appendChild/);
+        expect(qaServiceSrc).not.toContain("lv-cards-floating-pill");
+        expect(qaServiceSrc).not.toMatch(/\.protyle-wysiwyg[^.\n]*appendChild/);
+        const ecoSetupSrc = fs.readFileSync(
+            path.resolve(import.meta.dirname, "../src/bootstrap/ecosystem-setup.ts"),
+            "utf8",
+        );
+        expect(ecoSetupSrc).toContain('lvBlockAssistant.ensureLeader("siyuan-lv-cards")');
+        expect(ecoSetupSrc).toContain('lvBlockAssistant.registerBadgeProvider("siyuan-lv-cards"');
     });
 });

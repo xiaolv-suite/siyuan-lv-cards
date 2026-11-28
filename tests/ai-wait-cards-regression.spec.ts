@@ -145,9 +145,9 @@ describe("AI 等待页补漏与主页术语微润回归", () => {
             expect(thinkingCard?.textContent).toContain("正在重新生成 #1");
             expect(regenBtn.querySelector(".lv-aiwiz-regen-spin")).toBeTruthy();
 
-            await vi.advanceTimersByTimeAsync(3100);
-            expect(thinkingCard?.textContent).toContain("已思考 3 秒");
-            expect(thinkingCard?.textContent).toContain("提炼核心知识点");
+            await vi.advanceTimersByTimeAsync(4100);
+            expect(thinkingCard?.textContent).toContain("已思考 4 秒");
+            expect(thinkingCard?.textContent).toContain("正在提炼关键知识点与高频易错点");
 
             // 点击卡片内取消按钮：真中止 AbortSignal，立即关闭等待卡并保留原始候选
             const cancelBtn = thinkingCard!.querySelector(".lv-ai-thinking__cancel") as HTMLButtonElement;

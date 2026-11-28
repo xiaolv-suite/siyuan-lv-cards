@@ -25,5 +25,6 @@ export default defineConfig({
     test: {
         environment: "happy-dom",
         include: ["tests/**/*.spec.ts"],
+        setupFiles: ["./tests/setup-lv-kit-chunks.ts"],
     },
 });

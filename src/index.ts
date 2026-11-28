@@ -1,5 +1,5 @@
 import "./index.scss";
-import { Plugin, type subMenu } from "siyuan";
+import { Plugin, fetchSyncPost, type subMenu } from "siyuan";
 import * as siyuanNamespace from "siyuan";
 if (typeof window !== "undefined") { (window as any).__lvSiyuan = siyuanNamespace; (globalThis as any).__lvSiyuan = siyuanNamespace; }
 import {
@@ -25,7 +25,8 @@ import { type InboxData, emptyInbox, addInboxItem } from "@/core/inbox"; import 
 import { type EntryContextData, emptyEntryContexts, type EntryKind } from "@/core/entry-context"; import { type ContentLifecyclesData, emptyLifecycles } from "@/core/content-lifecycle";
 import { type SourceHealthData, emptySourceHealth } from "@/core/source-health-store"; import { type AIJobsData, emptyAIJobs } from "@/core/ai-jobs";
 import { type AIBatchesData } from "@/core/ai-batches"; import { type ContentVersionsData, emptyContentVersions, appendVersion } from "@/core/content-versions";
-import { type MaintenanceRepairJournal } from "@/core/maintenance-repair"; import { type MigrationStatus, detectFlashcardV2 } from "@/api/flashcardV2";
+import { type MaintenanceRepairJournal } from "@/core/maintenance-repair"; import { type MigrationStatus, detectFlashcardV2 } from "@/api/v2-detect";
+import { V2SourceIndex } from "@/core/v2-source-index";
 import { type SessionState } from "@/core/session-state"; import { type CostLedgerData, emptyCostLedger } from "@/core/ai-cost-ledger";
 import { type DenyListData, emptyDenyList } from "@/core/ai-source-deny"; import { type LedgerEntry, type ObLedgerEntry } from "@/core/import-ledgers";
 import { createDisposerRegistry, type DisposerRegistry } from "@/core/disposer-registry";
@@ -36,7 +37,7 @@ import { createPluginContext, type IPluginContext } from "@/core/plugin-context"
 import { createMaintenanceService, type MaintenanceService } from "@/core/maintenance-service"; import { createReviewCoordinator, type ReviewCoordinator } from "@/core/review-coordinator";
 import { createDeckExamSyncService, type DeckExamSyncService } from "@/core/deck-exam-sync-service"; import { createMobileDialogController, type MobileDialogController } from "@/bootstrap/mobile-dialog-controller";
 import { createPresentationPrivacyController } from "@/core/presentation-privacy"; import { createSnapshotMutationQueue } from "@/core/snapshot-mutation-queue";
-import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad } from "@/libs/notice";
+import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad, lvSnapshotVault } from "@/libs/notice";
 import { getNotebooks, getBlockDOM, setBlockAttrs } from "@/api/siyuan"; import { resolveTargetNotebook } from "@/core/report-writer";
 import { buildStarredAttrs } from "@/core/block-attributes"; import { hasImageContent } from "@/core/flashcard-quality";
 import { LV_EVENTS, settingsChangedEvent, storesChangedEvent } from "@/libs/events"; import { applyTier1PluginStores, applyTier2PluginStores, applyAllPluginStores } from "@/bootstrap/storage-loader";
@@ -102,6 +103,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
 
     public settings: LvCardsSettings = defaultSettings(); public revlog: RevlogData = emptyRevlog();
     public saveRevlogTimer: ReturnType<typeof setTimeout> | null = null; public flashcardV2: MigrationStatus | null = null;
+    public readonly v2SourceIndex = new V2SourceIndex();
     public topbarController: TopbarController | null = null; public badgeTimer: ReturnType<typeof setInterval> | null = null;
     public badgeTimerUnsub: (() => void) | null = null; public presentationPrivacyController = createPresentationPrivacyController();
     public onboardingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -214,7 +216,12 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public onLayoutReady(): void {
         safePerfMark("siyuan-lv-cards-layoutready-start");
         this.refreshDueBadge(); this.setupBadgeTimer();
-        detectFlashcardV2().then(s => { this.flashcardV2 = s; }).catch(() => {});
+        detectFlashcardV2().then(s => {
+            this.flashcardV2 = s;
+            if (s?.state === "Active" && !this.isUnloading && !this.isUnloaded) {
+                void this.refreshV2SourceIndexSoon();
+            }
+        }).catch(() => {});
         safePerfMark("siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-layoutready", "siyuan-lv-cards-layoutready-start", "siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-startup-total", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-layoutready-end");
@@ -230,6 +237,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
         if (this.saveRevlogTimer) { this.sessionService.flushRevlogSave(); }
         this.disposerRegistry.dispose();
+        try { lvSnapshotVault.unregister("siyuan-lv-cards"); } catch {}
         this.pendingHubRequest = null;
         this.isUnloaded = true;
         if (typeof window !== "undefined" && (window as any).__lvCardsPlugin === this) {
@@ -473,6 +481,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 this.persistedSettingsSnapshot = cloneStore(runtimeNext);
             }
             try { (this.eventBus as any).emit(LV_EVENTS.settingsChanged, settingsChangedEvent()); } catch {}
+            this.scheduleVaultAutoBackup();
         } catch (e) {
             if (version === this.settingsMutationVersion && this.persistedSettingsSnapshot) {
                 this.settings = normalizeSettings(cloneStore(this.persistedSettingsSnapshot)); this.setupBadgeTimer();
@@ -570,5 +579,18 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public reportDialogOpenFailure(title: string, err: unknown) { reportDialogOpenFailure(this, title, err); }
     public getRevlogBlockIndex(): { reviewedSet: Set<string>; lapsesMap: Record<string, number> } {
         return getPluginRevlogBlockIndex(this);
+    }
+    public scheduleVaultAutoBackup(): void {
+        if (this.isUnloading || this.isUnloaded) return;
+        try { lvSnapshotVault.scheduleAutoBackup("siyuan-lv-cards"); } catch {}
+    }
+    public async refreshV2SourceIndexSoon(): Promise<void> {
+        if (this.flashcardV2?.state !== "Active" || this.isUnloading || this.isUnloaded) return;
+        await this.v2SourceIndex.ensureFresh(async (offset, limit) => {
+            const resp: any = await (fetchSyncPost as any)("/api/flashcard/queryCards", {
+                options: { now: Date.now(), includeInactive: false, includeSuspended: true, includeBuried: true, includePaused: true, groupBySource: true, limit, offset },
+            });
+            return resp && resp.code === 0 ? resp.data : null;
+        });
     }
 }

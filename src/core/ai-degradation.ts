@@ -76,7 +76,10 @@ export function classifyAiFailure(e: unknown): FailureVerdict {
     if (isCancelLike(e, msg)) {
         return { cls: "canceled", detail: msg };
     }
-    if (/content[_ ]?polic|content filter|内容政策|内容审查/i.test(msg)) {
+    if (e && typeof e === "object" && ((e as any).name === "LvAiPolicyBlockedError" || (e as any).code === "ai_siyuan_only" || (e as any).code === "ai_shared_key_denied")) {
+        return { cls: "privacy", detail: msg };
+    }
+    if (/content[_ ]?polic|content filter|内容政策|内容审查|ai_siyuan_only|ai_shared_key_denied|仅限思源/i.test(msg)) {
         return { cls: "privacy", detail: msg };
     }
     if (/insufficient[_ ]?quota|配额|quota exceeded|billing/i.test(msg)) {

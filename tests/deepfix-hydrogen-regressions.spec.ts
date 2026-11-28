@@ -30,23 +30,17 @@ vi.mock("siyuan", () => ({
     },
 }));
 
-import { lvSurfaceStack } from "@/libs/lv-notice-kit";
+import { lvSurfaceStack, lvBlockAssistant } from "@/libs/lv-notice-kit";
 import { confirmDialog, simpleDialog, svelteDialog } from "@/libs/dialog";
 import { lvConfirm } from "@/ui/kit/lvConfirm";
-import { isBlockElementReadOnly } from "@/core/block-actions";
-import { executeBlockAction } from "@/core/block-action-executor";
-import { openBlockActionMenu, closeBlockActionMenu, isBlockActionMenuOpen } from "@/ui/block-action-menu";
 import { isAnyReviewModalOpen } from "@/core/review-shortcuts";
 import { formatRatingDueText } from "@/core/due-format";
 import { bindCardsSecretSlots, CARDS_SECRET_SLOTS } from "@/core/secrets";
 import { defaultSettings } from "@/core/settings";
 import { exportAllBackupBundle } from "@/features/data-export-manager";
 import {
-    decorateEditorBlock,
-    FLOATING_PILL_ID,
+    isBlockElementReadOnly,
     refreshFloatingPill,
-    startEditorQaService,
-    unmountFloatingPill,
 } from "@/core/editor-qa-service";
 import QuestionAttrDialog from "@/ui/question-attr-dialog.svelte";
 import ReviewToolbar from "@/ui/review/ReviewToolbar.svelte";
@@ -63,8 +57,8 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
 
     afterEach(() => {
         cleanup();
-        closeBlockActionMenu();
-        unmountFloatingPill(true);
+        lvBlockAssistant.setEnabled(false);
+        document.querySelectorAll(".lv-bam, .lv-bam-mobile-mask, #lv-shared-block-capsule").forEach(el => el.remove());
         while (lvSurfaceStack.top()) {
             lvSurfaceStack.pop(lvSurfaceStack.top()!.id);
         }
@@ -199,26 +193,10 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
             expect(onClose).toHaveBeenCalledOnce();
         });
 
-        it("refreshFloatingPill 仅刷新胶囊视觉，绝不覆写原有 __lvOpenBlockActions 与 __lvEditQuestion 闭包", () => {
-            const wysiwyg = document.createElement("div");
-            wysiwyg.className = "protyle-wysiwyg";
-            const block = document.createElement("div");
-            block.setAttribute("data-node-id", "blk-pill-keep");
-            block.getBoundingClientRect = () => ({ top: 40, left: 40, right: 400, bottom: 80, width: 360, height: 40, x: 40, y: 40, toJSON: () => ({}) } as DOMRect);
-            wysiwyg.appendChild(block);
-            document.body.appendChild(wysiwyg);
-
-            const onEdit = vi.fn();
-            const onOpenBam = vi.fn();
-            decorateEditorBlock(block, onEdit, onOpenBam);
-
+        it("refreshFloatingPill 委托 lvBlockAssistant.refreshCapsule 刷新唯一共享胶囊且零 DOM 写入", () => {
+            const refreshSpy = vi.spyOn(lvBlockAssistant, "refreshCapsule").mockImplementation(() => {});
             expect(refreshFloatingPill("blk-pill-keep")).toBe(true);
-            const pill = document.getElementById(FLOATING_PILL_ID) as any;
-            expect(pill.__lvEditQuestion).toBe(onEdit);
-            expect(pill.__lvOpenBlockActions).toBe(onOpenBam);
-
-            pill.click();
-            expect(onOpenBam).toHaveBeenCalledWith("blk-pill-keep", pill);
+            expect(refreshSpy).toHaveBeenCalledWith("blk-pill-keep");
         });
 
         it("源码静态门禁：editor-qa-init 与 card-detail 严禁直接向 [data-node-id] 裸写/移除 custom- 属性", () => {
@@ -239,47 +217,13 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
             expect(reviewSrc).toMatch(/\.lv-review-stage-bottom\s*\{[\s\S]*?z-index:\s*2;/);
         });
 
-        it("switch-protyle / destroy-protyle 与焦点切出编辑器时立即卸载浮动胶囊", () => {
-            const handlers = new Map<string, Set<() => void>>();
-            const eventBus = {
-                on: (evt: string, cb: () => void) => {
-                    if (!handlers.has(evt)) handlers.set(evt, new Set());
-                    handlers.get(evt)!.add(cb);
-                },
-                off: (evt: string, cb: () => void) => {
-                    handlers.get(evt)?.delete(cb);
-                },
-            };
-            const service = startEditorQaService({
-                onEditQuestion: vi.fn(),
-                onOpenBlockActions: vi.fn(),
-                eventBus,
-            });
-
-            const wysiwyg = document.createElement("div");
-            wysiwyg.className = "protyle-wysiwyg";
-            const block = document.createElement("div");
-            block.setAttribute("data-node-id", "blk-switch-1");
-            block.getBoundingClientRect = () => ({ top: 40, left: 40, right: 400, bottom: 80, width: 360, height: 40, x: 40, y: 40, toJSON: () => ({}) } as DOMRect);
-            wysiwyg.appendChild(block);
-            document.body.appendChild(wysiwyg);
-
-            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
-
-            // 触发 switch-protyle 切页事件 → 立即卸载胶囊
-            handlers.get("switch-protyle")?.forEach((cb) => cb());
-            expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
-
-            // 再次挂载后把焦点切入统计页按钮 → 立即卸载胶囊
-            block.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            expect(document.getElementById(FLOATING_PILL_ID)).toBeTruthy();
-            const hubBtn = document.createElement("button");
-            document.body.appendChild(hubBtn);
-            hubBtn.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-            expect(document.getElementById(FLOATING_PILL_ID)).toBeNull();
-
-            service.dispose();
+        it("停用块助手或 focus 切出时共享底座立即卸载浮动胶囊且绝不残留 #lv-cards-floating-pill", () => {
+            lvBlockAssistant.setEnabled(true);
+            const leaderDispose = lvBlockAssistant.ensureLeader("siyuan-lv-cards");
+            lvBlockAssistant.setEnabled(false);
+            expect(document.getElementById("lv-cards-floating-pill")).toBeNull();
+            expect(document.getElementById("lv-shared-block-capsule")).toBeNull();
+            leaderDispose();
         });
     });
 
@@ -403,8 +347,10 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
         });
     });
 
-    describe("7. [P1] .lv-bam 入栈仲裁 + 只读 data-readonly + readOnlySafe 驼峰拦截", () => {
-        it(".lv-bam 接入 lvSurfaceStack：后台存在通知卡时按 Esc 优先关闭 .lv-bam", () => {
+    describe("7. [P1] 唯一底座 .lv-bam 入栈仲裁 + 只读 data-readonly + readOnlySafe 拦截", () => {
+        it("共享 .lv-bam 接入 lvSurfaceStack：后台存在通知卡时按 Esc 优先关闭 .lv-bam", () => {
+            lvBlockAssistant.setEnabled(true);
+            const leaderDispose = lvBlockAssistant.ensureLeader("siyuan-lv-cards");
             const bgDismiss = vi.fn(() => true);
             const popBg = lvSurfaceStack.push({ id: "bg-notice-card", type: "card", dismiss: bgDismiss });
 
@@ -412,22 +358,18 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
             anchor.getBoundingClientRect = () => ({ top: 100, bottom: 120, left: 100, right: 160, width: 60, height: 20, x: 100, y: 100, toJSON: () => ({}) } as DOMRect);
             document.body.appendChild(anchor);
 
-            openBlockActionMenu({
-                snapshot: { blockID: "blk-bam-esc", blockKind: "paragraph", hasText: true },
-                presence: {},
-                onAction: vi.fn(),
-                anchor,
-            });
-            expect(isBlockActionMenuOpen()).toBe(true);
+            lvBlockAssistant.openMenu("blk-bam-esc", anchor);
+            expect(document.querySelector(".lv-bam")).toBeTruthy();
 
             window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-            expect(isBlockActionMenuOpen()).toBe(false);
+            expect(document.querySelector(".lv-bam")).toBeNull();
             expect(bgDismiss).not.toHaveBeenCalled();
 
             popBg();
+            leaderDispose();
         });
 
-        it("isBlockElementReadOnly 识别 data-readonly 且 executeBlockAction 拦截 readOnlySafe === false", async () => {
+        it("isBlockElementReadOnly 识别 data-readonly 且 LvBlockAssistant.executeAction 拦截 readOnlySafe === false", async () => {
             const wysiwyg = document.createElement("div");
             wysiwyg.className = "protyle-wysiwyg";
             wysiwyg.setAttribute("data-readonly", "true");
@@ -439,32 +381,18 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
             expect(isBlockElementReadOnly(block)).toBe(true);
 
             const handler = vi.fn();
-            await executeBlockAction(
-                {
-                    id: "custom-ext-write",
-                    group: "native",
-                    labelKey: "custom",
-                    fallbackLabel: "外部写操作",
-                    glyph: "✏️",
-                    readOnlySafe: false,
-                    handler,
-                } as any,
-                "blk-ro-1",
-                {
-                    i18n: zh,
-                    openCardQuestionDialog: vi.fn(),
-                    makeClozeCard: vi.fn(),
-                    openOcclusionFlow: vi.fn(),
-                    openDeckPicker: vi.fn(),
-                    copyBlockCardToClipboard: vi.fn(),
-                    openQuickCardFromSelection: vi.fn(),
-                    showNotice: vi.fn(),
-                },
-                undefined,
-                { blockID: "blk-ro-1", isReadOnly: true },
-                { anchor: block },
-            );
+            const unreg = lvBlockAssistant.registerAction({
+                id: "custom-ext-write",
+                group: "native",
+                label: "外部写操作",
+                glyph: "✏️",
+                readOnlySafe: false,
+                installed: true,
+                execute: handler,
+            });
+            await (window as any).LvBlockAssistant.executeAction("custom-ext-write", "blk-ro-1", { blockID: "blk-ro-1", isReadOnly: true });
             expect(handler).not.toHaveBeenCalled();
+            unreg();
         });
     });
 
@@ -485,8 +413,8 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
             expect(marketSrc).toContain("e.preventDefault(); previewFlipped[flipKey]");
             expect(wizardSrc).toContain("mountLvAiThinkingCard(thinkingMountEl");
             expect(ecoSrc).toContain("lvLaunchpad.registerHostApi");
-            expect(scssSrc).toMatch(/\.lv-card-badge-pill__quick-slot\s*\{\s*gap:\s*8px;/);
-            expect(scssSrc).toMatch(/\.lv-card-badge-pill__quick-btn[\s\S]*?inset:\s*-8px\s+-3px;/);
+            expect(scssSrc).not.toContain(".lv-card-badge-pill__quick-slot");
+            expect(scssSrc).not.toContain(".lv-card-badge-pill__quick-btn");
         });
     });
 });

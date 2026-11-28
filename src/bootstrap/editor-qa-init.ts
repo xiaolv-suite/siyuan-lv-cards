@@ -1,16 +1,19 @@
 /**
- * 编辑器问答装饰与块操作中枢集成（Editor QA & Block Action Integration）
- * 统管实时编辑器块装饰、免侵入属性问答设置、挖空制卡、块操作中心与遮挡卡挂载。
+ * 编辑器问答装饰与闪卡业务中枢集成（Editor QA & Flashcard Actions）
+ *
+ * 唯一悬浮胶囊（#lv-shared-block-capsule）与菜单（.lv-bam）已完全交由全生态底座 lvBlockAssistant 接管；
+ * 本模块仅保留纯闪卡业务逻辑：
+ * - Alt+Q 免侵入属性问答制卡（含防重复入组保护与 data-flashcard-source="false" 守卫）
+ * - 划词挖空制卡 / 图片遮挡卡 / 卡包移出与刷新唯一胶囊状态徽标
  */
 
-import { startEditorQaService, refreshFloatingPill, suppressCapsuleAfterBlockDelete } from "@/core/editor-qa-service";
-import { loadQuestionAttrDialog, loadOcclusionEditor, loadBlockActionRuntime } from "@/bootstrap/chunk-loaders";
+import { isBlockElementReadOnly, isCardEditorBlock } from "@/core/editor-qa-service";
+import { loadQuestionAttrDialog, loadOcclusionEditor } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
-import { BLOCK_ACTIONS, isBlockElementReadOnly, WRITE_BLOCK_ACTION_IDS } from "@/core/block-actions";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
 import { lvLog } from "@/libs/log";
 import { sqlQuery, setBlockAttrs } from "@/api/siyuan";
-import { getRiffDecks, createRiffDeck } from "@/api/riff";
+import { getRiffDecks, createRiffDeck, getRiffCardsByBlockIDs, type RiffDeck } from "@/api/riff";
 import {
     extractCardQuestionAttr,
     extractCardAnswerAttr,
@@ -19,14 +22,16 @@ import {
     extractAttrQaBidi,
     buildAttrQaSubtypeAttrs,
     buildAttrQaClearAttrs,
+    isBlockFlashcardExcluded,
+    isBlockV2FlashcardSource,
     type AttrQaSubtype,
 } from "@/core/block-attributes";
 import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
 import { removeCardsFromDeckFlow } from "@/core/card-operations";
+import { extractDecksFromIal } from "@/core/deck-management";
 import { svelteDialog } from "@/libs/dialog";
 import { buildOcclusionEditorDialogArgs } from "@/bootstrap/dialog-openers";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
-import type { RiffDeck } from "@/api/riff";
 
 function isDocumentRootElement(el: Element | null): boolean {
     if (!el) return true;
@@ -43,9 +48,9 @@ function findContentBlockFromNode(node: Node | null): HTMLElement | null {
     return candidate;
 }
 
-function resolveActiveEditorContentBlockId(options: { fallbackToFirstBlock?: boolean } = {}): string {
+export function resolveActiveEditorContentBlockId(options: { fallbackToFirstBlock?: boolean } = {}): string {
     if (typeof document === "undefined") return "";
-    // 1. 优先从实时文本选区 / 光标（document.getSelection）解析正文块，彻底规避 activeElement 恒命中根文档 .protyle-wysiwyg[data-node-id]
+    // 1. 优先从实时文本选区 / 光标（document.getSelection）解析正文块，规避 activeElement 命中根文档容器
     const sel = document.getSelection();
     if (sel && sel.rangeCount > 0) {
         const fromAnchor = findContentBlockFromNode(sel.anchorNode);
@@ -101,50 +106,6 @@ function resolveActiveEditorContentBlockId(options: { fallbackToFirstBlock?: boo
     return "";
 }
 
-function wrapBlockAssistantToggleHook(): () => void {
-    if (typeof window === "undefined") return () => {};
-    try {
-        // 确保 window.LvBlockAssistant 已初始化
-        lvBlockAssistant.isEnabled();
-        const winBa = (window as any).LvBlockAssistant;
-        if (winBa && typeof winBa.setEnabled === "function" && !winBa.__lvCardsQaToggleHooked) {
-            const origSetEnabled = winBa.setEnabled;
-            const boundOrig = origSetEnabled.bind(winBa);
-            const wrapped = (next: boolean) => {
-                boundOrig(next);
-                try {
-                    window.dispatchEvent(new CustomEvent("lv-block-assistant-enabled-changed", {
-                        detail: { enabled: Boolean(next) },
-                    }));
-                } catch { /* ignore */ }
-            };
-            winBa.setEnabled = wrapped;
-            winBa.__lvCardsQaToggleHooked = true;
-            return () => {
-                try {
-                    if (winBa.setEnabled === wrapped) {
-                        winBa.setEnabled = origSetEnabled;
-                    }
-                    delete winBa.__lvCardsQaToggleHooked;
-                } catch { /* ignore */ }
-            };
-        }
-    } catch { /* ignore */ }
-    return () => {};
-}
-
-let loadedBlockActionCloser: (() => void) | null = null;
-
-function closeLoadedBlockActionMenu(): void {
-    loadedBlockActionCloser?.();
-}
-
-async function getBlockActionRuntime() {
-    const runtime = await loadBlockActionRuntime();
-    loadedBlockActionCloser = runtime.closeBlockActionMenu;
-    return runtime;
-}
-
 function isBlockActionPluginAlive(plugin: any): boolean {
     return Boolean(plugin)
         && !plugin.isUnloaded
@@ -152,338 +113,87 @@ function isBlockActionPluginAlive(plugin: any): boolean {
         && !plugin.disposerRegistry?.isDisposed;
 }
 
-function isBlockActionAnchorConnected(anchor: HTMLElement | null | undefined, allowMissingAnchor = false): boolean {
-    if (allowMissingAnchor) return true;
-    if (!anchor) return false;
-    if (typeof (anchor as any).isConnected === "boolean") {
-        return (anchor as any).isConnected;
-    }
-    return true;
+export interface AltQDuplicateCheckInput {
+    domAttrs?: Record<string, string>;
+    targetDeckID?: string;
+    existingDeckIDs?: string[];
+    isInV2Index?: boolean;
 }
 
-function canProceedBlockAction(
-    plugin: any,
-    anchor?: HTMLElement | null,
-    options: { allowMissingAnchor?: boolean } = {},
-): boolean {
-    if (!lvBlockAssistant.isEnabled() || !isBlockActionPluginAlive(plugin)) {
-        closeLoadedBlockActionMenu();
-        return false;
-    }
-    return isBlockActionAnchorConnected(anchor, options.allowMissingAnchor);
+export interface AltQDuplicateCheckResult {
+    excluded: boolean;
+    alreadyCard: boolean;
+    duplicateInTargetDeck: boolean;
+    existingDeckIDs: string[];
 }
 
-export function setupEditorQaIntegration(plugin: any) {
-    const unwrapToggleHook = wrapBlockAssistantToggleHook();
-    const centerContainer = typeof document !== "undefined"
-        ? (document.querySelector(".layout__center") || document.querySelector(".protyle-content") || document.querySelector("#layouts"))
-        : null;
-
-    const qaService = startEditorQaService({
-        targetContainer: centerContainer as HTMLElement | undefined,
-        eventBus: plugin?.eventBus,
-        isEnabled: () => lvBlockAssistant.isEnabled(),
-        onDisableCleanup: () => {
-            closeLoadedBlockActionMenu();
-        },
-        onEditQuestion: (blockID: string) => {
-            setTimeout(() => { void openPluginCardQuestionDialog(plugin, blockID); }, 50);
-        },
-        onOpenBlockActions: (blockID: string, anchor: HTMLElement) => {
-            void openPluginBlockActionCenter(plugin, blockID, anchor);
-        },
-        onPrefetch: () => {
-            void loadQuestionAttrDialog().catch(() => {});
-        },
-        getPinnedActions: () => {
-            const prefPinned = plugin.settings.blockActionPreferences?.pinnedActionIds;
-            const pinnedIds = (Array.isArray(prefPinned) && prefPinned.length > 0)
-                ? prefPinned
-                : lvBlockAssistant.getPinnedActions().map(a => a.id);
-
-            const all = lvBlockAssistant.getActions();
-            const map = new Map(all.map(a => [a.id, a]));
-            const result: Array<{ id: string; glyph: string; label: string; badgeText?: string }> = [];
-            const seen = new Set<string>();
-            for (const id of pinnedIds) {
-                const a = map.get(id)
-                    || (id === "toggle-fold-block" ? map.get("toggle-block-fold") : undefined)
-                    || (id === "toggle-block-fold" ? map.get("toggle-fold-block") : undefined)
-                    || (id === "native-clone-block" ? map.get("duplicate-block") : undefined)
-                    || (id === "duplicate-block" ? map.get("native-clone-block") : undefined);
-                if (a && !seen.has(a.id)) {
-                    seen.add(a.id);
-                    result.push({ id: a.id, glyph: a.glyph, label: a.label, badgeText: a.badgeText });
-                }
-            }
-            return result;
-        },
-        onRunAction: async (actionId: string, blockID: string, anchor?: HTMLElement) => {
-            if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
-                return;
-            }
-            let batchIDs: string[] | undefined;
-            if (typeof document !== "undefined") {
-                const activeSelected = document.querySelectorAll(".layout__wnd--active .protyle-wysiwyg--select[data-node-id], .protyle-wysiwyg--select[data-node-id]");
-                const selectedIDs = Array.from(new Set(Array.from(activeSelected).map(e => e.getAttribute("data-node-id") || "").filter(Boolean)));
-                if (selectedIDs.length > 1 && selectedIDs.includes(blockID)) {
-                    batchIDs = selectedIDs;
-                }
-            }
-
-            const localAction = BLOCK_ACTIONS.find(a => a.id === actionId);
-            if (localAction) {
-                if (batchIDs && localAction.singleOnly) {
-                    plugin.showNotice("该快捷动作仅限单块操作，已为您展开批量操作中心", 2400, "info");
-                    const targetEl = findActiveProtyleBlockElement(blockID, anchor);
-                    const fallbackAnchor = anchor || findFloatingPillAnchor(blockID) || targetEl || document.body;
-                    void openPluginBlockActionCenter(plugin, blockID, fallbackAnchor);
-                    return;
-                }
-                await runPluginBlockAction(plugin, localAction, blockID, batchIDs, undefined, anchor);
-                return;
-            }
-            const allActions = lvBlockAssistant.getActions();
-            const matched = allActions.find(a => a.id === actionId);
-            if (matched) {
-                try {
-                    const { buildBlockSnapshot } = await getBlockActionRuntime();
-                    if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
-                        return;
-                    }
-                    const snap = await buildBlockSnapshot(blockID, batchIDs, anchor);
-                    if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
-                        return;
-                    }
-                    if (snap.isReadOnly && (
-                        WRITE_BLOCK_ACTION_IDS.has(actionId)
-                        || (matched as any).mutatesBlock === true
-                        || (matched as any).readonlySafe === false
-                        || (matched as any).readOnlySafe === false
-                    )) {
-                        plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
-                        return;
-                    }
-                    if (actionId === "delete-block" || actionId === "cut-block" || actionId === "native-delete") {
-                        closeLoadedBlockActionMenu();
-                        suppressCapsuleAfterBlockDelete(900);
-                    }
-                    await matched.execute(blockID, { ...snap, blockId: (snap as any).blockId || (snap as any).blockID || blockID }, batchIDs);
-                } catch (err: any) {
-                    lvLog("error", `[block-action] run external action failed: ${err?.message || String(err)}`);
-                    if (isBlockActionPluginAlive(plugin)) {
-                        plugin.showNotice("执行块操作失败，请稍后重试", 2600, "info");
-                    }
-                }
-            }
-        },
-    });
-
+export function checkAltQDuplicateCard(input: AltQDuplicateCheckInput): AltQDuplicateCheckResult {
+    const attrs = input.domAttrs ?? {};
+    if (isBlockFlashcardExcluded(attrs)) {
+        return {
+            excluded: true,
+            alreadyCard: false,
+            duplicateInTargetDeck: false,
+            existingDeckIDs: [],
+        };
+    }
+    const deckSet = new Set<string>(
+        (input.existingDeckIDs ?? []).map(d => String(d || "").trim()).filter(Boolean),
+    );
+    const rawDecks = String(attrs["custom-riff-decks"] || "").trim();
+    for (const d of rawDecks.split(",").map(s => s.trim()).filter(Boolean)) {
+        deckSet.add(d);
+    }
+    const existingDeckIDs = Array.from(deckSet);
+    const alreadyCard = existingDeckIDs.length > 0
+        || isBlockV2FlashcardSource(attrs)
+        || Boolean(input.isInV2Index);
+    const targetDeckID = String(input.targetDeckID || "").trim();
+    const duplicateInTargetDeck = Boolean(
+        (targetDeckID && deckSet.has(targetDeckID))
+        || (alreadyCard && !targetDeckID),
+    );
     return {
-        scan: qaService.scan,
+        excluded: false,
+        alreadyCard,
+        duplicateInTargetDeck,
+        existingDeckIDs,
+    };
+}
+
+export function setupEditorQaIntegration(_plugin: any) {
+    const onCardTitleSaved = (ev: Event) => {
+        const blockId = (ev as CustomEvent)?.detail?.blockId;
+        if (typeof blockId === "string" && blockId) {
+            lvBlockAssistant.refreshCapsule(blockId);
+        } else {
+            lvBlockAssistant.refreshCapsule();
+        }
+    };
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        document.addEventListener("flashcard-title-saved", onCardTitleSaved);
+    }
+    return {
+        scan: () => {
+            lvBlockAssistant.refreshCapsule();
+        },
         dispose: () => {
-            unwrapToggleHook();
-            qaService.dispose();
+            if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+                document.removeEventListener("flashcard-title-saved", onCardTitleSaved);
+            }
         },
     };
 }
 
 export async function openPluginBlockActionCenter(plugin: any, blockID: string, anchor: HTMLElement): Promise<void> {
-    if (!canProceedBlockAction(plugin, anchor)) {
+    if (!lvBlockAssistant.isEnabled() || !isBlockActionPluginAlive(plugin)) {
         return;
     }
-    let runtime: Awaited<ReturnType<typeof getBlockActionRuntime>> | null = null;
-    try {
-        runtime = await getBlockActionRuntime();
-        if (!canProceedBlockAction(plugin, anchor)) {
-            return;
-        }
-        const { openBlockActionMenu, buildBlockSnapshot, probeEcosystemPresence } = runtime;
-        const snapshot = await buildBlockSnapshot(blockID, undefined, anchor);
-        if (!canProceedBlockAction(plugin, anchor)) {
-            return;
-        }
-        const presence = probeEcosystemPresence();
-        let storeConfig: any = { version: 1, enabledActionIds: [], pinnedActionIds: [] };
-        try {
-            if (typeof lvBlockAssistant?.getStoreConfig === "function") {
-                storeConfig = lvBlockAssistant.getStoreConfig();
-            }
-        } catch {}
-
-        const localActionIds = new Set(BLOCK_ACTIONS.map(a => a.id));
-        let externalActions: any[] = [];
-        let hasNewDupInRaw = false;
-        try {
-            const rawActions = (typeof lvBlockAssistant?.getActions === "function" ? lvBlockAssistant.getActions() : []) || [];
-            const installedRaw = rawActions.filter((a: any) => a && a.id && (a as any).installed !== false);
-            const rawIds = new Set(installedRaw.map((a: any) => a.id));
-            hasNewDupInRaw = rawIds.has("duplicate-block");
-            const hasNewFold = rawIds.has("toggle-block-fold") || localActionIds.has("toggle-block-fold");
-            const hasNewDup = hasNewDupInRaw || localActionIds.has("duplicate-block");
-            externalActions = installedRaw
-                .filter((a: any) => {
-                    if (localActionIds.has(a.id)) return false;
-                    if (hasNewFold && a.id === "toggle-fold-block") return false;
-                    if (hasNewDup && a.id === "native-clone-block") return false;
-                    if (localActionIds.has("native-clone-block") && a.id === "duplicate-block") return false;
-                    return true;
-                })
-                .map(a => ({
-                    id: a.id,
-                    group: (a.group === "study" || a.group === "flashcard" ? "flashcard"
-                           : a.group === "reading" || a.group === "knowledge" ? "knowledge"
-                           : a.group === "organization" || a.group === "native" ? "native"
-                           : a.group === "clipboard" ? "clipboard"
-                           : a.group === "time" ? "time"
-                           : "community") as any,
-                    labelKey: a.id,
-                    fallbackLabel: a.label || a.id,
-                    subtitle: a.subtitle,
-                    glyph: a.glyph || "⚡",
-                    destructive: Boolean((a as any).destructive || (a as any).danger || a.id === "delete-block" || a.id === "cut-block"),
-                    mutatesBlock: (a as any).mutatesBlock,
-                    readonlySafe: (a as any).readonlySafe ?? (a as any).readOnlySafe,
-                    supportsBatch: Boolean(a.supportsBatch),
-                    singleOnly: Boolean(a.singleOnly),
-                    sourcePlugin: a.sourcePlugin as any,
-                    preferredBlockKinds: a.preferredBlockKinds as any,
-                    excludedBlockKinds: a.excludedBlockKinds as any,
-                    isAvailable: (s: any) => (typeof a.isAvailable === "function" ? Boolean(a.isAvailable({ ...s, blockId: s?.blockId || s?.blockID })) : true),
-                    handler: (id: string, s: any, b?: string[]) => a.execute?.(id, { ...s, blockId: s?.blockId || s?.blockID }, b),
-                }));
-        } catch (extErr: any) {
-            lvLog("warn", `[block-action] failed to resolve external actions: ${extErr?.message || String(extErr)}`);
-        }
-
-        const hasExtNewFold = externalActions.some(a => a.id === "toggle-block-fold");
-        const allAvailableIds = [...BLOCK_ACTIONS, ...externalActions].map(a => a.id);
-        let effectiveDisabled: string[] = [];
-        if (Array.isArray(storeConfig?.enabledActionIds) && storeConfig.enabledActionIds.length > 0) {
-            const enabledSet = new Set<string>(storeConfig.enabledActionIds);
-            if (enabledSet.has("toggle-fold-block")) enabledSet.add("toggle-block-fold");
-            if (enabledSet.has("toggle-block-fold")) enabledSet.add("toggle-fold-block");
-            if (enabledSet.has("native-clone-block")) enabledSet.add("duplicate-block");
-            if (enabledSet.has("duplicate-block")) enabledSet.add("native-clone-block");
-            effectiveDisabled = allAvailableIds.filter(id => !enabledSet.has(id));
-        } else {
-            effectiveDisabled = [...(plugin.settings?.blockActionPreferences?.disabledActionIds ?? [])];
-            if (effectiveDisabled.includes("toggle-fold-block") && !effectiveDisabled.includes("toggle-block-fold")) {
-                effectiveDisabled.push("toggle-block-fold");
-            }
-            if (effectiveDisabled.includes("toggle-block-fold") && !effectiveDisabled.includes("toggle-fold-block")) {
-                effectiveDisabled.push("toggle-fold-block");
-            }
-        }
-        if (hasExtNewFold && !effectiveDisabled.includes("toggle-fold-block")) {
-            effectiveDisabled.push("toggle-fold-block");
-        }
-
-        const rawPinned = (Array.isArray(storeConfig?.pinnedActionIds) && storeConfig.pinnedActionIds.length > 0)
-            ? storeConfig.pinnedActionIds
-            : (plugin.settings?.blockActionPreferences?.pinnedActionIds ?? []);
-        const combinedPinned = Array.from(new Set<string>(rawPinned.map((id: string) => {
-            if (hasExtNewFold && id === "toggle-fold-block") return "toggle-block-fold";
-            if (!hasExtNewFold && id === "toggle-block-fold") return "toggle-fold-block";
-            if (hasNewDupInRaw && id === "native-clone-block") return "duplicate-block";
-            return id;
-        })));
-
-        if (!canProceedBlockAction(plugin, anchor)) {
-            return;
-        }
-        openBlockActionMenu({
-            snapshot,
-            presence,
-            preferences: { disabledActionIds: effectiveDisabled, pinnedActionIds: combinedPinned },
-            externalActions,
-            i18n: plugin.i18n,
-            anchor,
-            onAction: (action) => runPluginBlockAction(plugin, action, blockID, snapshot.batchBlockIDs, snapshot, anchor),
-        });
-    } catch (err: any) {
-        lvLog("error", `[block-action] open center failed: ${err?.message || String(err)}`);
-        if (!canProceedBlockAction(plugin, anchor)) {
-            return;
-        }
-        if (!runtime) {
-            plugin.showNotice("打开块操作中心失败，请稍后重试", 2600, "info");
-            return;
-        }
-        try {
-            const fallbackSnapshot = await runtime.buildBlockSnapshot(blockID);
-            if (!canProceedBlockAction(plugin, anchor)) {
-                return;
-            }
-            runtime.openBlockActionMenu({
-                snapshot: fallbackSnapshot,
-                presence: {},
-                i18n: plugin.i18n,
-                anchor,
-                onAction: (action) => runPluginBlockAction(plugin, action, blockID, fallbackSnapshot.batchBlockIDs, fallbackSnapshot, anchor),
-            });
-        } catch (fatalErr: any) {
-            lvLog("error", `[block-action] fallback failed: ${fatalErr?.message || String(fatalErr)}`);
-            if (isBlockActionPluginAlive(plugin)) {
-                plugin.showNotice("打开块操作中心失败，请稍后重试", 2600, "info");
-            }
-        }
-    }
-}
-
-export async function runPluginBlockAction(
-    plugin: any,
-    action: any,
-    blockID: string,
-    batchBlockIDs?: string[],
-    snapshot?: any,
-    anchor?: HTMLElement,
-): Promise<void> {
-    const isDeleteOrCut = action?.id === "delete-block" || action?.id === "cut-block" || action?.id === "native-delete";
-    if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor })) {
-        return;
-    }
-    if (isDeleteOrCut) {
-        closeLoadedBlockActionMenu();
-        suppressCapsuleAfterBlockDelete(900);
-    }
-    try {
-        const { executeBlockAction } = await getBlockActionRuntime();
-        if (!canProceedBlockAction(plugin, anchor, { allowMissingAnchor: !anchor || isDeleteOrCut })) {
-            return;
-        }
-        await executeBlockAction(
-            action,
-            blockID,
-            {
-                i18n: plugin.i18n,
-                openCardQuestionDialog: (id: string) => void openPluginCardQuestionDialog(plugin, id),
-                openDeckPicker: (ids: string[], opts?: any) => plugin.openDeckPicker(ids, opts),
-                makeClozeCard: (id: string) => makePluginClozeCard(plugin, id),
-                openOcclusionFlow: (id: string) => plugin.openDeckPicker([id], {
-                    skipAdd: true,
-                    onPicked: (deckID: string) => void openPluginOcclusionEditor(plugin, id, deckID),
-                }),
-                addInboxItems: (ids: string[]) => plugin.addInboxItems(ids),
-                removeCardsFromDeck: (ids: string[]) => void removePluginCardsFromDeck(plugin, ids),
-                addDocToReview: (id: string) => void plugin.addDocToReview(id),
-                removeDocFromReview: (id: string) => void plugin.removeDocFromReview(id),
-                openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
-            },
-            batchBlockIDs,
-            snapshot,
-            { anchor },
-        );
-    } catch (err: any) {
-        lvLog("error", `[block-action] run action failed: ${err?.message || String(err)}`);
-        if (isBlockActionPluginAlive(plugin)) {
-            plugin.showNotice("执行块操作失败，请稍后重试", 2600, "info");
-        }
-    }
+    const targetAnchor = anchor || findFloatingPillAnchor(blockID) || findActiveProtyleBlockElement(blockID) || document.body;
+    lvBlockAssistant.openMenu(blockID, targetAnchor);
 }
 
 export async function openPluginCardQuestionDialog(plugin: any, blockID?: string): Promise<void> {
-    closeLoadedBlockActionMenu();
     let targetId = (blockID ?? "").trim();
     if (targetId && typeof document !== "undefined") {
         const explicitEl = document.querySelector(`[data-node-id="${targetId}"]`);
@@ -504,6 +214,14 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
         return;
     }
+    if (isBlockFlashcardExcluded(activeBlockForGuard)) {
+        plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+        return;
+    }
+    if (plugin?.flashcardV2?.state === "LegacyDiverged") {
+        plugin.showNotice("检测到思源闪卡 V2 存在同步分歧（LegacyDiverged），请先在思源原生闪卡面板完成迁移后再写入", 3600, "error");
+        return;
+    }
 
     lvLog("info", `[attr-qa] opening question dialog for block: ${targetId}`);
 
@@ -521,7 +239,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 if (attrs) {
                     for (let i = 0; i < attrs.length; i++) {
                         const a = attrs[i];
-                        if (a && a.name.startsWith("custom-")) {
+                        if (a && (a.name.startsWith("custom-") || a.name === "data-flashcard-source")) {
                             domAttrs[a.name] = a.value;
                         }
                     }
@@ -529,14 +247,23 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
             }
         } catch {}
 
+        if (isBlockFlashcardExcluded(domAttrs)) {
+            plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+            return;
+        }
+
         if (!previewText || previewText === "(空内容块)") {
             try {
                 const safeId = targetId.replace(/'/g, "''");
                 const rows = await Promise.race([
-                    sqlQuery(`SELECT content, markdown FROM blocks WHERE id = '${safeId}' LIMIT 1`),
+                    sqlQuery(`SELECT content, markdown, ial FROM blocks WHERE id = '${safeId}' LIMIT 1`),
                     new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 250)),
                 ]);
                 if (rows && rows[0]) {
+                    if (isBlockFlashcardExcluded(rows[0].ial)) {
+                        plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                        return;
+                    }
                     previewText = (rows[0].content || rows[0].markdown || "").replace(/\s+/g, " ").trim().slice(0, 300);
                 }
             } catch {}
@@ -544,13 +271,44 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
 
         if (!previewText) previewText = "(空内容块)";
 
+        // 防重复建卡检查：结合 DOM 属性 + V2SourceIndex + Riff 接口核对目标块是否已在卡包中
+        const existingDeckIDs = new Set<string>();
+        const rawDecks = String(domAttrs["custom-riff-decks"] || "").trim();
+        for (const d of rawDecks.split(",").map(s => s.trim()).filter(Boolean)) {
+            existingDeckIDs.add(d);
+        }
+        let isInV2Index = Boolean(plugin?.v2SourceIndex?.hasBlock?.(targetId));
+        if (!isInV2Index && existingDeckIDs.size === 0) {
+            try {
+                const { blocks } = await Promise.race([
+                    getRiffCardsByBlockIDs([targetId]),
+                    new Promise<{ blocks: any[] }>((resolve) => setTimeout(() => resolve({ blocks: [] }), 250)),
+                ]);
+                for (const b of blocks ?? []) {
+                    if (b?.id) {
+                        isInV2Index = true;
+                        if (typeof (b as any).ial === "string") {
+                            for (const d of extractDecksFromIal((b as any).ial)) existingDeckIDs.add(d);
+                        }
+                        if (typeof (b as any).deckID === "string" && (b as any).deckID.trim()) {
+                            existingDeckIDs.add((b as any).deckID.trim());
+                        }
+                    }
+                }
+            } catch {}
+        }
+
         const currentQ = extractCardQuestionAttr(domAttrs);
         const currentA = extractCardAnswerAttr(domAttrs);
         const currentSubtype = extractAttrQaSubtype(domAttrs);
         const currentHint = extractAttrQaHint(domAttrs);
         const currentBidi = currentSubtype === "dual" ? extractAttrQaBidi(domAttrs) : true;
-        const currentDecks = String(domAttrs["custom-riff-decks"] || "").trim();
-        const isAlreadyCard = Boolean(currentDecks);
+        const dupState = checkAltQDuplicateCard({
+            domAttrs,
+            existingDeckIDs: Array.from(existingDeckIDs),
+            isInV2Index,
+        });
+        const isAlreadyCard = dupState.alreadyCard;
 
         const QuestionAttrComp = await loadQuestionAttrDialog();
         if (!QuestionAttrComp) throw new Error("加载问答弹窗组件失败");
@@ -613,13 +371,24 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     }
 
                     let targetDeckID = payload.targetDeckID || "";
+                    const saveDup = checkAltQDuplicateCard({
+                        domAttrs,
+                        targetDeckID,
+                        existingDeckIDs: Array.from(existingDeckIDs),
+                        isInV2Index,
+                    });
+
+                    let skippedDuplicateEnroll = false;
                     if (targetDeckID) {
-                        const explicitPick = Boolean(payload.targetDeckID);
-                        try {
-                            await addRiffCards(targetDeckID, [targetId]);
-                        } catch (deckErr: any) {
-                            lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
-                            if (explicitPick) {
+                        if (saveDup.duplicateInTargetDeck) {
+                            skippedDuplicateEnroll = true;
+                        } else {
+                            try {
+                                await addRiffCards(targetDeckID, [targetId]);
+                                existingDeckIDs.add(targetDeckID);
+                                plugin?.v2SourceIndex?.markBlockAdded?.(targetId, "", "basic", targetDeckID);
+                            } catch (deckErr: any) {
+                                lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
                                 plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
                                 return false;
                             }
@@ -639,27 +408,36 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                 return false;
                             }
                             await addRiffCards(targetDeckID, [targetId]);
+                            existingDeckIDs.add(targetDeckID);
+                            plugin?.v2SourceIndex?.markBlockAdded?.(targetId, "", "basic", targetDeckID);
                         } catch (deckErr: any) {
                             lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
                             plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
                             return false;
                         }
+                    } else {
+                        skippedDuplicateEnroll = true;
                     }
 
-                    refreshFloatingPill(targetId);
+                    lvBlockAssistant.refreshCapsule(targetId);
                     try {
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA, subtype } }));
                     } catch {}
-                    plugin.showNotice(newA
-                        ? (plugin.i18n.cardQaSavedBoth ?? "闪卡问题与自定义答案已保存至块属性")
-                        : (plugin.i18n.cardQuestionSaved ?? "闪卡问题已保存至块属性"), 2000, "info");
+                    if (skippedDuplicateEnroll) {
+                        plugin.showNotice("该块已在目标卡包中，已保留现有卡片并更新问答属性", 2200, "info");
+                    } else {
+                        plugin.showNotice(newA
+                            ? (plugin.i18n.cardQaSavedBoth ?? "闪卡问题与自定义答案已保存至块属性")
+                            : (plugin.i18n.cardQuestionSaved ?? "闪卡问题已保存至块属性"), 2000, "info");
+                    }
                 },
                 onClear: async () => {
                     await setBlockAttrs(targetId, buildAttrQaClearAttrs());
                     try {
                         await removePluginCardsFromDeck(plugin, [targetId]);
                     } catch {}
-                    refreshFloatingPill(targetId);
+                    plugin?.v2SourceIndex?.markBlockRemoved?.(targetId);
+                    lvBlockAssistant.refreshCapsule(targetId);
                     try {
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: "", answer: "" } }));
                     } catch {}
@@ -691,7 +469,6 @@ export function openPluginActiveBlockQuestionDialog(plugin: any): void {
 
 export function openPluginActiveBlockActionCenter(plugin: any): void {
     if (!lvBlockAssistant.isEnabled()) {
-        closeLoadedBlockActionMenu();
         return;
     }
     const blockID = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: true });
@@ -713,6 +490,10 @@ export function makePluginClozeCard(plugin: any, blockID: string, range?: Range 
     const targetEl = typeof document !== "undefined" ? findActiveProtyleBlockElement(blockID) : null;
     if (isBlockElementReadOnly(targetEl)) {
         plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+        return;
+    }
+    if (isBlockFlashcardExcluded(targetEl)) {
+        plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
         return;
     }
     let useRange = range ?? null;
@@ -747,6 +528,7 @@ export function makePluginClozeCard(plugin: any, blockID: string, range?: Range 
         return;
     }
     plugin.openDeckPicker([blockID]);
+    lvBlockAssistant.refreshCapsule(blockID);
 }
 
 export async function openPluginOcclusionEditor(plugin: any, blockID: string, deckID: string): Promise<void> {
@@ -755,10 +537,16 @@ export async function openPluginOcclusionEditor(plugin: any, blockID: string, de
         plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
         return;
     }
+    if (isBlockFlashcardExcluded(targetEl)) {
+        plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+        return;
+    }
     const OcclusionEditor = await loadOcclusionEditor();
     svelteDialog(buildOcclusionEditorDialogArgs(plugin.i18n, OcclusionEditor, blockID, async () => {
         await addRiffCards(deckID, [blockID]);
         await plugin.rememberSourceFingerprint(blockID);
+        plugin?.v2SourceIndex?.markBlockAdded?.(blockID, "", "image-occlusion", deckID);
+        lvBlockAssistant.refreshCapsule(blockID);
         plugin.showNotice((plugin.i18n as any).occlusion?.occlusionSaved ?? "遮挡卡保存成功", 2000, "info");
     }));
 }
@@ -780,6 +568,10 @@ export async function removePluginCardsFromDeck(
             plugin.showNotice(msg, 2000, "info");
             return { success: false, removedCount: 0, error: msg };
         }
+        for (const id of result.cardIDs) {
+            plugin?.v2SourceIndex?.markBlockRemoved?.(id);
+            lvBlockAssistant.refreshCapsule(id);
+        }
         plugin.showNotice(plugin.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");
         return { success: true, removedCount: result.removedCount };
     } catch (e: any) {
@@ -788,3 +580,5 @@ export async function removePluginCardsFromDeck(
         return { success: false, removedCount: 0, error: msg };
     }
 }
+
+export { isCardEditorBlock };

@@ -1,9 +1,8 @@
 <script lang="ts">
-    import { showMessage } from "@/libs/notice";
+    import { showMessage, lvBlockAssistant } from "@/libs/notice";
     import { lvConfirm } from "./kit/lvConfirm";
     import { getBlockDOM, getBlockAttrs, setBlockAttrs, sqlQuery } from "@/api/siyuan";
     import { extractCardQuestionAttr, extractCardAnswerAttr, buildCardQuestionAttrs, buildCardAnswerAttrs } from "@/core/block-attributes";
-    import { refreshFloatingPill } from "@/core/editor-qa-service";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { diffLines, type DiffRow } from "@/core/line-diff";
     import { isSuperBlockHtml, renderSuperBlockAnswerFace } from "@/core/card-face";
@@ -67,7 +66,7 @@
     let previewEl = $state<HTMLElement | null>(null);
 
     $effect(() => {
-        // 详情预览与复习卡面同源：内核数学空壳节点在此补渲染，并为外层 div > table 标类替代 :has()
+        // 详情预览与复习卡面同源：内核数学空壳节点在此补渲染，并为外层 div > table 标类替代伪类选择器
         if (html) {
             void renderMathIn(previewEl);
             previewEl?.querySelectorAll("div > table").forEach((tbl) => {
@@ -169,7 +168,7 @@
             customAnswer = trimmed;
             isEditingAnswer = false;
             try {
-                refreshFloatingPill(block.id);
+                lvBlockAssistant.refreshCapsule(block.id);
             } catch { /* ignore */ }
             showMessage(trimmed ? "自定义答案已保存至块属性" : "已恢复使用笔记正文作为答案", 2000, "info");
             onSaved?.(block.id);
@@ -189,7 +188,7 @@
             isEditingQuestion = false;
             try {
                 document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: block.id, question: trimmed } }));
-                refreshFloatingPill(block.id);
+                lvBlockAssistant.refreshCapsule(block.id);
             } catch { /* ignore */ }
             showMessage(t.cardQuestionSaved ?? "闪卡问题已保存至块属性", 2000, "info");
             onSaved?.(block.id);

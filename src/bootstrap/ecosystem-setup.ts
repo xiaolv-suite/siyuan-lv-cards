@@ -12,6 +12,7 @@ import {
     lvOmnisearch,
     lvAutomation,
     lvBlockAssistant,
+    lvSnapshotVault,
     type LvSearchResultItem,
 } from "@/libs/notice";
 import { lvLog } from "@/libs/log";
@@ -33,6 +34,9 @@ import { SUSPEND_TODAY_DATA, INBOX_DATA } from "@/bootstrap/storage-keys";
 import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-registrars";
 import { registerPluginCommands } from "@/bootstrap/commands";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
+import { isCardEditorBlock } from "@/core/editor-qa-service";
+import { isBlockFlashcardExcluded } from "@/core/block-attributes";
+import { createCardsVaultAdapter } from "@/core/vault-adapter";
 
 const todayDate = () => localDate(Date.now());
 
@@ -298,11 +302,15 @@ export async function searchCardsForOmnisearch(plugin: any, keyword: string): Pr
             }
         }
         const rows = await sqlQuery(
-            `SELECT id, content, markdown, root_id, updated FROM blocks WHERE (ial LIKE '%custom-riff-decks=%' OR ial LIKE '%custom-flashcard%') AND (content LIKE '%${safeKw}%' ESCAPE '\\\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\\\') ORDER BY updated DESC LIMIT 15`
+            `SELECT id, content, markdown, ial, root_id, updated FROM blocks WHERE (ial LIKE '%custom-riff-decks=%' OR ial LIKE '%custom-flashcard%' OR ial LIKE '%data-flashcard-source="true"%') AND (content LIKE '%${safeKw}%' ESCAPE '\\\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\\\') ORDER BY updated DESC LIMIT 15`
         ).catch(() => []);
+        const seenCardIds = new Set<string>();
         if (Array.isArray(rows)) {
             for (const row of rows) {
+                if (isBlockFlashcardExcluded(row.ial)) continue;
                 const blockId = String(row.id);
+                if (!blockId || seenCardIds.has(blockId)) continue;
+                seenCardIds.add(blockId);
                 const content = String(row.content || row.markdown || "").trim();
                 const firstLine = content.split("\n")[0] || content;
                 results.push({
@@ -319,17 +327,217 @@ export async function searchCardsForOmnisearch(plugin: any, keyword: string): Pr
                 });
             }
         }
+        const v2BlockIDs = plugin.v2SourceIndex?.getAllSourceBlockIDs?.() as Set<string> | undefined;
+        if (v2BlockIDs && v2BlockIDs.size > 0) {
+            const v2Candidates = Array.from(v2BlockIDs).filter(id => !seenCardIds.has(id)).slice(0, 50);
+            if (v2Candidates.length > 0) {
+                const inList = v2Candidates.map(id => `'${String(id).replace(/'/g, "''")}'`).join(",");
+                const v2Rows = await sqlQuery(
+                    `SELECT id, content, markdown, ial, updated FROM blocks WHERE id IN (${inList}) AND (content LIKE '%${safeKw}%' ESCAPE '\\\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\\\') ORDER BY updated DESC LIMIT 15`
+                ).catch(() => []);
+                if (Array.isArray(v2Rows)) {
+                    for (const row of v2Rows) {
+                        if (isBlockFlashcardExcluded(row.ial)) continue;
+                        const blockId = String(row.id);
+                        if (!blockId || seenCardIds.has(blockId)) continue;
+                        seenCardIds.add(blockId);
+                        const content = String(row.content || row.markdown || "").trim();
+                        const firstLine = content.split("\n")[0] || content;
+                        results.push({
+                            id: blockId,
+                            source: "闪卡",
+                            category: "card",
+                            title: firstLine.length > 36 ? firstLine.slice(0, 36) + "..." : firstLine,
+                            snippet: content.length > 80 ? content.slice(0, 80) + "..." : content,
+                            badge: "V2 记忆卡",
+                            linkBlockId: blockId,
+                            onClick: () => {
+                                plugin.openTabOf(TAB_REVIEW, { scope: `card:${blockId}` });
+                            },
+                        });
+                    }
+                }
+            }
+        }
     } catch {}
     return results;
 }
 
+function seedFlashcardActionsInStoreOnce(): void {
+    try {
+        if (typeof localStorage === "undefined") return;
+        const SEED_KEY = "lv_cards_ba_actions_seeded_v1";
+        if (localStorage.getItem(SEED_KEY) === "1") return;
+        const cfg = lvBlockAssistant.getStoreConfig?.();
+        if (cfg && Array.isArray(cfg.enabledActionIds)) {
+            const nextEnabled = [...cfg.enabledActionIds];
+            let changed = false;
+            for (const id of ["remove-from-deck", "add-to-inbox"]) {
+                if (!nextEnabled.includes(id)) {
+                    nextEnabled.push(id);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                lvBlockAssistant.saveStoreConfig({ ...cfg, enabledActionIds: nextEnabled });
+            }
+        }
+        localStorage.setItem(SEED_KEY, "1");
+    } catch {}
+}
+
 export function setupEcosystemIntegrations(plugin: any): void {
+    // 唯一块助手底座接管（不传入自定义 openMenuFn，由共享 #lv-shared-block-capsule 与纯 --b3-* .lv-bam 统一接管）
     if (typeof lvBlockAssistant?.ensureLeader === "function") {
         plugin.disposerRegistry.register(
-            lvBlockAssistant.ensureLeader("siyuan-lv-cards", (blockID: string, anchor: HTMLElement) => {
-                void plugin.openBlockActionCenter(blockID, anchor || document.body);
+            lvBlockAssistant.ensureLeader("siyuan-lv-cards"),
+        );
+    }
+
+    if (typeof lvBlockAssistant?.registerBadgeProvider === "function") {
+        plugin.disposerRegistry.register(
+            lvBlockAssistant.registerBadgeProvider("siyuan-lv-cards", (blockID: string, blockEl?: HTMLElement | null) => {
+                const targetEl = blockEl || (typeof document !== "undefined" ? findActiveProtyleBlockElement(blockID) : null);
+                if (isBlockFlashcardExcluded(targetEl)) {
+                    return null;
+                }
+                const isDomCard = Boolean(targetEl && isCardEditorBlock(targetEl));
+                const isV2Card = Boolean(plugin.v2SourceIndex?.hasBlock?.(blockID));
+                if (!isDomCard && !isV2Card) {
+                    return null;
+                }
+                const q = (targetEl?.getAttribute?.("custom-riff-title") || targetEl?.getAttribute?.("custom-lv-question") || "").trim();
+                return {
+                    isCard: true,
+                    tooltipHint: q ? `✦ 闪卡 · 问: ${q.slice(0, 40)}` : "✦ 闪卡",
+                };
             }),
         );
+    }
+
+    if (typeof lvBlockAssistant?.registerAction === "function") {
+        seedFlashcardActionsInStoreOnce();
+        const flashcardActions = [
+            {
+                id: "edit-card-qa",
+                group: "study" as const,
+                label: "闪卡制卡 / 属性问答",
+                subtitle: "零污染属性提问 · 主动回忆工作台",
+                glyph: "✏️",
+                sourceType: "ecosystem" as const,
+                sourcePlugin: "小驴闪卡",
+                sourcePluginId: "siyuan-lv-cards",
+                requiresPlugin: "siyuan-lv-cards",
+                featured: true,
+                badgeText: "闪卡 · Alt+Q",
+                singleOnly: true,
+                preferredBlockKinds: ["paragraph", "quote"],
+                installed: true,
+                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly,
+                execute: async (blockID: string) => {
+                    await plugin.openCardQuestionDialog(blockID);
+                },
+            },
+            {
+                id: "make-cloze",
+                group: "study" as const,
+                label: "挖空制卡",
+                subtitle: "基于正文选中文本一键制作填空闪卡",
+                glyph: "🎯",
+                sourceType: "ecosystem" as const,
+                sourcePlugin: "小驴闪卡",
+                sourcePluginId: "siyuan-lv-cards",
+                requiresPlugin: "siyuan-lv-cards",
+                singleOnly: true,
+                excludedBlockKinds: ["code", "math", "table"],
+                installed: true,
+                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly && Boolean(s?.hasSelection) && s?.blockKind !== "code" && s?.blockKind !== "math" && s?.blockKind !== "table",
+                execute: async (blockID: string) => {
+                    plugin.makeClozeCard(blockID);
+                },
+            },
+            {
+                id: "make-occlusion",
+                group: "study" as const,
+                label: "制作遮挡卡",
+                subtitle: "在图片区域标记并生成遮挡记忆卡",
+                glyph: "🖼️",
+                sourceType: "ecosystem" as const,
+                sourcePlugin: "小驴闪卡",
+                sourcePluginId: "siyuan-lv-cards",
+                requiresPlugin: "siyuan-lv-cards",
+                singleOnly: true,
+                excludedBlockKinds: ["code", "math"],
+                installed: true,
+                isAvailable: (s: any) => !s?.isReadOnly && Boolean(s?.hasImage),
+                execute: async (blockID: string) => {
+                    await plugin.openDeckPicker([blockID], {
+                        skipAdd: true,
+                        onPicked: (deckID: string) => void plugin.openOcclusionEditor(blockID, deckID),
+                    });
+                },
+            },
+            {
+                id: "add-to-deck",
+                group: "study" as const,
+                label: "加入卡组",
+                subtitle: "收录入指定卡组并开启间隔重复复习",
+                glyph: "📚",
+                sourceType: "ecosystem" as const,
+                sourcePlugin: "小驴闪卡",
+                sourcePluginId: "siyuan-lv-cards",
+                requiresPlugin: "siyuan-lv-cards",
+                supportsBatch: true,
+                installed: true,
+                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly && Boolean(s?.isCard || s?.hasCloze || s?.hasQaPattern),
+                execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
+                    const ids = batchIDs && batchIDs.length > 1 ? batchIDs : [blockID];
+                    await plugin.openDeckPicker(ids);
+                },
+            },
+            {
+                id: "remove-from-deck",
+                group: "study" as const,
+                label: "移出卡组",
+                subtitle: "将当前闪卡从复习卡组中移除（保留正文块）",
+                glyph: "📤",
+                sourceType: "ecosystem" as const,
+                sourcePlugin: "小驴闪卡",
+                sourcePluginId: "siyuan-lv-cards",
+                requiresPlugin: "siyuan-lv-cards",
+                destructive: true,
+                supportsBatch: true,
+                installed: true,
+                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly && Boolean(s?.isCard),
+                execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
+                    const ids = batchIDs && batchIDs.length > 1 ? batchIDs : [blockID];
+                    await plugin.removeCardsFromDeck(ids);
+                    lvBlockAssistant.refreshCapsule(blockID);
+                },
+            },
+            {
+                id: "add-to-inbox",
+                group: "study" as const,
+                label: "加入材料收件箱",
+                subtitle: "暂存至制卡收集箱供集中批处理",
+                glyph: "📥",
+                sourceType: "ecosystem" as const,
+                sourcePlugin: "小驴闪卡",
+                sourcePluginId: "siyuan-lv-cards",
+                requiresPlugin: "siyuan-lv-cards",
+                supportsBatch: true,
+                installed: true,
+                isAvailable: (s: any) => !s?.isDocument && Boolean(s?.hasText || s?.hasImage),
+                execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
+                    const ids = batchIDs && batchIDs.length > 1 ? batchIDs : [blockID];
+                    await plugin.addInboxItems(ids);
+                    plugin.showNotice(`已将 ${ids.length} 个内容块收入闪卡材料收件箱`, 2200, "info");
+                },
+            },
+        ];
+        for (const act of flashcardActions) {
+            plugin.disposerRegistry.register(lvBlockAssistant.registerAction(act));
+        }
     }
 
     plugin.disposerRegistry.register(mountCardsBridge({
@@ -369,6 +577,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
             skipAdd: true,
             onPicked: (deckID: string) => void plugin.openOcclusionEditor(blockID, deckID),
         }),
+        removeCardsFromDeck: (blockIDs: string[]) => plugin.removeCardsFromDeck(blockIDs),
     }));
 
     plugin.disposerRegistry.register(registerRaikiriModuleSafely({
@@ -411,6 +620,14 @@ export function setupEcosystemIntegrations(plugin: any): void {
         async () => plugin.dumpData(),
         async (data: any) => plugin.restoreData(data),
     ));
+
+    if (typeof lvSnapshotVault?.register === "function") {
+        const vaultUnreg = lvSnapshotVault.register(createCardsVaultAdapter(plugin));
+        plugin.disposerRegistry.register(() => {
+            try { vaultUnreg(); } catch {}
+            try { lvSnapshotVault.unregister("siyuan-lv-cards"); } catch {}
+        });
+    }
 
     plugin.disposerRegistry.register(lvTicker.onDateCross("siyuan-lv-cards", async (todayKey: string) => {
         lvLog("info", `[lvTicker] date crossed to ${todayKey}, recalculating due pool`);
@@ -544,6 +761,12 @@ export function setupPluginMenusAndCommands(plugin: any): void {
 
     plugin.eventBus.on("click-flashcard-action", plugin.sessionService.onNativeCardAction);
     plugin.disposerRegistry.register(() => plugin.eventBus.off("click-flashcard-action", plugin.sessionService.onNativeCardAction));
+    plugin.eventBus.on("flashcard-review-card-shown", plugin.sessionService.onV2CardShown);
+    plugin.disposerRegistry.register(() => plugin.eventBus.off("flashcard-review-card-shown", plugin.sessionService.onV2CardShown));
+    plugin.eventBus.on("flashcard-review-rating-completed", plugin.sessionService.onV2RatingCompleted);
+    plugin.disposerRegistry.register(() => plugin.eventBus.off("flashcard-review-rating-completed", plugin.sessionService.onV2RatingCompleted));
+    plugin.eventBus.on("flashcard-review-undone", plugin.sessionService.onV2ReviewUndone);
+    plugin.disposerRegistry.register(() => plugin.eventBus.off("flashcard-review-undone", plugin.sessionService.onV2ReviewUndone));
     plugin.eventBus.on("click-blockicon", plugin.editorMenuListeners.onBlockIcon);
     plugin.disposerRegistry.register(() => plugin.eventBus.off("click-blockicon", plugin.editorMenuListeners.onBlockIcon));
     plugin.eventBus.on("open-menu-content", plugin.editorMenuListeners.onMenuContent);

@@ -17,6 +17,115 @@ export interface NativeRatingEvent {
     timeEstimated: boolean;
 }
 
+export interface FlashcardV2CardShownEvent {
+    cardID: string;
+    sourceID: string;
+    sourceType: string;
+    reviewSetID: string;
+    reviewMode: string;
+}
+
+export interface FlashcardV2RatingCompletedEvent {
+    cardID: string;
+    deckID: string;
+    blockID: string;
+    sourceID: string;
+    sourceType: string;
+    rating: 1 | 2 | 3 | 4;
+    eventID: string;
+    reviewMode: string;
+    isReinforcement: boolean;
+    buriedSiblingIDs: string[];
+    leechTagged: boolean;
+    ts: number;
+}
+
+export interface FlashcardV2UndoneEvent {
+    cardID: string;
+    sourceID: string;
+    eventID: string;
+    reviewEventID: string;
+    reviewMode: string;
+}
+
+const V2_RATING_STRING_MAP: Record<string, 1 | 2 | 3 | 4> = {
+    again: 1,
+    hard: 2,
+    good: 3,
+    easy: 4,
+};
+
+export function normalizeFlashcardV2CardShown(detail: unknown): FlashcardV2CardShownEvent | null {
+    if (!detail || typeof detail !== "object") return null;
+    const d = detail as Record<string, unknown>;
+    const cardID = typeof d.cardID === "string" ? d.cardID.trim() : "";
+    if (!cardID) return null;
+    return {
+        cardID,
+        sourceID: typeof d.sourceID === "string" ? d.sourceID.trim() : "",
+        sourceType: typeof d.sourceType === "string" ? d.sourceType.trim() : "",
+        reviewSetID: typeof d.reviewSetID === "string" ? d.reviewSetID.trim() : "",
+        reviewMode: typeof d.reviewMode === "string" ? d.reviewMode.trim() : "normal",
+    };
+}
+
+export function normalizeFlashcardV2RatingCompleted(
+    detail: unknown,
+    sourceIdByCard?: ReadonlyMap<string, string>,
+    now = Date.now(),
+): FlashcardV2RatingCompletedEvent | null {
+    if (!detail || typeof detail !== "object") return null;
+    const d = detail as Record<string, unknown>;
+    const cardID = typeof d.cardID === "string" ? d.cardID.trim() : "";
+    if (!cardID) return null;
+    const rawRating = d.rating;
+    let rating: 1 | 2 | 3 | 4 | undefined;
+    if (typeof rawRating === "string") {
+        rating = V2_RATING_STRING_MAP[rawRating.trim().toLowerCase()];
+    } else if (typeof rawRating === "number" && Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 4) {
+        rating = rawRating as 1 | 2 | 3 | 4;
+    }
+    if (!rating) return null;
+    const sourceID = (typeof d.sourceID === "string" && d.sourceID.trim())
+        ? d.sourceID.trim()
+        : (sourceIdByCard?.get(cardID) ?? "");
+    const blockID = (typeof d.blockID === "string" && d.blockID.trim())
+        ? d.blockID.trim()
+        : sourceID;
+    const reviewMode = typeof d.reviewMode === "string" ? d.reviewMode.trim() : "normal";
+    const isReinforcement = Boolean(reviewMode && reviewMode !== "normal");
+    const rawTs = Number(d.ts ?? d.reviewedAt ?? d.time);
+    const ts = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : now;
+    return {
+        cardID,
+        deckID: typeof d.reviewSetID === "string" ? d.reviewSetID.trim() : (typeof d.deckID === "string" ? d.deckID.trim() : ""),
+        blockID,
+        sourceID,
+        sourceType: typeof d.sourceType === "string" ? d.sourceType.trim() : "",
+        rating,
+        eventID: typeof d.eventID === "string" ? d.eventID.trim() : "",
+        reviewMode,
+        isReinforcement,
+        buriedSiblingIDs: Array.isArray(d.buriedSiblingIDs) ? d.buriedSiblingIDs.map(String).filter(Boolean) : [],
+        leechTagged: Boolean(d.leechTagged),
+        ts,
+    };
+}
+
+export function normalizeFlashcardV2Undone(detail: unknown): FlashcardV2UndoneEvent | null {
+    if (!detail || typeof detail !== "object") return null;
+    const d = detail as Record<string, unknown>;
+    const cardID = typeof d.cardID === "string" ? d.cardID.trim() : "";
+    if (!cardID) return null;
+    return {
+        cardID,
+        sourceID: typeof d.sourceID === "string" ? d.sourceID.trim() : "",
+        eventID: typeof d.eventID === "string" ? d.eventID.trim() : "",
+        reviewEventID: typeof d.reviewEventID === "string" ? d.reviewEventID.trim() : "",
+        reviewMode: typeof d.reviewMode === "string" ? d.reviewMode.trim() : "normal",
+    };
+}
+
 /**
  * 规范化一条原生事件；返回 null 表示事件不构成一次记账（缺卡 ID、非法评分）。
  * 宽容对象形状但严格字段类型：评分必须是 1-4 整数（或显式 skip 的 0）。

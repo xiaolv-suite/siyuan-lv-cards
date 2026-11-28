@@ -2,6 +2,7 @@
     import { onMount } from "svelte";
     import { openTab } from "siyuan";
     import { getRiffCards, getRiffDecks, type RiffDeck } from "@/api/riff";
+    import { listDecksDualTrack, queryCardsDualTrack, loadDueQueueDualTrack, fetchV2StatisticsSafe, hasV2TransportAvailable } from "@/api/v2-adapter";
     import { dueCache } from "@/api/due-shared";
     import { friendlyError } from "@/api/errors";
     import { sqlQuery } from "@/api/siyuan";
@@ -321,20 +322,43 @@
         calError = "";
         try {
             const now = new Date();
+            const v2State = (ctx as any).getV2State?.() ?? ctx.getV2Status?.()?.state ?? null;
+            const useV2 = v2State === "Active" && hasV2TransportAvailable();
             const cards: ForecastCardInput[] = [];
-            let page = 1;
-            let pageCount = 1;
-            do {
-                const r = await getRiffCards("", page, 100);
-                if (!r || typeof r !== "object") break;
-                pageCount = Number(r.pageCount ?? 1);
-                for (const b of r.blocks ?? []) {
-                    const blockRec = b as unknown as { riffCard?: { due?: unknown; state?: unknown }; RiffCard?: { due?: unknown; state?: unknown } };
-                    const rc = blockRec.riffCard ?? blockRec.RiffCard;
-                    if (rc) cards.push({ due: String(rc.due ?? ""), state: Number(rc.state ?? 0) });
+            if (useV2) {
+                const stats = await fetchV2StatisticsSafe();
+                if (seq !== calSeq) return;
+                if (Array.isArray(stats?.futureDue) && stats.futureDue.length > 0) {
+                    for (const pt of stats.futureDue) {
+                        const cnt = Math.max(0, Number(pt?.cards ?? 0));
+                        const dueTs = Number(pt?.start ?? 0);
+                        if (cnt > 0 && Number.isFinite(dueTs) && dueTs > 0) {
+                            const d = new Date(dueTs);
+                            const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}000000`;
+                            for (let k = 0; k < Math.min(cnt, 500); k++) {
+                                cards.push({ due: ymd, state: 2 });
+                            }
+                        }
+                    }
                 }
-                page += 1;
-            } while (page <= pageCount && page <= 50);
+            }
+            if (cards.length === 0) {
+                let page = 1;
+                let pageCount = 1;
+                do {
+                    const r = useV2
+                        ? await queryCardsDualTrack({ v2State, page, pageSize: 100 })
+                        : await getRiffCards("", page, 100);
+                    if (!r || typeof r !== "object") break;
+                    pageCount = Number(r.pageCount ?? 1);
+                    for (const b of r.blocks ?? []) {
+                        const blockRec = b as unknown as { riffCard?: { due?: unknown; state?: unknown }; RiffCard?: { due?: unknown; state?: unknown } };
+                        const rc = blockRec.riffCard ?? blockRec.RiffCard;
+                        if (rc) cards.push({ due: String(rc.due ?? ""), state: Number(rc.state ?? 0) });
+                    }
+                    page += 1;
+                } while (page <= pageCount && page <= 50);
+            }
             if (seq !== calSeq) return;
             forecastRawCards = cards;
             calForecast = buildForecast(cards, { today: now, horizonDays: 14, dailyNewTarget: targets.new });
@@ -366,11 +390,18 @@
         loading = true;
         errorMsg = "";
         try {
-            const [deckList, cardsIndex, dueRes] = await Promise.all([
-                getRiffDecks(),
-                getRiffCards("", 1, 1),
-                dueCache?.get?.("")?.catch(() => null) ?? Promise.resolve(null),
-            ]);
+            const v2State = (ctx as any).getV2State?.() ?? ctx.getV2Status?.()?.state ?? null;
+            const [deckList, cardsIndex, dueRes] = (v2State === "Active" && hasV2TransportAvailable())
+                ? await Promise.all([
+                    listDecksDualTrack(v2State),
+                    queryCardsDualTrack({ v2State, page: 1, pageSize: 1 }),
+                    loadDueQueueDualTrack({ v2State, scopeKey: "" }).catch(() => null),
+                ])
+                : await Promise.all([
+                    getRiffDecks(),
+                    getRiffCards("", 1, 1),
+                    dueCache?.get?.("")?.catch(() => null) ?? Promise.resolve(null),
+                ]);
             if (seq !== refreshSeq) return;
             if (dueRes && typeof dueRes.unreviewedCount === "number") {
                 const dc = dueRes.unreviewedCount ?? 0;

@@ -1104,23 +1104,24 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                 }
 
                 const domAudit = await page.evaluate(() => {
-                    const pill = document.getElementById("lv-cards-floating-pill");
+                    const pill = document.getElementById("lv-shared-block-capsule");
+                    const legacyPill = document.getElementById("lv-cards-floating-pill");
                     const wysiwyg = document.querySelector(".protyle-wysiwyg");
                     const attrs = Array.from(document.querySelectorAll(".protyle-wysiwyg .protyle-attr"));
                     return {
                         pillPresent: Boolean(pill),
+                        legacyPillPresent: Boolean(legacyPill),
                         pillInBody: Boolean(pill && pill.parentElement === document.body),
                         pillInsideWysiwyg: Boolean(pill && wysiwyg && wysiwyg.contains(pill)),
-                        pillsInWysiwyg: wysiwyg ? wysiwyg.querySelectorAll(".lv-card-badge-pill, .lv-cards-attr-edit-btn").length : -1,
+                        pillsInWysiwyg: wysiwyg ? wysiwyg.querySelectorAll(".lv-shared-ba-capsule, .lv-card-badge-pill, .lv-cards-attr-edit-btn").length : -1,
                         dirtyAttrsCount: attrs.filter((a) => a.className !== "protyle-attr" || a.childElementCount > 0).length,
                         dirtyNodeAttrs: wysiwyg ? wysiwyg.querySelectorAll("[data-lv-decorated], [data-lv-selected], [data-lv-bam-active], [data-custom-title], .lv-block-bam-open").length : -1,
                     };
                 });
                 check(
-                    "真核零侵入守卫：浮动胶囊挂于 document.body 且 .protyle-attr / [data-node-id] 0 节点 0 改类 0 写属性",
-                    domAudit.pillPresent
-                        && domAudit.pillInBody
-                        && !domAudit.pillInsideWysiwyg
+                    "真核零侵入守卫：唯一共享胶囊挂于 document.body（无旧胶囊残留）且 .protyle-attr / [data-node-id] 0 节点 0 改类 0 写属性",
+                    !domAudit.legacyPillPresent
+                        && (!domAudit.pillPresent || (domAudit.pillInBody && !domAudit.pillInsideWysiwyg))
                         && domAudit.pillsInWysiwyg === 0
                         && domAudit.dirtyAttrsCount === 0
                         && domAudit.dirtyNodeAttrs === 0,
@@ -1132,7 +1133,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                 await b2Edit.click();
                 await page.keyboard.press("Home");
                 await page.keyboard.press("Backspace");
-                const pillAfterBackspace = await page.evaluate(() => document.getElementById("lv-cards-floating-pill") !== null);
+                const pillAfterBackspace = await page.evaluate(() => document.getElementById("lv-shared-block-capsule") !== null || document.getElementById("lv-cards-floating-pill") !== null);
                 await sleep(1200);
                 await api("/api/sqlite/flushTransaction", {});
 

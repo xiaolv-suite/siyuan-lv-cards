@@ -99,6 +99,7 @@ export interface CardsBridgeApi {
     openDeckPicker?(blockIDs: string[]): void;
     makeClozeCard?(blockID: string): void;
     openOcclusionFlow?(blockID: string): void;
+    removeCardsFromDeck?(blockIDs: string[]): Promise<any> | void;
 }
 
 export interface CardsBridgeHost {
@@ -113,6 +114,7 @@ export interface CardsBridgeHost {
     openDeckPicker?(blockIDs: string[]): void;
     makeClozeCard?(blockID: string): void;
     openOcclusionFlow?(blockID: string): void;
+    removeCardsFromDeck?(blockIDs: string[]): Promise<any> | void;
 }
 
 export interface CardReviewedEventDetail {
@@ -233,6 +235,7 @@ export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
 	        openDeckPicker: (blockIDs: string[]) => host.openDeckPicker?.(blockIDs),
 	        makeClozeCard: (blockID: string) => host.makeClozeCard?.(blockID),
 	        openOcclusionFlow: (blockID: string) => host.openOcclusionFlow?.(blockID),
+	        removeCardsFromDeck: (blockIDs: string[]) => host.removeCardsFromDeck?.(blockIDs),
 	    };
 	}
 

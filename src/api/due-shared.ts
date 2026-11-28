@@ -10,6 +10,7 @@ import { flushTransaction, getBlockAttrs, getBlockMarkdown, SQL_QUERY_CHUNK_SIZE
 import { hasQuestionContent, validateFlashcardMarkdown } from "../core/flashcard-quality";
 import { hasDelimitedQa } from "../core/delimited-qa";
 import { validateCardEntries, type CardEntryDecision } from "../core/card-entry-gate";
+import { isBlockFlashcardExcluded } from "../core/block-attributes";
 import { mapChunksOrdered } from "../core/query-chunks";
 
 export const dueCache = createDueCache<RiffDueCardsData>({ fetcher: key => getRiffDueCardsForScope(key) });
@@ -51,6 +52,7 @@ export const riffCardEntryIssueKey = (issue: CardEntryDecision["issue"]): string
     if (issue === "invalid-markup") return "qualityInvalidMarkup";
     if (issue === "invalid-occlusion") return "qualityInvalidOcclusion";
     if (issue === "missing-block") return "qualityMissingBlock";
+    if (issue === "excluded-source") return "qualityExcludedSource";
     return "qualityInvalidMarkup";
 };
 
@@ -63,6 +65,9 @@ export const formatRiffCardEntryError = (error: unknown, i18n: Record<string, an
     if (!isRiffCardEntryGateError(error)) return error instanceof Error ? error.message : String(error);
     const first = error.decisions[0];
     const key = riffCardEntryIssueKey(first?.issue);
+    if (first?.issue === "excluded-source") {
+        return i18n[key] ?? i18n.editor?.[key] ?? "该块已标记为非闪卡来源（data-flashcard-source=\"false\"），已跳过制卡。";
+    }
     return i18n[key] ?? i18n.editor?.[key] ?? fallback ?? i18n.qualityInvalidMarkup ?? i18n.editor?.qualityInvalidMarkup ?? "卡片结构无效，请先修复后再入组。";
 };
 
@@ -70,6 +75,7 @@ async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDec
     const uniqueIDs = [...new Set(blockIDs.map(id => String(id ?? "")))];
     const queryIDs = uniqueIDs.filter(Boolean);
     const markdownByID = new Map<string, string>();
+    const excludedByID = new Set<string>();
     let remainingIDs = [...queryIDs];
 
     // 新块刚写入时 SQL 索引尚未提交（实测立即查询为 0 行，内核批量提交间隔可达数秒）：
@@ -80,11 +86,17 @@ async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDec
         );
         const rowsByChunk = await mapChunksOrdered(chunks, ids => {
             const safeIDs = ids.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-            return sqlQuery(`SELECT id, markdown FROM blocks WHERE id IN (${safeIDs})`);
+            return sqlQuery(`SELECT id, markdown, ial FROM blocks WHERE id IN (${safeIDs})`);
         }, SQL_QUERY_CONCURRENCY);
         const rows = rowsByChunk.flat();
         for (const row of rows) {
-            if (row?.id) markdownByID.set(String(row.id), String(row.markdown ?? ""));
+            if (row?.id) {
+                const rid = String(row.id);
+                markdownByID.set(rid, String(row.markdown ?? ""));
+                if (isBlockFlashcardExcluded(row.ial)) {
+                    excludedByID.add(rid);
+                }
+            }
         }
         remainingIDs = queryIDs.filter(id => !markdownByID.has(id));
         if (remainingIDs.length === 0 || attempt > 0) break;
@@ -109,6 +121,7 @@ async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDec
     // 考试选择题 custom-exam-type、图片遮挡 lv-occlusion、块备注 memo 等），补查块属性再交给门禁联合判定。
     const attrCandidates = uniqueIDs.filter(id => {
         if (!markdownByID.has(id)) return false;
+        if (excludedByID.has(id)) return false;
         const markdown = markdownByID.get(id) ?? "";
         if (hasDelimitedQa(markdown)) return false;
         return validateFlashcardMarkdown(markdown) !== null || !hasQuestionContent(markdown);
@@ -126,12 +139,17 @@ async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDec
     })), SQL_QUERY_CONCURRENCY);
     for (const entries of attrsByChunk.flat()) attrsByID.set(entries[0], entries[1]);
 
-    return validateCardEntries(uniqueIDs.map(blockID => ({
-        blockID,
-        markdown: markdownByID.get(blockID) ?? "",
-        exists: markdownByID.has(blockID),
-        attrs: attrsByID.get(blockID),
-    })));
+    return validateCardEntries(uniqueIDs.map(blockID => {
+        const mergedAttrs = excludedByID.has(blockID)
+            ? { ...(attrsByID.get(blockID) ?? {}), "data-flashcard-source": "false" }
+            : attrsByID.get(blockID);
+        return {
+            blockID,
+            markdown: markdownByID.get(blockID) ?? "",
+            exists: markdownByID.has(blockID),
+            attrs: mergedAttrs,
+        };
+    }));
 }
 
 export const addRiffCards = async (deckID: string, blockIDs: string[]) => {

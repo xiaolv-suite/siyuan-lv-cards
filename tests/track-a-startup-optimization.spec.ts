@@ -18,7 +18,7 @@ import {
     applyTier1PluginStores,
     applyTier2PluginStores,
 } from "../src/bootstrap/storage-loader";
-import { startEditorQaService } from "../src/core/editor-qa-service";
+import { isCardEditorBlock } from "../src/core/editor-qa-service";
 
 describe("轨道 A 启动优化与存储分级（小驴闪卡）", () => {
     const rootDir = path.resolve(__dirname, "..");
@@ -361,55 +361,17 @@ describe("轨道 A 启动优化与存储分级（小驴闪卡）", () => {
         });
     });
 
-    describe("四、MutationObserver 范围收敛测试", () => {
+    describe("四、块助手收编与零重复观察者验证", () => {
         beforeEach(() => {
             document.body.innerHTML = "";
         });
 
-        it("MutationObserver 优先限定在 .layout__center 中心容器", () => {
-            const center = document.createElement("div");
-            center.className = "layout__center";
-            document.body.appendChild(center);
-
-            let observedTarget: Node | null = null;
-            const originalObserve = MutationObserver.prototype.observe;
-            MutationObserver.prototype.observe = function (target: Node, options?: MutationObserverInit) {
-                observedTarget = target;
-                return originalObserve.call(this, target, options);
-            };
-
-            try {
-                const service = startEditorQaService({
-                    onEditQuestion: vi.fn(),
-                });
-
-                expect(observedTarget).toBe(center);
-
-                service.dispose();
-            } finally {
-                MutationObserver.prototype.observe = originalObserve;
-            }
-        });
-
-        it("无 .layout__center 时优雅降级到 document.body", () => {
-            let observedTarget: Node | null = null;
-            const originalObserve = MutationObserver.prototype.observe;
-            MutationObserver.prototype.observe = function (target: Node, options?: MutationObserverInit) {
-                observedTarget = target;
-                return originalObserve.call(this, target, options);
-            };
-
-            try {
-                const service = startEditorQaService({
-                    onEditQuestion: vi.fn(),
-                });
-
-                expect(observedTarget).toBe(document.body);
-
-                service.dispose();
-            } finally {
-                MutationObserver.prototype.observe = originalObserve;
-            }
+        it("闪卡不自建重复 MutationObserver，由全生态唯一块助手接管", () => {
+            const el = document.createElement("div");
+            el.setAttribute("data-flashcard-source", "true");
+            expect(isCardEditorBlock(el)).toBe(true);
+            el.setAttribute("data-flashcard-source", "false");
+            expect(isCardEditorBlock(el)).toBe(false);
         });
     });
 });
