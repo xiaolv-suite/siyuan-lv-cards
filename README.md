@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v0.233.9** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v0.233.10** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v0.233.9-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v0.233.10-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -25,14 +25,16 @@
 
 ---
 
-## 🚀 本次更新要点（v0.233.9 · 2026-11-28 第二版正式版）
+## 🚀 本次更新要点（v0.233.10 · 2026-11-29 第三版正式版）
 
-- **全生态底座 v200 极致瘦身与原生罗盘图标**：接入 5 件根平铺确定性分包按需加载，主包体积压降至 ~490 KiB 极速启动；收编唯一块助手（默认关闭、原生菜单融合、400ms 点选防抖），恢复小驴罗盘思源 3.8+ `litheness` 24×24 线性四宫格图标并全量加固内联线性 SVG；
-- **SiYuan v3.9 双轨兼容与跨机容灾**：全面支持 SiYuan v3.9 新旧闪卡双轨制卡，接入 `lvSnapshotVault` 联合灾备向导与全链路 `lvAiGate` 隐私闸门；
+- **第三版三轨向下兼容与复习/牌组增强**：基于运行时能力探测实现 SiYuan v3.8.12 / v3.9+ 三轨向下兼容与 Android `Node.contains` 安全防护，增强牌组搜索批量管理、复习手势与考试/拾遗跨插件联动；
+- **全生态底座 v210 与三轮 UI/块助手根治**：同步 `lv-kit` v210（原生 `block_skill` 语义、块助手外部留白槽零遮挡+锚定按钮+排除非正文区、统一交互层 Esc 栈），修复 390px 温故底栏换行、块菜单只读守卫、4 处 IME 守卫、遮罩 `pointerdown` 防误关、闪卡篮安全区与 `36px` 触控热区；
 - **极速渲染守门**：严格保持零 `:has(`、零高模糊与主包 `<= 1300 KiB` 预算红线。
 
 <details>
-<summary>展开查看历史版本更新记录（v0.233.8 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+<summary>展开查看历史版本更新记录（v0.233.9 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+
+- **v0.233.9**：全生态底座 v200 瘦身至 ~490 KiB、恢复原版线性罗盘图标、SiYuan v3.9 双轨兼容、`lvSnapshotVault` 跨机容灾与 `lvAiGate` 隐私闸门。
 
 - **v0.233.8**：块助手零 DOM 侵入瞬时隐身硬化、星线首页/牌组/快速制卡降噪重塑、复习弹窗 `lvSurfaceStack` 栈与多轮走查盲区清零。
 

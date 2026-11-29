@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v0.233.9** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v0.233.10** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,14 +23,17 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v0.233.9 (2026-11-28 V2 Release)
+## 🆕 What's New In v0.233.10 (2026-11-29 V3 Release)
 
-- **Shared `lv-kit` v200 Slimming (~490 KiB Bundle) & Litheness Compass Icon**: Adopted deterministic 5-chunk on-demand loading, unified Block Assistant governance (off by default, native menu integration), and restored SiYuan 3.8+ `litheness` 24×24 outline compass icon with `fill:none!important` guards across all inline outline SVGs;
-- **SiYuan v3.9 Dual-Track, Cross-Device Vault & AI Privacy Gate**: Added SiYuan v3.9 dual-track card compatibility, integrated `lvSnapshotVault` disaster recovery with fail-closed pointer checks, and enforced `lvAiGate` privacy confirmation across AI flows;
+- **V3 3-Track Backward Compatibility & Review/Deck Upgrades**: Feature-detected 3-track compatibility across SiYuan v3.8.12 / v3.9+, Android `Node.contains` safety fix, enhanced deck search & batch operations, review UX refinements, and exam/glean cross-plugin interop;
+- **Shared `lv-kit` v210 & R3 UI/Block-Assistant Fixes**: Synced `lv-kit` v210 (native `block_skill` semantics, Block Assistant zero-occlusion/trigger-button anchor/`.protyle-wysiwyg`-only scope, unified Esc stack), fixed 390px review bar wrapping, readonly block menu guard, 4 IME guards, modal `pointerdown` scrim safety, cart safe-area & `36px` touch targets;
 - **Performance & Budget Gate**: Keeps zero `:has(`, zero heavy blur, and main bundle strictly well below `1300 KiB`.
 
 <details>
-<summary>View Historical Release Highlights (v0.233.8 and earlier)</summary>
+<summary>View Historical Release Highlights (v0.233.9 and earlier)</summary>
+
+### v0.233.9
+* Shared `lv-kit` v200 slimming (~490 KiB main bundle), restored SiYuan `litheness` compass icon, SiYuan v3.9 dual-track compatibility, `lvSnapshotVault` disaster recovery, and `lvAiGate` privacy gate.
 
 ### v0.233.8
 * Zero-Touch Block Assistant delete/hide hardening, decluttered Starline dashboard/deck manager/quick-card, review modal `lvSurfaceStack`, and dark/mobile UI polish.
