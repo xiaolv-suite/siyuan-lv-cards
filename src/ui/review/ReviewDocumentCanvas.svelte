@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount, onDestroy } from "svelte";
-    import { Protyle } from "siyuan";
+    import { createSiYuanProtyle } from "@/api/siyuan";
     import LvIcon from "../kit/LvIcon.svelte";
     import type { DocReviewItem } from "@/core/document-review";
 
@@ -38,14 +38,9 @@
         }
 
         const app = (window as any).siyuan?.ws?.app || (window as any).siyuan?.app || (window as any).app;
-        const ProtyleClass = (typeof Protyle !== "undefined" ? Protyle : null)
-            || (window as any).__lvSiyuan?.Protyle
-            || (window as any).siyuan?.Protyle
-            || (window as any).Protyle;
-
-        if (app && ProtyleClass) {
+        if (app) {
             try {
-                protyleInstance = new ProtyleClass(app, protyleContainer, {
+                protyleInstance = createSiYuanProtyle(app, protyleContainer, {
                     blockId: targetDocId,
                     render: {
                         background: false,
@@ -56,7 +51,7 @@
                     },
                     action: ["cb-get-hl"],
                 });
-                isProtyleLoaded = true;
+                isProtyleLoaded = Boolean(protyleInstance);
             } catch (err) {
                 console.warn("[siyuan-lv-cards] 初始化 Protyle 失败，降级展示", err);
                 isProtyleLoaded = false;

@@ -60,8 +60,8 @@ describe("闪卡管理器行语义", () => {
         expect(manager).toContain("onclick={toggleLeechFilter}");
     });
 
-    it("筛选空态说明只检查已加载页，删除保存筛选不改搜索词", () => {
-        expect(manager).toContain("当前页无匹配项，筛选仅作用于已加载页");
+    it("全库筛选空态提供清晰引导，删除保存筛选不改搜索词", () => {
+        expect(manager).toContain("没有匹配当前搜索或筛选条件的闪卡；可以清除筛选后继续浏览。");
         const deleteSaved = manager.slice(manager.indexOf("function deleteSaved()"), manager.indexOf("</script>"));
         expect(deleteSaved).toContain("ctx.deleteFilter(name)");
         expect(deleteSaved).not.toContain("filterText = \"\"");

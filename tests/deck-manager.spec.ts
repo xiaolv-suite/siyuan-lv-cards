@@ -303,5 +303,30 @@ describe("deck-manager 卡包管理组件", () => {
         expect(dueMap.get("deck-2")).toEqual({ due: 1, newCards: 0 });
         expect(dueMap.get("deck-3")).toEqual({ due: 0, newCards: 0 });
     });
+
+    it("P1-2 回归: 点击「更多」展开完整菜单并在底部空间不足时自动向上翻转 (.lv-dm-more-menu--up)", async () => {
+        render(DeckManager, { i18n: mockI18n });
+        await screen.findByText("英语核心词");
+        const moreBtn = screen.getByRole("button", { name: "更多操作 英语核心词" });
+        vi.spyOn(moreBtn, "getBoundingClientRect").mockReturnValue({
+            top: 760,
+            bottom: 790,
+            left: 100,
+            right: 160,
+            width: 60,
+            height: 30,
+            x: 100,
+            y: 760,
+            toJSON: () => ({}),
+        });
+        Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+        await fireEvent.click(moreBtn);
+        const menu = await screen.findByRole("menu", { name: "英语核心词 更多操作" });
+        expect(menu.classList.contains("lv-dm-more-menu--up")).toBe(true);
+        expect(menu.textContent).toContain("置顶卡组");
+        expect(menu.textContent).toContain("重命名");
+        expect(menu.textContent).toContain("合并到其他卡组");
+        expect(menu.textContent).toContain("解散卡组");
+    });
 });
 

@@ -153,7 +153,7 @@
             // 若前 30 条均为代码块/行内代码等号或已制卡块，最多顺延 3 批继续探测，防止代码块饿死休眠扫描
             for (let attempt = 0; attempt < 3; attempt++) {
                 const rows = await sqlQuery(
-                    `SELECT id, type, markdown, ial FROM blocks WHERE type != 'c' AND markdown LIKE '%==%==' AND ial NOT LIKE '%custom-riff-decks%' AND ial NOT LIKE '%custom-lv-question%' AND ial NOT LIKE '%data-flashcard-source="false"%' ORDER BY updated DESC LIMIT ${sqlBatch} OFFSET ${offset}`,
+                    `SELECT id, type, markdown, ial FROM blocks WHERE type != 'c' AND markdown GLOB '*==*==*' AND ial NOT LIKE '%custom-riff-decks%' AND ial NOT LIKE '%custom-lv-question%' AND ial NOT LIKE '%data-flashcard-source="false"%' ORDER BY updated DESC LIMIT ${sqlBatch} OFFSET ${offset}`,
                 );
                 if (seq !== dormantSeq) return;
                 if (!Array.isArray(rows) || rows.length === 0) {

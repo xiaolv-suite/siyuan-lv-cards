@@ -362,6 +362,18 @@ export function openMobileFile(app: unknown, id: string): void {
     }
 }
 
+/** 创建只读/嵌入 Protyle 实例（AX-8：经 src/api 收口，避免 UI 层直接从 "siyuan" 导入 Protyle） */
+export function createSiYuanProtyle(app: unknown, container: HTMLElement, options: Record<string, unknown>): any {
+    const ProtyleClass = (siyuanNs as Record<string, unknown>)?.Protyle
+        || (window as any).__lvSiyuan?.Protyle
+        || (window as any).siyuan?.Protyle
+        || (window as any).Protyle;
+    if (!app || typeof ProtyleClass !== "function") {
+        return null;
+    }
+    return new (ProtyleClass as new (app: unknown, element: HTMLElement, options: Record<string, unknown>) => any)(app, container, options);
+}
+
 /**
  * 直接调用思源内核原生 /api/block/getBlockBreadcrumb 获取块的大纲面包屑路径（0ms 极速且自带自顶向下树）
  */

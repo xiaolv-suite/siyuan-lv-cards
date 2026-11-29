@@ -583,8 +583,8 @@
 
                     <div class="lv-deck-card-footer">
                         <div class="lv-deck-meta-info">
-                            <span>{text("studio.author", "作者: {name}", {name: item.author.name})}</span>
-                            <span class="lv-chip sm num">{item.license} · v{item.version}</span>
+                            <span class="lv-deck-author" title={text("studio.author", "作者: {name}", {name: item.author.name})}>{text("studio.author", "作者: {name}", {name: item.author.name})}</span>
+                            <span class="lv-chip sm num lv-deck-license">{item.license} · v{item.version}</span>
                         </div>
 
                         <!-- 试看抽屉/手风琴 -->
@@ -1231,10 +1231,26 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        min-width: 0;
         font-size: 12px;
         color: var(--b3-theme-on-surface);
         opacity: 0.7;
         margin-bottom: 8px;
+    }
+
+    .lv-deck-author {
+        min-width: 0;
+        max-width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .lv-deck-license {
+        flex-shrink: 0;
+        white-space: nowrap;
     }
 
     .lv-deck-preview-section {

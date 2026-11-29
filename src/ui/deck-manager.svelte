@@ -92,6 +92,7 @@
 
     // 卡片「更多 ▾」菜单与分享包导出状态
     let moreMenuDeckId = $state<string | null>(null);
+    let moreMenuFlipUp = $state(false);
     let exportBusy = $state(false);
 
     $effect(() => {
@@ -110,7 +111,23 @@
 
     function toggleMoreMenu(deckId: string, e: MouseEvent) {
         e.stopPropagation();
-        moreMenuDeckId = moreMenuDeckId === deckId ? null : deckId;
+        if (moreMenuDeckId === deckId) {
+            moreMenuDeckId = null;
+            return;
+        }
+        const btn = e.currentTarget as HTMLElement | null;
+        if (btn && typeof window !== "undefined") {
+            const rect = btn.getBoundingClientRect();
+            const container = btn.closest(".lv-hub-panel");
+            const bottomBound = container ? Math.min(window.innerHeight, container.getBoundingClientRect().bottom) : window.innerHeight;
+            const topBound = container ? Math.max(0, container.getBoundingClientRect().top) : 0;
+            const spaceBelow = bottomBound - rect.bottom;
+            const spaceAbove = rect.top - topBound;
+            moreMenuFlipUp = spaceBelow < 210 && spaceAbove > spaceBelow;
+        } else {
+            moreMenuFlipUp = false;
+        }
+        moreMenuDeckId = deckId;
     }
 
     function onWindowClick(e: MouseEvent) {
@@ -838,7 +855,7 @@
                                     <LvIcon name="chevron-down" size={12} />
                                 </button>
                                 {#if moreMenuDeckId === deck.id}
-                                    <div class="lv-dm-more-menu" role="menu" aria-label={`${deck.name} 更多操作`}>
+                                    <div class="lv-dm-more-menu" class:lv-dm-more-menu--up={moreMenuFlipUp} role="menu" aria-label={`${deck.name} 更多操作`}>
                                         {#if ecoBadge?.origin === "exam" && hasExamBridge}
                                             <button
                                                 type="button"
@@ -913,6 +930,7 @@
         padding: var(--lv-sp-4);
         max-width: 1200px;
         margin: 0 auto;
+        overflow: visible;
     }
     .lv-dm-header {
         display: flex;
@@ -1254,6 +1272,10 @@
         display: flex;
         flex-direction: column;
         gap: 2px;
+    }
+    .lv-dm-more-menu--up {
+        top: auto;
+        bottom: calc(100% + 6px);
     }
     .lv-dm-more-item {
         display: flex;

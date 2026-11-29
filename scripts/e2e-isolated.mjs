@@ -261,7 +261,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         await page.locator('#lvLaunchpadDesktopEntry, #toolbar [aria-label*="小驴罗盘"]').first().click();
         await popover.waitFor({ state: "visible", timeout: 10000 });
         await popover.locator('.lv-pop-tile').filter({ hasText: "闪卡" }).first().click();
-        await page.locator(".lv-pagehead, .lv-first-use, .lv-hero").first().waitFor({ state: "visible", timeout: 10000 });
+        await page.locator(".lv-hero, .lv-first-use, .lv-today-stats").first().waitFor({ state: "visible", timeout: 10000 });
         const returnedFromDecks = await page.evaluate(() => {
             const activePrimary = document.querySelector(".lv-r54-sidebar [aria-selected='true']")?.textContent?.trim() || "";
             const hasDeckManager = Boolean(document.querySelector(".lv-deck-manager"));
@@ -431,17 +431,42 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                 `before=${baseCardCount}, after=${afterCardCount}`,
             );
 
-            // 点击左侧「卡组」导航应直接落地「卡组管理」主列表视图（无需再点二级页签），并校验 confirmDialog 样式
+            // 点击左侧「卡组」导航应直接落地「卡组管理」主列表视图（无需再点二级页签），并校验「更多 ▾」菜单未裁切与 confirmDialog 样式
             const libTab = page.locator(".lv-r54-sidebar [role='tab']", { hasText: "卡组" }).first();
             await libTab.waitFor({ state: "visible", timeout: 10000 });
             await libTab.click();
-            const delDeckBtn = page.locator(".lv-dm-deck-card .lv-btn-danger").first();
-            await delDeckBtn.waitFor({ state: "visible", timeout: 10000 });
+            const firstDeckCard = page.locator(".lv-dm-deck-card").first();
+            await firstDeckCard.waitFor({ state: "visible", timeout: 10000 });
             const activeSubnavText = await page.locator(".lv-hub-subnav-active").first().textContent();
             check(
                 "点击「卡组」默认直接落地「卡组管理」主列表视图",
                 Boolean(activeSubnavText && activeSubnavText.includes("卡组管理")),
                 `activeSubnav=${activeSubnavText?.trim()}`,
+            );
+            const moreBtn = firstDeckCard.locator('.lv-dm-more-wrap button[aria-haspopup="menu"]').first();
+            await moreBtn.waitFor({ state: "visible", timeout: 10000 });
+            await moreBtn.click();
+            const delDeckBtn = firstDeckCard.locator(".lv-dm-more-menu .lv-dm-more-item--danger").first();
+            await delDeckBtn.waitFor({ state: "visible", timeout: 10000 });
+            const moreMenuVisible = await page.evaluate(() => {
+                const dm = document.querySelector(".lv-deck-manager");
+                const menu = document.querySelector(".lv-dm-more-menu");
+                const danger = menu?.querySelector(".lv-dm-more-item--danger");
+                if (!dm || !menu || !danger) return { ok: false };
+                const dmCs = getComputedStyle(dm);
+                const mRect = menu.getBoundingClientRect();
+                const dRect = danger.getBoundingClientRect();
+                return {
+                    ok: dmCs.overflowY === "visible" && dRect.height > 12 && dRect.bottom <= window.innerHeight && mRect.height > 100,
+                    overflowY: dmCs.overflowY,
+                    menuH: Math.round(mRect.height),
+                    dangerBottom: Math.round(dRect.bottom),
+                };
+            });
+            check(
+                "卡组管理「更多 ▾」下拉菜单完整展开且不被 .lv-deck-manager 裁切",
+                moreMenuVisible.ok,
+                JSON.stringify(moreMenuVisible),
             );
             await delDeckBtn.click();
             const confirmBtn = page.locator("#confirmDialogConfirmBtn").first();

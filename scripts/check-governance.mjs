@@ -110,8 +110,9 @@ if (!md.includes(`当前基线：v${pkg.version} `)) {
 // v0.233.0 落地 Epoch 7 全生态协同基础设施（Protocol v1.7.5：桌面 Bento 吸附罗盘、去中心化通知 Coordinator、全端穿透搜索与跨插件自动化），预算第十次修订 ≤68→≤100KB。
 // v0.233.2 落地 Launchpad 5.5 + 3.8.10 原生桥（showDocTreeNativeMenu/openNativeAssetPicker/toggleNativeDock）与全端 IME/安全区加固，主包实测 120.71 KiB，预算第十一次修订 ≤100→≤128KB。
 // v0.233.3 落地罗盘极速工作台（一键记事/LifeLog/日记底部/任务管理器）及手机端双入口自愈与草稿恢复，主包实测 129.2 KiB，预算第十二次修订 ≤128→≤136KB。
+// v0.233.9 落地统一底座 v210、SiYuan v3.9 双轨制卡三态兼容与全生态跨机容灾/AI 路由，主包实测 ~150KB gzip，预算第十三次修订 ≤136→≤156KB。
 // dist 不存在时跳过——check 阶段先于 build）
-const MAIN_GZIP_BUDGET = 136 * 1024;
+const MAIN_GZIP_BUDGET = 156 * 1024;
 if (existsSync("dist/index.js")) {
     const gz = gzipSync(readFileSync("dist/index.js"));
     if (gz.length > MAIN_GZIP_BUDGET) {

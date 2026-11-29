@@ -291,27 +291,51 @@
         return starredSet;
     });
 
+    function parseTagText(raw: string, out: Set<string>): void {
+        const text = String(raw ?? "").trim();
+        if (!text) return;
+        const hashWrappedRe = /#([^\s#\r\n](?:[^#\r\n]*[^\s#\r\n])?)#/g;
+        const rest = text.replace(hashWrappedRe, (_m, inner: string) => {
+            const clean = inner.trim();
+            if (clean) out.add(clean);
+            return " ";
+        });
+        for (const tok of rest.split(/[,\s]+/)) {
+            const clean = tok.replace(/^#+|#+$/g, "").trim();
+            if (clean) out.add(clean);
+        }
+    }
+
     function getBlockTags(b: SearchBlock): string[] {
         const out = new Set<string>();
         const rcTags = (b as any)?.riffCard?.tags;
         if (Array.isArray(rcTags)) {
-            for (const tag of rcTags) if (typeof tag === "string" && tag.trim()) out.add(tag.trim());
+            for (const tag of rcTags) if (typeof tag === "string" && tag.trim()) parseTagText(tag, out);
+        } else if (typeof rcTags === "string") {
+            parseTagText(rcTags, out);
         }
+        const rcTag = (b as any)?.riffCard?.tag;
+        if (typeof rcTag === "string") parseTagText(rcTag, out);
+        const directTag = (b as any)?.tag;
+        if (typeof directTag === "string") parseTagText(directTag, out);
         const directTags = (b as any)?.tags;
         if (Array.isArray(directTags)) {
-            for (const tag of directTags) if (typeof tag === "string" && tag.trim()) out.add(tag.trim());
-        } else if (typeof directTags === "string" && directTags.trim()) {
-            for (const tag of directTags.split(/[,\s]+/)) if (tag.trim()) out.add(tag.trim());
+            for (const tag of directTags) if (typeof tag === "string" && tag.trim()) parseTagText(tag, out);
+        } else if (typeof directTags === "string") {
+            parseTagText(directTags, out);
         }
-        const ialRaw = typeof (b as any)?.ial === "string"
-            ? (b as any).ial
-            : ((b as any)?.ial && typeof (b as any).ial === "object" ? JSON.stringify((b as any).ial) : "");
+        const ialObj = (b as any)?.ial && typeof (b as any).ial === "object" ? (b as any).ial : null;
+        if (ialObj) {
+            for (const attrKey of ["custom-card-tags", "custom-riff-tags", "tags", "tag"]) {
+                const v = ialObj[attrKey];
+                if (typeof v === "string") parseTagText(v, out);
+            }
+        }
+        const ialRaw = typeof (b as any)?.ial === "string" ? (b as any).ial : "";
         if (ialRaw) {
-            for (const attrKey of ["custom-card-tags", "custom-riff-tags", "tags"]) {
+            for (const attrKey of ["custom-card-tags", "custom-riff-tags", "tags", "tag"]) {
                 const m = ialRaw.match(new RegExp(`${attrKey}=["']([^"']+)["']`));
-                if (m?.[1]) {
-                    for (const tag of m[1].split(/[,\s]+/)) if (tag.trim()) out.add(tag.trim());
-                }
+                if (m?.[1]) parseTagText(m[1], out);
             }
         }
         return Array.from(out);
@@ -321,7 +345,7 @@
         const rc = (b as any)?.riffCard;
         if (rc?.suspended) return true;
         if (blockMatchesAttr(b, "custom-lv-dismissed", "true")) return true;
-        const cid = String(rc?.cardID ?? rc?.id ?? "");
+        const cid = String(rc?.cardID ?? rc?.id ?? (b as any)?.riffCardID ?? "");
         if (cid && ctx.isSuspendedCard?.(cid)) return true;
         if (ctx.isSuspendedCard?.(b.id)) return true;
         return false;
@@ -445,7 +469,7 @@
                     ? ` AND ial LIKE '%${deckID.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_")}%'`
                     : "";
                 const rows = await sqlFn(
-                    `SELECT id, root_id, box, content, markdown, hpath, ial, type, name FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND (content LIKE '%${safeKw}%' ESCAPE '\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\' OR hpath LIKE '%${safeKw}%' ESCAPE '\\' OR ial LIKE '%${safeKw}%' ESCAPE '\\') ORDER BY updated DESC LIMIT 300`,
+                    `SELECT id, root_id, box, content, markdown, hpath, ial, type, name, tag FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND (content LIKE '%${safeKw}%' ESCAPE '\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\' OR hpath LIKE '%${safeKw}%' ESCAPE '\\' OR ial LIKE '%${safeKw}%' ESCAPE '\\' OR tag LIKE '%${safeKw}%' ESCAPE '\\') ORDER BY updated DESC LIMIT 300`,
                 );
                 if (Array.isArray(rows) && rows.length > 0) {
                     const seen = new Set<string>();
@@ -460,6 +484,7 @@
                             box: r.box ? String(r.box) : undefined,
                             type: r.type ? String(r.type) : undefined,
                             name: r.name ? String(r.name) : undefined,
+                            tag: r.tag ? String(r.tag) : undefined,
                             content: String(r.content || r.markdown || ""),
                             hPath: r.hpath ? String(r.hpath) : undefined,
                             ial: r.ial,
@@ -711,6 +736,15 @@
         void onStatusChange();
     }
 
+    function applyTagFilter(event: Event) {
+        // Svelte 的自定义 change 处理先于 bind:value，显式读取本次选择后再触发全库检索。
+        tagFilter = (event.currentTarget as HTMLSelectElement).value;
+        page = 1;
+        selected = [];
+        resetScrollPosition();
+        void load();
+    }
+
     function applyCardTypeFilter(event: Event) {
         cardTypeFilter = (event.currentTarget as HTMLSelectElement).value as typeof cardTypeFilter;
         selected = [];
@@ -829,7 +863,7 @@
         const blockById = new Map(blocks.map(b => [b.id, b]));
         return blockIDs.map(id => {
             const blk = blockById.get(id) as any;
-            return String(blk?.riffCard?.cardID ?? blk?.riffCard?.id ?? id);
+            return String(blk?.riffCard?.cardID ?? blk?.riffCard?.id ?? blk?.riffCardID ?? id);
         }).filter(Boolean);
     }
 
@@ -1469,7 +1503,7 @@
             <select
                 class="b3-select lv-sort"
                 bind:value={tagFilter}
-                onchange={() => { page = 1; selected = []; resetScrollPosition(); void load(); }}
+                onchange={applyTagFilter}
                 title="按标签筛选"
                 aria-label="按标签筛选"
             >
@@ -1673,7 +1707,7 @@
     {:else if filteredBlocks.length === 0}
         {#if hasResultFilters}
             <LvEmpty
-                text={t.manager.filterEmptyCurrentPage ?? "当前页无匹配项，筛选仅作用于已加载页。 / No matches on this page; filters apply only to the loaded page."}
+                text={t.manager.filterEmptyCurrentPage ?? "没有匹配当前搜索或筛选条件的闪卡；可以清除筛选后继续浏览。"}
                 actionLabel={t.manager.filterClear}
                 onaction={clearFilters}
             />
@@ -1743,7 +1777,9 @@
                                 {#if !stripHtml(b.content)}
                                     <span class="lv-chip2 lv-chip2--error" title="原笔记块内容为空或已丢失"><LvIcon name="warning" size={11} /> 内容缺失</span>
                                 {/if}
-                                {#if ctx.isNewBlock(b.id)}
+                                {#if isCardSuspended(b)}
+                                    <span class="lv-chip2 lv-chip2--warn" title={t.manager.statusSuspended ?? "状态：已暂停"}>{t.manager.statusSuspended ?? "状态：已暂停"}</span>
+                                {:else if ctx.isNewBlock(b.id)}
                                     <span class="lv-chip2 lv-chip2--primary">{t.manager.statusNew ?? "新"}</span>
                                 {:else if dueSet.has(b.id)}
                                     <span class="lv-chip2 lv-chip2--default">{t.manager.statusDue ?? "到期"}</span>

@@ -140,4 +140,63 @@ describe("V3 Wave 1 · manager.svelte 全库检索 + 标签/暂停筛选 + 批�
         })));
         expect(mocks.removeRiffCards).toHaveBeenCalledWith("d1", ["b-page5-hit"]);
     });
+
+    it("P2-1 回归: 解析 getRiffCards 原生 b.tag (#标签1# #标签2#) 露出标签筛选下拉，且已暂停卡优先显示已暂停徽章而非新卡", async () => {
+        mocks.getRiffCards.mockResolvedValue({
+            blocks: [
+                {
+                    id: "b-tagged",
+                    content: "<p>细胞有氧呼吸的主要场所</p>",
+                    hPath: "/生物/线粒体",
+                    tag: "#高频考点# #生物#",
+                    ial: { id: "b-tagged", "custom-riff-decks": "d1" },
+                },
+                {
+                    id: "b-suspended",
+                    content: "<p>已暂停的卡片</p>",
+                    hPath: "/物理/力学",
+                    tag: "#物理#",
+                    ial: { id: "b-suspended", "custom-riff-decks": "d1", "custom-lv-dismissed": "true" },
+                },
+            ],
+            total: 2,
+            pageCount: 1,
+        });
+
+        const ctx: any = {
+            i18n: zh,
+            app: {},
+            uiMode: "advanced",
+            savedFilters: () => [],
+            saveFilter: vi.fn(),
+            deleteFilter: vi.fn(),
+            getLeechCards: () => [],
+            isNewBlock: () => true,
+            isSuspendedCard: (id: string) => id === "b-suspended",
+            getLapsesMap: () => ({}),
+            getDueBlockIDs: vi.fn().mockResolvedValue([]),
+        };
+
+        render(Manager, { ctx });
+        await screen.findByRole("button", { name: /细胞有氧呼吸/ });
+
+        // 1) 原生 #标签# 解析进入下拉列表
+        const tagSelect = screen.getByRole("combobox", { name: "按标签筛选" }) as HTMLSelectElement;
+        const optionTexts = Array.from(tagSelect.options).map(o => o.textContent);
+        expect(optionTexts).toContain("#高频考点");
+        expect(optionTexts).toContain("#生物");
+        expect(optionTexts).toContain("#物理");
+
+        // 2) 已暂停卡片即使 isNewBlock 为 true 也显示「状态：已暂停」而非「状态：新卡」
+        const suspendedBtn = screen.getByRole("button", { name: /已暂停的卡片/ });
+        expect(suspendedBtn.textContent).toContain(zh.manager.statusSuspended);
+        expect(suspendedBtn.textContent).not.toContain(zh.manager.statusNew);
+
+        // 3) 按原生标签筛选生效
+        await fireEvent.change(tagSelect, { target: { value: "生物" } });
+        await waitFor(() => {
+            expect(screen.queryByRole("button", { name: /细胞有氧呼吸/ })).toBeTruthy();
+            expect(screen.queryByRole("button", { name: /已暂停的卡片/ })).toBeNull();
+        });
+    });
 });

@@ -1671,16 +1671,14 @@
     }
     .lv-qc-template {
         display: inline-flex;
+        flex-wrap: wrap;
         max-width: 100%;
-        overflow-x: auto;
-        scrollbar-width: none;
         padding: calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline));
-        border-radius: var(--lv-r-pill);
+        border-radius: var(--lv-r-l, 12px);
         background: color-mix(in srgb, var(--lv-color-text) 6%, transparent);
         border: 1px solid var(--lv-border);
         gap: calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline));
         box-sizing: border-box;
-        &::-webkit-scrollbar { display: none; }
     }
     .lv-qc-template button {
         flex: none;
@@ -2255,6 +2253,23 @@
             flex: 1;
             min-height: 40px;
             font-size: 14px;
+        }
+    }
+    @container lv-quickcard (min-width: 481px) and (max-width: 780px) {
+        .lv-qc-template {
+            display: flex;
+            flex-wrap: wrap;
+            overflow-x: visible;
+            padding: 3px;
+            gap: 4px;
+            border-radius: var(--lv-r-l, 12px);
+            -webkit-mask-image: none;
+            mask-image: none;
+            button {
+                padding: 0 10px;
+                min-height: 32px;
+                font-size: 12.5px;
+            }
         }
     }
     @container lv-quickcard (max-width: 480px) {
