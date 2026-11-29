@@ -1,0 +1,324 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, waitFor } from "@testing-library/svelte";
+import fs from "node:fs";
+import path from "node:path";
+import * as siyuanMod from "siyuan";
+import {
+    cachedDueCount,
+    dueCache,
+    getDueCardsDualTrack,
+    invalidateDueCache,
+    setDueV2StateProvider,
+} from "../src/api/due-shared";
+import { TopbarController } from "../src/bootstrap/topbar-controller";
+import { BadgeReminderService } from "../src/bootstrap/badge-reminder-service";
+import { SessionLifecycleService } from "../src/bootstrap/session-lifecycle";
+import { readCardsForExport } from "../src/core/lvcards-export";
+import {
+    normalizeImportedLvCard,
+    parseLvCardsPackage,
+    serializeLvCardsPackage,
+} from "../src/core/lvcards-package";
+import DeckPicker from "../src/ui/deck-picker.svelte";
+import ChallengeMode from "../src/ui/challenge-mode.svelte";
+import PairingGame from "../src/ui/pairing-game.svelte";
+
+const root = path.resolve(import.meta.dirname, "..");
+
+describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        setDueV2StateProvider(null);
+        invalidateDueCache();
+        document.body.innerHTML = "";
+        localStorage.clear();
+        delete (window as any).siyuanCheckin;
+    });
+
+    afterEach(() => {
+        cleanup();
+        setDueV2StateProvider(null);
+        invalidateDueCache();
+        vi.restoreAllMocks();
+        delete (window as any).siyuanCheckin;
+    });
+
+    it("1. due-shared / TopbarController / BadgeReminderService 在 V2 Active 下走只读双轨汇总且严禁 startSession", async () => {
+        const calls: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input: any) => {
+            const url = typeof input === "string" ? input : String(input?.url ?? "");
+            calls.push(url);
+            if (url.includes("/api/riff/getRiffDueCards")) {
+                return new Response(JSON.stringify({ code: 0, msg: "", data: { cards: [], unreviewedCount: 0, unreviewedNewCardCount: 0, unreviewedOldCardCount: 0 } }), { status: 200 });
+            }
+            if (url.includes("/api/riff/getRiffDecks")) {
+                return new Response(JSON.stringify({ code: 0, msg: "", data: [{ id: "d1", name: "D1", size: 1, created: "", updated: "" }] }), { status: 200 });
+            }
+            return new Response(JSON.stringify({ code: 0, msg: "", data: {} }), { status: 200 });
+        });
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string) => {
+            calls.push(url);
+            if (url === "/api/flashcard/listEntities") {
+                return {
+                    code: 0,
+                    data: {
+                        entities: [{ entityID: "rs-1", entityType: "reviewSet", payload: { name: "V2 卡包" } }],
+                    },
+                } as any;
+            }
+            if (url === "/api/flashcard/summarizeReviewSets") {
+                return {
+                    code: 0,
+                    data: { summaries: { "rs-1": { reviewSetID: "rs-1", cards: 12, due: 5 } } },
+                } as any;
+            }
+            if (url === "/api/flashcard/getStatistics") {
+                return {
+                    code: 0,
+                    data: { overview: { totalCards: 12, dueCards: 5, newDueCards: 2, reviewDueCards: 3 } },
+                } as any;
+            }
+            if (url === "/api/flashcard/queryCards") {
+                return {
+                    code: 0,
+                    data: {
+                        total: 1,
+                        cards: [{
+                            card: { id: "c-v2-1", sourceID: "b-v2-1" },
+                            reviewState: { state: "review", due: Date.now() - 1000, reps: 1, lapses: 0 },
+                        }],
+                    },
+                } as any;
+            }
+            return { code: 0, data: {} } as any;
+        });
+
+        setDueV2StateProvider(() => "Active");
+        const due = await getDueCardsDualTrack("");
+        expect(due.unreviewedCount).toBe(5);
+        expect(due.unreviewedNewCardCount).toBe(2);
+        expect(due.unreviewedOldCardCount).toBe(3);
+        expect(due.cards.map(c => c.blockID)).toEqual(["b-v2-1"]);
+        expect(calls).not.toContain("/api/flashcard/startSession");
+        expect(calls).not.toContain("/api/riff/getRiffDueCards");
+
+        // TopbarController 与 BadgeReminderService 同步走 V2
+        const barEl = document.createElement("div");
+        const topbar = new TopbarController({
+            i18n: { topbarTitle: "小驴闪卡", badgeDue: "待复习 ${n}" },
+            settings: { topbarDirectReview: false, modules: { review: true }, dailyReviewTarget: 20 },
+            revlog: { days: {} },
+            examPlans: { plans: [] },
+            addIcons: vi.fn(),
+            addTopBar: () => barEl,
+            removeTopBar: vi.fn(),
+            openTabOf: vi.fn(),
+            showTopbarMenu: vi.fn(),
+            getV2State: () => "Active",
+        }, "");
+        topbar.refreshDueBadge();
+        await waitFor(() => expect(topbar.getLastDue()).toBe(5));
+
+        expect(await cachedDueCount("Active")).toBe(5);
+        const showNotice = vi.fn();
+        const badgeSvc = new BadgeReminderService({
+            flashcardV2: { state: "Active" },
+            settings: { reminderEnabled: true, reminderTime: "00:00", quietStart: 25, quietEnd: 25, modules: { exam: false } },
+            examPlans: { plans: [] },
+            i18n: { topbarTitle: "小驴闪卡", badgeDue: "待复习 ${n}" },
+            openTabOf: vi.fn(),
+            showNotice,
+        });
+        badgeSvc.checkDailyReminder();
+        await waitFor(() => expect(badgeSvc.reminderShownFor).not.toBe(""));
+
+        // 负向验证：Track A（null / Legacy）0 次 /api/flashcard/* 调用
+        calls.length = 0;
+        setDueV2StateProvider(() => null);
+        invalidateDueCache();
+        const trackADue = await dueCache.get("");
+        expect(trackADue.unreviewedCount).toBe(0);
+        expect(calls.some(u => u.startsWith("/api/flashcard/"))).toBe(false);
+        expect(calls).toContain("/api/riff/getRiffDueCards");
+    });
+
+    it("2. DeckPicker / ChallengeMode / PairingGame 在 V2 Active 下切用 listDecksDualTrack 与双轨读", async () => {
+        const calls: string[] = [];
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string) => {
+            calls.push(url);
+            if (url === "/api/flashcard/listEntities") {
+                return {
+                    code: 0,
+                    data: { entities: [{ entityID: "rs-pick", entityType: "reviewSet", payload: { name: "V2 精选卡包" } }] },
+                } as any;
+            }
+            if (url === "/api/flashcard/summarizeReviewSets") {
+                return {
+                    code: 0,
+                    data: { summaries: { "rs-pick": { reviewSetID: "rs-pick", cards: 3, due: 1 } } },
+                } as any;
+            }
+            if (url === "/api/flashcard/getStatistics") {
+                return { code: 0, data: { overview: { totalCards: 3, dueCards: 1 } } } as any;
+            }
+            if (url === "/api/flashcard/queryCards") {
+                return {
+                    code: 0,
+                    data: {
+                        total: 1,
+                        cards: [{
+                            card: { id: "c-p1", sourceID: "b-p1" },
+                            reviewState: { state: "new", due: Date.now() - 1000, reps: 0, lapses: 0 },
+                        }],
+                    },
+                } as any;
+            }
+            if (url === "/api/block/getBlockDOM") {
+                return { code: 0, data: { dom: "<div>示例题干 <mark>答案词</mark></div>" } } as any;
+            }
+            return { code: 0, data: {} } as any;
+        });
+
+        render(DeckPicker, {
+            props: {
+                getV2State: () => "Active",
+                onConfirm: vi.fn(),
+                onClose: vi.fn(),
+            },
+        });
+        await waitFor(() => expect(document.body.textContent).toContain("V2 精选卡包"));
+        expect(calls).toContain("/api/flashcard/listEntities");
+        expect(calls).not.toContain("/api/riff/getRiffDecks");
+        cleanup();
+
+        render(ChallengeMode, {
+            props: {
+                i18n: { challenge: { title: "挑战", desc: "限时 ${n} 分钟", start: "开始", empty: "空", readFailed: "失败", duration: "时长" } },
+                onExit: vi.fn(),
+                getV2State: () => "Active",
+            },
+        });
+        expect(calls).not.toContain("/api/riff/getRiffDueCards");
+        cleanup();
+
+        calls.length = 0;
+        render(PairingGame, {
+            props: {
+                i18n: {
+                    dashboard: { loading: "加载中", refresh: "刷新" },
+                    pairing: { title: "配对", loading: "加载中", notEnough: "不足", empty: "空" },
+                },
+                onExit: vi.fn(),
+                getV2State: () => "Active",
+            },
+        });
+        await waitFor(() => expect(calls).toContain("/api/flashcard/queryCards"));
+        expect(calls).toContain("/api/flashcard/listEntities");
+        expect(calls).not.toContain("/api/riff/getRiffDecks");
+        expect(calls).not.toContain("/api/riff/getRiffCards");
+    });
+
+    it("3. .lvcards 导出/解析/归一化保留属性问答卡 custom-lv-answer，并兼容缺 ial 旧环境", async () => {
+        const query = vi.fn().mockImplementation(async (sql: string) => {
+            expect(sql).toContain("LIMIT 1");
+            return [{
+                id: "blk-qa-1",
+                markdown: "什么是 FSRS 中的稳定性？",
+                memo: "记忆保留 90% 天数",
+                ial: '{: id="blk-qa-1" custom-lv-card-type="qa" custom-lv-attr-subtype="direct" custom-lv-answer="稳定性是指记忆保留率从 100% 降到 90% 所需的时间" }',
+            }];
+        });
+
+        const cards = await readCardsForExport(["blk-qa-1"], query, 400);
+        expect(cards).toHaveLength(1);
+        expect(cards[0].kind).toBe("qa");
+        expect(cards[0].answer).toBe("稳定性是指记忆保留率从 100% 降到 90% 所需的时间");
+        expect(cards[0].extraAttrs?.["custom-lv-answer"]).toBe("稳定性是指记忆保留率从 100% 降到 90% 所需的时间");
+
+        const json = serializeLvCardsPackage({ id: "d1", name: "测试" }, cards);
+        const parsed = parseLvCardsPackage(json);
+        expect(parsed.ok).toBe(true);
+        if (parsed.ok) {
+            const norm = normalizeImportedLvCard(parsed.package.cards[0]);
+            expect(norm.card.extraAttrs?.["custom-lv-answer"]).toBe("稳定性是指记忆保留率从 100% 降到 90% 所需的时间");
+            expect(norm.attrs?.["custom-lv-attr-subtype"]).toBe("direct");
+        }
+
+        // 负向/兼容验证：SQLite 缺 ial 列时自动回退 SELECT id, markdown, memo
+        const fallbackQuery = vi.fn().mockImplementation(async (sql: string) => {
+            if (sql.includes("ial")) throw new Error("no such column: ial");
+            return [{ id: "blk-2", markdown: "普通 ==挖空== 卡", memo: null }];
+        });
+        const fallbackCards = await readCardsForExport(["blk-2"], fallbackQuery, 400);
+        expect(fallbackCards[0].kind).toBe("cloze");
+        expect(fallbackCards[0].extraAttrs).toBeUndefined();
+    });
+
+    it("4. onV2RatingCompleted 接入小驴打卡同步，且突击强化模式不误记打卡", async () => {
+        const recordEventsBatch = vi.fn().mockResolvedValue([{ kind: "recorded" }]);
+        (window as any).siyuanCheckin = {
+            protocol: 1,
+            capabilities: ["events.record.batch"],
+            whenReady: async () => true,
+            hasCapability: (c: string) => c === "events.record.batch",
+            recordEventsBatch,
+            getItems: async () => ({ items: [{ id: "chk-cards-1", title: "闪卡复习" }] }),
+        };
+        const fakePlugin: any = {
+            settings: { checkinItemId: "chk-cards-1", dailyReviewTarget: 20, leechThreshold: 8, quietStart: 25, quietEnd: 25 },
+            revlog: { entries: [], days: {} },
+            revlogMutationVersion: 0,
+            storageCoordinator: { save: vi.fn().mockResolvedValue(undefined) },
+            eventBus: { emit: vi.fn() },
+            getRevlogBlockIndex: () => ({ reviewedSet: new Set(), lapsesMap: {} }),
+            refreshDueBadge: vi.fn(),
+            inQuietHours: () => true,
+            showNotice: vi.fn(),
+        };
+        const svc = new SessionLifecycleService(fakePlugin);
+
+        // 负向验证：reinforcement 模式不记录 revlog 也不发打卡
+        svc.onV2RatingCompleted(new CustomEvent("flashcard-review-rating-completed", {
+            detail: { cardID: "c1", sourceID: "b1", rating: "good", reviewMode: "reinforcement", eventID: "e-reinf" },
+        }));
+        await Promise.resolve();
+        expect(recordEventsBatch).not.toHaveBeenCalled();
+
+        // 正向验证：normal 模式触发 appendRevlog 并同步打卡
+        svc.onV2RatingCompleted(new CustomEvent("flashcard-review-rating-completed", {
+            detail: { cardID: "c2", sourceID: "b2", rating: "good", reviewMode: "normal", eventID: "e-norm" },
+        }));
+        await waitFor(() => expect(recordEventsBatch).toHaveBeenCalledTimes(1));
+        expect(recordEventsBatch.mock.calls[0][0][0].itemId).toBe("chk-cards-1");
+        expect(recordEventsBatch.mock.calls[0][0][0].value).toBe(1);
+    });
+
+    it("5. workspace-samples.ts 所有 SQL 带 LIMIT，plugin.json publish.resources 完整且 icon.png <= 20KB", () => {
+        const wsSrc = fs.readFileSync(path.join(root, "src/core/workspace-samples.ts"), "utf8");
+        const sqlCalls = [...wsSrc.matchAll(/sqlQuery\(\s*(`[^`]+`|"[^"]+")/g)];
+        expect(sqlCalls.length).toBeGreaterThanOrEqual(7);
+        for (const m of sqlCalls) {
+            expect(m[1]).toMatch(/\bLIMIT\b/i);
+        }
+
+        const pluginJson = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
+        const resources: string[] = pluginJson?.publish?.resources ?? [];
+        expect(resources).toEqual(expect.arrayContaining([
+            "kernel.js",
+            "chunks/hub.js",
+            "chunks/hub.css",
+            "chunks/review.js",
+            "chunks/review.css",
+            "chunks/dialogs.js",
+            "chunks/dialogs.css",
+            "lv-kit-ai-hub.js",
+            "lv-kit-ba-store.js",
+            "lv-kit-compass.js",
+            "lv-kit-reconcile.js",
+            "lv-kit-vault.js",
+        ]));
+
+        const iconSize = fs.statSync(path.join(root, "icon.png")).size;
+        expect(iconSize).toBeLessThanOrEqual(20 * 1024);
+    });
+});

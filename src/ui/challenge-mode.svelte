@@ -1,14 +1,23 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
     import { type RiffDueCard } from "@/api/riff";
-    import { dueCache } from "@/api/due-shared";
+    import * as dueSharedApi from "@/api/due-shared";
+    import type { FlashcardV2State } from "@/api/v2-contract";
     import { getBlockDOM } from "@/api/siyuan";
     import { maskMarkedAnswersForQuestion } from "@/core/card-face";
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
 
-    let { i18n, onExit }: { i18n: any; onExit: () => void } = $props();
+    let { i18n, onExit, getV2State }: { i18n: any; onExit: () => void; getV2State?: () => FlashcardV2State | null } = $props();
+
+    function resolveV2(): FlashcardV2State | null {
+        if (getV2State) return getV2State();
+        if (Object.prototype.hasOwnProperty.call(dueSharedApi, "resolveDueV2State")) {
+            return (dueSharedApi as any).resolveDueV2State();
+        }
+        return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
+    }
     const t = $derived(i18n);
 
     // CF-09: 限时挑战自定义倒计时时长（60s / 180s / 300s）
@@ -99,7 +108,13 @@
         known = 0; unknown = 0; idx = 0;
         cards = [];
         try {
-            const data = await dueCache.get("");
+            const v2State = resolveV2();
+            const getDueFn = Object.prototype.hasOwnProperty.call(dueSharedApi, "getDueCardsDualTrack")
+                ? (dueSharedApi as any).getDueCardsDualTrack
+                : undefined;
+            const data = v2State === "Active" && typeof getDueFn === "function"
+                ? await getDueFn("", v2State)
+                : await dueSharedApi.dueCache.get("");
             if (!isCurrentLoad(seq)) return;
             const due: RiffDueCard[] = data?.cards ?? [];
             if (due.length === 0) {

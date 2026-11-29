@@ -108,6 +108,7 @@ export function serializeLvCardsPackage(
             memo: c.memo?.trim() || undefined,
             tags: c.tags?.length ? [...c.tags] : undefined,
             fsrsParams: c.fsrsParams ? { ...c.fsrsParams } : undefined,
+            ...(c.extraAttrs && Object.keys(c.extraAttrs).length > 0 ? { extraAttrs: { ...c.extraAttrs } } : {}),
         })),
         metadata: {
             cardCount: cards.length,
@@ -168,6 +169,13 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
             while (reservedIds.has(id)) id = `${generatedId}-${suffix++}`;
             reservedIds.add(id);
         }
+        const rawExtraAttrs = item.extraAttrs && typeof item.extraAttrs === "object" && !Array.isArray(item.extraAttrs)
+            ? Object.fromEntries(
+                Object.entries(item.extraAttrs)
+                    .filter(([k, v]) => typeof k === "string" && k.trim() && typeof v === "string")
+                    .map(([k, v]) => [k, v as string])
+            )
+            : undefined;
         cards.push({
             id,
             markdown: md,
@@ -180,6 +188,7 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
                 difficulty: typeof item.fsrsParams.difficulty === "number" ? item.fsrsParams.difficulty : undefined,
                 stability: typeof item.fsrsParams.stability === "number" ? item.fsrsParams.stability : undefined,
             } : undefined,
+            ...(rawExtraAttrs && Object.keys(rawExtraAttrs).length > 0 ? { extraAttrs: rawExtraAttrs } : {}),
         });
     }
 
@@ -276,6 +285,24 @@ export function normalizeImportedLvCard(card: LvPackageCard): { card: LvPackageC
     const looksMultiBlockExam = Boolean(examSectionMatch) || (hasStructuredPair && (rawMd.includes("\n\n") || /^##\s*题目/.test(rawMd)));
 
     if (!looksMultiBlockExam && !hasStructuredPair) {
+        const directAns = card.extraAttrs?.["custom-lv-answer"]?.trim();
+        if (directAns) {
+            const preserved: Record<string, string> = {
+                ...card.extraAttrs,
+                "custom-lv-card-type": card.extraAttrs?.["custom-lv-card-type"] || "qa",
+                "custom-lv-attr-subtype": card.extraAttrs?.["custom-lv-attr-subtype"] || "direct",
+                "custom-lv-answer": directAns,
+            };
+            return {
+                card: {
+                    ...card,
+                    question: card.question?.trim() || rawMd,
+                    answer: card.answer?.trim() || directAns,
+                    extraAttrs: preserved,
+                },
+                attrs: preserved,
+            };
+        }
         return { card, attrs: card.extraAttrs };
     }
     // 若本身已经是合法单行挖空/分隔符问答且无多块结构，保持原样

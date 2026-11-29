@@ -132,7 +132,8 @@ export class BadgeReminderService {
             alreadyShownToday: this.reminderShownFor === today,
         })) return;
 
-        cachedDueCount().then(count => {
+        const v2State = this.plugin?.flashcardV2?.state ?? null;
+        cachedDueCount(v2State).then(count => {
             if (count <= 0) {
                 this.reminderShownFor = today;
                 return;

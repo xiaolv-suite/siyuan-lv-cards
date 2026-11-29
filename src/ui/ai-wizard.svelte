@@ -2,7 +2,10 @@
     import { onDestroy, onMount } from "svelte";
     import { fade } from "svelte/transition";
     import { showMessage } from "@/libs/notice";
-    import { getRiffDecks, createRiffDeck, type RiffDeck } from "@/api/riff";
+    import { type RiffDeck } from "@/api/riff";
+    import { createReviewSetOrRiffDeck, listDecksDualTrack } from "@/api/v2-adapter";
+    import * as dueSharedApi from "@/api/due-shared";
+    import type { FlashcardV2State } from "@/api/v2-contract";
     import { classifyAiFailure, isAICanceled } from "@/api/ai";
     import { lintAICards } from "@/core/ai-lint";
     import { maskSensitive, scanSensitive, type SensitiveHit } from "@/core/ai-sensitive";
@@ -56,8 +59,9 @@
         showMessage(`已引入素材「${title}」`, 2000, "info");
     }
 
-    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null }: {
+    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State }: {
         i18n: any;
+        getV2State?: () => FlashcardV2State | null;
         aiConfigured?: boolean;
         openSettings?: () => void;
         /** 预填材料（leech 改写联动） */
@@ -651,7 +655,12 @@ TCP 建立连接需要进行三次握手：
             sources = [...sources, { id: `src-${++sourceSeq}`, label: t.aiWizard.srcInitial, content: initialSource }];
         }
         try {
-            const loadedDecks = await getRiffDecks();
+            const v2State = getV2State
+                ? getV2State()
+                : (Object.prototype.hasOwnProperty.call(dueSharedApi, "resolveDueV2State")
+                    ? (dueSharedApi as any).resolveDueV2State()
+                    : ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null));
+            const loadedDecks = await listDecksDualTrack(v2State);
             if (disposed) {
                 return;
             }
@@ -852,11 +861,18 @@ TCP 建立连接需要进行三次握手：
             let deckID = selected;
             let deckName = decks.find(d => d.id === deckID)?.name ?? "";
             if (newName.trim()) {
-                const deck = await createRiffDeck(newName.trim());
-                deckID = deck.id;
-                deckName = deck.name;
-                decks = [...decks, deck];
-                selected = deckID;
+                const v2State = getV2State
+                    ? getV2State()
+                    : (typeof (dueSharedApi as any).resolveDueV2State === "function"
+                        ? (dueSharedApi as any).resolveDueV2State()
+                        : ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null));
+                const deck = await createReviewSetOrRiffDeck(v2State, newName.trim());
+                if (deck) {
+                    deckID = deck.id;
+                    deckName = deck.name;
+                    decks = [...decks, deck];
+                    selected = deckID;
+                }
                 newName = "";
             }
             if (!deckID) {

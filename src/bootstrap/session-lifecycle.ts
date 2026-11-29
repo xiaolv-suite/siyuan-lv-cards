@@ -10,6 +10,7 @@ import { buildLeechAttrs } from "@/core/block-attributes";
 import { invalidateDueCache } from "@/api/due-shared";
 import { detectFlashcardV2 } from "@/api/v2-detect";
 import { dispatchCardReviewedEvent } from "@/api/external-bridge";
+import { syncReviewCheckinProgress } from "@/core/checkin-sync";
 import {
     normalizeNativeCardAction,
     normalizeFlashcardV2CardShown,
@@ -91,7 +92,12 @@ export class SessionLifecycleService {
                         if (cmd === "syncMergeResult") {
                             void detectFlashcardV2().then((s) => {
                                 if (!this.plugin.isUnloading && !this.plugin.isUnloaded) {
+                                    const prevState = this.plugin.flashcardV2?.state ?? null;
                                     this.plugin.flashcardV2 = s;
+                                    if (s?.state !== prevState) {
+                                        invalidateDueCache();
+                                        this.plugin.refreshDueBadge?.();
+                                    }
                                     if (s?.state === "Active") {
                                         void this.plugin.refreshV2SourceIndexSoon?.();
                                     }
@@ -158,6 +164,7 @@ export class SessionLifecycleService {
                     rating: ev.rating,
                     source: "native",
                 });
+                void this.syncTodayReviewToCheckin();
             } else {
                 invalidateDueCache();
                 this.plugin.refreshDueBadge();
@@ -167,6 +174,19 @@ export class SessionLifecycleService {
             }
         } catch {}
     };
+
+    public syncTodayReviewToCheckin(): Promise<void> {
+        const today = todayDate();
+        const dayStat = this.plugin?.revlog?.days?.[today];
+        const todayReviewed = (dayStat?.new ?? 0) + (dayStat?.review ?? 0);
+        if (todayReviewed <= 0) return Promise.resolve();
+        return syncReviewCheckinProgress({
+            configuredItemId: this.plugin?.settings?.checkinItemId,
+            reviewedCount: todayReviewed,
+            today,
+            note: `完成闪卡复习 ${todayReviewed} 张`,
+        }).then(() => undefined).catch(() => {});
+    }
 
     public onV2ReviewUndone = (event: CustomEvent): void => {
         try {

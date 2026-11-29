@@ -100,6 +100,36 @@ export async function readDeckIDsForExport(
     return [...ids];
 }
 
+function unescapeIalAttrValue(raw: string): string {
+    return raw
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&");
+}
+
+function extractDirectQaExtraAttrs(ial: unknown): { answer?: string; extraAttrs?: Record<string, string> } {
+    if (typeof ial !== "string" || !ial.trim()) return {};
+    const parsed: Record<string, string> = {};
+    for (const m of ial.matchAll(/([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+        const key = m[1];
+        const val = unescapeIalAttrValue(m[2] ?? m[3] ?? "");
+        parsed[key] = val;
+    }
+    const directAns = parsed["custom-lv-answer"]?.trim();
+    if (!directAns) return {};
+    const extraAttrs: Record<string, string> = {
+        "custom-lv-card-type": parsed["custom-lv-card-type"]?.trim() || "qa",
+        "custom-lv-attr-subtype": parsed["custom-lv-attr-subtype"]?.trim() || "direct",
+        "custom-lv-answer": directAns,
+    };
+    if (parsed["custom-exam-card-qid"]?.trim()) {
+        extraAttrs["custom-exam-card-qid"] = parsed["custom-exam-card-qid"].trim();
+    }
+    return { answer: directAns, extraAttrs };
+}
+
 /**
  * 分批从 blocks 表中回读真实的 Markdown 正文与助记便签
  */
@@ -117,14 +147,19 @@ export async function readCardsForExport(
         // 显式 LIMIT 规避宿主默认单次查询行数限制
         let rows: Record<string, unknown>[];
         try {
-            // 优先查询 memo 字段
-            rows = await query(`SELECT id, markdown, memo FROM blocks WHERE id IN (${safeChunk}) LIMIT ${chunk.length}`);
+            // 优先查询 memo 与 ial（保留属性问答卡 custom-lv-answer）
+            rows = await query(`SELECT id, markdown, memo, ial FROM blocks WHERE id IN (${safeChunk}) LIMIT ${chunk.length}`);
         } catch {
-            // 兼容旧版 SQLite 或未包含 memo 列的轻量环境
+            // 兼容旧版 SQLite / 测试 mock 仅提供 memo 列
             try {
-                rows = await query(`SELECT id, markdown FROM blocks WHERE id IN (${safeChunk}) LIMIT ${chunk.length}`);
+                rows = await query(`SELECT id, markdown, memo FROM blocks WHERE id IN (${safeChunk}) LIMIT ${chunk.length}`);
             } catch {
-                throw new LvCardsExportError("query-failed");
+                // 兼容未包含 memo 列的轻量环境
+                try {
+                    rows = await query(`SELECT id, markdown FROM blocks WHERE id IN (${safeChunk}) LIMIT ${chunk.length}`);
+                } catch {
+                    throw new LvCardsExportError("query-failed");
+                }
             }
         }
 
@@ -132,14 +167,17 @@ export async function readCardsForExport(
             throw new LvCardsExportError("incomplete-deck");
         }
 
-        const rowMap = new Map<string, { markdown: string; memo?: string }>();
+        const rowMap = new Map<string, { markdown: string; memo?: string; answer?: string; extraAttrs?: Record<string, string> }>();
         for (const row of rows) {
             if (typeof row?.id !== "string" || typeof row.markdown !== "string" || !row.markdown.trim()) {
                 throw new LvCardsExportError("incomplete-deck");
             }
+            const qaAttrs = extractDirectQaExtraAttrs(row.ial);
             rowMap.set(row.id, {
                 markdown: row.markdown,
                 memo: typeof row.memo === "string" && row.memo.trim() ? row.memo.trim() : undefined,
+                ...(qaAttrs.answer ? { answer: qaAttrs.answer } : {}),
+                ...(qaAttrs.extraAttrs ? { extraAttrs: qaAttrs.extraAttrs } : {}),
             });
         }
 
@@ -149,8 +187,10 @@ export async function readCardsForExport(
             cards.push({
                 id,
                 markdown: item.markdown,
-                kind: inferPackageCardKind(item.markdown),
+                kind: item.extraAttrs ? "qa" : inferPackageCardKind(item.markdown),
                 memo: item.memo,
+                ...(item.answer ? { question: item.markdown.trim(), answer: item.answer } : {}),
+                ...(item.extraAttrs ? { extraAttrs: item.extraAttrs } : {}),
             });
         }
     }

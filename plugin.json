@@ -15,6 +15,23 @@
     "docker"
   ],
   "disabledInPublish": true,
+  "publish": {
+    "resources": [
+      "kernel.js",
+      "chunks/hub.js",
+      "chunks/hub.css",
+      "chunks/review.js",
+      "chunks/review.css",
+      "chunks/dialogs.js",
+      "chunks/dialogs.css",
+      "lv-kit-ai-hub.js",
+      "lv-kit-ba-store.js",
+      "lv-kit-compass.js",
+      "lv-kit-reconcile.js",
+      "lv-kit-vault.js",
+      "lv-sponsor-card.png"
+    ]
+  },
   "backends": [
     "windows",
     "linux",

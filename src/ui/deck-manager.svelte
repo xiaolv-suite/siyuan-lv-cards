@@ -10,7 +10,7 @@
         addRiffCards,
         type RiffDeck,
     } from "@/api/riff";
-    import { listDecksDualTrack, summarizeV2OverviewDualTrack, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import { listDecksDualTrack, queryCardsDualTrack, summarizeV2OverviewDualTrack, hasV2TransportAvailable } from "@/api/v2-adapter";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { isBlockFlashcardExcluded } from "@/core/block-attributes";
     import { sqlQuery } from "@/api/siyuan";
@@ -150,9 +150,10 @@
         exportBusy = true;
         moreMenuDeckId = null;
         try {
+            const v2State = getV2State?.() ?? null;
             const { pkgJson, cards } = await exportLvCardsDeckPackage(
                 { id: deckID, name: deckName },
-                (id, page, pageSize) => getRiffCards(id, page, pageSize),
+                (id, page, pageSize) => queryCardsDualTrack({ v2State, deckID: id, page, pageSize }),
                 sqlQuery,
             );
             downloadFile(`${deckName}-${localDate(Date.now())}.lvcards`, pkgJson, "application/json");

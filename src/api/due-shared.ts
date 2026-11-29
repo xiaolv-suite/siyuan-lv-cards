@@ -5,7 +5,7 @@
  * 失效时机（invalidate）：appendRevlog（插件/原生评分漏斗）、cards-created、改期（batchSetRiffCardsDueTime）。
  */
 import { fetchSyncPost } from "siyuan";
-import { addRiffCards as kernelAddRiffCards, getRiffDueCardsForScope, type RiffDueCardsData } from "./riff";
+import { addRiffCards as kernelAddRiffCards, getRiffDueCardsForScope, type RiffDueCard, type RiffDueCardsData } from "./riff";
 import { createDueCache } from "../libs/due-cache";
 import { flushTransaction, getBlockAttrs, getBlockMarkdown, SQL_QUERY_CHUNK_SIZE, SQL_QUERY_CONCURRENCY, sqlQuery } from "./siyuan";
 import { hasQuestionContent, validateFlashcardMarkdown } from "../core/flashcard-quality";
@@ -14,20 +14,122 @@ import { validateCardEntries, type CardEntryDecision } from "../core/card-entry-
 import { isBlockFlashcardExcluded } from "../core/block-attributes";
 import { mapChunksOrdered } from "../core/query-chunks";
 import { resolveV2Track, type FlashcardV2State } from "./v2-contract";
+import {
+    hasV2TransportAvailable,
+    isV2Active,
+    queryCardsDualTrack,
+    summarizeV2OverviewDualTrack,
+} from "./v2-adapter";
 import { requestWithPolicy } from "../libs/request";
 import { unwrapKernelData } from "../libs/kernel-response";
 
-export const dueCache = createDueCache<RiffDueCardsData>({ fetcher: key => getRiffDueCardsForScope(key) });
+let dueV2StateProvider: (() => FlashcardV2State | null) | null = null;
+
+export function setDueV2StateProvider(provider: (() => FlashcardV2State | null) | null): void {
+    dueV2StateProvider = provider;
+}
+
+export function resolveDueV2State(explicit?: FlashcardV2State | null): FlashcardV2State | null {
+    if (explicit !== undefined) return explicit;
+    if (dueV2StateProvider) {
+        try {
+            return dueV2StateProvider();
+        } catch {
+            // ignore provider failure
+        }
+    }
+    try {
+        const g = (globalThis as any).__lvCardsPlugin;
+        if (g?.flashcardV2?.state) return g.flashcardV2.state as FlashcardV2State;
+    } catch {
+        // ignore global lookup failure
+    }
+    return null;
+}
+
+/** Track A + V2 只读双轨到期汇总：V2 Active 下严禁调 startSession 写库，改走 summarizeReviewSets + queryCards */
+export async function getDueCardsDualTrack(
+    scopeKey = "",
+    v2State?: FlashcardV2State | null,
+): Promise<RiffDueCardsData> {
+    const resolvedState = resolveDueV2State(v2State);
+    if (!isV2Active(resolvedState) || !hasV2TransportAvailable()) {
+        return getRiffDueCardsForScope(scopeKey);
+    }
+
+    const now = Date.now();
+    const deckId = scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
+    const [overview, queried] = await Promise.all([
+        summarizeV2OverviewDualTrack(resolvedState).catch(() => null),
+        queryCardsDualTrack({
+            v2State: resolvedState,
+            deckID: deckId || undefined,
+            page: 1,
+            pageSize: 100,
+            includeSuspended: false,
+            sortBy: "due",
+        }).catch(() => null),
+    ]);
+
+    if (!overview && !queried) {
+        return getRiffDueCardsForScope(scopeKey);
+    }
+
+    const cards: RiffDueCard[] = [];
+    for (const blk of queried?.blocks ?? []) {
+        const rc = blk.riffCard as any;
+        if (!rc || rc.suspended) continue;
+        if (typeof rc.buriedUntil === "number" && rc.buriedUntil > now) continue;
+        const dueMs = typeof rc.due === "number" ? rc.due : Number(rc.due);
+        const isDue = rc.state === 0 || !Number.isFinite(dueMs) || dueMs <= now;
+        if (!isDue) continue;
+        cards.push({
+            cardID: String(rc.cardID || rc.id || blk.id),
+            deckID: String(rc.deckID || deckId),
+            blockID: String(blk.id),
+            lapses: Number(rc.lapses ?? 0),
+            reps: Number(rc.reps ?? 0),
+            state: Number(rc.state ?? 0),
+            lastReview: 0,
+            nextDues: {},
+        });
+    }
+
+    const scopedSummaryDue = deckId
+        ? overview?.perDeckSummary?.[deckId]?.due
+        : overview?.dueCount;
+    const unreviewedCount = typeof scopedSummaryDue === "number" && scopedSummaryDue >= 0
+        ? scopedSummaryDue
+        : cards.length;
+    const newInCards = cards.filter(c => c.state === 0).length;
+    const unreviewedNewCardCount = !deckId && overview
+        ? overview.newCount
+        : Math.min(unreviewedCount, newInCards);
+    const unreviewedOldCardCount = !deckId && overview
+        ? overview.oldCount
+        : Math.max(0, unreviewedCount - unreviewedNewCardCount);
+
+    return {
+        cards,
+        unreviewedCount,
+        unreviewedNewCardCount,
+        unreviewedOldCardCount,
+    };
+}
+
+export const dueCache = createDueCache<RiffDueCardsData>({ fetcher: key => getDueCardsDualTrack(key) });
 
 /** 今日到期总数（全部卡包）：badge/提醒走共享缓存，与总览等并发读取合并为一次内核请求 */
-export const cachedDueCount = async (): Promise<number> => {
-    const data = await dueCache.get("");
+export const cachedDueCount = async (v2State?: FlashcardV2State | null): Promise<number> => {
+    const useShared = v2State === undefined || v2State === resolveDueV2State();
+    const data = useShared ? await dueCache.get("") : await getDueCardsDualTrack("", v2State);
     return data?.unreviewedCount ?? 0;
 };
 
 /** 今日到期块 ID 清单：保留共享缓存读取错误，让依赖它的界面展示重试而非空结果。 */
-export const cachedDueBlockIDs = async (scope = ""): Promise<string[]> => {
-    const data = await dueCache.get(scope);
+export const cachedDueBlockIDs = async (scope = "", v2State?: FlashcardV2State | null): Promise<string[]> => {
+    const useShared = v2State === undefined || v2State === resolveDueV2State();
+    const data = useShared ? await dueCache.get(scope) : await getDueCardsDualTrack(scope, v2State);
     return (data.cards ?? []).map(card => card.blockID).filter((id): id is string => Boolean(id));
 };
 

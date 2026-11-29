@@ -1,6 +1,9 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { getRiffDecks, createRiffDeck, type RiffDeck } from "@/api/riff";
+    import { type RiffDeck } from "@/api/riff";
+    import { createReviewSetOrRiffDeck, listDecksDualTrack } from "@/api/v2-adapter";
+    import * as dueSharedApi from "@/api/due-shared";
+    import type { FlashcardV2State } from "@/api/v2-contract";
     import { inspectCardLearnability, validateQaDraft, hasMarkedAnswer, type CardSplitDraft } from "@/core/flashcard-quality";
     import type { AttrQaSubtype } from "@/core/block-attributes";
     import { parsePastedQuestionText } from "@/core/question-splitter";
@@ -11,8 +14,9 @@
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
 
-    let { i18n, onCreate, onClose, embedded = false, activeDoc = null, initialDeckID = "", initialQ = "", onDeckUsed }: {
+    let { i18n, onCreate, onClose, embedded = false, activeDoc = null, initialDeckID = "", initialQ = "", onDeckUsed, getV2State }: {
         i18n: any;
+        getV2State?: () => FlashcardV2State | null;
         /** markdown（问题 + ==答案== 挖空式单块）与目标卡组 */
         onCreate: (
             markdown: string,
@@ -34,6 +38,14 @@
         onDeckUsed?: (deckID: string, deckName: string) => void;
     } = $props();
     const t = $derived(i18n);
+
+    function resolveV2(): FlashcardV2State | null {
+        if (getV2State) return getV2State();
+        if (Object.prototype.hasOwnProperty.call(dueSharedApi, "resolveDueV2State")) {
+            return (dueSharedApi as any).resolveDueV2State();
+        }
+        return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
+    }
 
     // svelte-ignore state_referenced_locally -- 来源文档在快速制卡打开时固化初值
     let linkSourceDoc = $state(Boolean(activeDoc?.docId));
@@ -454,11 +466,13 @@
             let deckID = selected;
             let deckName = decks.find(d => d.id === deckID)?.name ?? "";
             if (newName.trim()) {
-                const deck = await createRiffDeck(newName.trim());
-                deckID = deck.id;
-                deckName = deck.name;
-                decks = [...decks, deck];
-                selected = deckID;
+                const deck = await createReviewSetOrRiffDeck(resolveV2(), newName.trim());
+                if (deck) {
+                    deckID = deck.id;
+                    deckName = deck.name;
+                    decks = [...decks, deck];
+                    selected = deckID;
+                }
                 newName = "";
             }
             if (!deckID) {
@@ -537,7 +551,7 @@
         deckLoadBusy = true;
         deckLoadError = "";
         try {
-            const loadedDecks = await getRiffDecks();
+            const loadedDecks = await listDecksDualTrack(resolveV2());
             if (disposed) return;
             decks = [...loadedDecks, ...decks.filter(deck => !loadedDecks.some(loaded => loaded.id === deck.id))];
             if (decks.length > 0 && !decks.some(d => d.id === selected)) {
@@ -645,11 +659,13 @@
             let deckID = selected;
             let deckName = decks.find(d => d.id === deckID)?.name ?? "";
             if (newName.trim()) {
-                const deck = await createRiffDeck(newName.trim());
-                deckID = deck.id;
-                deckName = deck.name;
-                decks = [...decks, deck];
-                selected = deckID;
+                const deck = await createReviewSetOrRiffDeck(resolveV2(), newName.trim());
+                if (deck) {
+                    deckID = deck.id;
+                    deckName = deck.name;
+                    decks = [...decks, deck];
+                    selected = deckID;
+                }
                 newName = "";
             }
             if (!deckID || (!newName.trim() && !decks.some(d => d.id === deckID))) {

@@ -18,7 +18,7 @@ import {
 import { lvLog } from "@/libs/log";
 import { localDate, calcStreak } from "@/core/revlog";
 import { rollDateIfNeeded } from "@/core/suspend-today";
-import { cachedDueCount, dueCache, invalidateDueCache, addRiffCards, enrollCardsDualTrack } from "@/api/due-shared";
+import { cachedDueCount, getDueCardsDualTrack, invalidateDueCache, addRiffCards, enrollCardsDualTrack } from "@/api/due-shared";
 import { mountCardsBridge } from "@/api/external-bridge";
 import { registerRaikiriModuleSafely } from "@/libs/ecosystem-bridge-kit";
 import { createExternalCardIntake, INTAKE_JOURNAL, type IntakeInput } from "@/core/external-card-intake";
@@ -372,8 +372,10 @@ export async function searchCardsForOmnisearch(plugin: any, keyword: string): Pr
     const safeKw = kw.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_");
     const results: LvSearchResultItem[] = [];
     try {
-        const { getRiffDecks } = await import("@/api/riff");
-        const decks = await getRiffDecks().catch(() => []);
+        const v2State = plugin?.flashcardV2?.state ?? null;
+        const decks = v2State === "Active"
+            ? await import("@/api/v2-adapter").then(m => m.listDecksDualTrack(v2State)).catch(() => [])
+            : await import("@/api/riff").then(m => m.getRiffDecks()).catch(() => []);
         const isDeckGenericQuery = kw.includes("牌组") || kw.includes("卡组") || kw.includes("卡包") || kw.includes("deck");
         for (const deck of decks) {
             if (deck.name && (isDeckGenericQuery || deck.name.toLowerCase().includes(kw.toLowerCase()))) {
@@ -637,12 +639,12 @@ export function setupEcosystemIntegrations(plugin: any): void {
                 todayNew: day?.new ?? 0,
                 todayForget: day?.forget ?? 0,
                 streak: calcStreak(plugin.revlog),
-                dueCount: await cachedDueCount().catch(() => 0),
+                dueCount: await cachedDueCount(plugin.flashcardV2?.state ?? null).catch(() => 0),
                 historyDays: Object.keys(plugin.revlog.days).length,
             };
         },
         getDueSummary: async () => {
-            const d = await dueCache.get("").catch(() => null);
+            const d = await getDueCardsDualTrack("", plugin.flashcardV2?.state ?? null).catch(() => null);
             const today = todayDate();
             const dayStat = plugin.revlog?.days?.[today];
             const todayReviewed = (dayStat?.new ?? 0) + (dayStat?.review ?? 0);
@@ -679,7 +681,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
         description: "待复习闪卡统计与今日记忆节奏",
         source: { pluginId: "siyuan-lv-cards", name: "小驴闪卡" },
         read: async () => {
-            const due = await dueCache.get("").catch(() => null);
+            const due = await getDueCardsDualTrack("", plugin.flashcardV2?.state ?? null).catch(() => null);
             const today = todayDate();
             const todayReviewed = plugin.revlog?.days?.[today]?.review ?? 0;
             const streak = calcStreak(plugin.revlog);

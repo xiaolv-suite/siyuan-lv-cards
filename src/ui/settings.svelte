@@ -23,7 +23,9 @@
     // Anki M3：本地 .apkg 导入（docs/39 §3）——宿主适配 + 解析/预览/编排
     import { detectSqlite, openSqliteFile } from "@/api/anki-host";
     import { getNotebooks, createNotebook, createDocWithMd, sqlQuery, setBlockAttrs } from "@/api/siyuan";
-    import { createRiffDeck, getRiffDecks, getRiffCards } from "@/api/riff";
+    import { getRiffCards } from "@/api/riff";
+    import { createReviewSetOrRiffDeck, listDecksDualTrack, queryCardsDualTrack } from "@/api/v2-adapter";
+    import type { FlashcardV2State } from "@/api/v2-contract";
     import * as dueSharedApi from "@/api/due-shared";
     import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
     import { parseAnkiPackage } from "@/core/anki-package";
@@ -99,6 +101,17 @@
     }
 
     let { ctx, initialSection }: { ctx: SettingsCtx; initialSection?: "imports" } = $props();
+
+    function resolveSettingsV2State(): FlashcardV2State | null {
+        const raw = ctx.getV2Status?.();
+        if (raw === "Active" || raw === "Preparing" || raw === "LegacyDiverged") {
+            return raw;
+        }
+        if (Object.prototype.hasOwnProperty.call(dueSharedApi, "resolveDueV2State")) {
+            return (dueSharedApi as any).resolveDueV2State();
+        }
+        return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
+    }
 
     let inputFocused = $state(false);
     function syncSettingsInputFocus(e: FocusEvent) {
@@ -254,7 +267,8 @@
             if (invalidMarkdown) throw new Error(t.settings.obImportInvalidCard ?? "导入内容未生成有效答案标记，已停止入组");
             const blockIDs = blockRows.map((r) => String(r.id));
             // deckHint 分卡组：同名牌组复用，缺失创建；blockID 按全局序归组
-            const existingDecks = await getRiffDecks();
+            const obV2State = resolveSettingsV2State();
+            const existingDecks = await listDecksDualTrack(obV2State);
             const deckIdByName = new Map<string, string>();
             for (const d of existingDecks) {
                 deckIdByName.set(d.name, d.id);
@@ -266,7 +280,7 @@
                 const name = deckNameFor(base, group.hint);
                 let deckID = deckIdByName.get(name) ?? "";
                 if (!deckID) {
-                    const deck = await createRiffDeck(name) as any;
+                    const deck = await createReviewSetOrRiffDeck(obV2State, name) as any;
                     deckID = deck?.id ?? deck?.deck?.id ?? "";
                     deckIdByName.set(name, deckID);
                 }
@@ -329,12 +343,16 @@
                 lvcardsStatus = { kind: "info", text: t.settings.lvcardsImportEmpty };
                 return;
             }
-            // 查询已有卡组与卡片以进行自动去重
-            const decks = await getRiffDecks();
+            // 查询已有卡组与卡片以进行自动去重（Track A + V2 双轨）
+            const v2State = resolveSettingsV2State();
+            const readDualTrackPage = v2State === "Active"
+                ? (id: string, page: number, pageSize: number) => queryCardsDualTrack({ v2State, deckID: id, page, pageSize })
+                : getRiffCards;
+            const decks = await listDecksDualTrack(v2State);
             let deckID = decks.find(d => d.name === pkg.deck.name)?.id ?? "";
             let existingCards: { id: string; markdown: string }[] = [];
             if (deckID) {
-                try { existingCards = await readLvCardsExisting(deckID, getRiffCards, sqlQuery); }
+                try { existingCards = await readLvCardsExisting(deckID, readDualTrackPage, sqlQuery); }
                 catch { throw new LvCardsImportError("incomplete-deck"); }
             }
             const preview = previewLvCardsImport(pkg, existingCards);
@@ -452,7 +470,7 @@
             const blockIDs = pairLvCardsBlocks(toImportCards, blockRows, docID);
 
             if (!deckID) {
-                const newDeck = await createRiffDeck(pkg.deck.name) as any;
+                const newDeck = await createReviewSetOrRiffDeck(v2State, pkg.deck.name) as any;
                 deckID = newDeck?.id ?? newDeck?.deck?.id ?? "";
             }
             if (!deckID?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
@@ -461,10 +479,6 @@
             if (hasExtraQaAttrs) {
                 await applyPackageCardMetadata(toImportCards, blockIDs, setBlockAttrs);
             }
-            const rawV2Status = ctx.getV2Status?.();
-            const v2State = rawV2Status === "Active" || rawV2Status === "Preparing" || rawV2Status === "LegacyDiverged"
-                ? rawV2Status
-                : null;
             const enrollFn = Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack")
                 ? (dueSharedApi as any).enrollCardsDualTrack
                 : undefined;
@@ -473,7 +487,7 @@
             } else {
                 await addRiffCards(deckID, blockIDs);
             }
-            const enrolledIDs = new Set(await readLvCardsDeckIDs(deckID, getRiffCards));
+            const enrolledIDs = new Set(await readLvCardsDeckIDs(deckID, readDualTrackPage));
             if (blockIDs.some(id => !enrolledIDs.has(id))) throw new LvCardsImportError("enrollment-mismatch");
             if (!hasExtraQaAttrs) {
                 // 恢复可选元数据（助记便签 memo、标签 tags）至新块属性，必须与实际落盘的 toImportCards 对齐（TODO-08）
@@ -575,7 +589,8 @@
                 throw new Error(t.settings.ankiImportInvalidCard ?? "导入内容未生成有效答案标记，已停止入组");
             }
             // 2026-11-21 走查修复：同名卡包先查复用；保留 Anki `::` 层级卡组结构
-            const existingDecks = await getRiffDecks().catch(() => []);
+            const ankiV2State = resolveSettingsV2State();
+            const existingDecks = await listDecksDualTrack(ankiV2State).catch(() => []);
             const deckIdByName = new Map<string, string>();
             for (const d of existingDecks ?? []) {
                 if (d?.name && d?.id) deckIdByName.set(d.name, d.id);
@@ -596,7 +611,7 @@
             for (const [wantedDeckName, groupCards] of deckGroups) {
                 let deckID = deckIdByName.get(wantedDeckName) ?? "";
                 if (!deckID) {
-                    const created = await createRiffDeck(wantedDeckName) as any;
+                    const created = await createReviewSetOrRiffDeck(ankiV2State, wantedDeckName) as any;
                     deckID = created?.id ?? created?.deck?.id ?? "";
                     if (deckID) deckIdByName.set(wantedDeckName, deckID);
                 }

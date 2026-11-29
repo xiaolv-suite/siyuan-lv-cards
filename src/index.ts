@@ -26,6 +26,7 @@ import { type EntryContextData, emptyEntryContexts, type EntryKind } from "@/cor
 import { type SourceHealthData, emptySourceHealth } from "@/core/source-health-store"; import { type AIJobsData, emptyAIJobs } from "@/core/ai-jobs";
 import { type AIBatchesData } from "@/core/ai-batches"; import { type ContentVersionsData, emptyContentVersions, appendVersion } from "@/core/content-versions";
 import { type MaintenanceRepairJournal } from "@/core/maintenance-repair"; import { type MigrationStatus, detectFlashcardV2 } from "@/api/v2-detect";
+import { invalidateDueCache, setDueV2StateProvider } from "@/api/due-shared";
 import { V2SourceIndex } from "@/core/v2-source-index";
 import { type SessionState } from "@/core/session-state"; import { type CostLedgerData, emptyCostLedger } from "@/core/ai-cost-ledger";
 import { type DenyListData, emptyDenyList } from "@/core/ai-source-deny"; import { type LedgerEntry, type ObLedgerEntry } from "@/core/import-ledgers";
@@ -184,7 +185,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             removeTopBar: (id) => (this as any).removeTopBar(id), openTabOf: (tab) => this.openTabOf(tab),
             showTopbarMenu: (menu) => this.showTopbarMenu(menu), showMessage: (msg, timeout, type) => this.showNotice(msg, timeout, type),
             onDueCountChanged: (newDue) => { this.lastDue = newDue; try { this.registerLaunchpadEntry(); } catch {} },
+            getV2State: () => this.flashcardV2?.state ?? null,
         }, TopbarController.ICON_SVG);
+        setDueV2StateProvider(() => this.flashcardV2?.state ?? null);
         this.addIcons(TopbarController.ICON_SVG);
 
         await this.applyTier1Stores(await this.readTier1Stores());
@@ -220,7 +223,12 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         safePerfMark("siyuan-lv-cards-layoutready-start");
         this.refreshDueBadge(); this.setupBadgeTimer();
         detectFlashcardV2().then(s => {
+            const prevState = this.flashcardV2?.state ?? null;
             this.flashcardV2 = s;
+            if ((s?.state ?? null) !== prevState) {
+                invalidateDueCache();
+                this.refreshDueBadge();
+            }
             if (s?.state === "Active" && !this.isUnloading && !this.isUnloaded) {
                 void this.refreshV2SourceIndexSoon();
             }
@@ -240,6 +248,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
         if (this.saveRevlogTimer) { this.sessionService.flushRevlogSave(); }
         this.disposerRegistry.dispose();
+        setDueV2StateProvider(null);
         try { lvSnapshotVault.unregister("siyuan-lv-cards"); } catch {}
         this.pendingHubRequest = null;
         this.isUnloaded = true;

@@ -1,5 +1,6 @@
 import { computeBadgeDescriptor } from "@/core/badge-reminder";
 import { cachedDueCount } from "@/api/due-shared";
+import type { FlashcardV2State } from "@/api/v2-contract";
 import { lvLog } from "@/libs/log";
 import { lvTicker, safeNodeContains } from "@/libs/lv-notice-kit";
 import { todayKey, type ExamPlan } from "@/core/exam";
@@ -29,6 +30,7 @@ export interface TopbarHost {
     showTopbarMenu: (menu: subMenu) => void;
     showMessage?: (msg: string, timeout?: number, type?: "info" | "error") => void;
     onDueCountChanged?: (newDue: number) => void;
+    getV2State?: () => FlashcardV2State | null;
 }
 
 export class TopbarController {
@@ -134,7 +136,8 @@ export class TopbarController {
         const topBar = this.topBarElement ?? this.ensureTopBarElement();
         if (!topBar) return;
         const seq = ++this.badgeSeq;
-        cachedDueCount().then(count => {
+        const v2State = this.host.getV2State ? this.host.getV2State() : undefined;
+        cachedDueCount(v2State).then(count => {
             if (seq !== this.badgeSeq) return;
             const prevDue = this.lastDue;
             this.lastDue = count;

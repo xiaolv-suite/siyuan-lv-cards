@@ -19,7 +19,7 @@ import {
     setBlockAttrs,
 } from "@/api/siyuan";
 import { getAllEditor } from "siyuan";
-import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError } from "@/api/due-shared";
+import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError, invalidateDueCache } from "@/api/due-shared";
 import { notifyBatchCardCreation } from "@/libs/notice";
 import { safeNodeContains } from "@/libs/lv-notice-kit";
 import { validateCardEntry } from "@/core/card-entry-gate";
@@ -146,6 +146,7 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
             confirmLabel: plugin.i18n.deckConfirm,
             loadingLabel: plugin.i18n.deckLoading,
             busyLabel: plugin.i18n.deckSaving,
+            getV2State: () => plugin.flashcardV2?.state ?? null,
             onBeforeConfirm: async () => {
                 if (opts.skipAdd) return;
                 try {
@@ -262,6 +263,7 @@ export async function createQuickCardView(plugin: any, embedded = false, prefill
             activeDoc: activeDoc ? { name: activeDoc.name, docId: activeDoc.docId } : null,
             initialDeckID: plugin.settings.lastQuickCardDeck ?? "",
             initialQ: prefillQ,
+            getV2State: () => plugin.flashcardV2?.state ?? null,
             onDeckUsed: (deckID: string) => {
                 if (!deckID || plugin.settings.lastQuickCardDeck === deckID) return;
                 plugin.settings.lastQuickCardDeck = deckID;
@@ -556,8 +558,13 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         },
                     },
                     redetectV2: async () => {
+                        const prevState = plugin.flashcardV2?.state ?? null;
                         plugin.flashcardV2 = await detectFlashcardV2({ force: true });
                         const state = plugin.flashcardV2 ? plugin.flashcardV2.state : "N/A (<3.9.0)";
+                        if ((plugin.flashcardV2?.state ?? null) !== prevState) {
+                            invalidateDueCache();
+                            plugin.refreshDueBadge?.();
+                        }
                         plugin.settings.gatewayState = state;
                         plugin.saveSettingsSoon();
                         try {
@@ -754,6 +761,7 @@ export async function createAIWizardView(
         props: {
             i18n: plugin.i18n,
             aiConfigured,
+            getV2State: () => plugin.flashcardV2?.state ?? null,
             openSettings: () => { void plugin.openSettingsDialog(); },
             initialSource,
             initialSources,
@@ -900,7 +908,7 @@ export async function openPluginMarkerCards(plugin: any): Promise<void> {
 export async function openPluginChallenge(plugin: any): Promise<void> {
     try {
         const ChallengeMode = await loadChallengeMode();
-        svelteDialog(buildChallengeDialogArgs(plugin.i18n, ChallengeMode));
+        svelteDialog(buildChallengeDialogArgs(plugin.i18n, ChallengeMode, () => plugin.flashcardV2?.state ?? null));
     } catch (e) {
         reportDialogOpenFailure(plugin, plugin.i18n.challengeModeTitle ?? "限时挑战", e);
     }
@@ -909,7 +917,7 @@ export async function openPluginChallenge(plugin: any): Promise<void> {
 export async function openPluginPairing(plugin: any): Promise<void> {
     try {
         const PairingGame = await loadPairingGame();
-        svelteDialog(buildPairingDialogArgs(plugin.i18n, PairingGame));
+        svelteDialog(buildPairingDialogArgs(plugin.i18n, PairingGame, () => plugin.flashcardV2?.state ?? null));
     } catch (e) {
         reportDialogOpenFailure(plugin, plugin.i18n.pairingTitle ?? "配对挑战", e);
     }

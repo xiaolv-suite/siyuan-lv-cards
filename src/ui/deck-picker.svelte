@@ -1,9 +1,12 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { getRiffDecks, createRiffDeck, type RiffDeck } from "@/api/riff";
+    import { type RiffDeck } from "@/api/riff";
+    import { createReviewSetOrRiffDeck, listDecksDualTrack } from "@/api/v2-adapter";
+    import * as dueSharedApi from "@/api/due-shared";
+    import type { FlashcardV2State } from "@/api/v2-contract";
     import LvIcon from "./kit/LvIcon.svelte";
 
-    let { newNamePlaceholder = "", firstDeckNamePlaceholder = newNamePlaceholder, emptyDeckText = "", retryLabel = "Retry", confirmLabel = "OK", loadingLabel = "Loading…", busyLabel = "Saving…", decks: initialDecks = null, onBeforeConfirm = () => undefined, onConfirm, onClose }: {
+    let { newNamePlaceholder = "", firstDeckNamePlaceholder = newNamePlaceholder, emptyDeckText = "", retryLabel = "Retry", confirmLabel = "OK", loadingLabel = "Loading…", busyLabel = "Saving…", decks: initialDecks = null, getV2State, onBeforeConfirm = () => undefined, onConfirm, onClose }: {
         newNamePlaceholder?: string;
         firstDeckNamePlaceholder?: string;
         emptyDeckText?: string;
@@ -11,6 +14,7 @@
         confirmLabel?: string;
         loadingLabel?: string;
         busyLabel?: string;
+        getV2State?: () => FlashcardV2State | null;
         /** 调用方已持有卡组列表时直传，避免重复请求 */
         decks?: RiffDeck[] | null;
         /** AR-2：支持 Promise——成功后才关闭，失败保留选择与输入 */
@@ -33,11 +37,19 @@
     // 创建卡组成功但后续加卡失败时保留创建结果；重试不能再创建一个同名卡组。
     const createdDraftDecks = new Map<string, RiffDeck>();
 
+    function resolveV2(): FlashcardV2State | null {
+        if (getV2State) return getV2State();
+        if (Object.prototype.hasOwnProperty.call(dueSharedApi, "resolveDueV2State")) {
+            return (dueSharedApi as any).resolveDueV2State();
+        }
+        return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
+    }
+
     async function loadDecks() {
         loading = true;
         loadError = "";
         try {
-            decks = await getRiffDecks();
+            decks = await listDecksDualTrack(resolveV2());
             selected = decks[0]?.id ?? "";
         } catch (e: any) {
             loadError = e?.message ?? String(e);
@@ -70,11 +82,13 @@
                 const name = newName.trim();
                 let createdDeck = createdDraftDecks.get(name);
                 if (!createdDeck) {
-                    createdDeck = await createRiffDeck(name);
-                    createdDraftDecks.set(name, createdDeck);
+                    createdDeck = (await createReviewSetOrRiffDeck(resolveV2(), name)) ?? undefined;
+                    if (createdDeck) createdDraftDecks.set(name, createdDeck);
                 }
-                deckID = createdDeck.id;
-                deckName = createdDeck.name;
+                if (createdDeck) {
+                    deckID = createdDeck.id;
+                    deckName = createdDeck.name;
+                }
             }
             if (!deckID) {
                 return;

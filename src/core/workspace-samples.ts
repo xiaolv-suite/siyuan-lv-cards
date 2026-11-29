@@ -48,7 +48,7 @@ export async function findOrCreateRiffDeck(deckName: string): Promise<{ id: stri
 async function createAllTypeSamples(docID: string): Promise<{ created: number; blockIDs: string[] }> {
     const escapedDoc = docID.replace(/'/g, "''");
     const existing = await sqlQuery(
-        `SELECT id, ial FROM blocks WHERE root_id='${escapedDoc}' AND (ial LIKE '%custom-lv-sample=%' OR markdown LIKE '%lv-cards-sample:%')`,
+        `SELECT id, ial FROM blocks WHERE root_id='${escapedDoc}' AND (ial LIKE '%custom-lv-sample=%' OR markdown LIKE '%lv-cards-sample:%') LIMIT 200`,
     );
 
     let created = 0;
@@ -91,7 +91,7 @@ async function ensureDeckMembership(deckID: string, blockIDs: string[]): Promise
     if (uniqueIDs.length === 0) return 0;
     try {
         const escaped = uniqueIDs.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-        const rows = await sqlQuery(`SELECT id, markdown FROM blocks WHERE id IN (${escaped})`);
+        const rows = await sqlQuery(`SELECT id, markdown FROM blocks WHERE id IN (${escaped}) LIMIT ${Math.max(uniqueIDs.length, 1)}`);
         const validIds: string[] = [];
         for (const row of rows) {
             const id = String(row.id);
@@ -132,13 +132,13 @@ export async function createOnboardingSampleCards(
     const { blockIDs } = await createAllTypeSamples(docID);
 
     const escapedDoc = docID.replace(/'/g, "''");
-    const rows = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND ial LIKE '%custom-lv-sample=%'`);
+    const rows = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND ial LIKE '%custom-lv-sample=%' LIMIT 200`);
     const allBlockIDs = [...new Set([...blockIDs, ...rows.map(row => String(row.id))])];
     await ensureDeckMembership(deck.id, allBlockIDs);
 
     // 兼容旧版 5 张示例（正文注释标记）：仍存在时一并入组，避免老用户示例「消失」
     const legacy = await sqlQuery(
-        `SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND markdown LIKE '%lv-cards-sample:%'`,
+        `SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND markdown LIKE '%lv-cards-sample:%' LIMIT 200`,
     );
     if (legacy.length > 0) {
         await ensureDeckMembership(deck.id, legacy.map(row => String(row.id)));
@@ -163,13 +163,13 @@ export async function createFullSampleWorkspace(
 
     const escapedDoc = docID.replace(/'/g, "''");
     const existing = await sqlQuery(
-        `SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND (ial LIKE '%custom-lv-sample=%' OR content LIKE '示例 %')`,
+        `SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND (ial LIKE '%custom-lv-sample=%' OR content LIKE '示例 %') LIMIT 200`,
     );
     if (existing.length > 0) {
         // 幂等 + 断点恢复：已存在的示例文档补齐缺失卡型并入组
         const { created, blockIDs } = await createAllTypeSamples(docID);
-        const rows = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND ial LIKE '%custom-lv-sample=%'`);
-        const legacy = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND content LIKE '示例 %'`);
+        const rows = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND ial LIKE '%custom-lv-sample=%' LIMIT 200`);
+        const legacy = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND content LIKE '示例 %' LIMIT 200`);
         const ids = [...new Set([...blockIDs, ...rows.map(r => String(r.id)), ...legacy.map(r => String(r.id))])];
         await ensureDeckMembership(deck.id, ids);
         return { docID, createdCount: created, alreadyExisted: created === 0 };
@@ -177,7 +177,7 @@ export async function createFullSampleWorkspace(
 
     const { created, blockIDs } = await createAllTypeSamples(docID);
 
-    const rows = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND ial LIKE '%custom-lv-sample=%'`);
+    const rows = await sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND ial LIKE '%custom-lv-sample=%' LIMIT 200`);
     const ids = [...new Set([...blockIDs, ...rows.map(r => String(r.id))])];
     if (ids.length > 0) {
         await ensureDeckMembership(deck.id, ids);
@@ -201,7 +201,7 @@ export async function createLegacyFiveSamples(docID: string, i18n: Record<string
 
     const escapedDoc = docID.replace(/'/g, "''");
     const existing = await sqlQuery(
-        `SELECT id, markdown FROM blocks WHERE root_id='${escapedDoc}' AND markdown LIKE '%lv-cards-sample:%'`,
+        `SELECT id, markdown FROM blocks WHERE root_id='${escapedDoc}' AND markdown LIKE '%lv-cards-sample:%' LIMIT 200`,
     );
 
     const kinds = ["qa", "cloze", "cloze-2", "formula", "list"] as const;

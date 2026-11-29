@@ -1,7 +1,9 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
     import { scale } from "svelte/transition";
-    import { dueCache } from "@/api/due-shared";
+    import * as dueSharedApi from "@/api/due-shared";
+    import { listDecksDualTrack, queryCardsDualTrack } from "@/api/v2-adapter";
+    import type { FlashcardV2State } from "@/api/v2-contract";
     import { getRiffCards, getRiffDecks, type RiffDeck } from "@/api/riff";
     import { getBlockDOM } from "@/api/siyuan";
     import { extractMarkTexts, MARK_SELECTOR } from "@/core/card-face";
@@ -19,7 +21,15 @@
         answer: string;
     }
 
-    let { i18n, onExit }: { i18n: any; onExit: () => void } = $props();
+    let { i18n, onExit, getV2State }: { i18n: any; onExit: () => void; getV2State?: () => FlashcardV2State | null } = $props();
+
+    function resolveV2(): FlashcardV2State | null {
+        if (getV2State) return getV2State();
+        if (Object.prototype.hasOwnProperty.call(dueSharedApi, "resolveDueV2State")) {
+            return (dueSharedApi as any).resolveDueV2State();
+        }
+        return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
+    }
     const t = $derived(i18n);
 
     let phase = $state<"loading" | "running" | "done" | "notEnough" | "error">("loading");
@@ -79,9 +89,11 @@
         phase = "loading";
         errorMsg = "";
         try {
+            const v2State = resolveV2();
+            const isV2 = v2State === "Active";
             if (availableDecks.length === 0) {
                 try {
-                    const dl = await getRiffDecks();
+                    const dl = isV2 ? await listDecksDualTrack(v2State) : await getRiffDecks();
                     if (disposed || generation !== loadGeneration) return;
                     availableDecks = (dl ?? []).filter(d => (d.size ?? 0) > 0);
                 } catch { /* 旁路 */ }
@@ -89,16 +101,23 @@
 
             let candidates: { cardID: string; blockID: string }[] = [];
             if (selectedDeckId) {
-                const resp = await getRiffCards(selectedDeckId, 1, 24);
+                const resp = isV2
+                    ? await queryCardsDualTrack({ v2State, deckID: selectedDeckId, page: 1, pageSize: 24 })
+                    : await getRiffCards(selectedDeckId, 1, 24);
                 if (disposed || generation !== loadGeneration) return;
                 candidates = (resp.blocks ?? []).map((b: any) => ({
                     cardID: String(b.riffCard?.id ?? b.riffCard?.cardID ?? b.id ?? ""),
                     blockID: String(b.id ?? ""),
                 })).filter((c: any) => Boolean(c.cardID && c.blockID));
             } else {
-                const due = await dueCache.get("");
+                const getDueFn = Object.prototype.hasOwnProperty.call(dueSharedApi, "getDueCardsDualTrack")
+                    ? (dueSharedApi as any).getDueCardsDualTrack
+                    : undefined;
+                const due = isV2 && typeof getDueFn === "function"
+                    ? await getDueFn("", v2State)
+                    : await dueSharedApi.dueCache.get("");
                 if (disposed || generation !== loadGeneration) return;
-                candidates = (due?.cards ?? []).map(c => ({ cardID: c.cardID, blockID: c.blockID })).slice(0, 16);
+                candidates = (due?.cards ?? []).map((c: any) => ({ cardID: c.cardID, blockID: c.blockID })).slice(0, 16);
             }
 
             const found: Pair[] = [];
@@ -126,7 +145,9 @@
             if (found.length < 4 && !selectedDeckId) {
                 // 闭环保障：全库到期卡不足 4 张时平滑回退读取卡库中已有卡片，支持用户在无到期时随时练习
                 try {
-                    const fallbackCards = await getRiffCards("", 1, 20);
+                    const fallbackCards = isV2
+                        ? await queryCardsDualTrack({ v2State, deckID: "", page: 1, pageSize: 20 })
+                        : await getRiffCards("", 1, 20);
                     for (const b of fallbackCards.blocks ?? []) {
                         if (found.length >= 8) break;
                         if (found.some(f => f.cardID === b.id)) continue;

@@ -22,21 +22,29 @@ export function buildRepairDrillDialogArgs(i18n: Record<string, any>, component:
     };
 }
 
-export function buildChallengeDialogArgs(i18n: Record<string, any>, component: any): DialogArgs {
+export function buildChallengeDialogArgs(
+    i18n: Record<string, any>,
+    component: any,
+    getV2State?: () => any,
+): DialogArgs {
     return {
         title: (i18n as any).challenge?.title ?? "限时挑战",
         component,
         width: "min(560px, 94vw)",
-        props: { i18n, onExit: noop },
+        props: { i18n, onExit: noop, ...(getV2State ? { getV2State } : {}) },
     };
 }
 
-export function buildPairingDialogArgs(i18n: Record<string, any>, component: any): DialogArgs {
+export function buildPairingDialogArgs(
+    i18n: Record<string, any>,
+    component: any,
+    getV2State?: () => any,
+): DialogArgs {
     return {
         title: (i18n as any).pairing?.title ?? "概念配对",
         component,
         width: "min(720px, 94vw)",
-        props: { i18n, onExit: noop },
+        props: { i18n, onExit: noop, ...(getV2State ? { getV2State } : {}) },
     };
 }
 

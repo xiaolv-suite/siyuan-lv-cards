@@ -71,7 +71,7 @@
     import { lvLog } from "@/libs/log";
     import { resolveCardBreadcrumbsFromRows, resolveBreadcrumbsFromHeadingNodes, buildHPathQuerySql, buildRecursiveAncestorSql, createBreadcrumbCache, type ReviewBreadcrumbChain } from "@/core/review-breadcrumbs";
     import { parseInteractiveQuiz, evaluateChoiceQuiz, evaluateJudgeQuiz, evaluateFillQuiz, resolveQuizKeyboardAction, toggleChoiceSelection, updateQuizScoreCounters, createInitialEphemeralQuizState, type InteractiveQuizData } from "@/core/quiz-interactive";
-    import { logCheckinEventSafely, findMatchingCheckinItemId } from "@/libs/ecosystem-bridge-kit";
+    import { syncReviewCheckinProgress } from "@/core/checkin-sync";
     import { ATTR_LV_DISMISSED, buildDismissAttrs, shouldBypassFsrs } from "@/core/incremental-learning";
     import ReviewZenIsland from "./review/ReviewZenIsland.svelte";
     import ReviewDonePanel from "./review/ReviewDonePanel.svelte";
@@ -1380,42 +1380,33 @@
                         } catch { /* 旁路 */ }
                     }
                 }
-                // 联动小驴打卡（Ecosystem Federation Epoch 6 / 智能零配置打卡）
+                // 联动小驴打卡（Ecosystem Federation Epoch 6 / 智能零配置打卡，与 V2 onV2RatingCompleted 共用 syncReviewCheckinProgress）
                 if (!(cramActive || isCramMode) && finished && reviewedIDs.length > 0) {
                     const reviewedCount = reviewedIDs.length;
-                    let checkinItemId = eff().checkinItemId;
-                    let autoMatched = false;
-                    if (!checkinItemId) {
-                        checkinItemId = await findMatchingCheckinItemId();
-                        if (checkinItemId) autoMatched = true;
-                    }
-                    if (checkinItemId && reviewedCount > 0) {
-                        const today = sessionDate;
-                        const accuracy = calculateReviewAccuracy({
-                            newCount: sessionNew,
-                            reviewCount: sessionReview,
-                            forgetCount: sessionForget,
-                            quizTotal: sessionQuizTotal,
-                            quizCorrect: sessionQuizCorrect,
-                        });
-                        void logCheckinEventSafely({
-                            itemId: checkinItemId,
-                            value: reviewedCount,
-                            unit: "张",
-                            externalRef: `cards:${checkinItemId}:${today}`,
-                            note: `完成闪卡复习 ${reviewedCount} 张（命中率 ${accuracy}%）`,
-                        }).then((ok) => {
-                            if (ok) {
-                                showMessage(
-                                    autoMatched
-                                        ? `[小驴打卡] 自动匹配并记录「闪卡复习」+${reviewedCount}张`
-                                        : `[小驴打卡] 今日复习打卡成功（+${reviewedCount}张）`,
-                                    2800,
-                                    "info"
-                                );
-                            }
-                        });
-                    }
+                    const today = sessionDate;
+                    const accuracy = calculateReviewAccuracy({
+                        newCount: sessionNew,
+                        reviewCount: sessionReview,
+                        forgetCount: sessionForget,
+                        quizTotal: sessionQuizTotal,
+                        quizCorrect: sessionQuizCorrect,
+                    });
+                    void syncReviewCheckinProgress({
+                        configuredItemId: eff().checkinItemId,
+                        reviewedCount,
+                        today,
+                        note: `完成闪卡复习 ${reviewedCount} 张（命中率 ${accuracy}%）`,
+                    }).then(({ ok, autoMatched }) => {
+                        if (ok) {
+                            showMessage(
+                                autoMatched
+                                    ? `[小驴打卡] 自动匹配并记录「闪卡复习」+${reviewedCount}张`
+                                    : `[小驴打卡] 今日复习打卡成功（+${reviewedCount}张）`,
+                                2800,
+                                "info"
+                            );
+                        }
+                    });
                 }
                 // BI-8/BI-12：预算到点自动记「时间到」收工原因（中性事实；用户手动点选的原因优先）
                 if (finished && budgetExpired && !ctx.getSessionState()?.endReason) {
@@ -2869,7 +2860,7 @@
             }
             await createOnboardingSampleCards(targetNb.id, t);
             invalidateDueCache();
-            const refreshedDecks = await getRiffDecks();
+            const refreshedDecks = await listDecksDualTrack(ctx.getV2State?.() ?? null);
             decks = refreshedDecks;
             const sampleDeck = refreshedDecks.find(d => d.name === (t.onboardingDeckName ?? "示例卡组") && (Number(d.size) || 0) > 0);
             if (switchToSampleDeck && sampleDeck) {
