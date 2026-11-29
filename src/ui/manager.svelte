@@ -187,6 +187,7 @@
     let detailLc: import("@/core/content-lifecycle").ContentLifecycle | null = $state(null);
     let initialDetailOpened = "";
     let detailRequestSeq = 0;
+    let deckBackdropPointerDown = false;
     let storesChangedTimer: ReturnType<typeof setTimeout> | null = null;
     // svelte-ignore state_referenced_locally -- Hub creates a fresh Manager for each deck route.
     let deckScope = $state(ctx.deckScope ?? null);
@@ -1425,7 +1426,7 @@
                 autocomplete="off"
                 bind:value={filterText}
                 oninput={() => { selected = []; filterDirty = true; }}
-                onkeydown={(e) => { if (e.key === "Escape" && filterText) { e.stopPropagation(); filterText = ""; selected = []; filterDirty = true; } }}
+                onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape" && filterText) { e.stopPropagation(); filterText = ""; selected = []; filterDirty = true; } }}
             />
             {#if filterText}
                 <button
@@ -1644,13 +1645,22 @@
 
     {#if showDeckModal}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="lv-modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) showDeckModal = false; }} role="presentation">
+        <div
+            class="lv-modal-backdrop"
+            onpointerdown={(e) => { deckBackdropPointerDown = e.target === e.currentTarget; }}
+            onclick={(e) => {
+                const isSameTarget = deckBackdropPointerDown && e.target === e.currentTarget;
+                deckBackdropPointerDown = false;
+                if (isSameTarget && !deckActionBusy) showDeckModal = false;
+            }}
+            role="presentation"
+        >
             <div class="lv-deck-modal lv-card2 b3-typography" role="dialog" aria-modal="true" aria-labelledby="lv-deck-modal-title" use:trapFocus={{ onEscape: () => { if (deckActionBusy) return "keep"; showDeckModal = false; }, surfaceId: "lv-manager-deck-modal" }}>
                 <div class="lv-deck-modal-head">
                 <span id="lv-deck-modal-title" style="font-weight: var(--lv-fw-bold); font-size: var(--lv-type-label-size)">
                     {modalMode === "move" ? (t.manager.batchMoveDeck ?? "移动卡片至目标卡组") : (t.manager.batchAddDeck ?? "添加卡片至目标卡组")}
                 </span>
-                <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" aria-label={t.common?.close ?? "关闭"} onclick={() => (showDeckModal = false)}><LvIcon name="close" size={13} /></button>
+                <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={deckActionBusy} aria-label={t.common?.close ?? "关闭"} onclick={() => { if (!deckActionBusy) showDeckModal = false; }}><LvIcon name="close" size={13} /></button>
             </div>
             <p class="ft__smaller ft__on-surface" style="margin: var(--lv-sp-2) 0">
                 {modalMode === "move"
@@ -2050,6 +2060,10 @@
         position: relative;
         z-index: var(--lv-z-modal-card);
         width: min(440px, 92vw);
+        max-height: min(86vh, 86dvh);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        box-sizing: border-box;
         padding: var(--lv-sp-4);
         border-radius: var(--lv-r-dialog);
         box-shadow: var(--lv-shadow-3), var(--lv-inset-shine);

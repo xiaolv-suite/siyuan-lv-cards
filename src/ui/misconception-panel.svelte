@@ -34,16 +34,36 @@
         return t.severity?.[sev] ?? sev;
     }
 
+    function downloadMarkdownFallback(md: string) {
+        try {
+            const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "misconception-report.md";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            showMessage(t.downloaded ?? "剪贴板不可用，已下载误解报告 (.md)", 2400, "info");
+        } catch (err) {
+            showMessage((t.exportFailed ?? "导出误解报告失败：") + (err instanceof Error ? err.message : String(err)), 3000, "error");
+        }
+    }
+
     function exportMarkdown() {
         const md = exportMisconceptionReportMarkdown(clusters, t.title ?? "误解复盘报告");
         if (onExportReport) {
             onExportReport(md);
-        } else {
-            // 复制至剪贴板兜底
-            navigator.clipboard?.writeText(md).then(
+            return;
+        }
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(md).then(
                 () => showMessage(t.copied ?? "报告已复制到剪贴板", 2000, "info"),
-                () => { /* 剪贴板不可用静默 */ }
+                () => downloadMarkdownFallback(md),
             );
+        } else {
+            downloadMarkdownFallback(md);
         }
     }
 </script>

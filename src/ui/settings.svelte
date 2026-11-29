@@ -1288,7 +1288,7 @@
                 spellcheck="false"
                 autocomplete="off"
                 bind:value={searchQuery}
-                onkeydown={(e) => { if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
+                onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
             />
             {#if searchQuery.trim()}
                 <button
@@ -2618,8 +2618,9 @@
             .lv-settings-nav-chip {
                 flex: 0 0 auto;
                 white-space: nowrap;
-                height: 28px;
-                padding: 0 10px;
+                min-height: 36px;
+                height: auto;
+                padding: 6px 12px;
                 font-size: var(--lv-type-meta-size);
 
                 &:active {

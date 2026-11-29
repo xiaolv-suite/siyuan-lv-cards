@@ -82,9 +82,16 @@ export const confirmDialog = (args: IConfirmDialogArgs) => {
     });
     dialog.element.classList.add("lv-dialog", "lv-cards-dialog");
     dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog", "lv-cards-dialog");
-    // 点击遮罩背景快速关闭
+    // 点击遮罩背景快速关闭（仅同源 pointerdown -> click 才关闭，防拖选文本误关）
+    let scrimPointerDown = false;
+    dialog.element.addEventListener("pointerdown", (e) => {
+        scrimPointerDown = e.target === dialog.element || (e.target as HTMLElement).classList?.contains("b3-dialog__scrim");
+    });
     dialog.element.addEventListener("click", (e) => {
-        if (e.target === dialog.element || (e.target as HTMLElement).classList?.contains("b3-dialog__scrim")) {
+        const isScrim = e.target === dialog.element || (e.target as HTMLElement).classList?.contains("b3-dialog__scrim");
+        const ok = scrimPointerDown && isScrim;
+        scrimPointerDown = false;
+        if (ok) {
             dialog.destroy();
         }
     });

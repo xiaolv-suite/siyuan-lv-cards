@@ -755,8 +755,7 @@
                                 </div>
                                 <button
                                     type="button"
-                                    class="b3-button b3-button--small b3-button--cancel"
-                                    style="min-width: 28px; min-height: 28px; padding: 0 8px; color: var(--b3-theme-error, var(--lv-color-danger)); touch-action: manipulation; display: inline-flex; align-items: center; justify-content: center;"
+                                    class="b3-button b3-button--small b3-button--cancel lv-cart-item-remove"
                                     onclick={() => (cart = removeFromCart(cart, c.id))}
                                     aria-label={text("studio.removeFromCart", "从闪卡篮移除")}
                                 >
@@ -1509,25 +1508,47 @@
         gap: 8px;
     }
 
+    .lv-cart-item-info {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .lv-cart-item-remove {
+        flex-shrink: 0;
+        min-width: 36px;
+        min-height: 36px;
+        padding: 0 8px;
+        color: var(--b3-theme-error, var(--lv-color-danger));
+        touch-action: manipulation;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
     .lv-cart-item-source {
         font-size: 10px;
         color: var(--lv-color-brand);
         font-weight: 600;
         margin-bottom: 2px;
+        overflow-wrap: anywhere;
     }
 
     .lv-cart-item-stem {
         font-size: 12px;
         line-height: 1.4;
         color: var(--b3-theme-on-background);
+        overflow-wrap: anywhere;
     }
 
     .lv-cart-drawer-footer {
-        padding: 14px 20px;
+        padding: 14px 20px max(14px, env(safe-area-inset-bottom, 0px));
         border-top: 1px solid var(--b3-border-color, var(--lv-border));
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
         background: var(--b3-theme-background);
     }
 </style>

@@ -43,6 +43,8 @@
         }
     });
 
+    let backdropPointerDown = false;
+
     function handleStart() {
         onStart({ scope: selectedScope, randomOrder });
     }
@@ -50,7 +52,16 @@
 
 {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="lv-modal-backdrop lv-glass" tabindex="-1" onclick={onClose}>
+    <div
+        class="lv-modal-backdrop lv-glass"
+        tabindex="-1"
+        onpointerdown={(e) => { backdropPointerDown = e.target === e.currentTarget; }}
+        onclick={(e) => {
+            const ok = backdropPointerDown && e.target === e.currentTarget;
+            backdropPointerDown = false;
+            if (ok) onClose();
+        }}
+    >
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div
             class="lv-cram-dialog lv-card2"

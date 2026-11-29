@@ -2468,6 +2468,7 @@
     }
 
     function onKeydown(e: KeyboardEvent) {
+        if (e.isComposing || e.keyCode === 229) return;
         if (sessionPaused) return;
         if (zoomedImage) {
             if (e.key === "Escape") {

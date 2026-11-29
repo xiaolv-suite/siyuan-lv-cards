@@ -208,16 +208,24 @@
         }
     }
 
+    let exiting = $state(false);
+
     async function exit() {
-        if (phase === "running" && !await lvConfirm({
-            title: t.pairing.exitTitle ?? "退出配对",
-            content: t.pairing.exitConfirm ?? "当前配对进度不会保存，确定退出吗？",
-        })) return;
-        onExit();
+        if (exiting) return;
+        exiting = true;
+        try {
+            if (phase === "running" && !await lvConfirm({
+                title: t.pairing.exitTitle ?? "退出配对",
+                content: t.pairing.exitConfirm ?? "当前配对进度不会保存，确定退出吗？",
+            })) return;
+            onExit();
+        } finally {
+            exiting = false;
+        }
     }
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); void exit(); } }} />
+<svelte:window onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape") { e.preventDefault(); void exit(); } }} />
 
 <div class="lv-pair b3-typography">
     {#if phase === "loading"}

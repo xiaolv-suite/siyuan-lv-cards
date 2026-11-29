@@ -50,8 +50,14 @@ export function lvPrompt(title: string, message: string, defaultValue = ""): Pro
         mask.querySelector(".b3-dialog__close")?.addEventListener("click", () => close(null));
         mask.querySelector(".b3-button--cancel")?.addEventListener("click", () => close(null));
         mask.querySelector(".b3-button--text")?.addEventListener("click", () => close(input?.value.trim() ?? null));
+        let maskPointerDown = false;
+        mask.addEventListener("pointerdown", (event) => {
+            maskPointerDown = event.target === mask;
+        });
         mask.addEventListener("click", (event) => {
-            if (event.target === mask) close(null);
+            const ok = maskPointerDown && event.target === mask;
+            maskPointerDown = false;
+            if (ok) close(null);
         });
         document.body.appendChild(mask);
         window.setTimeout(() => {

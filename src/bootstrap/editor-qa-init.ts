@@ -10,7 +10,7 @@
 import { isBlockElementReadOnly, isCardEditorBlock } from "@/core/editor-qa-service";
 import { loadQuestionAttrDialog, loadOcclusionEditor } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
-import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
+import { findActiveProtyleBlockElement, findFloatingPillAnchor, resolveCompactBlockAnchor } from "@/core/block-dom-utils";
 import { lvLog } from "@/libs/log";
 import { sqlQuery, setBlockAttrs } from "@/api/siyuan";
 import { getRiffDecks, createRiffDeck, getRiffCardsByBlockIDs, type RiffDeck } from "@/api/riff";
@@ -189,7 +189,7 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
     if (!lvBlockAssistant.isEnabled() || !isBlockActionPluginAlive(plugin)) {
         return;
     }
-    const targetAnchor = anchor || findFloatingPillAnchor(blockID) || findActiveProtyleBlockElement(blockID) || document.body;
+    const targetAnchor = resolveCompactBlockAnchor(blockID, anchor, true) || findFloatingPillAnchor(blockID) || document.body;
     lvBlockAssistant.openMenu(blockID, targetAnchor);
 }
 
@@ -502,7 +502,7 @@ export function openPluginActiveBlockActionCenter(plugin: any): void {
     const targetEl = findActiveProtyleBlockElement(blockID);
     const safeTarget = (targetEl && !isDocumentRootElement(targetEl)) ? targetEl : null;
     const anchor = findFloatingPillAnchor(blockID)
-        || safeTarget
+        || resolveCompactBlockAnchor(blockID, safeTarget, true)
         || document.body;
     void openPluginBlockActionCenter(plugin, blockID, anchor);
 }

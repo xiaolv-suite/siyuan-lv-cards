@@ -65,6 +65,24 @@
     } = $props();
 
     let confirmingDeleteBlock = $state(false);
+    let backdropPointerDownTarget: EventTarget | null = null;
+
+    function handleBackdropPointerDown(e: PointerEvent) {
+        backdropPointerDownTarget = e.target;
+    }
+
+    function handleBackdropPointerEnd() {
+        setTimeout(() => {
+            backdropPointerDownTarget = null;
+        }, 0);
+    }
+
+    function shouldCloseBackdrop(e: MouseEvent): boolean {
+        const target = backdropPointerDownTarget;
+        backdropPointerDownTarget = null;
+        if (e.target !== e.currentTarget) return false;
+        return target === null || target === e.currentTarget;
+    }
 
     // 灯箱缩放与平移状态
     let imgScale = $state(1);
@@ -128,7 +146,16 @@
 
 {#if showPauseModal}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="lv-modal-backdrop lv-glass" tabindex="-1" onclick={onClosePause}>
+    <div
+        class="lv-modal-backdrop lv-glass"
+        tabindex="-1"
+        onpointerdown={handleBackdropPointerDown}
+        onpointerup={handleBackdropPointerEnd}
+        onpointercancel={handleBackdropPointerEnd}
+        onclick={(e) => {
+            if (shouldCloseBackdrop(e)) onClosePause();
+        }}
+    >
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="lv-pause-dialog lv-card2" role="dialog" aria-modal="true" aria-label={t.review?.pauseTitle ?? "暂停这场复习"} tabindex="-1" use:trapFocus={{ onEscape: onClosePause, surfaceId: "lv-review-pause" }} onclick={(e) => e.stopPropagation()}>
             <div class="lv-help-head">
@@ -152,7 +179,16 @@
 
 {#if showSessionOptionsModal}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="lv-modal-backdrop lv-glass" tabindex="-1" onclick={onCloseSessionOptions}>
+    <div
+        class="lv-modal-backdrop lv-glass"
+        tabindex="-1"
+        onpointerdown={handleBackdropPointerDown}
+        onpointerup={handleBackdropPointerEnd}
+        onpointercancel={handleBackdropPointerEnd}
+        onclick={(e) => {
+            if (shouldCloseBackdrop(e)) onCloseSessionOptions();
+        }}
+    >
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="lv-pause-dialog lv-card2" role="dialog" aria-modal="true" aria-label={t.review?.sessionOptionsTitle ?? "本场偏好"} tabindex="-1" use:trapFocus={{ onEscape: onCloseSessionOptions, surfaceId: "lv-review-session-opts" }} onclick={(e) => e.stopPropagation()}>
             <div class="lv-help-head">
@@ -181,7 +217,16 @@
 
 {#if showMemoEditor}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="lv-modal-backdrop lv-glass" tabindex="-1" onclick={onCloseMemoEditor}>
+    <div
+        class="lv-modal-backdrop lv-glass"
+        tabindex="-1"
+        onpointerdown={handleBackdropPointerDown}
+        onpointerup={handleBackdropPointerEnd}
+        onpointercancel={handleBackdropPointerEnd}
+        onclick={(e) => {
+            if (shouldCloseBackdrop(e) && !memoSaving) onCloseMemoEditor();
+        }}
+    >
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="lv-pause-dialog lv-card2" role="dialog" aria-modal="true" aria-label={t.review?.memoModalTitle ?? "助记便签"} tabindex="-1" use:trapFocus={{ onEscape: () => { if (memoSaving) return "keep"; onCloseMemoEditor(); }, surfaceId: "lv-review-memo" }} onclick={(e) => e.stopPropagation()}>
             <div class="lv-help-head">
@@ -213,7 +258,16 @@
 
 {#if showRetireModal}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="lv-modal-backdrop lv-glass" tabindex="-1" onclick={() => { if (!retireBusy && !dismissBusy && !deleteBusy) { confirmingDeleteBlock = false; onCloseRetireModal(); } }}>
+    <div
+        class="lv-modal-backdrop lv-glass"
+        tabindex="-1"
+        onpointerdown={handleBackdropPointerDown}
+        onpointerup={handleBackdropPointerEnd}
+        onpointercancel={handleBackdropPointerEnd}
+        onclick={(e) => {
+            if (shouldCloseBackdrop(e) && !retireBusy && !dismissBusy && !deleteBusy) { confirmingDeleteBlock = false; onCloseRetireModal(); }
+        }}
+    >
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="lv-pause-dialog lv-card2" role="dialog" aria-modal="true" aria-label={t.review?.retireCardTitle ?? "卡片处置与移出"} tabindex="-1" use:trapFocus={{ onEscape: () => { if (retireBusy || dismissBusy || deleteBusy) return "keep"; confirmingDeleteBlock = false; onCloseRetireModal(); }, surfaceId: "lv-review-retire" }} onclick={(e) => e.stopPropagation()}>
             <div class="lv-help-head">
@@ -304,7 +358,16 @@
 {#if showDeleteModal}
     <!-- 物理删除原块独立快捷二次确认对话框 -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="lv-modal-backdrop lv-glass" tabindex="-1" onclick={() => { if (!deleteBusy) onCloseDeleteModal?.(); }}>
+    <div
+        class="lv-modal-backdrop lv-glass"
+        tabindex="-1"
+        onpointerdown={handleBackdropPointerDown}
+        onpointerup={handleBackdropPointerEnd}
+        onpointercancel={handleBackdropPointerEnd}
+        onclick={(e) => {
+            if (shouldCloseBackdrop(e) && !deleteBusy) onCloseDeleteModal?.();
+        }}
+    >
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="lv-pause-dialog lv-card2" role="dialog" aria-modal="true" aria-label="物理删除原笔记块" tabindex="-1" use:trapFocus={{ onEscape: () => { if (deleteBusy) return "keep"; onCloseDeleteModal?.(); }, surfaceId: "lv-review-delete" }} onclick={(e) => e.stopPropagation()}>
             <div class="lv-help-head">
@@ -338,7 +401,12 @@
         aria-label="图片全屏聚焦预览"
         tabindex="-1"
         bind:this={lightboxEl}
-        onclick={onCloseZoomedImage}
+        onpointerdown={handleBackdropPointerDown}
+        onpointerup={handleBackdropPointerEnd}
+        onpointercancel={handleBackdropPointerEnd}
+        onclick={(e) => {
+            if (shouldCloseBackdrop(e)) onCloseZoomedImage();
+        }}
         onwheel={onLightboxWheel}
     >
         <div class="lv-lightbox-toolbar" onclick={(e) => e.stopPropagation()} tabindex="-1">

@@ -437,6 +437,7 @@
             bottom: 0;
             left: 0;
             right: 0;
+            z-index: 980;
             padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
             flex-direction: column;
             gap: 8px;
@@ -455,11 +456,23 @@
         .lv-doc-actions-cluster {
             width: 100%;
             justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 6px;
         }
 
         .lv-doc-rate-buttons {
-            flex: 1;
+            flex: 1 1 100%;
+            flex-wrap: wrap;
+            min-width: 0;
             justify-content: space-between;
+        }
+
+        .lv-doc-aux-buttons {
+            width: 100%;
+            border-left: none;
+            padding-left: 0;
+            justify-content: flex-end;
+            flex-wrap: wrap;
         }
 
         .lv-doc-btn {

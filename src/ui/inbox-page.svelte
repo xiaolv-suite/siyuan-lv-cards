@@ -255,7 +255,7 @@
             spellcheck="false"
             autocomplete="off"
             bind:value={searchQuery}
-            onkeydown={(e) => { if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
+            onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
         />
         <LvSegmented
             options={FILTERS.map(f => ({ value: f.id, label: `${t[f.labelKey]} (${counts[f.id]})` }))}

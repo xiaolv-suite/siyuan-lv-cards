@@ -261,10 +261,11 @@ export interface ModalKeyboardResolution {
  * 解析模态窗口打开时的键盘事件拦截与退出响应
  */
 export function resolveModalKeydownAction(
-    e: { key: string },
+    e: { key: string; isComposing?: boolean; keyCode?: number },
     isAnyModalOpen: boolean,
     isModalBusy: boolean
 ): ModalKeyboardResolution | null {
+    if (e.isComposing || e.keyCode === 229) return null;
     if (!isAnyModalOpen) return null;
     if (e.key === "Escape") {
         return { shouldIntercept: true, shouldClose: !isModalBusy, isBusy: isModalBusy };

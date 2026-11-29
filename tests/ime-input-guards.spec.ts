@@ -24,8 +24,8 @@ describe('IME Input Guard Contracts (R18/R19)', () => {
     expect(count(read('src/ui/goals-page.svelte'))).toBe(1);
   });
 
-  it('manager: 批量卡组命名让路', () => {
-    expect(count(read('src/ui/manager.svelte'))).toBe(1);
+  it('manager: 搜索框 Escape 与批量卡组命名让路 (2 处)', () => {
+    expect(count(read('src/ui/manager.svelte'))).toBe(2);
   });
 
   it('relations-panel: 关联目标提交让路', () => {

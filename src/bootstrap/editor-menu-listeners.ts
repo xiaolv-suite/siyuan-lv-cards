@@ -7,8 +7,9 @@ import { setBlockAttrs, getBlockAttrs } from "@/api/siyuan";
 import { buildDocInitialAttrs, buildDocRemoveAttrs } from "@/core/document-review";
 import { extractBlockIDs, computeBlockMenuItems, addBlockMenuItems, BLOCK_MENU_ICON_CLASS } from "@/bootstrap/block-menu";
 import { openBlockTypeMorphPicker, morphBlockTypeTo } from "@/libs/lv-notice-kit";
-import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
+import { findActiveProtyleBlockElement, findFloatingPillAnchor, createVirtualBlockAnchor, resolveCompactBlockAnchor } from "@/core/block-dom-utils";
 import { isBlockFlashcardExcluded, isBlockV2FlashcardSource } from "@/core/block-attributes";
+import { isBlockElementReadOnly } from "@/core/editor-qa-service";
 
 export function createEditorMenuListeners(plugin: any) {
     const addDocToReview = async (docId: string) => {
@@ -67,7 +68,27 @@ export function createEditorMenuListeners(plugin: any) {
                 : null;
             const clozeText = clozeRange?.toString().trim() ?? "";
 
-            const firstEl = (detail?.blockElements?.[0] || detail?.element || (blockIDs[0] ? document.querySelector(`[data-node-id="${blockIDs[0]}"]`) : undefined)) as HTMLElement | undefined;
+            const firstEl = (detail?.blockElements?.[0] || detail?.element || (blockIDs[0] ? findActiveProtyleBlockElement(blockIDs[0], detail?.target || detail?.element) : undefined)) as HTMLElement | undefined;
+            const triggerEl = detail?.target instanceof HTMLElement ? detail.target : null;
+            const rawTriggerRect = triggerEl?.getBoundingClientRect?.();
+            const capturedTriggerRect = rawTriggerRect && rawTriggerRect.width > 0 && rawTriggerRect.height > 0 && rawTriggerRect.width <= 120
+                ? {
+                    left: rawTriggerRect.left,
+                    top: rawTriggerRect.top,
+                    right: rawTriggerRect.right,
+                    bottom: rawTriggerRect.bottom,
+                    width: rawTriggerRect.width,
+                    height: rawTriggerRect.height,
+                }
+                : null;
+            const resolveMenuAnchor = (id: string, blockEl?: HTMLElement): HTMLElement => {
+                const floating = findFloatingPillAnchor(id);
+                if (floating) return floating;
+                if (capturedTriggerRect) {
+                    return createVirtualBlockAnchor(capturedTriggerRect, blockEl || firstEl);
+                }
+                return resolveCompactBlockAnchor(id, blockEl || firstEl, true) || blockEl || document.body;
+            };
             const isAlreadyDocReview = Boolean(firstEl?.getAttribute("custom-lv-note-review") === "true");
             const isExcludedSource = isBlockFlashcardExcluded(firstEl);
             const isAlreadyCard = !isExcludedSource && Boolean(
@@ -92,13 +113,13 @@ export function createEditorMenuListeners(plugin: any) {
                     addToDeck: (ids) => plugin.openDeckPicker(ids),
                     openBlockActionCenter: (ids) => {
                         const targetId = ids[0];
-                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (targetId ? findActiveProtyleBlockElement(targetId) : undefined)) as HTMLElement | undefined;
-                        const anchor = findFloatingPillAnchor(targetId) || targetEl || document.body;
+                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (targetId ? findActiveProtyleBlockElement(targetId, detail?.target || detail?.element) : undefined)) as HTMLElement | undefined;
+                        const anchor = resolveMenuAnchor(targetId, targetEl);
                         void plugin.openBlockActionCenter(targetId, anchor);
                     },
                     morphBlockType: (id) => {
-                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (id ? findActiveProtyleBlockElement(id) : undefined)) as HTMLElement | undefined;
-                        const anchor = findFloatingPillAnchor(id) || targetEl || document.body;
+                        const targetEl = (detail?.blockElements?.[0] || detail?.element || (id ? findActiveProtyleBlockElement(id, detail?.target || detail?.element) : undefined)) as HTMLElement | undefined;
+                        const anchor = resolveMenuAnchor(id, targetEl);
                         openBlockTypeMorphPicker(id, anchor, async (targetType) => {
                             await morphBlockTypeTo(id, targetType);
                         });
@@ -124,7 +145,7 @@ export function createEditorMenuListeners(plugin: any) {
 
     const onMenuContent = ({ detail }: any) => {
         try {
-            if (!detail?.menu) return;
+            if (!detail?.menu || detail?.protyle?.disabled) return;
             let blockIDs: string[] = [];
             if (detail?.protyle?.wysiwyg?.element) {
                 const selectedElements = detail.protyle.wysiwyg.element.querySelectorAll(".protyle-wysiwyg--select");
@@ -141,6 +162,9 @@ export function createEditorMenuListeners(plugin: any) {
                 }
             }
             if (blockIDs.length === 0) return;
+
+            const contentTargetEl = (detail?.element || findActiveProtyleBlockElement(blockIDs[0], detail?.protyle?.wysiwyg?.element)) as HTMLElement | null;
+            if (isBlockElementReadOnly(contentTargetEl)) return;
 
             const selectedText = detail.range ? detail.range.toString().trim() : (document.getSelection()?.toString()?.trim() ?? "");
 

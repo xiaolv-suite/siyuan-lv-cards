@@ -941,7 +941,7 @@
     .lv-hist-list { max-height: 320px; overflow: auto; }
 
     /* T05 版本对比（docs/40）：逐行差异 */
-    :global(.b3-button) {
+    :global(.lv-drawer .b3-button) {
         touch-action: manipulation;
         user-select: none;
         -webkit-user-select: none;
