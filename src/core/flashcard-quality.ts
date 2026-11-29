@@ -132,9 +132,18 @@ export function parseSuperBlockMarkdown(markdown: string): { question: string; a
     return { question: blocks[0], answers: blocks.slice(1) };
 }
 
+const PLACEHOLDER_ANSWER_RE = /^(?:见(?:答案|详细|题库)?解析|见(?:下文|背面|详情)|参考解析见题库|参考答案见(?:解析|下文)|点击揭晓|暂无(?:答案|解析|内容)|（?主观作答题[，,]?\s*见解析）?|\(?主观作答题[，,]?\s*见解析\)?|略|无)$/;
+
+export function isPlaceholderCardAnswer(value: string): boolean {
+    const trimmed = String(value ?? "").trim();
+    if (!trimmed) return false;
+    return PLACEHOLDER_ANSWER_RE.test(trimmed);
+}
+
 export function isMeaningfulCardAnswerAttr(value: string): boolean {
     const trimmed = String(value ?? "").trim();
-    return Boolean(trimmed) && (hasMeaningfulPrompt(trimmed) || hasImageContent(trimmed));
+    if (!trimmed || isPlaceholderCardAnswer(trimmed)) return false;
+    return hasMeaningfulPrompt(trimmed) || hasImageContent(trimmed);
 }
 
 /**

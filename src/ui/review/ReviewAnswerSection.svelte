@@ -41,7 +41,6 @@
         choiceLoading = false,
         hintText = "",
         hintLevelLabel = "",
-        faceReady = true,
         typingGrade = null,
         hasInteractiveQuiz = false,
         ttsEnabled = false,
@@ -52,7 +51,6 @@
         onAdvanceHint = () => {},
         onPeekStart = () => {},
         onPeekEnd = () => {},
-        onRevealAnswer = () => {},
         onSpeakAnswer = () => {},
     }: Props = $props();
 
@@ -133,7 +131,7 @@
         </div>
     {/if}
 
-    <!-- 题面底部行动坞：提示推进与翻面按钮（告别全卡绝对定位遮挡，通透微透胶囊） -->
+    <!-- 题面底部行动坞：仅保留分级提示推进/长按透视（翻面主 CTA 统一收口到底部 ReviewRatingBar，避免双“显示答案”按钮重复） -->
     <div class="lv-answer-action-dock" data-testid="review-answer-dock">
         <button
             type="button"
@@ -150,18 +148,6 @@
             <LvIcon name="lightbulb" size={13} />
             <span>{t?.review?.hintBtn ?? "提示"}</span>
         </button>
-        <button
-            type="button"
-            class="b3-button b3-button--small lv-btn-ghost lv-reveal lv-dock-reveal-btn"
-            disabled={!faceReady}
-            aria-keyshortcuts="Space"
-            onclick={onRevealAnswer}
-            data-testid="review-reveal-btn"
-        >
-            <span>{t?.review?.showAnswer ?? "显示答案"}</span>
-            <span class="lv-dock-kbd" aria-hidden="true">Space</span>
-        </button>
-        <span class="lv-reveal-hint" aria-hidden="true">⎵ {t?.review?.revealHint ?? "空格翻面"} · 默认主动回忆（可在偏好开启打字）</span>
     </div>
 {/if}
 
@@ -301,8 +287,7 @@
         position: relative;
         flex-wrap: wrap;
 
-        .lv-dock-hint-btn,
-        .lv-dock-reveal-btn {
+        .lv-dock-hint-btn {
             display: inline-flex;
             align-items: center;
             gap: 6px;
@@ -324,32 +309,6 @@
             }
             &:active:not(:disabled) {
                 transform: translateY(0.5px) scale(0.98);
-            }
-        }
-
-        .lv-dock-kbd {
-            font-size: 10px;
-            padding: 1px 5px;
-            border-radius: 4px;
-            background: color-mix(in srgb, var(--lv-color-text) 8%, transparent);
-            border: 1px solid color-mix(in srgb, var(--lv-color-text) 12%, transparent);
-            color: var(--lv-color-text-muted);
-            font-family: inherit;
-            line-height: 1.2;
-        }
-
-        .lv-reveal-hint {
-            font-size: var(--lv-type-meta-size);
-            color: var(--lv-color-text-muted);
-            opacity: 0.65;
-            pointer-events: none;
-            margin-left: 4px;
-        }
-
-        @media (pointer: coarse), (max-width: 680px) {
-            .lv-dock-kbd,
-            .lv-reveal-hint {
-                display: none;
             }
         }
     }

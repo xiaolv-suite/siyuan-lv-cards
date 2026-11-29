@@ -22,6 +22,12 @@ import {
 import DeckPicker from "../src/ui/deck-picker.svelte";
 import ChallengeMode from "../src/ui/challenge-mode.svelte";
 import PairingGame from "../src/ui/pairing-game.svelte";
+import ReviewAnswerSection from "../src/ui/review/ReviewAnswerSection.svelte";
+import ReviewRatingBar from "../src/ui/review/ReviewRatingBar.svelte";
+import { extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer } from "../src/core/card-face";
+import { stepLadderHint } from "../src/core/hint-ladder";
+import { isSyncLockTransientError, retryOnSyncLock } from "../src/core/sync-retry";
+import { friendlyError } from "../src/api/errors";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -320,5 +326,99 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
 
         const iconSize = fs.statSync(path.join(root, "icon.png")).size;
         expect(iconSize).toBeLessThanOrEqual(20 * 1024);
+    });
+
+    it("6. [Android] 复习页去除双“显示答案”按钮重复：仅底部 ReviewRatingBar 保留主 CTA", () => {
+        const mockT = {
+            review: {
+                hintBtn: "提示",
+                showAnswer: "显示答案",
+                clozeRevealNext: "揭晓下一空",
+                clozeRevealAll: "全部揭晓",
+            },
+        };
+        const ansView = render(ReviewAnswerSection, {
+            props: { showAnswer: false, faceReady: true, t: mockT },
+        });
+        expect(ansView.getByTestId("review-advance-hint-btn")).toBeTruthy();
+        expect(ansView.queryByTestId("review-reveal-btn")).toBeNull();
+
+        const barView = render(ReviewRatingBar, {
+            props: {
+                showAnswer: false,
+                stepRevealedCount: 0,
+                faceReady: true,
+                t: mockT,
+                onRevealAnswer: vi.fn(),
+                onRate: vi.fn(),
+            },
+        });
+        expect(barView.getAllByTestId("review-reveal-btn")).toHaveLength(1);
+    });
+
+    it("7. [Android] 数值填空/挖空提示严禁回落为“见答案解析（共5字）”，优先提取真实答案", () => {
+        const domOnlyPlaceholder = `<div data-node-id="n0">一段路程为 100 米：<span data-type="mark">见答案解析</span></div>`;
+        expect(extractExpectedCardAnswer(domOnlyPlaceholder)).toBe("");
+
+        const domWithPlaceholderMark = `<div data-node-id="n1" custom-exam-type="fill" custom-exam-answer="5 m/s">【数值填空示例】一段路程为 100 米，走完用了 20 秒：<span data-type="mark">见答案解析</span></div>`;
+        expect(extractExpectedCardAnswer(domWithPlaceholderMark)).toBe("5 m/s");
+
+        const meta = parseCardAttrsMetadata(
+            { "custom-exam-type": "fill", "custom-exam-answer": "5 m/s" },
+            "见答案解析",
+            "【数值填空示例】一段路程为 100 米，走完用了 20 秒",
+            1,
+            () => null,
+        );
+        expect(meta.expectedText).toBe("5 m/s");
+        expect(resolveRealExpectedAnswer(["见答案解析", "见解析", "5 m/s"])).toBe("5 m/s");
+
+        const hint = stepLadderHint(domWithPlaceholderMark, null, undefined, { expectedText: "见答案解析" });
+        expect(hint?.text).not.toContain("见…（共 5 字）");
+        expect(hint?.text).toContain("5");
+
+        const plainNumericHint = stepLadderHint(
+            `<div data-real-answer="42">10 + 32 = <span data-type="mark">见答案解析</span></div>`,
+            null,
+            undefined,
+            { expectedText: "见答案解析" },
+        );
+        expect(plainNumericHint?.text).toBe("首字线索：4…（共 2 字）");
+    });
+
+    it("8. [Android] 思源同步锁瞬态错误自动指数退避重试，持续失败时收敛为中文友好提示", async () => {
+        const syncErr = new Error("kernel error (code=-1): 正在应用同步改动，处理或取消恢复结束后可继续编辑");
+        expect(isSyncLockTransientError(syncErr)).toBe(true);
+        expect(isSyncLockTransientError(new Error("kernel error (code=404)"))).toBe(false);
+
+        const sleepMock = vi.fn().mockResolvedValue(undefined);
+        const onRetryMock = vi.fn();
+        let calls = 0;
+        const okResult = await retryOnSyncLock(
+            async () => {
+                calls += 1;
+                if (calls < 3) throw syncErr;
+                return "recovered";
+            },
+            { delaysMs: [1200, 2500], sleep: sleepMock, onRetry: onRetryMock },
+        );
+        expect(okResult).toBe("recovered");
+        expect(calls).toBe(3);
+        expect(sleepMock).toHaveBeenNthCalledWith(1, 1200);
+        expect(sleepMock).toHaveBeenNthCalledWith(2, 2500);
+        expect(onRetryMock).toHaveBeenCalledTimes(2);
+
+        // 负向验证：非同步锁普通错误不重试，立即抛出
+        const sleepNonSync = vi.fn().mockResolvedValue(undefined);
+        await expect(
+            retryOnSyncLock(async () => { throw new Error("network timeout"); }, { sleep: sleepNonSync }),
+        ).rejects.toThrow("network timeout");
+        expect(sleepNonSync).not.toHaveBeenCalled();
+
+        // 持续失败后 friendlyError 剥离 kernel error (code=-1): 前缀并给出温和中文刷新提示
+        const friendly = friendlyError(syncErr);
+        expect(friendly).not.toContain("kernel error (code=-1)");
+        expect(friendly).toContain("正在应用同步改动");
+        expect(friendly).toContain("刷新");
     });
 });

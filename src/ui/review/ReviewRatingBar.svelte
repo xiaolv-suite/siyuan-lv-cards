@@ -65,9 +65,10 @@
                             onRevealAnswer();
                         }
                     }}
+                    data-testid="review-reveal-next-btn"
                 >
                     {t.review?.clozeRevealNext ?? "揭晓下一空"}
-                    {#if !isMobile}<span class="lv-btn-wide-kbd">Space</span>{/if}
+                    {#if !isMobile}<span class="lv-btn-wide-kbd" aria-hidden="true">Space</span>{/if}
                 </button>
                 <button
                     type="button"
@@ -75,6 +76,7 @@
                     title="全部揭晓（Shift+Space）"
                     aria-keyshortcuts="Shift+Space"
                     onclick={onRevealAnswer}
+                    data-testid="review-reveal-all-btn"
                 >
                     {t.review?.clozeRevealAll ?? "全部揭晓"}
                 </button>
@@ -87,9 +89,10 @@
                 disabled={!faceReady}
                 aria-keyshortcuts="Space"
                 onclick={onRevealAnswer}
+                data-testid="review-reveal-btn"
             >
                 {t.review?.showAnswer ?? "显示答案"}
-                {#if !isMobile}<span class="lv-btn-wide-kbd">Space</span>{/if}
+                {#if !isMobile}<span class="lv-btn-wide-kbd" aria-hidden="true">Space</span>{/if}
             </button>
         {/if}
     {:else if ratingStyle === "three"}

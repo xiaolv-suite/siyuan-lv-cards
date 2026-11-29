@@ -8,6 +8,8 @@
  *   full 级始终兜底存在（即翻面）。
  */
 
+import { isPlaceholderCardAnswer } from "./flashcard-quality";
+
 export const HINT_LEVELS = [
     "recall-target",
     "keyword",
@@ -140,6 +142,32 @@ export interface HintStepOptions {
     contextTitle?: string;
 }
 
+function extractRealAnswerFromCardHtml(cardHtml: string): string {
+    const raw = String(cardHtml ?? "");
+    if (!raw) return "";
+    // 1. 优先读已遮罩节点上的 data-real-answer
+    const dataAnsMatches = [...raw.matchAll(/data-real-answer=(?:"([^"]*)"|'([^']*)')/gi)];
+    const realDataParts = dataAnsMatches
+        .map(m => (m[1] ?? m[2] ?? "").trim())
+        .filter(v => v && !isPlaceholderCardAnswer(v));
+    if (realDataParts.length > 0) return realDataParts.join(" / ");
+
+    // 2. 从 <mark> 或 <span data-type="mark"> 提取真实挖空文本
+    const markMatches = [...raw.matchAll(/<(?:mark|span[^>]*data-type=["'][^"']*mark[^"']*["'][^>]*)>([\s\S]*?)<\/(?:mark|span)>/gi)];
+    const markParts = markMatches
+        .map(m => m[1].replace(/<[^>]*>/g, "").trim())
+        .filter(v => v && !isPlaceholderCardAnswer(v));
+    if (markParts.length > 0) return markParts.join(" / ");
+
+    // 3. 从块属性 custom-exam-answer / custom-lv-answer / custom-riff-answer 提取
+    for (const key of ["custom-exam-answer", "custom-lv-answer", "custom-card-answer", "custom-riff-answer"]) {
+        const m = raw.match(new RegExp(`${key}=(?:"([^"]*)"|'([^']*)')`, "i"));
+        const val = (m?.[1] ?? m?.[2] ?? "").trim();
+        if (val && !isPlaceholderCardAnswer(val)) return val;
+    }
+    return "";
+}
+
 /**
  * 构建提示阶梯输入并执行下一级提示推进
  */
@@ -150,21 +178,31 @@ export function stepLadderHint(
     opts?: HintStepOptions
 ): { level: HintLevel; text: string } | null {
     const cardText = (cardHtml || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+    const rawExpected = String(opts?.expectedText ?? "").trim();
+    const validExpected = rawExpected && !isPlaceholderCardAnswer(rawExpected)
+        ? rawExpected
+        : extractRealAnswerFromCardHtml(cardHtml);
     let input: HintLevelsInput;
     if (koFact) {
         input = { "recall-target": `回忆：${koFact}`, keyword: koFact, full: cardText };
-    } else if (opts?.expectedText) {
-        const exp = opts.expectedText.trim();
+    } else if (validExpected) {
+        const exp = validExpected;
         const firstChar = exp.slice(0, 1);
         const clueKeyword = exp.length > 1 ? `首字线索：${firstChar}…（共 ${exp.length} 字）` : `首字线索：${firstChar}`;
         input = {
-            ...(opts.contextTitle ? { context: `来源语境：${opts.contextTitle}` } : {}),
+            ...(opts?.contextTitle ? { context: `来源语境：${opts.contextTitle}` } : {}),
             keyword: clueKeyword,
             explanation: exp,
             full: cardText || exp,
         };
     } else {
         input = deriveHintLevels(cardHtml || cardText);
+        if (input.keyword && isPlaceholderCardAnswer(input.keyword)) {
+            input.keyword = undefined;
+        }
+        if (input.explanation && isPlaceholderCardAnswer(input.explanation)) {
+            input.explanation = undefined;
+        }
         if (opts?.contextTitle) {
             input.context = `来源语境：${opts.contextTitle}`;
         }

@@ -14,6 +14,7 @@
     import { computeWeekOverview } from "@/core/report-writer";
     import { showMessage } from "@/libs/notice";
     import { friendlyError } from "@/api/errors";
+    import { retryOnSyncLock } from "@/core/sync-retry";
     import { findDormantKnowledgeBlocks, type DormantKnowledgeCandidate } from "@/core/dormant-knowledge";
     import { loadPinnedDeckIds, sortDecksWithPins, clusterDecksBySlash, getDeckEcosystemBadge } from "@/core/deck-management";
     import { getBridgeSafely, openExamModuleSafely } from "@/libs/ecosystem-bridge-kit";
@@ -236,6 +237,7 @@
     let totalCards = $state(0);
     let heat: { date: string; stat: { new: number; review: number; forget: number } }[] = $state([]);
     let errorMsg = $state("");
+    let syncWaitingMsg = $state("");
     let hasLoadedSnapshot = $state(false);
     let lastSuccessfulAt = $state(0);
     let examChip = $state<{ name: string; days: number } | null>(null);
@@ -393,6 +395,7 @@
         const seq = ++refreshSeq;
         loading = true;
         errorMsg = "";
+        syncWaitingMsg = "";
         ctx.onDueCount?.(null);
         try {
             const v2State = ctx.getV2Status?.()?.state ?? null;
@@ -403,10 +406,19 @@
             }
             let deckList: RiffDeck[] = [];
             let due: { unreviewedCount: number; unreviewedNewCardCount: number; unreviewedOldCardCount: number };
+            const retryOpts = {
+                delaysMs: [1200, 2500] as const,
+                isCancelled: () => seq !== refreshSeq,
+                onRetry: (attempt: number, total: number) => {
+                    if (seq === refreshSeq) {
+                        syncWaitingMsg = `思源正在应用同步改动，自动等待重试（${attempt}/${total}）...`;
+                    }
+                },
+            };
             if (v2State === "Active" && hasV2TransportAvailable()) {
-                deckList = await listDecksDualTrack(v2State);
+                deckList = await retryOnSyncLock(() => listDecksDualTrack(v2State), retryOpts);
                 if (seq !== refreshSeq) return;
-                const overview = await summarizeV2OverviewDualTrack(v2State, deckList);
+                const overview = await retryOnSyncLock(() => summarizeV2OverviewDualTrack(v2State, deckList), retryOpts);
                 if (seq !== refreshSeq) return;
                 due = {
                     unreviewedCount: overview.dueCount,
@@ -417,13 +429,16 @@
                     ? overview.totalCards
                     : deckList.reduce((acc, d) => acc + (d.size ?? 0), 0);
             } else {
-                const [rawDecks, riffDue, cardsIndex] = await Promise.all([
-                    getRiffDecks(),
-                    dueCache.get(""), // AT-4：与 badge/挑战/配对等并发读取共享缓存，评分后经 invalidate 拉新
-                    // 2026-11-21 走查修复（候选⑫定案）：「卡片总数」改用内核卡片索引 total——
-                    // 原 Σ(卡包 size) 会重复计入组关系且恒含测试卡包（评审工作区曾虚高至 1,420 vs 真实 6）。
-                    getRiffCards("", 1, 1),
-                ]);
+                const [rawDecks, riffDue, cardsIndex] = await retryOnSyncLock(
+                    () => Promise.all([
+                        getRiffDecks(),
+                        dueCache.get(""), // AT-4：与 badge/挑战/配对等并发读取共享缓存，评分后经 invalidate 拉新
+                        // 2026-11-21 走查修复（候选⑫定案）：「卡片总数」改用内核卡片索引 total——
+                        // 原 Σ(卡包 size) 会重复计入组关系且恒含测试卡包（评审工作区曾虚高至 1,420 vs 真实 6）。
+                        getRiffCards("", 1, 1),
+                    ]),
+                    retryOpts,
+                );
                 if (seq !== refreshSeq) return;
                 deckList = rawDecks;
                 due = riffDue;
@@ -431,6 +446,7 @@
                     ? cardsIndex.total
                     : (deckList.reduce((acc, d) => acc + (d.size ?? 0), 0) || (cardsIndex?.total ?? 0));
             }
+            syncWaitingMsg = "";
             decks = deckList.filter(d => {
                 if ((d.size ?? 0) > 0) return true;
                 return totalCards === 0 && !/^(lv-exam-preflight-|lv-dbg|e2e-)/i.test(d.name || "");
@@ -476,6 +492,7 @@
             }
         } finally {
             if (seq === refreshSeq) {
+                syncWaitingMsg = "";
                 loading = false;
             }
         }
@@ -580,6 +597,9 @@
     {/if}
 
     {#if loading && !hasLoadedSnapshot}
+        {#if syncWaitingMsg}
+            <div class="lv-refresh-status" role="status" aria-live="polite" data-testid="dashboard-sync-waiting">{syncWaitingMsg}</div>
+        {/if}
         <!-- 感知性能：骨架对位真实布局（hero + 四瓦片），加载完成不跳动 -->
         <div class="lv-loading" aria-busy="true">
             <div class="lv-skeleton lv-sk-hero"></div>
@@ -593,7 +613,7 @@
         <LvError message={errorMsg} onretry={refresh} retryLabel={t.dashboard.refresh} />
     {:else if totalCards === 0}
         {#if errorMsg}<LvError message={errorMsg} onretry={refresh} retryLabel={t.dashboard.refresh} />{/if}
-        {#if loading}<div class="lv-refresh-status" role="status" aria-live="polite">{t.dashboard.refreshing ?? t.dashboard.loading}</div>{/if}
+        {#if loading}<div class="lv-refresh-status" role="status" aria-live="polite">{syncWaitingMsg || t.dashboard.refreshing || t.dashboard.loading}</div>{/if}
         <section class="lv-first-use" aria-labelledby="lv-first-use-title">
             <div class="lv-eyebrow">{t.hubPrimaryToday ?? "今日"}</div>
             <h2 id="lv-first-use-title">{t.dashboard.emptyStateTitle ?? "让第一张卡，简单一点"}</h2>

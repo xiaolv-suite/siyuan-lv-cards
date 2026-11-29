@@ -9,7 +9,7 @@
 
 import { parseDelimitedQa, maskDelimitedQaInHtml } from "./delimited-qa";
 import { extractCardQuestionAttr, type AttrQaSubtype } from "./block-attributes";
-import { extractValidCardAnswerAttr, isMeaningfulCardAnswerAttr } from "./flashcard-quality";
+import { extractValidCardAnswerAttr, isMeaningfulCardAnswerAttr, isPlaceholderCardAnswer } from "./flashcard-quality";
 import { MARK_SELECTOR } from "./card-selectors";
 import {
     isSuperBlockHtml,
@@ -818,17 +818,42 @@ export function extractExpectedCardAnswer(cardHtml: string): string {
     if (typeof document === "undefined") return "";
     const holder = document.createElement("div");
     holder.innerHTML = cardHtml;
-    const marks = extractMarkTexts(holder);
+    const dataAns = Array.from(holder.querySelectorAll("[data-real-answer]"))
+        .map(el => (el.getAttribute("data-real-answer") ?? "").trim())
+        .filter(v => v && !isPlaceholderCardAnswer(v));
+    if (dataAns.length > 0) {
+        return dataAns.join(" / ");
+    }
+    const rawMarks = extractMarkTexts(holder);
+    const marks = rawMarks.filter(m => !isPlaceholderCardAnswer(m));
     if (marks.length > 0) {
         return marks.join(" / ");
     }
+    for (const attrKey of ["custom-exam-answer", "custom-lv-answer", "custom-card-answer", "custom-riff-answer"]) {
+        const el = holder.querySelector(`[${attrKey}]`);
+        const val = (el?.getAttribute(attrKey) ?? "").trim();
+        if (val && !isPlaceholderCardAnswer(val)) {
+            return val;
+        }
+    }
+    if (rawMarks.length > 0) {
+        // 卡片确实存在挖空标记但内容均为“见答案解析”等占位符时，不可回落为整段题干文本
+        return "";
+    }
     if (isSuperBlockHtml(cardHtml)) {
         const sbTexts = extractSuperBlockTexts(cardHtml);
-        return sbTexts?.answerText ? sbTexts.answerText : (holder.textContent ?? "").trim();
+        if (sbTexts?.answerText && !isPlaceholderCardAnswer(sbTexts.answerText)) {
+            return sbTexts.answerText;
+        }
+        const fallback = (holder.textContent ?? "").trim();
+        return isPlaceholderCardAnswer(fallback) ? "" : fallback;
     }
     const rawText = (holder.textContent ?? "").trim();
     const delimited = parseDelimitedQa(rawText);
-    return delimited?.answer ? delimited.answer : rawText;
+    if (delimited?.answer) {
+        return isPlaceholderCardAnswer(delimited.answer) ? "" : delimited.answer;
+    }
+    return isPlaceholderCardAnswer(rawText) ? "" : rawText;
 }
 
 export interface CardAttrsMetadata<TOccl = any> {
@@ -841,6 +866,22 @@ export interface CardAttrsMetadata<TOccl = any> {
     customRiffTitle: string;
     /** 免侵入问答卡自定义答案（custom-riff-answer）；为空表示回退笔记正文 */
     customRiffAnswer: string;
+}
+
+/** 从多个候选答案中解析首个有效真实答案，严格排除“见答案解析/见解析”等兜底占位文案 */
+export function resolveRealExpectedAnswer(
+    candidates: Array<string | undefined | null>,
+    rawQuestionText?: string,
+): string {
+    const cleanQ = String(rawQuestionText ?? "").trim();
+    for (const c of candidates) {
+        const trimmed = String(c ?? "").trim();
+        if (!trimmed) continue;
+        if (cleanQ && trimmed === cleanQ) continue;
+        if (isPlaceholderCardAnswer(trimmed)) continue;
+        return trimmed;
+    }
+    return "";
 }
 
 /**
@@ -863,20 +904,23 @@ export function parseCardAttrsMetadata<TOccl = any>(
         examFallbackA ||
         ""
     ).trim();
-    const memo = String(attrs.memo || attrs["custom-card-memo"] || attrs["custom-memo"] || attrs["custom-exam-analysis"] || "").trim();
+    const rawMemo = String(attrs.memo || attrs["custom-card-memo"] || attrs["custom-memo"] || attrs["custom-exam-analysis"] || "").trim();
+    const memo = isPlaceholderCardAnswer(rawMemo) ? "" : rawMemo;
     const customRiffTitle = extractCardQuestionAttr(attrs);
     const isCustomPluginAnswer = Boolean(customAnswer);
     const cardMemo = customAnswer || memo;
-    let expectedText = currentExpectedText;
-    if (marksCount === 0 && (!expectedText || expectedText === rawHolderText) && cardMemo) {
+    let expectedText = isPlaceholderCardAnswer(currentExpectedText) ? "" : currentExpectedText;
+    if (isPlaceholderCardAnswer(currentExpectedText) && customAnswer) {
+        expectedText = customAnswer;
+    } else if (marksCount === 0 && (!expectedText || expectedText === rawHolderText) && cardMemo) {
         expectedText = cardMemo;
     } else if (marksCount === 0 && (!expectedText || expectedText === rawHolderText) && customRiffTitle) {
-        expectedText = rawHolderText;
+        expectedText = isPlaceholderCardAnswer(rawHolderText) ? "" : rawHolderText;
     }
     return {
         occlusion,
         customAnswer,
-        memo,
+        memo: rawMemo,
         cardMemo,
         isCustomPluginAnswer,
         expectedText,

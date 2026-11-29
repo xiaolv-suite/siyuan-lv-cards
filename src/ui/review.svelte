@@ -43,7 +43,7 @@
     import { nominateVariant } from "@/core/question-rotation";
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
-    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isReversedRecallAllowed } from "@/core/card-face";
+    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isReversedRecallAllowed } from "@/core/card-face";
     import { isSequenceCard } from "@/core/sequence-card";
     import { loadReliefChoices, toggleReliefChoice, type LoadChoice } from "@/core/load-relief";
     import { recoveryOptions, resolveRecoveryAction, createRecoverySnapshotFromCounters, type RecoveryOption, type RecoverySnapshot } from "@/core/session-recovery";
@@ -67,6 +67,7 @@
     import LvLive from "./kit/LvLive.svelte";
     import LvError from "./kit/LvError.svelte";
     import { friendlyError } from "@/api/errors";
+    import { retryOnSyncLock } from "@/core/sync-retry";
     import { triggerHaptic, getRatingHapticPattern } from "@/core/haptic";
     import { lvLog } from "@/libs/log";
     import { resolveCardBreadcrumbsFromRows, resolveBreadcrumbsFromHeadingNodes, buildHPathQuerySql, buildRecursiveAncestorSql, createBreadcrumbCache, type ReviewBreadcrumbChain } from "@/core/review-breadcrumbs";
@@ -540,6 +541,7 @@
     let typingInput = $state("");
     let typingGrade = $state<{ chars: { ch: string; ok: boolean }[]; suggested: Rating1to4; isTypo?: boolean } | null>(null);
     let expectedText = $state("");
+    let syncWaitingMsg = $state("");
     // 评分音效（M 组 P2，Web Audio 合成）
     let audioCtx: AudioContext | null = null;
     let activeUtterance: SpeechSynthesisUtterance | null = null;
@@ -924,21 +926,22 @@
             // 关键优化（彻底根治用户反馈「①处面包屑总是后出现导致页面剧烈闪烁」）：
             // 将卡片 DOM、属性与面包屑路径由串行阻塞改为全并发 Promise.all 加载，
             // 并在就绪后原子化同时提交渲染，让卡片内容与顶部面包屑同一帧刷新上屏！
-            const domPromise = getBlockDOM(blockID);
-            const attrsPromise = getBlockAttrs(blockID).catch(() => ({}));
-            const breadcrumbPromise = resolveCardBreadcrumbsFast(blockID);
             const activeCard = current;
             const isV2ActiveCard = Boolean((activeCard as any)?.isV2Card && (ctx.getV2State?.() ?? null) === "Active");
-            const renderModelPromise = isV2ActiveCard && activeCard?.cardID
-                ? fetchV2RenderModelSafe(activeCard.cardID)
-                : Promise.resolve(null);
-
-            const [dom, attrs, breadcrumbRes, renderModel] = await Promise.all([
-                domPromise,
-                attrsPromise,
-                breadcrumbPromise,
-                renderModelPromise,
-            ]);
+            const [dom, attrs, breadcrumbRes, renderModel] = await retryOnSyncLock(
+                () => Promise.all([
+                    getBlockDOM(blockID),
+                    getBlockAttrs(blockID).catch(() => ({})),
+                    resolveCardBreadcrumbsFast(blockID),
+                    isV2ActiveCard && activeCard?.cardID
+                        ? fetchV2RenderModelSafe(activeCard.cardID)
+                        : Promise.resolve(null),
+                ]),
+                {
+                    delaysMs: [1200, 2500],
+                    isCancelled: () => seq !== loadSeq,
+                },
+            );
 
             if (seq !== loadSeq) {
                 return; // 已切到新卡，丢弃旧响应
@@ -1037,18 +1040,25 @@
             isCustomPluginAnswer = meta.isCustomPluginAnswer;
             cardMemo = meta.cardMemo;
             memoDraft = cardMemo;
-            expectedText = meta.expectedText;
             currentRiffTitle = meta.customRiffTitle ?? "";
             currentRiffAnswer = meta.customRiffAnswer ?? "";
-            answerCache.set(blockID, expectedText);
 
             interactiveQuiz = parseInteractiveQuiz({
                 domHtml: dom,
                 attrs: safeAttrs,
                 cardMemo,
-                expectedText,
+                expectedText: meta.expectedText,
                 shuffleOptions: (eff() as any).shuffleChoiceOptions !== false,
             });
+            const explicitAttrAnswer = resolveRealExpectedAnswer([
+                safeAttrs["custom-exam-answer"],
+                safeAttrs["custom-lv-answer"],
+                safeAttrs["custom-card-answer"],
+                safeAttrs["custom-riff-answer"],
+                interactiveQuiz?.fillExpected,
+            ]);
+            expectedText = explicitAttrAnswer || resolveRealExpectedAnswer([meta.expectedText]);
+            answerCache.set(blockID, expectedText);
 
             // 🌟 原子化同时赋值：面包屑与卡片 DOM 处于同一个微任务渲染批次，彻底终结闪烁！
             currentHPath = breadcrumbRes.currentHPath;
@@ -1158,6 +1168,7 @@
         const seq = ++queueSeq; // AQ-19：范围切换/重试并发时只接受最后一次请求
         loading = true;
         errorMsg = "";
+        syncWaitingMsg = "";
         try {
             const kernelReviewedIDs = combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs);
             let cards: QueueCard[] = [];
@@ -1171,14 +1182,26 @@
                 if (v2Notice) {
                     showMessage(v2Notice, 4500, "info");
                 }
-                const data = v2State === "Active"
-                    ? await loadDueQueueDualTrack({
-                        v2State,
-                        scopeKey,
-                        reviewedIDs: kernelReviewedIDs,
-                        isCram: cramActive || isCramMode,
-                    })
-                    : await getRiffDueCardsForScope(scopeKey, kernelReviewedIDs);
+                const data = await retryOnSyncLock(
+                    () => v2State === "Active"
+                        ? loadDueQueueDualTrack({
+                            v2State,
+                            scopeKey,
+                            reviewedIDs: kernelReviewedIDs,
+                            isCram: cramActive || isCramMode,
+                        })
+                        : getRiffDueCardsForScope(scopeKey, kernelReviewedIDs),
+                    {
+                        delaysMs: [1200, 2500],
+                        isCancelled: () => seq !== queueSeq,
+                        onRetry: (attempt, total) => {
+                            if (seq === queueSeq) {
+                                syncWaitingMsg = `思源正在应用同步改动，自动等待重试（${attempt}/${total}）...`;
+                            }
+                        },
+                    },
+                );
+                syncWaitingMsg = "";
                 if (seq !== queueSeq) {
                     return; // 旧响应：不改队列、卡面、计数或计时器
                 }
@@ -1424,6 +1447,7 @@
             errorMsg = friendlyError(e, t);
         } finally {
             if (seq === queueSeq) {
+                syncWaitingMsg = "";
                 loading = false;
                 // 处理网络请求期间已经到期的本地遗忘卡，避免响应覆盖延迟队列。
                 releaseDueRequeues();
@@ -2235,8 +2259,16 @@
     function advanceHint() {
         if (!current || showAnswer) return;
         const ko = ctx.getKOBySource?.(current.blockID);
-        const res = advanceCardHint(cardHtml, hintLevel, current.cardID, ko?.fact, {
+        const resolvedExpected = resolveRealExpectedAnswer([
             expectedText,
+            interactiveQuiz?.fillExpected,
+            currentCardAttrs?.["custom-exam-answer"],
+            currentCardAttrs?.["custom-lv-answer"],
+            currentCardAttrs?.["custom-card-answer"],
+            currentCardAttrs?.["custom-riff-answer"],
+        ]);
+        const res = advanceCardHint(cardHtml, hintLevel, current.cardID, ko?.fact, {
+            expectedText: resolvedExpected,
             contextTitle: currentBreadcrumbs?.formattedText || currentHPath,
         });
         if (res) {
@@ -3374,7 +3406,7 @@
         </div>
     {/if}
     {#if loading}
-        <div class="lv-center">{t.dashboard.loading}</div>
+        <div class="lv-center" role="status" aria-live="polite" data-testid="review-loading-state">{syncWaitingMsg || t.dashboard.loading}</div>
     {:else if errorMsg}
         <div class="lv-center lv-error-wrap">
             <LvError message={errorMsg} onretry={loadQueue} retryLabel={t.dashboard.refresh} />

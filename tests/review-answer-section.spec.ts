@@ -107,7 +107,7 @@ describe("ReviewAnswerSection 答案输入、单选、阶梯提示与翻面控�
         const onAdvanceHint = vi.fn();
         const onRevealAnswer = vi.fn();
 
-        const { getByTestId, getByText } = render(ReviewAnswerSection, {
+        const { getByTestId, queryByTestId, getByText } = render(ReviewAnswerSection, {
             props: {
                 showAnswer: false,
                 hintText: "首字线索：天",
@@ -127,9 +127,8 @@ describe("ReviewAnswerSection 答案输入、单选、阶梯提示与翻面控�
         await fireEvent.click(hintBtn);
         expect(onAdvanceHint).toHaveBeenCalledTimes(1);
 
-        const revealBtn = getByTestId("review-reveal-btn");
-        await fireEvent.click(revealBtn);
-        expect(onRevealAnswer).toHaveBeenCalledTimes(1);
+        // 翻面主 CTA 统一收口到底部 ReviewRatingBar，ReviewAnswerSection 不再渲染重复的“显示答案”按钮
+        expect(queryByTestId("review-reveal-btn")).toBeNull();
     });
 
     it("答案态下展示输入对比打分与语音朗读行", async () => {

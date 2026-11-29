@@ -2,10 +2,29 @@
  * 内核错误码 → 用户文案（327）：已知错误码给可执行提示，未知原样透传。
  * 文案本体在 i18n（键 ec393/ec401/ec404/ec500/ec501），不占主包体积。
  */
+import { isSyncLockTransientError } from "../core/sync-retry";
+
+export function isSyncLockError(e: unknown): boolean {
+    return isSyncLockTransientError(e);
+}
+
+export function stripKernelErrorPrefix(raw: string): string {
+    return String(raw ?? "")
+        .replace(/^\s*kernel error\s*\([^)]*\)\s*[:：]?\s*/i, "")
+        .replace(/^\s*\[\/api\/[^\]]*\]\s*/i, "")
+        .trim();
+}
 
 /** 从任意异常中提取内核/HTTP 错误码，命中则取 i18n 提示（hints 由调用方传 plugin i18n） */
 export function friendlyError(e: unknown, hints?: Record<string, string>): string {
     const raw = e instanceof Error ? e.message : String(e ?? "");
+    if (isSyncLockTransientError(e)) {
+        const cleaned = stripKernelErrorPrefix(raw);
+        if (cleaned && /[\u4e00-\u9fa5]/.test(cleaned)) {
+            return `思源同步进行中（${cleaned}），请稍候点击刷新重试`;
+        }
+        return "思源正在应用同步改动，请稍候点击刷新重试";
+    }
     const category = classifyError(e);
     if (hints) {
         const codeMatch = raw.match(/code[=：:]\s*(\d+)/i) ?? raw.match(/HTTP\s+(\d{3})/i);

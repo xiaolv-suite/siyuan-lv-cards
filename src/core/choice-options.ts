@@ -1,5 +1,6 @@
 import { extractMarkTexts } from "./card-face";
 import { parseDelimitedQa } from "./delimited-qa";
+import { isPlaceholderCardAnswer } from "./flashcard-quality";
 
 const INVISIBLE_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200d\u2060\ufeff]/g;
 
@@ -128,15 +129,15 @@ export function extractAnswerFromDomHtml(domHtml: string): string {
     if (typeof document === "undefined") return "";
     const holder = document.createElement("div");
     holder.innerHTML = domHtml;
-    const marks = extractMarkTexts(holder);
+    const marks = extractMarkTexts(holder).filter(m => !isPlaceholderCardAnswer(m));
     if (marks.length > 0) {
         return marks.join(" / ");
     }
     const rawText = (holder.textContent ?? "").trim();
     const delimited = parseDelimitedQa(rawText);
-    if (delimited?.answer) {
+    if (delimited?.answer && !isPlaceholderCardAnswer(delimited.answer)) {
         return delimited.answer;
     }
-    return rawText;
+    return isPlaceholderCardAnswer(rawText) ? "" : rawText;
 }
 
