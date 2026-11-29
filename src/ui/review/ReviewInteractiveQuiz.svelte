@@ -144,7 +144,7 @@
                         aria-keyshortcuts="Enter"
                         onclick={onSubmitChoice}
                     >
-                        <LvIcon name="check" size={14} /> 确认提交多选 ({selectedChoiceKeys.length} 项) · Enter
+                        <LvIcon name="check" size={14} /> 确认提交多选 ({selectedChoiceKeys.length} 项)<span class="lv-quiz-kbd-hint"> · Enter</span>
                     </button>
                 </div>
             {/if}

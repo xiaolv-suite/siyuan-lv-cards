@@ -3210,7 +3210,7 @@
             }
         } catch (e) {
             if (isDisposed || seq !== docReviewSeq) return;
-            showMessage("加载文档温故队列失败：" + (e instanceof Error ? e.message : e), 3000, "error");
+            showMessage("加载文档温故队列失败：" + friendlyError(e, t), 3000, "error");
         }
     }
 
@@ -4044,14 +4044,7 @@
                 position: sticky;
                 bottom: 0;
                 z-index: 2;
-                background: linear-gradient(
-                    to top,
-                    var(--lv-bg-page, var(--b3-theme-background)) 92%,
-                    color-mix(in srgb, var(--lv-bg-page, var(--b3-theme-background)) 82%, transparent) 40%,
-                    color-mix(in srgb, var(--lv-bg-page, var(--b3-theme-background)) 0%, transparent) 100%
-                );
-                backdrop-filter: blur(14px);
-                -webkit-backdrop-filter: blur(14px);
+                background: var(--lv-bg-page, var(--b3-theme-background));
                 padding-top: 4px;
                 padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
             }

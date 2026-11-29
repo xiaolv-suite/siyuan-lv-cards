@@ -4,10 +4,21 @@
  * 纯函数、零依赖，fixture 可直接单测。
  */
 
+import { isSyncLockTransientError } from "../core/sync-retry";
+
 export interface KernelEnvelope<T = unknown> {
     code: number;
     msg: string;
     data: T;
+}
+
+export class SyncLockKernelError extends Error {
+    readonly code: number;
+    constructor(code: number, msg: string) {
+        super(`kernel error (code=${code})${msg ? `: ${msg}` : ""}`);
+        this.name = "SyncLockKernelError";
+        this.code = code;
+    }
 }
 
 /** 校验响应封套并取出 data；非 0/缺失抛本地可读错误 */
@@ -17,6 +28,9 @@ export function unwrapKernelData<T>(resp: unknown): T {
         throw new Error("kernel error (code=unknown)");
     }
     if (r.code !== 0) {
+        if (r.code === -1 && isSyncLockTransientError(r.msg ?? "")) {
+            throw new SyncLockKernelError(r.code, String(r.msg ?? ""));
+        }
         // Keep the human message while retaining the numeric code for the
         // shared error mapper (401/403 must render an auth/permission state).
         throw new Error(`kernel error (code=${r.code})${r.msg ? `: ${r.msg}` : ""}`);

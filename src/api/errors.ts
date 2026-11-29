@@ -27,7 +27,7 @@ export function friendlyError(e: unknown, hints?: Record<string, string>): strin
     }
     const category = classifyError(e);
     if (hints) {
-        const codeMatch = raw.match(/code[=：:]\s*(\d+)/i) ?? raw.match(/HTTP\s+(\d{3})/i);
+        const codeMatch = raw.match(/code[=：:]\s*(-?\d+)/i) ?? raw.match(/HTTP\s+(\d{3})/i);
         if (codeMatch) {
             const hint = hints[`ec${codeMatch[1]}`];
             if (hint) {

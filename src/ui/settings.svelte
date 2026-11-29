@@ -2410,12 +2410,7 @@
             align-items: center;
             justify-content: flex-end;
             gap: var(--lv-sp-2);
-
-            @supports (backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px)) {
-                background: color-mix(in srgb, var(--lv-color-surface) 94%, transparent);
-                backdrop-filter: blur(10px);
-                -webkit-backdrop-filter: blur(10px);
-            }
+            background: var(--lv-color-surface);
         }
         .lv-settings-dirty-hint {
             display: inline-flex;

@@ -1,4 +1,5 @@
 /** Bounded JSON POST transport for kernel and external HTTP APIs. */
+import { isSyncLockTransientError } from "../core/sync-retry";
 
 export type RequestFailureKind = "abort" | "timeout" | "http" | "network" | "stale";
 
@@ -303,6 +304,7 @@ async function runManaged<T>(
 ): Promise<T> {
     const timeoutMs = opts.timeoutMs ?? 15000;
     const retries = retryCount(opts);
+    let syncLockAttempt = 0;
     for (let attempt = 0; ; attempt++) {
         try {
             const value = await executeManagedAttempt(executor, controller, timeoutMs, opts.dedupeKey ?? latestKey ?? "request");
@@ -311,6 +313,29 @@ async function runManaged<T>(
             }
             return value;
         } catch (error) {
+            const isSyncLock = isSyncLockTransientError(error);
+            if (isSyncLock && !controller.signal.aborted && syncLockAttempt < 2) {
+                syncLockAttempt += 1;
+                const syncDelay = (opts.retryDelayMs ?? (syncLockAttempt === 1 ? 600 : 1400));
+                if (syncDelay > 0) {
+                    await new Promise<void>((resolve, reject) => {
+                        let timer: ReturnType<typeof setTimeout> | undefined;
+                        const onAbort = () => {
+                            if (timer !== undefined) clearTimeout(timer);
+                            controller.signal.removeEventListener("abort", onAbort);
+                            reject(abortError());
+                        };
+                        timer = setTimeout(() => {
+                            controller.signal.removeEventListener("abort", onAbort);
+                            resolve();
+                        }, syncDelay);
+                        controller.signal.addEventListener("abort", onAbort, { once: true });
+                        if (controller.signal.aborted) onAbort();
+                    });
+                }
+                attempt -= 1;
+                continue;
+            }
             if (controller.signal.aborted || attempt >= retries || !isRetryable(error)) throw error;
             const delayMs = Math.max(0, opts.retryDelayMs ?? 100) * (attempt + 1);
             if (delayMs <= 0) continue;

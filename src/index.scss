@@ -1391,6 +1391,26 @@ pre,
     line-height: var(--lv-lh-tight);
 }
 
+@media (max-width: 640px), (pointer: coarse) {
+    :is(button, .lv-card, .lv-review, .lv-modal) .lv-kbd2,
+    .lv-quiz-kbd-hint,
+    .lv-choice-kbd-badge,
+    .lv-judge-kbd-badge,
+    .lv-desktop-kbd-hint {
+        display: none !important;
+    }
+}
+
+@container (max-width: 640px) {
+    :is(button, .lv-card, .lv-review, .lv-modal) .lv-kbd2,
+    .lv-quiz-kbd-hint,
+    .lv-choice-kbd-badge,
+    .lv-judge-kbd-badge,
+    .lv-desktop-kbd-hint {
+        display: none !important;
+    }
+}
+
 // ---- 共享表格（.lv-table） ----
 .lv-table {
     width: 100%;

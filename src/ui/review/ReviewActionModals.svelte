@@ -282,9 +282,9 @@
                             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: var(--lv-fw-semibold); font-size: var(--lv-type-control-size);">
                                 <span>{t.review?.suspendToday ?? "今天不学"}</span>
                                 <span class="lv-scope-badge lv-scope-badge--today">仅今日</span>
-                                <span class="ft__smaller ft__on-surface">(S)</span>
+                                <span class="ft__smaller ft__on-surface lv-desktop-kbd-hint">(S)</span>
                             </div>
-                            <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">仅今日暂缓出题，明日自动回到到期队列，保留全部记忆排期进度（5 秒内可点撤销，或按 Ctrl+Z / P / Q 恢复）。</div>
+                            <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">仅今日暂缓出题，明日自动回到到期队列，保留全部记忆排期进度（5 秒内可点撤销<span class="lv-desktop-kbd-hint">，或按 Ctrl+Z / P / Q 恢复</span>）。</div>
                         </div>
                         <button type="button" class="b3-button b3-button--outline b3-button--small" disabled={retireBusy || dismissBusy || deleteBusy} onclick={() => { onSuspendToday(); onCloseRetireModal(); }}>{t.review?.suspendToday ?? "今天不学"}</button>
                     </div>
@@ -295,9 +295,9 @@
                             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: var(--lv-fw-semibold); font-size: var(--lv-type-control-size);">
                                 <span>归档隐藏</span>
                                 <span class="lv-scope-badge lv-scope-badge--archive">长期隐藏</span>
-                                <span class="ft__smaller ft__on-surface">(Ctrl+D)</span>
+                                <span class="ft__smaller ft__on-surface lv-desktop-kbd-hint">(Ctrl+D)</span>
                             </div>
-                            <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">保留已有记忆排期进度，在本插件日常复习中不再出题；可按 Ctrl+Z / P / Q 撤销，或在「卡组 → 已隐藏」恢复（思源原生闪卡面板仍可见）。</div>
+                            <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">保留已有记忆排期进度，在本插件日常复习中不再出题；<span class="lv-desktop-kbd-hint">可按 Ctrl+Z / P / Q 撤销，或</span>在「卡组 → 已隐藏」恢复（思源原生闪卡面板仍可见）。</div>
                         </div>
                         <button type="button" class="b3-button b3-button--outline b3-button--small" disabled={retireBusy || dismissBusy || deleteBusy} onclick={() => { onDismissCard(); onCloseRetireModal(); }}>归档隐藏</button>
                     </div>

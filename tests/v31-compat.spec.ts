@@ -28,6 +28,7 @@ import { extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedA
 import { stepLadderHint } from "../src/core/hint-ladder";
 import { isSyncLockTransientError, retryOnSyncLock } from "../src/core/sync-retry";
 import { friendlyError } from "../src/api/errors";
+import { requestKernelData } from "../src/libs/kernel-request";
 
 const root = path.resolve(import.meta.dirname, "..");
 
@@ -420,5 +421,66 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
         expect(friendly).not.toContain("kernel error (code=-1)");
         expect(friendly).toContain("正在应用同步改动");
         expect(friendly).toContain("刷新");
+    });
+
+    it("9. [msg#6464/6484] 内核层同步锁退避重试、负码友好映射、不透明底栏、窄分栏@container镜像与快捷键隐藏", async () => {
+        // 9a. requestKernelData 遇同步锁 code=-1 自动退避重试（含 write 场景），普通 code=-1 不重试
+        let syncCalls = 0;
+        const okVal = await requestKernelData(
+            async () => {
+                syncCalls += 1;
+                if (syncCalls < 3) return { code: -1, msg: "正在应用同步改动，处理或取消恢复结束后可继续编辑", data: null };
+                return { code: 0, msg: "", data: { done: true } };
+            },
+            "/api/riff/reviewRiffCard",
+            {},
+            5000,
+            { readOnly: false, retryDelayMs: 1 },
+        );
+        expect(okVal).toEqual({ done: true });
+        expect(syncCalls).toBe(3);
+
+        let normalCalls = 0;
+        await expect(
+            requestKernelData(
+                async () => {
+                    normalCalls += 1;
+                    return { code: -1, msg: "card missing", data: null };
+                },
+                "/api/riff/reviewRiffCard",
+                {},
+                5000,
+                { readOnly: false, retryDelayMs: 1 },
+            ),
+        ).rejects.toThrow("card missing");
+        expect(normalCalls).toBe(1);
+
+        // 9b. friendlyError 支持负错误码 hints 匹配
+        expect(friendlyError(new Error("kernel error (code=-1): other"), { "ec-1": "内核暂忙，请重试" })).toBe("内核暂忙，请重试");
+
+        // 9c. 底栏不透明实体背景 & loadDocReviewQueue 接入 friendlyError & @container 窄分栏
+        const reviewSrc = fs.readFileSync(path.join(root, "src/ui/review.svelte"), "utf8");
+        expect(reviewSrc).toContain('showMessage("加载文档温故队列失败：" + friendlyError(e, t), 3000, "error")');
+        expect(reviewSrc).not.toContain("color-mix(in srgb, var(--lv-bg-page, var(--b3-theme-background)) 0%, transparent)");
+
+        const hubSrc = fs.readFileSync(path.join(root, "src/ui/hub.svelte"), "utf8");
+        expect(hubSrc).not.toContain("color-mix(in srgb, var(--lv-color-surface) 94%, transparent)");
+
+        const settingsSrc = fs.readFileSync(path.join(root, "src/ui/settings.svelte"), "utf8");
+        expect(settingsSrc).not.toContain("color-mix(in srgb, var(--lv-color-surface) 94%, transparent)");
+
+        const ratingBarSrc = fs.readFileSync(path.join(root, "src/ui/review/ReviewRatingBar.svelte"), "utf8");
+        expect(ratingBarSrc).toContain("@container (max-width: 740px)");
+        expect(ratingBarSrc).toContain("@container (max-width: 640px)");
+
+        // 9d. 窄屏/移动端隐藏桌面快捷键提示
+        const idxScss = fs.readFileSync(path.join(root, "src/index.scss"), "utf8");
+        expect(idxScss).toContain(".lv-quiz-kbd-hint");
+        expect(idxScss).toContain(".lv-choice-kbd-badge");
+        expect(idxScss).toContain("@container (max-width: 640px)");
+        const quizSrc = fs.readFileSync(path.join(root, "src/ui/review/ReviewInteractiveQuiz.svelte"), "utf8");
+        expect(quizSrc).toContain('<span class="lv-quiz-kbd-hint"> · Enter</span>');
+        const modalsSrc = fs.readFileSync(path.join(root, "src/ui/review/ReviewActionModals.svelte"), "utf8");
+        expect(modalsSrc).toContain("lv-desktop-kbd-hint");
     });
 });

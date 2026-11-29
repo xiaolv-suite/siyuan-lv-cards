@@ -1252,9 +1252,7 @@
             flex: none;
             padding: calc(var(--lv-space-unit) * 2) var(--lv-sp-1) max(calc(var(--lv-space-unit) * 2), env(safe-area-inset-bottom));
             border-top: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
-            background: color-mix(in srgb, var(--lv-color-surface) 94%, transparent);
-            backdrop-filter: blur(14px) saturate(1.15);
-            -webkit-backdrop-filter: blur(14px) saturate(1.15);
+            background: var(--lv-color-surface);
             box-shadow: 0 -1px 3px color-mix(in srgb, black 3%, transparent);
         }
         .lv-hub--keyboard-open .lv-hub-mobile-nav,

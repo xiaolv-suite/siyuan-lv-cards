@@ -179,7 +179,11 @@ export async function aiChat(cfg: AIConfig, system: string, user: string, opts: 
         if (Number.isInteger(status) && status >= 400 && status <= 599) {
             throw new AIHttpError(status, extractAIErrorCode(resp?.data ?? resp));
         }
-        throw new Error(resp?.msg || `kernel error (code=${resp?.code ?? "unknown"})`);
+        const msg = String(resp?.msg ?? "").trim();
+        if (/正在应用同步改动|处理或取消恢复结束后可继续编辑|applying\s*sync/i.test(msg)) {
+            throw new Error("思源正在应用同步改动，请稍候重试");
+        }
+        throw new Error(msg || `AI 服务请求失败 (code=${resp?.code ?? "unknown"})`);
     }
     const d = resp.data;
     if (typeof d === "string") return d;

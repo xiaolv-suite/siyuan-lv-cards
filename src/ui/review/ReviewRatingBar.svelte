@@ -321,6 +321,12 @@
                 display: none !important;
             }
         }
+        @container (max-width: 640px) {
+            .lv-btn-wide-kbd,
+            :global(.lv-kbd2) {
+                display: none !important;
+            }
+        }
 
         @keyframes lv-rating-reveal {
             from {
@@ -411,6 +417,51 @@
 
         /* Mobile Spec v2：窄屏评级栏紧凑单行布局（高度~44px），消除双重 safe-area 与穿透 */
         @media (max-width: 740px) {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 6px;
+            margin-top: 0;
+            padding-top: 1px;
+            padding-bottom: 2px;
+            padding-left: 4px;
+            padding-right: 4px;
+            background: transparent;
+            border-top: none;
+
+            .lv-btn-rate {
+                flex: 1 1 0;
+                min-width: 0;
+                max-width: none;
+                min-height: 44px;
+                padding: 5px 3px;
+                align-items: center;
+                text-align: center;
+                gap: 1px;
+                box-sizing: border-box;
+
+                .lv-rate-top {
+                    justify-content: center;
+                    gap: 2px;
+                    font-size: 12px;
+                }
+                small {
+                    font-size: 10px;
+                    line-height: 1.2;
+                }
+                :global(.lv-kbd2) {
+                    display: none;
+                }
+            }
+            .lv-btn-wide {
+                flex: 1 1 100%;
+                min-height: 44px;
+                .lv-btn-wide-kbd {
+                    display: none;
+                }
+            }
+        }
+
+        @container (max-width: 740px) {
             display: flex;
             flex-wrap: nowrap;
             gap: 6px;
