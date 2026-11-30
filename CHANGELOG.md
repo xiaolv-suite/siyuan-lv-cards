@@ -1,5 +1,20 @@
 # Changelog
 
+## v2026.11.1 - 2026-11-30
+
+### 生态 v4.1 统一日历版本里程碑 · 全部 P1 安全/一致性清零 + 图片遮挡 2.0（Hide All, Guess One）
+> 全生态 8 款插件自本版起统一启用 `YYYY.M.N` 日历版本号（如 `2026.11.1`），严格单调递增兼容思源集市。
+
+- **图片遮挡 2.0（Hide All, Guess One / Hide One, Guess One）**：100% 兼容存量 v1 矩形数据并支持 `mode` / `group` / `label`；提问态全遮防剧透且同组目标脉冲高亮，支持遮罩框内直接打字自检回忆与 `ResizeObserver` 自适应，零 `:has(`；
+- **6 项 P1 深度清零**：
+  1. `buildUnmakeCardAttributes` 全部 20 个闪卡属性统一置 `null` 真删，绝不残留空字符串死键；
+  2. `deck-manager.svelte` 解散卡组弹窗改用纯文本安全确认，杜绝 `deck.name` XSS 风险；
+  3. `review.svelte` `loadQueue` 每次 `await` 后校验 `seq === queueSeq` 防止切卡组串台；
+  4. `card-operations.ts` 禁止空 `deckID` 调用 `removeRiffCards`，改由 `getRiffDecks` 遍历安全移除；
+  5. `editor-qa-init.ts` 淘汰裸 `[data-node-id]` 全局查询，统一使用 `findActiveProtyleBlockElement + CSS.escape`；
+  6. V2 `rate()` 预注册 `operationID` 防 `revlog` 双计，修复 `parseDateString` 非法日期判定与 `closed` 笔记本解锁重查；
+- **全生态 `lv-kit` v4.1 底座同步**：同步最新 `lv-kit`（`openExternalUrl` 限制 `http/https` 与移除全局挂载、AI 路由路径闸门与底座防重入加固），保持 `disabledInPublish: true` 与 0 `:has(`。
+
 ## v0.233.13 - 2026-11-30
 
 ### v4.0.1 群友反馈专项：属性问答假入组根治、一键「超级块制卡」（任意 N 块合并与整体属性问答）与底座开关磁盘持久化

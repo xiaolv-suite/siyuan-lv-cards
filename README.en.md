@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v0.233.13** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.11.1** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,14 +23,19 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v0.233.13 (2026-11-30 v4.0.1 Release)
+## 🆕 What's New In v2026.11.1 (2026-11-30 Ecosystem v4.1 CalVer Milestone)
 
-- **Root-Cause Fix for Attribute Q&A False Enrollment**: Fixed `parseRiffBlocksResponse` and `loadDecksPromise` await timing, preserved `targetDeckID` for deck switching, stopped swallowing `setReviewSetMemberships` errors, and added `verifyAndEnsureEnrolled` verification (keeping dialog open with explicit error on failure);
-- **One-Click `make-superblock-card` Action**: Added multi-block merge card creation (first-block update + verified enrollment with safe rollback and zero accidental deletion of remaining blocks), existing superblock direct enrollment, single-block modal, and readonly/`data-flashcard-source="false"` guards;
-- **Shared `lv-kit` Disk Persistence**: Persists Block Assistant & ecosystem toggles to `/data/storage/petal/lv-kit-prefs.json` (with `explicitWriteEpoch` race guard) and registers `make-superblock-card` in the Block Assistant catalog, keeping `disabledInPublish: true` and zero `:has(`.
+> All 8 Xiaolv ecosystem plugins adopt unified `YYYY.M.N` calendar versioning starting from this release.
+
+- **Image Occlusion 2.0 (Hide All, Guess One)**: Backward-compatible v2 occlusion `mode`/`group`/`label` schema, pulse highlight for the active target group, in-box typing recall, and `ResizeObserver` responsiveness with zero `:has(`;
+- **6 P1 Safety & Consistency Fixes**: True `null`-removal of all 20 flashcard attributes on unmake, XSS-safe deck dissolve confirmation, `queueSeq` stale-load guards, safe `getRiffDecks` unenrollment, Protyle-scoped block lookup, V2 `operationID` revlog deduplication, and closed-notebook unlocking during doc review;
+- **v4.1 Shared `lv-kit` Upgrade**: Synced `openExternalUrl` `http/https` allowlist & global unmount, AI router relative-path gate, and v4.1 kit hardening while keeping `disabledInPublish: true` and zero `:has(`.
 
 <details>
-<summary>View Historical Release Highlights (v0.233.12 and earlier)</summary>
+<summary>View Historical Release Highlights (v0.233.13 and earlier)</summary>
+
+### v0.233.13
+* v4.0.1 Attribute Q&A enrollment verification, one-click `make-superblock-card` (N-block merge & whole-superblock answer), and disk persistence for `lv-kit` toggles.
 
 ### v0.233.12
 * v4.0 shared `lv-kit` slimming, Task Horizon compatibility, Block Assistant 8px right-slot corridor, and 3 deterministic IIFE chunks closure.
