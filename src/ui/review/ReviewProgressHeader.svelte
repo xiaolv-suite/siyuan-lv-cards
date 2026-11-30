@@ -155,7 +155,6 @@
         {/if}
         <span class="lv-chip2 lv-chip2--default" data-testid="review-tag-type">
             {#if occl}<LvIcon name="image" size={14} /> {t?.cardTypeBadgeOcclusion ?? "遮挡"}
-            {:else if isSuperBlockHtml(cardHtml)}<LvIcon name="cards" size={14} /> {t?.cardTypeBadgeSuperBlock ?? "超级块"}
             {:else if isSequenceCard(cardHtml, cardAttrs)}<LvIcon name="list" size={14} /> {t?.cardTypeBadgeSequence ?? "阶梯展开"}
             {:else if interactiveQuiz?.kind === "choice"}<LvIcon name="check" size={14} /> {interactiveQuiz.isMultiple ? (t?.cardTypeBadgeChoiceMulti ?? "多选题") : (t?.cardTypeBadgeChoiceSingle ?? "单选题")}
             {:else if interactiveQuiz?.kind === "judge"}<LvIcon name="check" size={14} /> {t?.cardTypeBadgeJudge ?? "判断题"}
@@ -163,6 +162,7 @@
             {:else if isAttrQaCard(cardHtml, customRiffTitle, customRiffAnswer)}
                 {@const attrSub = resolveAttrQaSubtype(cardAttrs, cardHtml, customRiffTitle, customRiffAnswer)}
                 <LvIcon name="target" size={14} /> {attrSub === "direct" ? (t?.cardTypeBadgeAttrDirect ?? "属性问答 · 直接") : attrSub === "dual" ? (t?.cardTypeBadgeAttrDual ?? "属性问答 · 双面") : (t?.cardTypeBadgeAttrQa ?? "属性问答")}
+            {:else if isSuperBlockHtml(cardHtml)}<LvIcon name="cards" size={14} /> {t?.cardTypeBadgeSuperBlock ?? "超级块"}
             {:else if cardHtml?.includes("language-")}<LvIcon name="code" size={14} /> {t?.cardTypeBadgeCode ?? "代码"}
             {:else if (cardHtml?.includes("NodeList") || cardHtml?.includes("<ul") || cardHtml?.includes("<ol") || cardHtml?.includes("NodeListItem")) && (cardHtml?.includes("lv-masked") || cardHtml?.includes('data-type="mark"'))}<LvIcon name="list" size={14} /> {t?.cardTypeBadgeOutlineCloze ?? "大纲挖空"}
             {:else if cardHtml?.includes("lv-masked") || cardHtml?.includes('data-type="mark"')}<LvIcon name="edit" size={14} /> {t?.cardTypeBadgeCloze ?? "挖空"}

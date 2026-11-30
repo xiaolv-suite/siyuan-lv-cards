@@ -332,8 +332,8 @@ describe("统一卡面渲染管线（renderUnifiedCardFace & formatMarkdownToSaf
         expect(isAttrQaCard(rawContent, customQ)).toBe(true);
         // 如果包含 ==挖空==，则不判定为纯属性问答卡
         expect(isAttrQaCard("光合作用是 ==绿色植物== 利用光能", customQ)).toBe(false);
-        // 如果是超级块，也不判定为纯属性问答卡
-        expect(isAttrQaCard('<div data-type="NodeSuperBlock">...</div>', customQ)).toBe(false);
+        // 带显式属性提问且无挖空的超级块，也应判定为属性问答卡（整体作答案）
+        expect(isAttrQaCard('<div data-type="NodeSuperBlock">...</div>', customQ)).toBe(true);
 
         // 2. 问题态：maskMarkedAnswersForQuestion 自动遮蔽正文并展示属性问题
         const questionStage = maskMarkedAnswersForQuestion(rawContent, customQ);

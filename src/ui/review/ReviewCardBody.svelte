@@ -192,28 +192,28 @@
         interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2
             ? cleanChoiceHtml(
                   showAnswer
-                      ? isSuperBlockHtml(cardHtml)
-                          ? renderSuperBlockAnswerFace(cardHtml)
-                          : isQaCard
+                      ? isQaCard
                           ? attrQaAnswerHtml
+                          : isSuperBlockHtml(cardHtml)
+                          ? renderSuperBlockAnswerFace(cardHtml)
                           : cardHtml
-                      : isSuperBlockHtml(cardHtml)
-                      ? maskedCardHtml
                       : isQaCard
                       ? attrQaQuestionHtml
+                      : isSuperBlockHtml(cardHtml)
+                      ? maskedCardHtml
                       : maskedCardHtml,
                   interactiveQuiz.options
               )
             : showAnswer
-            ? isSuperBlockHtml(cardHtml)
-                ? renderSuperBlockAnswerFace(cardHtml)
-                : isQaCard
+            ? isQaCard
                 ? attrQaAnswerHtml
+                : isSuperBlockHtml(cardHtml)
+                ? renderSuperBlockAnswerFace(cardHtml)
                 : cardHtml
-            : isSuperBlockHtml(cardHtml)
-            ? maskedCardHtml
             : isQaCard
             ? attrQaQuestionHtml
+            : isSuperBlockHtml(cardHtml)
+            ? maskedCardHtml
             : maskedCardHtml
     );
     let displayHtml = $derived(sanitizeReviewCardDomHtml(rawDisplayHtml));

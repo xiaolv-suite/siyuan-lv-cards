@@ -44,6 +44,7 @@ import {
     buildSuperblockMarkdown,
     cleanSubBlockMarkdown,
     resolveNextSiblingCandidateFromDom,
+    collectSuperblockCandidateBlockIDs,
 } from "@/core/superblock-card";
 import { svelteDialog, bindMobileVisualViewport } from "@/libs/dialog";
 import { buildOcclusionEditorDialogArgs } from "@/bootstrap/dialog-openers";
@@ -312,6 +313,160 @@ export async function openPluginBlockActionCenter(plugin: any, blockID: string, 
     lvBlockAssistant.openMenu(blockID, targetAnchor);
 }
 
+function collectSuperBlockSubBlocksFromDom(sbContainer: Element): HTMLElement[] {
+    return Array.from(sbContainer.children).filter((child): child is HTMLElement => {
+        if (
+            child.classList.contains("protyle-action")
+            || child.classList.contains("protyle-attr")
+            || child.classList.contains("protyle-gutters")
+        ) {
+            return false;
+        }
+        return child.hasAttribute("data-node-id")
+            || child.hasAttribute("data-type")
+            || child.classList.contains("p")
+            || child.classList.contains("li")
+            || child.classList.contains("list");
+    });
+}
+
+function extractDomAttrsFromBlockEl(el: Element | null): Record<string, string> {
+    const domAttrs: Record<string, string> = {};
+    try {
+        const attrs = el?.attributes;
+        if (attrs) {
+            for (let i = 0; i < attrs.length; i++) {
+                const a = attrs[i];
+                if (a && (a.name.startsWith("custom-") || a.name === "data-flashcard-source")) {
+                    domAttrs[a.name] = a.value;
+                }
+            }
+        }
+    } catch {}
+    return domAttrs;
+}
+
+function extractCleanPreviewTextFromElement(el: Element | null, isSuperBlock = false): string {
+    if (!el) return "";
+    try {
+        const clone = el.cloneNode(true) as Element;
+        clone.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((n) => n.remove());
+        if (isSuperBlock) {
+            const children = collectSuperBlockSubBlocksFromDom(clone);
+            const parts = children
+                .map((child) => (child.textContent ?? "").replace(/\s+/g, " ").trim())
+                .filter(Boolean);
+            if (parts.length > 0) {
+                return parts.join("\n").slice(0, 2000);
+            }
+        }
+        const editable = clone.querySelector('[contenteditable="true"]');
+        return (editable?.textContent ?? clone.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, isSuperBlock ? 2000 : 300);
+    } catch {
+        return "";
+    }
+}
+
+interface QaBlockScopeSnapshot {
+    blockID: string;
+    domAttrs: Record<string, string>;
+    existingDeckIDs: Set<string>;
+    isInV2Index: boolean;
+    isAlreadyCard: boolean;
+    currentQ: string;
+    currentA: string;
+    currentSubtype: AttrQaSubtype | null;
+    currentHint: string;
+    currentBidi: boolean;
+    previewText: string;
+    excluded: boolean;
+}
+
+async function resolveQaBlockScopeSnapshot(
+    plugin: any,
+    id: string,
+    el: Element | null,
+    isSuperBlock: boolean,
+): Promise<QaBlockScopeSnapshot> {
+    const domAttrs = extractDomAttrsFromBlockEl(el);
+    let previewText = extractCleanPreviewTextFromElement(el, isSuperBlock);
+    let excluded = isBlockFlashcardExcluded(domAttrs);
+
+    if (!excluded && (!previewText || previewText === "(空内容块)")) {
+        try {
+            const safeId = id.replace(/'/g, "''");
+            const rows = await Promise.race([
+                sqlQuery(`SELECT content, markdown, ial FROM blocks WHERE id = '${safeId}' LIMIT 1`),
+                new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 250)),
+            ]);
+            if (rows && rows[0]) {
+                if (isBlockFlashcardExcluded(rows[0].ial)) {
+                    excluded = true;
+                }
+                previewText = (rows[0].content || rows[0].markdown || "").replace(/\s+/g, " ").trim().slice(0, isSuperBlock ? 2000 : 300);
+            }
+        } catch {}
+    }
+    if (!previewText) previewText = "(空内容块)";
+
+    const existingDeckIDs = new Set<string>();
+    const rawDecks = String(domAttrs["custom-riff-decks"] || "").trim();
+    for (const d of rawDecks.split(",").map(s => s.trim()).filter(Boolean)) {
+        existingDeckIDs.add(d);
+    }
+    let isInV2Index = Boolean(plugin?.v2SourceIndex?.hasBlock?.(id));
+    if (isInV2Index && typeof plugin?.v2SourceIndex?.getEntriesForBlock === "function") {
+        try {
+            for (const entry of plugin.v2SourceIndex.getEntriesForBlock(id) ?? []) {
+                if (typeof entry?.deckID === "string" && entry.deckID.trim()) {
+                    existingDeckIDs.add(entry.deckID.trim());
+                }
+            }
+        } catch {}
+    }
+    if (existingDeckIDs.size === 0) {
+        try {
+            const { blocks } = await Promise.race([
+                getRiffCardsByBlockIDs([id]),
+                new Promise<{ blocks: any }>((resolve) => setTimeout(() => resolve({ blocks: [] }), 250)),
+            ]);
+            const parsedRiff = parseRiffBlocksResponse(blocks, id);
+            for (const d of parsedRiff.deckIDs) {
+                existingDeckIDs.add(d);
+            }
+            if (parsedRiff.hasCardRecord) {
+                isInV2Index = true;
+            }
+        } catch {}
+    }
+
+    const currentQ = extractCardQuestionAttr(domAttrs);
+    const currentA = extractCardAnswerAttr(domAttrs);
+    const currentSubtype = extractAttrQaSubtype(domAttrs);
+    const currentHint = extractAttrQaHint(domAttrs);
+    const currentBidi = currentSubtype === "dual" ? extractAttrQaBidi(domAttrs) : true;
+    const dupState = checkAltQDuplicateCard({
+        domAttrs,
+        existingDeckIDs: Array.from(existingDeckIDs),
+        isInV2Index,
+    });
+
+    return {
+        blockID: id,
+        domAttrs,
+        existingDeckIDs,
+        isInV2Index,
+        isAlreadyCard: dupState.alreadyCard,
+        currentQ,
+        currentA,
+        currentSubtype,
+        currentHint,
+        currentBidi,
+        previewText,
+        excluded,
+    };
+}
+
 export async function openPluginCardQuestionDialog(plugin: any, blockID?: string): Promise<void> {
     let targetId = (blockID ?? "").trim();
     if (targetId && typeof document !== "undefined") {
@@ -328,7 +483,9 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         return;
     }
 
-    const activeBlockForGuard = typeof document !== "undefined" ? findActiveProtyleBlockElement(targetId) : null;
+    const activeBlockForGuard = typeof document !== "undefined"
+        ? (findActiveProtyleBlockElement(targetId) || document.querySelector(`[data-node-id="${targetId}"]`)) as HTMLElement | null
+        : null;
     if (isBlockElementReadOnly(activeBlockForGuard)) {
         plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
         return;
@@ -349,94 +506,85 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
 
     try {
         plugin.showNotice(plugin.i18n.cardQuestionOpening ?? "正在打开免侵入属性问答设置…", 800, "info");
-        let previewText = "";
-        const domAttrs: Record<string, string> = {};
-        try {
-            const activeBlockEl = findActiveProtyleBlockElement(targetId)
-                || document.querySelector(`[data-node-id="${targetId}"]`);
-            if (activeBlockEl) {
-                const editable = activeBlockEl.querySelector('[contenteditable="true"]');
-                previewText = (editable?.textContent ?? activeBlockEl.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
-                const attrs = activeBlockEl.attributes;
-                if (attrs) {
-                    for (let i = 0; i < attrs.length; i++) {
-                        const a = attrs[i];
-                        if (a && (a.name.startsWith("custom-") || a.name === "data-flashcard-source")) {
-                            domAttrs[a.name] = a.value;
-                        }
-                    }
+
+        const isTargetSuperBlock = Boolean(
+            activeBlockForGuard
+            && (activeBlockForGuard.getAttribute("data-type") === "NodeSuperBlock" || activeBlockForGuard.classList.contains("sb")),
+        );
+        const enclosingSuperBlockEl = activeBlockForGuard
+            ? (isTargetSuperBlock
+                ? activeBlockForGuard
+                : (activeBlockForGuard.closest?.('[data-type="NodeSuperBlock"], .sb') as HTMLElement | null))
+            : null;
+        const safeSuperBlockEl = enclosingSuperBlockEl && !isDocumentRootElement(enclosingSuperBlockEl)
+            ? enclosingSuperBlockEl
+            : null;
+        const superBlockId = safeSuperBlockEl?.getAttribute("data-node-id") || "";
+
+        let sbSnap: QaBlockScopeSnapshot | null = null;
+        let paraSnap: QaBlockScopeSnapshot | null = null;
+        let superblockScopeProp: any = null;
+        let primarySnap: QaBlockScopeSnapshot;
+
+        if (safeSuperBlockEl && superBlockId) {
+            const subBlocks = collectSuperBlockSubBlocksFromDom(safeSuperBlockEl);
+            let paragraphEl: HTMLElement | null = isTargetSuperBlock ? null : activeBlockForGuard;
+            if (isTargetSuperBlock && typeof document !== "undefined") {
+                const anchorEl = findContentBlockFromNode(document.getSelection()?.anchorNode ?? null);
+                if (anchorEl && anchorEl !== safeSuperBlockEl && safeSuperBlockEl.contains(anchorEl)) {
+                    paragraphEl = anchorEl;
+                } else {
+                    paragraphEl = subBlocks[0] ?? null;
                 }
             }
-        } catch {}
-
-        if (isBlockFlashcardExcluded(domAttrs)) {
-            plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
-            return;
-        }
-
-        if (!previewText || previewText === "(空内容块)") {
-            try {
-                const safeId = targetId.replace(/'/g, "''");
-                const rows = await Promise.race([
-                    sqlQuery(`SELECT content, markdown, ial FROM blocks WHERE id = '${safeId}' LIMIT 1`),
-                    new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 250)),
-                ]);
-                if (rows && rows[0]) {
-                    if (isBlockFlashcardExcluded(rows[0].ial)) {
-                        plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
-                        return;
-                    }
-                    previewText = (rows[0].content || rows[0].markdown || "").replace(/\s+/g, " ").trim().slice(0, 300);
+            const paragraphId = paragraphEl?.getAttribute("data-node-id") || "";
+            sbSnap = await resolveQaBlockScopeSnapshot(plugin, superBlockId, safeSuperBlockEl, true);
+            if (isTargetSuperBlock && sbSnap.excluded) {
+                plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                return;
+            }
+            if (paragraphId && paragraphId !== superBlockId) {
+                paraSnap = await resolveQaBlockScopeSnapshot(plugin, paragraphId, paragraphEl, false);
+                if (!isTargetSuperBlock && paraSnap.excluded) {
+                    plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                    return;
                 }
-            } catch {}
+            }
+            const childHasOwnAttrQa = Boolean(!isTargetSuperBlock && paraSnap && (paraSnap.currentQ || paraSnap.currentA));
+            const defaultScope: "superblock" | "paragraph" = (!sbSnap.excluded && !childHasOwnAttrQa)
+                ? "superblock"
+                : (paraSnap ? "paragraph" : "superblock");
+
+            const toDialogSnap = (snap: QaBlockScopeSnapshot) => ({
+                blockID: snap.blockID,
+                initialQuestion: snap.currentQ,
+                initialAnswer: snap.currentA,
+                initialSubtype: snap.currentSubtype,
+                initialHint: snap.currentHint,
+                initialBidi: snap.currentBidi,
+                isAlreadyCard: snap.isAlreadyCard,
+                existingDeckIDs: Array.from(snap.existingDeckIDs),
+                previewText: snap.previewText,
+            });
+
+            primarySnap = (defaultScope === "superblock" ? sbSnap : paraSnap) ?? sbSnap;
+            superblockScopeProp = {
+                superBlockID: superBlockId,
+                paragraphBlockID: paraSnap?.blockID || "",
+                subBlockCount: Math.max(subBlocks.length, 1),
+                defaultScope,
+                superblockData: toDialogSnap(sbSnap),
+                paragraphData: paraSnap ? toDialogSnap(paraSnap) : null,
+            };
+        } else {
+            primarySnap = await resolveQaBlockScopeSnapshot(plugin, targetId, activeBlockForGuard, false);
+            if (primarySnap.excluded) {
+                plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                return;
+            }
         }
 
-        if (!previewText) previewText = "(空内容块)";
-
-        // 防重复建卡检查：结合 DOM 属性 + V2SourceIndex + Riff 接口核对目标块是否已在卡包中
-        const existingDeckIDs = new Set<string>();
-        const rawDecks = String(domAttrs["custom-riff-decks"] || "").trim();
-        for (const d of rawDecks.split(",").map(s => s.trim()).filter(Boolean)) {
-            existingDeckIDs.add(d);
-        }
-        let isInV2Index = Boolean(plugin?.v2SourceIndex?.hasBlock?.(targetId));
-        if (isInV2Index && typeof plugin?.v2SourceIndex?.getEntriesForBlock === "function") {
-            try {
-                for (const entry of plugin.v2SourceIndex.getEntriesForBlock(targetId) ?? []) {
-                    if (typeof entry?.deckID === "string" && entry.deckID.trim()) {
-                        existingDeckIDs.add(entry.deckID.trim());
-                    }
-                }
-            } catch {}
-        }
-        if (existingDeckIDs.size === 0) {
-            try {
-                const { blocks } = await Promise.race([
-                    getRiffCardsByBlockIDs([targetId]),
-                    new Promise<{ blocks: any }>((resolve) => setTimeout(() => resolve({ blocks: [] }), 250)),
-                ]);
-                const parsedRiff = parseRiffBlocksResponse(blocks, targetId);
-                for (const d of parsedRiff.deckIDs) {
-                    existingDeckIDs.add(d);
-                }
-                if (parsedRiff.hasCardRecord) {
-                    isInV2Index = true;
-                }
-            } catch {}
-        }
-
-        const currentQ = extractCardQuestionAttr(domAttrs);
-        const currentA = extractCardAnswerAttr(domAttrs);
-        const currentSubtype = extractAttrQaSubtype(domAttrs);
-        const currentHint = extractAttrQaHint(domAttrs);
-        const currentBidi = currentSubtype === "dual" ? extractAttrQaBidi(domAttrs) : true;
-        const dupState = checkAltQDuplicateCard({
-            domAttrs,
-            existingDeckIDs: Array.from(existingDeckIDs),
-            isInV2Index,
-        });
-        const isAlreadyCard = dupState.alreadyCard;
-
+        const initialTargetId = primarySnap.blockID;
         const QuestionAttrComp = await loadQuestionAttrDialog();
         if (!QuestionAttrComp) throw new Error("加载问答弹窗组件失败");
 
@@ -445,10 +593,16 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         const loadDecksPromise = loadAvailableDecks(v2State).then((decks) => {
             resolvedDecks = decks;
             try {
-                document.dispatchEvent(new CustomEvent("lv-cards:decks-updated", { detail: { blockID: targetId, decks } }));
+                document.dispatchEvent(new CustomEvent("lv-cards:decks-updated", { detail: { blockID: initialTargetId, decks } }));
             } catch {}
             return decks;
         }).catch(() => [] as RiffDeck[]);
+
+        const resolveScopeSnapshot = (id: string): QaBlockScopeSnapshot => {
+            if (sbSnap && sbSnap.blockID === id) return sbSnap;
+            if (paraSnap && paraSnap.blockID === id) return paraSnap;
+            return primarySnap;
+        };
 
         const initialDecks: RiffDeck[] = [];
         let dialogHandle: { close: () => void } | null = null;
@@ -457,16 +611,17 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
             component: QuestionAttrComp,
             width: "min(860px, 94vw)",
             props: {
-                blockID: targetId,
-                initialQuestion: currentQ,
-                initialAnswer: currentA,
-                initialSubtype: currentSubtype,
-                initialHint: currentHint,
-                initialBidi: currentBidi,
-                isAlreadyCard,
-                existingDeckIDs: Array.from(existingDeckIDs),
+                blockID: initialTargetId,
+                initialQuestion: primarySnap.currentQ,
+                initialAnswer: primarySnap.currentA,
+                initialSubtype: primarySnap.currentSubtype,
+                initialHint: primarySnap.currentHint,
+                initialBidi: primarySnap.currentBidi,
+                isAlreadyCard: primarySnap.isAlreadyCard,
+                existingDeckIDs: Array.from(primarySnap.existingDeckIDs),
                 decksLoading: true,
-                previewText,
+                previewText: primarySnap.previewText,
+                superblockScope: superblockScopeProp,
                 decks: initialDecks,
                 t: plugin.i18n,
                 aiSettings: {
@@ -481,7 +636,25 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     aiCostBudgetEnabled: plugin.settings.aiCostBudgetEnabled,
                     aiCostMonthlyCap: plugin.settings.aiCostMonthlyCap,
                 },
-                onSave: async (payload: { question: string; answer?: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean }) => {
+                onSave: async (payload: { question: string; answer?: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean; targetBlockID?: string; scope?: "superblock" | "paragraph" }) => {
+                    const saveTargetId = String(payload.targetBlockID || initialTargetId).trim();
+                    const saveEl = typeof document !== "undefined"
+                        ? (findActiveProtyleBlockElement(saveTargetId) || document.querySelector(`[data-node-id="${saveTargetId}"]`))
+                        : null;
+                    if (isBlockElementReadOnly(saveEl)) {
+                        plugin.showNotice("当前目标块处于只读锁定状态，已拦截写入操作", 2400, "info");
+                        return false;
+                    }
+                    if (isBlockFlashcardExcluded(saveEl)) {
+                        plugin.showNotice("当前目标块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                        return false;
+                    }
+                    const scopeSnap = resolveScopeSnapshot(saveTargetId);
+                    if (scopeSnap.excluded) {
+                        plugin.showNotice("当前目标块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                        return false;
+                    }
+
                     const subtype: AttrQaSubtype = payload.subtype ?? (payload.question.trim() ? "recite" : "direct");
                     const newQ = payload.question.trim();
                     const newA = (payload.answer ?? "").trim();
@@ -503,20 +676,21 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     });
 
                     try {
-                        await setBlockAttrs(targetId, patch as any);
+                        await setBlockAttrs(saveTargetId, patch as any);
                     } catch {
                         await new Promise(r => setTimeout(r, 80));
-                        await setBlockAttrs(targetId, patch as any);
+                        await setBlockAttrs(saveTargetId, patch as any);
                     }
 
                     // 防止 loadDecksPromise 仍在异步飞行时用户提前点击保存导致 targetDeckID 为空
                     const loadedDecks = resolvedDecks.length > 0 ? resolvedDecks : await loadDecksPromise;
                     let targetDeckID = String(payload.targetDeckID || "").trim();
+                    const scopeExistingArr = Array.from(scopeSnap.existingDeckIDs);
                     const saveDup = checkAltQDuplicateCard({
-                        domAttrs,
+                        domAttrs: scopeSnap.domAttrs,
                         targetDeckID,
-                        existingDeckIDs: Array.from(existingDeckIDs),
-                        isInV2Index,
+                        existingDeckIDs: scopeExistingArr,
+                        isInV2Index: scopeSnap.isInV2Index,
                     });
 
                     let skippedDuplicateEnroll = false;
@@ -538,13 +712,13 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                 const enrollResult = await enrollCardsDualTrack({
                                     v2State,
                                     deckID: targetDeckID,
-                                    blockIDs: [targetId],
+                                    blockIDs: [saveTargetId],
                                     mode: "basic",
                                     legacyAddFn: addRiffCards,
                                 });
                                 enrolledDeckName = resolveDeckName(targetDeckID, enrollResult);
                                 const verified = await verifyAndEnsureEnrolled({
-                                    blockID: targetId,
+                                    blockID: saveTargetId,
                                     deckID: targetDeckID,
                                     deckName: enrolledDeckName,
                                     enrollResult,
@@ -554,15 +728,16 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                     plugin.showNotice(verified.reason || "入组校验未通过，未写入目标卡组", 3500, "error");
                                     return false;
                                 }
-                                existingDeckIDs.add(targetDeckID);
-                                plugin?.v2SourceIndex?.markBlockAdded?.(targetId, "", "basic", targetDeckID);
+                                scopeSnap.existingDeckIDs.add(targetDeckID);
+                                scopeSnap.isAlreadyCard = true;
+                                plugin?.v2SourceIndex?.markBlockAdded?.(saveTargetId, "", "basic", targetDeckID);
                             } catch (deckErr: any) {
                                 lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
                                 plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
                                 return false;
                             }
                         }
-                    } else if (!isAlreadyCard || existingDeckIDs.size === 0) {
+                    } else if (!scopeSnap.isAlreadyCard || scopeSnap.existingDeckIDs.size === 0) {
                         try {
                             const defaultDeck = await resolveOrCreateDefaultDeck(v2State, loadedDecks);
                             if (defaultDeck?.id) {
@@ -576,13 +751,13 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                             const enrollResult = await enrollCardsDualTrack({
                                 v2State,
                                 deckID: targetDeckID,
-                                blockIDs: [targetId],
+                                blockIDs: [saveTargetId],
                                 mode: "basic",
                                 legacyAddFn: addRiffCards,
                             });
                             enrolledDeckName = resolveDeckName(targetDeckID, enrollResult);
                             const verified = await verifyAndEnsureEnrolled({
-                                blockID: targetId,
+                                blockID: saveTargetId,
                                 deckID: targetDeckID,
                                 deckName: enrolledDeckName,
                                 enrollResult,
@@ -592,8 +767,9 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                 plugin.showNotice(verified.reason || "入组校验未通过，未写入目标卡组", 3500, "error");
                                 return false;
                             }
-                            existingDeckIDs.add(targetDeckID);
-                            plugin?.v2SourceIndex?.markBlockAdded?.(targetId, "", "basic", targetDeckID);
+                            scopeSnap.existingDeckIDs.add(targetDeckID);
+                            scopeSnap.isAlreadyCard = true;
+                            plugin?.v2SourceIndex?.markBlockAdded?.(saveTargetId, "", "basic", targetDeckID);
                         } catch (deckErr: any) {
                             lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
                             plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
@@ -601,13 +777,13 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         }
                     } else {
                         skippedDuplicateEnroll = true;
-                        const firstExisting = Array.from(existingDeckIDs)[0] || "";
+                        const firstExisting = Array.from(scopeSnap.existingDeckIDs)[0] || "";
                         enrolledDeckName = firstExisting ? resolveDeckName(firstExisting) : "目标卡组";
                     }
 
-                    lvBlockAssistant.refreshCapsule(targetId);
+                    lvBlockAssistant.refreshCapsule(saveTargetId);
                     try {
-                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA, subtype, deckID: targetDeckID } }));
+                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: saveTargetId, question: newQ, answer: newA, subtype, deckID: targetDeckID } }));
                     } catch {}
                     if (skippedDuplicateEnroll) {
                         plugin.showNotice(`该块已在卡组「${enrolledDeckName || "目标卡包"}」中，已保留现有卡片并更新问答属性`, 2200, "info");
@@ -615,15 +791,19 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         plugin.showNotice(`已保存并加入卡组「${enrolledDeckName || "小驴闪卡"}」`, 2400, "info");
                     }
                 },
-                onClear: async () => {
-                    await setBlockAttrs(targetId, buildAttrQaClearAttrs());
+                onClear: async (clearBlockID?: string) => {
+                    const clearTargetId = String(clearBlockID || initialTargetId).trim();
+                    await setBlockAttrs(clearTargetId, buildAttrQaClearAttrs());
                     try {
-                        await removePluginCardsFromDeck(plugin, [targetId]);
+                        await removePluginCardsFromDeck(plugin, [clearTargetId]);
                     } catch {}
-                    plugin?.v2SourceIndex?.markBlockRemoved?.(targetId);
-                    lvBlockAssistant.refreshCapsule(targetId);
+                    const clearSnap = resolveScopeSnapshot(clearTargetId);
+                    clearSnap.existingDeckIDs.clear();
+                    clearSnap.isAlreadyCard = false;
+                    plugin?.v2SourceIndex?.markBlockRemoved?.(clearTargetId);
+                    lvBlockAssistant.refreshCapsule(clearTargetId);
                     try {
-                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: "", answer: "" } }));
+                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: clearTargetId, question: "", answer: "" } }));
                     } catch {}
                     plugin.showNotice(plugin.i18n.cardQuestionCleared ?? "已清空闪卡问题并移出卡组", 2000, "info");
                 },
@@ -802,19 +982,11 @@ export async function makePluginSuperblockCard(
     blockID?: string,
     batchIDs?: string[],
 ): Promise<MakeSuperblockCardResult> {
-    const rawCandidateIDs = Array.isArray(batchIDs) && batchIDs.length > 0
-        ? batchIDs
-        : [String(blockID ?? "").trim()];
-    const targetIDs: string[] = [];
-    for (const rawId of rawCandidateIDs) {
-        const id = String(rawId || "").trim();
-        if (!id || targetIDs.includes(id)) continue;
-        if (typeof document !== "undefined") {
-            const el = findActiveProtyleBlockElement(id) || document.querySelector(`[data-node-id="${id}"]`);
-            if (el && isDocumentRootElement(el)) continue;
-        }
-        targetIDs.push(id);
-    }
+    const targetIDs = collectSuperblockCandidateBlockIDs({
+        blockID,
+        batchIDs,
+        resolveBlockElement: (id) => findActiveProtyleBlockElement(id),
+    });
     if (targetIDs.length === 0) {
         const activeId = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: false });
         if (activeId) targetIDs.push(activeId);

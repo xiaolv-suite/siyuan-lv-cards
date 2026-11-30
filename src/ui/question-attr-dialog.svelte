@@ -9,6 +9,27 @@
     import { budgetState } from "@/core/ai-cost-ledger";
     import { scanSensitive, maskSensitive } from "@/core/ai-sensitive";
 
+    export interface QaScopeSnapshot {
+        blockID: string;
+        initialQuestion: string;
+        initialAnswer: string;
+        initialSubtype: AttrQaSubtype | null;
+        initialHint: string;
+        initialBidi: boolean;
+        isAlreadyCard: boolean;
+        existingDeckIDs: string[];
+        previewText: string;
+    }
+
+    export interface QaSuperblockScope {
+        superBlockID: string;
+        paragraphBlockID: string;
+        subBlockCount: number;
+        defaultScope: "superblock" | "paragraph";
+        superblockData: QaScopeSnapshot;
+        paragraphData?: QaScopeSnapshot | null;
+    }
+
     interface Props {
         blockID: string;
         initialQuestion?: string;
@@ -24,6 +45,7 @@
         existingDeckIDs?: string[];
         decksLoading?: boolean;
         previewText?: string;
+        superblockScope?: QaSuperblockScope | null;
         decks?: RiffDeck[];
         t: any;
         aiSettings: {
@@ -38,8 +60,8 @@
             aiCostBudgetEnabled?: boolean;
             aiCostMonthlyCap?: number;
         };
-        onSave: (payload: { question: string; answer: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean }) => Promise<boolean | void>;
-        onClear: () => Promise<boolean | void>;
+        onSave: (payload: { question: string; answer: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean; targetBlockID?: string; scope?: "superblock" | "paragraph" }) => Promise<boolean | void>;
+        onClear: (targetBlockID?: string) => Promise<boolean | void>;
         onClose: () => void;
     }
 
@@ -54,6 +76,7 @@
         existingDeckIDs = [],
         decksLoading = false,
         previewText = "",
+        superblockScope = null,
         decks: initialDecks = [],
         t,
         aiSettings,
@@ -61,6 +84,24 @@
         onClear,
         onClose,
     }: Props = $props();
+
+    // 超级块范围切换状态：superblock (整个超级块全部 N 段作答案) | paragraph (仅当前段落)
+    // svelte-ignore state_referenced_locally
+    let activeScope = $state<"superblock" | "paragraph">(superblockScope?.defaultScope ?? "superblock");
+
+    const activeScopeData = $derived.by((): QaScopeSnapshot | null => {
+        if (!superblockScope) return null;
+        if (activeScope === "paragraph" && superblockScope.paragraphData) {
+            return superblockScope.paragraphData;
+        }
+        return superblockScope.superblockData;
+    });
+
+    const activeBlockID = $derived(activeScopeData?.blockID || blockID);
+    const activePreviewText = $derived(activeScopeData?.previewText ?? previewText);
+    const activeIsAlreadyCard = $derived(activeScopeData ? activeScopeData.isAlreadyCard : isAlreadyCard);
+    const activeExistingDeckIDs = $derived(activeScopeData ? activeScopeData.existingDeckIDs : existingDeckIDs);
+    const activeInitialQuestion = $derived(activeScopeData ? activeScopeData.initialQuestion : initialQuestion);
 
     // 预览翻牌面：front (正面提问) | back (背面答案)
     let previewFace = $state<"front" | "back">("front");
@@ -80,13 +121,42 @@
     // svelte-ignore state_referenced_locally
     let isDecksLoading = $state(Boolean(decksLoading) && (!Array.isArray(initialDecks) || initialDecks.length === 0));
 
-    function pickPreferredDeckId(list: RiffDeck[]): string {
+    function pickPreferredDeckId(list: RiffDeck[], deckIDs: string[] = activeExistingDeckIDs): string {
         if (!Array.isArray(list) || list.length === 0) return "";
-        if (Array.isArray(existingDeckIDs) && existingDeckIDs.length > 0) {
-            const matched = list.find(d => existingDeckIDs.includes(d.id));
+        if (Array.isArray(deckIDs) && deckIDs.length > 0) {
+            const matched = list.find(d => deckIDs.includes(d.id));
             if (matched?.id) return matched.id;
         }
         return list[0]?.id || "";
+    }
+
+    function switchSuperblockScope(nextScope: "superblock" | "paragraph") {
+        if (!superblockScope || nextScope === activeScope) return;
+        const prevData = activeScopeData;
+        const nextData = nextScope === "paragraph" && superblockScope.paragraphData
+            ? superblockScope.paragraphData
+            : superblockScope.superblockData;
+        activeScope = nextScope;
+        if (nextData) {
+            if (prevData) {
+                if (!question.trim() || question === prevData.initialQuestion) {
+                    question = nextData.initialQuestion;
+                }
+                if (!answer.trim() || answer === prevData.initialAnswer) {
+                    answer = nextData.initialAnswer;
+                }
+                if (!hint.trim() || hint === prevData.initialHint) {
+                    hint = nextData.initialHint;
+                }
+            }
+            if (nextData.initialSubtype) {
+                subtype = nextData.initialSubtype;
+            }
+            bidiEnabled = nextData.initialBidi ?? true;
+            if (!userSelectedDeck && safeDecks.length > 0) {
+                selectedDeckID = pickPreferredDeckId(safeDecks, nextData.existingDeckIDs);
+            }
+        }
     }
 
     $effect(() => {
@@ -145,12 +215,15 @@
         // 后台异步卡包加载完成时动态响应
         const onDecksUpdate = (e: Event) => {
             const detail = (e as CustomEvent)?.detail;
-            if (detail?.blockID === blockID && Array.isArray(detail?.decks)) {
+            const matchesBlock = detail?.blockID === blockID
+                || detail?.blockID === activeBlockID
+                || (superblockScope && (detail?.blockID === superblockScope.superBlockID || detail?.blockID === superblockScope.paragraphBlockID));
+            if (matchesBlock && Array.isArray(detail?.decks)) {
                 currentDecks = detail.decks;
                 isDecksLoading = false;
                 if (!userSelectedDeck) {
-                    const preferred = pickPreferredDeckId(detail.decks);
-                    if (!selectedDeckID || (existingDeckIDs.length > 0 && !existingDeckIDs.includes(selectedDeckID))) {
+                    const preferred = pickPreferredDeckId(detail.decks, activeExistingDeckIDs);
+                    if (!selectedDeckID || (activeExistingDeckIDs.length > 0 && !activeExistingDeckIDs.includes(selectedDeckID))) {
                         selectedDeckID = preferred;
                     }
                 }
@@ -200,7 +273,7 @@
     }
 
     function requestAiSuggest() {
-        const text = (previewText || "").trim();
+        const text = (activePreviewText || "").trim();
         if (!text || text === "(空内容块)") {
             showMessage(t?.cardQuestionAiNoContent ?? "当前块无有效文本，无法拟题", 3000, "info");
             return;
@@ -241,7 +314,7 @@
     }
 
     async function handleAiSuggest() {
-        const rawText = (previewText || "").trim();
+        const rawText = (activePreviewText || "").trim();
         if (!rawText || rawText === "(空内容块)") {
             showMessage(t?.cardQuestionAiNoContent ?? "当前块无有效文本，无法拟题", 3000, "info");
             return;
@@ -310,6 +383,7 @@
                 subtype,
                 hint: subtype === "recite" ? hint.trim() : "",
                 bidi: subtype === "dual" ? bidiEnabled : false,
+                ...(superblockScope ? { targetBlockID: activeBlockID, scope: activeScope } : {}),
             });
             if (res !== false) {
                 onClose();
@@ -325,7 +399,7 @@
         if (isClearing) return;
         isClearing = true;
         try {
-            const res = await onClear();
+            const res = await onClear(superblockScope ? activeBlockID : undefined);
             if (res !== false) {
                 onClose();
             }
@@ -337,7 +411,7 @@
     }
 
     function copyTextToAnswer() {
-        const text = (previewText || "").trim();
+        const text = (activePreviewText || "").trim();
         if (text && text !== "(空内容块)") {
             answer = text;
             answerEl?.focus();
@@ -375,7 +449,7 @@
 <div
     class="lv-qa-dialog-modal b3-typography"
     data-prevent-swipe="true"
-    data-block-id={blockID}
+    data-block-id={activeBlockID}
     tabindex="-1"
     onkeydown={handleDialogKeydown}
     role="dialog"
@@ -387,16 +461,16 @@
     <header class="lv-qa-top-header">
         <div class="lv-qa-meta-strip">
             <div class="lv-qa-meta-left">
-                <span class="lv-qa-status-pill" class:is-card={isAlreadyCard}>
-                    <LvIcon name={isAlreadyCard ? "check" : "cards"} size={12} />
-                    <span>{isAlreadyCard ? "已在闪卡组" : "免侵入属性问答"}</span>
+                <span class="lv-qa-status-pill" class:is-card={activeIsAlreadyCard}>
+                    <LvIcon name={activeIsAlreadyCard ? "check" : "cards"} size={12} />
+                    <span>{activeIsAlreadyCard ? "已在闪卡组" : "免侵入属性问答"}</span>
                 </span>
                 <span class="lv-qa-deck-chip" title="归属卡组：{currentDeckName}">
                     <LvIcon name="cards" size={11} />
                     <span>{currentDeckName}</span>
                 </span>
                 <span class="lv-qa-status-desc">
-                    {isAlreadyCard ? "修改即时同步正面题干与卡组" : "零侵入正文 Markdown，笔记保持 100% 纯净"}
+                    {activeIsAlreadyCard ? "修改即时同步正面题干与卡组" : "零侵入正文 Markdown，笔记保持 100% 纯净"}
                 </span>
             </div>
             <div class="lv-qa-meta-right">
@@ -417,6 +491,37 @@
                 <span class="lv-qa-zero-pollute-tag">🌿 零正文污染</span>
             </div>
         </div>
+
+        {#if superblockScope}
+            <div class="lv-qa-sb-scope-bar" role="group" aria-label="超级块作用范围">
+                <span class="lv-qa-sb-scope-label">
+                    <LvIcon name="cards" size={13} />
+                    <span>作用范围</span>
+                </span>
+                <div class="lv-qa-sb-scope-options">
+                    <button
+                        type="button"
+                        class="lv-qa-sb-scope-btn"
+                        class:is-active={activeScope === "superblock"}
+                        aria-pressed={activeScope === "superblock"}
+                        onclick={() => switchSuperblockScope("superblock")}
+                    >
+                        整个超级块（全部 {superblockScope.subBlockCount} 段作答案）
+                    </button>
+                    {#if superblockScope.paragraphBlockID}
+                        <button
+                            type="button"
+                            class="lv-qa-sb-scope-btn"
+                            class:is-active={activeScope === "paragraph"}
+                            aria-pressed={activeScope === "paragraph"}
+                            onclick={() => switchSuperblockScope("paragraph")}
+                        >
+                            仅当前段落
+                        </button>
+                    {/if}
+                </div>
+            </div>
+        {/if}
 
         <!-- 使用指南展开抽屉（支持一键展开/折叠，不霸占主编辑与预览工作台） -->
         {#if showGuideDrawer}
@@ -499,10 +604,10 @@
                 <div class="lv-qa-card-header">
                     <span class="lv-qa-card-title">
                         <LvIcon name="book" size={13} />
-                        <span>{subtype === "direct" ? "笔记正文 (正面题干)" : (hasCustomAnswer ? "笔记正文 (已自定义答案，原文仍附卡面备查)" : "笔记正文 (闪卡背面默认答案)")}</span>
+                        <span>{subtype === "direct" ? "笔记正文 (正面题干)" : (hasCustomAnswer ? "笔记正文 (已自定义答案，原文仍附卡面备查)" : (superblockScope && activeScope === "superblock" ? `超级块全文 (全部 ${superblockScope.subBlockCount} 段作为背面答案)` : "笔记正文 (闪卡背面默认答案)"))}</span>
                     </span>
                     <div class="lv-qa-card-header-actions">
-                        {#if subtype !== "direct" && (previewText || "").trim() && previewText !== "(空内容块)"}
+                        {#if subtype !== "direct" && (activePreviewText || "").trim() && activePreviewText !== "(空内容块)"}
                             <button
                                 type="button"
                                 class="lv-qa-text-action-btn"
@@ -512,11 +617,11 @@
                                 📋 填入答案精炼
                             </button>
                         {/if}
-                        <span class="lv-qa-len-badge">{(previewText || "").length} 字</span>
+                        <span class="lv-qa-len-badge">{(activePreviewText || "").length} 字</span>
                     </div>
                 </div>
-                <div class="lv-qa-answer-content">
-                    {previewText || "(空内容块)"}
+                <div class="lv-qa-answer-content" class:is-superblock={Boolean(superblockScope && activeScope === "superblock")}>
+                    {activePreviewText || "(空内容块)"}
                 </div>
             </section>
 
@@ -551,7 +656,7 @@
                         <div class="lv-qa-preflight" role="region" aria-label="确认本次 AI 拟题外发" style="padding: 10px 12px; border-radius: 10px; border: 1px solid var(--lv-primary-border, rgba(99,102,241,0.3)); background: var(--lv-primary-soft, rgba(99,102,241,0.06)); margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px;">
                             <div style="font-weight: 600;">确认发送当前笔记片段至 AI 拟题</div>
                             <div style="color: var(--lv-color-text-muted, #64748b);">
-                                目标：{aiPreflightTargetLabel} · 正文 {(previewText || "").trim().length} 字
+                                目标：{aiPreflightTargetLabel} · 正文 {(activePreviewText || "").trim().length} 字
                             </div>
                             {#if aiPreflightHits.length > 0}
                                 <div style="color: var(--lv-color-warning, #b45309);">
@@ -674,7 +779,7 @@
                 <div class="lv-qa-deck-row">
                     <span class="lv-qa-deck-label">
                         <LvIcon name="cards" size={13} />
-                        <span>{isAlreadyCard ? "当前 / 目标卡组" : "同步制卡加入卡组"}</span>
+                        <span>{activeIsAlreadyCard ? "当前 / 目标卡组" : "同步制卡加入卡组"}</span>
                     </span>
                     <select
                         value={selectedDeckID}
@@ -690,7 +795,7 @@
                         {:else}
                             {#each safeDecks as deck}
                                 <option value={deck.id}>
-                                    {deck.name} ({deck.size || 0} 张){existingDeckIDs.includes(deck.id) ? " · 已在组" : ""}
+                                    {deck.name} ({deck.size || 0} 张){activeExistingDeckIDs.includes(deck.id) ? " · 已在组" : ""}
                                 </option>
                             {/each}
                         {/if}
@@ -780,7 +885,7 @@
                             <div class="lv-mockup-q-badge">{subtype === "direct" ? "📄 正文题干" : subtype === "dual" ? "⇄ 正面概念" : "💡 提问"}</div>
                             <div class="lv-mockup-q-text" class:is-empty={subtype !== "direct" && !question.trim()}>
                                 {#if subtype === "direct"}
-                                    {previewText || "(空内容块)"}
+                                    {activePreviewText || "(空内容块)"}
                                 {:else}
                                     {question.trim() || "（尚未输入提问内容，请在左侧填写或点击 AI 拟题…）"}
                                 {/if}
@@ -823,20 +928,20 @@
                                         <span class="lv-mockup-ans-badge lv-mockup-ans-badge--note">📖 笔记原文</span>
                                     </div>
                                     <div class="lv-mockup-note-text">
-                                        {previewText || "(空内容块)"}
+                                        {activePreviewText || "(空内容块)"}
                                     </div>
                                 </div>
                             {:else}
                                 <!-- 单轨正文展示：直接展示笔记正文 -->
                                 <div class="lv-mockup-single-answer">
                                     <div class="lv-mockup-badge-row">
-                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--default">📖 参考答案 (笔记正文)</span>
+                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--default">{superblockScope && activeScope === "superblock" ? `📖 参考答案 (整个超级块 · ${superblockScope.subBlockCount} 段)` : "📖 参考答案 (笔记正文)"}</span>
                                     </div>
                                     <div class="lv-mockup-ans-text">
-                                        {previewText || "(空内容块)"}
+                                        {activePreviewText || "(空内容块)"}
                                     </div>
                                     <div class="lv-mockup-cue-strip">
-                                        <span>未设置自定义答案时，复习背面将直接呈现整段笔记正文</span>
+                                        <span>{superblockScope && activeScope === "superblock" ? "未设置自定义答案时，复习背面将完整呈现整个超级块全部段落" : "未设置自定义答案时，复习背面将直接呈现整段笔记正文"}</span>
                                     </div>
                                 </div>
                             {/if}
@@ -862,7 +967,7 @@
     <!-- 底部按钮栏                                                    -->
     <!-- ───────────────────────────────────────────────────────────── -->
     <footer class="lv-qa-footer">
-        {#if initialQuestion || isAlreadyCard}
+        {#if activeInitialQuestion || activeIsAlreadyCard}
             <button
                 type="button"
                 class="b3-button b3-button--cancel lv-qa-btn-clear"
@@ -922,6 +1027,53 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
+    }
+
+    .lv-qa-sb-scope-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: var(--lv-r-m, 8px);
+        background: color-mix(in srgb, var(--b3-theme-primary) 6%, var(--b3-theme-surface));
+        border: 1px solid color-mix(in srgb, var(--b3-theme-primary) 24%, var(--b3-border-color));
+    }
+
+    .lv-qa-sb-scope-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--b3-theme-primary);
+    }
+
+    .lv-qa-sb-scope-options {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .lv-qa-sb-scope-btn {
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--lv-border, var(--b3-border-color));
+        background: var(--b3-theme-surface);
+        color: var(--b3-theme-on-surface);
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.15s ease;
+
+        &.is-active {
+            border-color: var(--b3-theme-primary);
+            background: var(--b3-theme-primary);
+            color: var(--b3-theme-on-primary, #fff);
+            font-weight: 600;
+        }
     }
 
     .lv-qa-subtype-row {
@@ -1284,6 +1436,10 @@
         word-break: break-all;
         white-space: pre-wrap;
         user-select: text;
+
+        &.is-superblock {
+            max-height: 148px;
+        }
     }
 
     // AI 拟题按钮
@@ -1676,6 +1832,7 @@
             line-height: 1.6;
             color: var(--b3-theme-on-surface);
             word-break: break-all;
+            white-space: pre-wrap;
 
             &.is-empty {
                 font-style: italic;

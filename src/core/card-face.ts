@@ -115,6 +115,17 @@ function extractAttrFromRawHtml(raw: string, attrName: string): string {
     return (m ? (m[1] ?? m[2] ?? "") : "").trim();
 }
 
+function extractContainerAttrFromRawHtml(raw: string, attrName: string): string {
+    if (!raw) return "";
+    if (isSuperBlockHtml(raw)) {
+        const sbTagMatch = raw.match(/<div\b[^>]*(?:data-type=["']NodeSuperBlock["']|\bclass=["'][^"']*\bsb\b[^"']*["'])[^>]*>/i);
+        if (sbTagMatch) {
+            return extractAttrFromRawHtml(sbTagMatch[0], attrName);
+        }
+    }
+    return extractAttrFromRawHtml(raw, attrName);
+}
+
 /**
  * 解析免侵入零标记属性问答的 3 子型：
  * - direct：直接问答型（正面=块正文题干，背面=答案属性 custom-lv-answer / custom-card-answer）
@@ -128,7 +139,7 @@ export function resolveAttrQaSubtype(
     customAnswer?: string | null,
 ): AttrQaSubtype | null {
     const raw = String(html ?? "");
-    const explicit = String(attrs?.["custom-lv-attr-subtype"] || extractAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
+    const explicit = String(attrs?.["custom-lv-attr-subtype"] || extractContainerAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
     if (explicit === "direct" || explicit === "recite" || explicit === "dual") {
         return explicit;
     }
@@ -137,16 +148,16 @@ export function resolveAttrQaSubtype(
         ?? attrs?.["custom-riff-title"]
         ?? attrs?.["custom-lv-question"]
         ?? attrs?.["custom-card-title"]
-        ?? (extractAttrFromRawHtml(raw, "custom-riff-title") || extractAttrFromRawHtml(raw, "custom-lv-question") || extractAttrFromRawHtml(raw, "custom-card-title"))
+        ?? (extractContainerAttrFromRawHtml(raw, "custom-riff-title") || extractContainerAttrFromRawHtml(raw, "custom-lv-question") || extractContainerAttrFromRawHtml(raw, "custom-card-title"))
     ).trim();
     const a = String(
         customAnswer
         ?? attrs?.["custom-lv-answer"]
         ?? attrs?.["custom-card-answer"]
         ?? attrs?.["custom-riff-answer"]
-        ?? (extractAttrFromRawHtml(raw, "custom-lv-answer") || extractAttrFromRawHtml(raw, "custom-card-answer") || extractAttrFromRawHtml(raw, "custom-riff-answer"))
+        ?? (extractContainerAttrFromRawHtml(raw, "custom-lv-answer") || extractContainerAttrFromRawHtml(raw, "custom-card-answer") || extractContainerAttrFromRawHtml(raw, "custom-riff-answer"))
     ).trim();
-    const bidi = attrs?.["custom-lv-bidi"] === "true" || extractAttrFromRawHtml(raw, "custom-lv-bidi") === "true";
+    const bidi = attrs?.["custom-lv-bidi"] === "true" || extractContainerAttrFromRawHtml(raw, "custom-lv-bidi") === "true";
     if (q) {
         return bidi ? "dual" : "recite";
     }
@@ -169,17 +180,17 @@ export function isAttrQaCard(
     if (a && !isMeaningfulCardAnswerAttr(a)) a = "";
     const raw = String(html ?? "");
     if (!q && raw) {
-        q = extractAttrFromRawHtml(raw, "custom-riff-title")
-            || extractAttrFromRawHtml(raw, "custom-lv-question")
-            || extractAttrFromRawHtml(raw, "custom-card-title");
+        q = extractContainerAttrFromRawHtml(raw, "custom-riff-title")
+            || extractContainerAttrFromRawHtml(raw, "custom-lv-question")
+            || extractContainerAttrFromRawHtml(raw, "custom-card-title");
     }
     if (!a && raw) {
-        const sub = String(extractAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
+        const sub = String(extractContainerAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
         const candidateKeys = sub === "direct"
             ? ["custom-lv-answer", "custom-card-answer", "custom-riff-answer", "custom-flashcard-answer"]
             : ["custom-riff-answer", "custom-lv-answer", "custom-card-answer", "custom-flashcard-answer"];
         for (const k of candidateKeys) {
-            const v = extractAttrFromRawHtml(raw, k);
+            const v = extractContainerAttrFromRawHtml(raw, k);
             if (v && isMeaningfulCardAnswerAttr(v)) {
                 a = v;
                 break;
@@ -187,7 +198,6 @@ export function isAttrQaCard(
         }
     }
     if (!q && !a) return false;
-    if (isSuperBlockHtml(raw)) return false;
     // 图片遮挡卡需保留原图供遮罩图层定位，不转为文本型属性问答卡
     if (/(?:custom-lv-occlusion|lv-occlusion|custom-riff-occlusion)=/i.test(raw)) {
         return false;
@@ -196,7 +206,7 @@ export function isAttrQaCard(
     if (/(?:data-type=["']mark["']|<mark\b|(?<!=)==(?!=))/i.test(raw)) {
         return false;
     }
-    const explicitSub = String(extractAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
+    const explicitSub = String(extractContainerAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
     if (explicitSub === "direct") {
         return Boolean(a);
     }
@@ -402,29 +412,22 @@ export function sanitizeReviewCardDomHtml(html: string): string {
 export function maskMarkedAnswersForQuestion(html: string, customQuestion?: string, customAnswer?: string): string {
     if (typeof document === "undefined") return String(html ?? "");
 
-    // 0. 优先检测是否为思源超级块闪卡（SuperBlock）：首子块为问题，后续所有子块为答案！
-    // 彻底解决在问题态把背面所有答案块当成题面提前剧透曝光的问题
-    if (isSuperBlockHtml(html)) {
-        const sbMasked = maskSuperBlockForQuestion(html);
-        if (sbMasked !== html) return sbMasked;
-    }
-
     // 若未显式传入 customQuestion / customAnswer，尝试从 block 容器 HTML 中自适应提取
     let q = String(customQuestion ?? "").trim();
     if (!q && html) {
-        q = extractAttrFromRawHtml(html, "custom-riff-title")
-            || extractAttrFromRawHtml(html, "custom-lv-question")
-            || extractAttrFromRawHtml(html, "custom-card-title");
+        q = extractContainerAttrFromRawHtml(html, "custom-riff-title")
+            || extractContainerAttrFromRawHtml(html, "custom-lv-question")
+            || extractContainerAttrFromRawHtml(html, "custom-card-title");
     }
     let a = String(customAnswer ?? "").trim();
     if (a && !isMeaningfulCardAnswerAttr(a)) a = "";
     if (!a && html) {
-        const sub = String(extractAttrFromRawHtml(html, "custom-lv-attr-subtype") || "").trim();
+        const sub = String(extractContainerAttrFromRawHtml(html, "custom-lv-attr-subtype") || "").trim();
         const candidateKeys = sub === "direct"
             ? ["custom-lv-answer", "custom-card-answer", "custom-riff-answer", "custom-flashcard-answer"]
             : ["custom-riff-answer", "custom-lv-answer", "custom-card-answer", "custom-flashcard-answer"];
         for (const k of candidateKeys) {
-            const v = extractAttrFromRawHtml(html, k);
+            const v = extractContainerAttrFromRawHtml(html, k);
             if (v && isMeaningfulCardAnswerAttr(v)) {
                 a = v;
                 break;
@@ -432,13 +435,20 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
         }
     }
 
-    // 0.5 凡通过块属性设定了题干或答案的免侵入零标记属性问答卡（无挖空标记）：
+    // 0. 优先检测免侵入零标记属性问答卡（包括带属性提问/自定义答案的超级块：正面展示属性问题，背面整块作答案）
     if (isAttrQaCard(html, q, a)) {
         const subtype = resolveAttrQaSubtype(null, html, q, a) ?? (q ? "recite" : "direct");
         if (subtype === "direct" || (!q && a)) {
-            return renderAttrQaQuestionFace(stripAnswerAttrsFromHtml(html), { subtype: "direct", questionIsHtml: true });
+            return renderAttrQaQuestionFace(sanitizeBlockBodyHtmlForFace(html), { subtype: "direct", questionIsHtml: true });
         }
         return renderAttrQaQuestionFace(q, { subtype });
+    }
+
+    // 0.5 普通思源超级块闪卡（SuperBlock，无显式属性问答）：首子块为问题，后续所有子块为答案！
+    // 彻底解决在问题态把背面所有答案块当成题面提前剧透曝光的问题
+    if (isSuperBlockHtml(html)) {
+        const sbMasked = maskSuperBlockForQuestion(html);
+        if (sbMasked !== html) return sbMasked;
     }
 
     const template = document.createElement("template");
@@ -813,7 +823,11 @@ export {
 /**
  * 提取卡片期望参考答案（按挖空标记 > 超级块背面 > 存量问答语法 > 纯文本回退顺序提取）
  */
-export function extractExpectedCardAnswer(cardHtml: string): string {
+export function extractExpectedCardAnswer(
+    cardHtml: string,
+    customQuestion?: string | null,
+    customAnswer?: string | null,
+): string {
     if (!cardHtml) return "";
     if (typeof document === "undefined") return "";
     const holder = document.createElement("div");
@@ -829,6 +843,10 @@ export function extractExpectedCardAnswer(cardHtml: string): string {
     if (marks.length > 0) {
         return marks.join(" / ");
     }
+    const cleanCustomA = String(customAnswer ?? "").trim();
+    if (cleanCustomA && isMeaningfulCardAnswerAttr(cleanCustomA)) {
+        return cleanCustomA;
+    }
     for (const attrKey of ["custom-exam-answer", "custom-lv-answer", "custom-card-answer", "custom-riff-answer"]) {
         const el = holder.querySelector(`[${attrKey}]`);
         const val = (el?.getAttribute(attrKey) ?? "").trim();
@@ -840,8 +858,16 @@ export function extractExpectedCardAnswer(cardHtml: string): string {
         // 卡片确实存在挖空标记但内容均为“见答案解析”等占位符时，不可回落为整段题干文本
         return "";
     }
+    // 清理编辑器装饰节点，避免将 `.protyle-attr`（如 `✦ 问: ...`）误当作答案文本
+    holder.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
     if (isSuperBlockHtml(cardHtml)) {
-        const sbTexts = extractSuperBlockTexts(cardHtml);
+        const sbTexts = extractSuperBlockTexts(holder.innerHTML || cardHtml);
+        if (isAttrQaCard(cardHtml, customQuestion, customAnswer)) {
+            const fullSbText = sbTexts
+                ? [sbTexts.questionText, sbTexts.answerText].filter(Boolean).join("\n")
+                : (holder.textContent ?? "").trim();
+            return isPlaceholderCardAnswer(fullSbText) ? "" : fullSbText;
+        }
         if (sbTexts?.answerText && !isPlaceholderCardAnswer(sbTexts.answerText)) {
             return sbTexts.answerText;
         }

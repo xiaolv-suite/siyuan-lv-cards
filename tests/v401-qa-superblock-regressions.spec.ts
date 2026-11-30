@@ -87,10 +87,17 @@ vi.mock("@/bootstrap/chunk-loaders", async () => {
 
 import QuestionAttrDialog from "@/ui/question-attr-dialog.svelte";
 import SuperblockCardDialog from "@/ui/superblock-card-dialog.svelte";
+import ReviewCardBody from "@/ui/review/ReviewCardBody.svelte";
+import ReviewProgressHeader from "@/ui/review/ReviewProgressHeader.svelte";
 import { openPluginCardQuestionDialog, makePluginSuperblockCard } from "@/bootstrap/editor-qa-init";
 import { parseRiffBlocksResponse } from "@/bootstrap/editor-qa-init";
 import { enrollCardsDualTrack } from "@/api/due-shared";
 import { buildSuperblockMarkdown } from "@/core/superblock-card";
+import {
+    isAttrQaCard,
+    maskMarkedAnswersForQuestion,
+    extractExpectedCardAnswer,
+} from "@/core/card-face";
 import { computeBlockMenuItems, type BlockMenuConfig } from "@/bootstrap/block-menu";
 import { setupEcosystemIntegrations } from "@/bootstrap/ecosystem-setup";
 import { buildCardsBridge } from "@/api/external-bridge";
@@ -120,6 +127,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
 
     afterEach(() => {
         cleanup();
+        window.getSelection()?.removeAllRanges();
         document.body.innerHTML = "";
     });
 
@@ -717,6 +725,424 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
                 deckID: "d-2",
             });
             expect(onClose).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe("三、老板实图确认专项（N 块拖选框选合并制卡 + 属性问答超级块整体作答案）", () => {
+        it("鼠标拖选（window.getSelection）跨越 4 个兄弟块且无框选类时，全部 N 块打包为 {{{col ...}}} 超级块并真实入组", async () => {
+            const wysiwyg = document.createElement("div");
+            wysiwyg.className = "protyle-wysiwyg";
+            const blocks: HTMLElement[] = [];
+            for (const [id, text] of [
+                ["drag-1", "3. Render () 里面发生了什么"],
+                ["drag-2", "renderer->Render()"],
+                ["drag-3", "1. Renderer 遍历所有 Actor;"],
+                ["drag-4", "所以：Render() 隐含了 Update。"],
+            ] as const) {
+                const el = document.createElement("div");
+                el.setAttribute("data-node-id", id);
+                el.setAttribute("data-type", "NodeParagraph");
+                el.textContent = text;
+                wysiwyg.appendChild(el);
+                blocks.push(el);
+            }
+            document.body.appendChild(wysiwyg);
+
+            // 模拟用户鼠标从第 1 块拖选到第 4 块（无 .protyle-wysiwyg--select，且 BA 仅传入主块 ["drag-1"]）
+            const range = document.createRange();
+            range.setStart(blocks[0].firstChild!, 0);
+            range.setEnd(blocks[3].firstChild!, blocks[3].firstChild!.textContent!.length);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+
+            mocks.getBlockMarkdown
+                .mockResolvedValueOnce("3. Render () 里面发生了什么")
+                .mockResolvedValueOnce("renderer->Render()")
+                .mockResolvedValueOnce("1. Renderer 遍历所有 Actor;")
+                .mockResolvedValueOnce("所以：Render() 隐含了 Update。");
+            mocks.getRiffDecks.mockResolvedValue([{ id: "d-vtk", name: "VTK", size: 2, created: "", updated: "" }]);
+            mocks.addRiffCards.mockResolvedValue({ id: "d-vtk", name: "VTK", size: 3 });
+            mocks.getBlockAttrs.mockResolvedValue({ "custom-riff-decks": "d-vtk" });
+
+            const showNotice = vi.fn();
+            const plugin: any = {
+                i18n: {},
+                settings: {},
+                showNotice,
+                v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
+            };
+
+            const res = await makePluginSuperblockCard(plugin, "drag-1", ["drag-1"]);
+            expect(res.ok).toBe(true);
+            expect(mocks.svelteDialog).not.toHaveBeenCalled();
+            expect(mocks.updateBlock).toHaveBeenCalledWith(
+                "markdown",
+                buildSuperblockMarkdown([
+                    "3. Render () 里面发生了什么",
+                    "renderer->Render()",
+                    "1. Renderer 遍历所有 Actor;",
+                    "所以：Render() 隐含了 Update。",
+                ]),
+                "drag-1",
+            );
+            expect(mocks.addRiffCards).toHaveBeenCalledWith("d-vtk", ["drag-1"]);
+            expect(mocks.deleteBlock).toHaveBeenCalledTimes(3);
+            expect(mocks.deleteBlock).toHaveBeenCalledWith("drag-2");
+            expect(mocks.deleteBlock).toHaveBeenCalledWith("drag-3");
+            expect(mocks.deleteBlock).toHaveBeenCalledWith("drag-4");
+        });
+
+        it("乱序 batchIDs 与父子嵌套混选（NodeList + NodeListItem）按文档序去重并过滤后代节点，合并 5 个顶层块", async () => {
+            const wysiwyg = document.createElement("div");
+            wysiwyg.className = "protyle-wysiwyg";
+
+            const p1 = document.createElement("div");
+            p1.setAttribute("data-node-id", "top-1");
+            p1.className = "protyle-wysiwyg--select";
+            p1.textContent = "标题块";
+
+            const p2 = document.createElement("div");
+            p2.setAttribute("data-node-id", "top-2");
+            p2.className = "protyle-wysiwyg--select";
+            p2.textContent = "代码调用";
+
+            const list = document.createElement("div");
+            list.setAttribute("data-node-id", "top-3");
+            list.setAttribute("data-type", "NodeList");
+            list.className = "list protyle-wysiwyg--select";
+            const li1 = document.createElement("div");
+            li1.setAttribute("data-node-id", "top-3-li1");
+            li1.setAttribute("data-type", "NodeListItem");
+            li1.textContent = "1. 步骤一";
+            const li2 = document.createElement("div");
+            li2.setAttribute("data-node-id", "top-3-li2");
+            li2.setAttribute("data-type", "NodeListItem");
+            li2.textContent = "2. 步骤二";
+            list.append(li1, li2);
+
+            const p4 = document.createElement("div");
+            p4.setAttribute("data-node-id", "top-4");
+            p4.className = "protyle-wysiwyg--select";
+            p4.textContent = "所以：";
+
+            const p5 = document.createElement("div");
+            p5.setAttribute("data-node-id", "top-5");
+            p5.className = "protyle-wysiwyg--select";
+            p5.textContent = "总结句";
+
+            wysiwyg.append(p1, p2, list, p4, p5);
+            document.body.appendChild(wysiwyg);
+
+            mocks.getBlockMarkdown
+                .mockResolvedValueOnce("标题块")
+                .mockResolvedValueOnce("代码调用")
+                .mockResolvedValueOnce("1. 步骤一\n2. 步骤二")
+                .mockResolvedValueOnce("所以：")
+                .mockResolvedValueOnce("总结句");
+            mocks.getRiffDecks.mockResolvedValue([{ id: "d-5", name: "五块卡组", size: 0, created: "", updated: "" }]);
+            mocks.addRiffCards.mockResolvedValue({ id: "d-5", name: "五块卡组", size: 1 });
+            mocks.getBlockAttrs.mockResolvedValue({ "custom-riff-decks": "d-5" });
+
+            const plugin: any = {
+                i18n: {},
+                settings: {},
+                showNotice: vi.fn(),
+                v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
+            };
+
+            // 故意传入乱序且包含被 top-3 覆盖的后代节点 top-3-li1 / top-3-li2
+            const res = await makePluginSuperblockCard(plugin, "top-4", ["top-4", "top-3-li2", "top-1", "top-3", "top-5", "top-3-li1", "top-2"]);
+            expect(res.ok).toBe(true);
+            expect(mocks.updateBlock).toHaveBeenCalledWith(
+                "markdown",
+                buildSuperblockMarkdown(["标题块", "代码调用", "1. 步骤一\n2. 步骤二", "所以：", "总结句"]),
+                "top-1",
+            );
+            expect(mocks.deleteBlock).toHaveBeenCalledTimes(4);
+            expect(mocks.deleteBlock).not.toHaveBeenCalledWith("top-3-li1");
+            expect(mocks.deleteBlock).not.toHaveBeenCalledWith("top-3-li2");
+        });
+
+        it("带 custom-riff-title 的超级块：正面展示属性提问（不退化为顶部小徽章），背面完整展示第 1 子块+全部子块（不拆框），extractExpectedCardAnswer 含全块正文", () => {
+            const sbAttrHtml = `
+<div data-node-id="sb-vtk" data-type="NodeSuperBlock" class="sb" data-sb-layout="col" custom-riff-title="是什么">
+    <div data-node-id="sb-sub-1" data-type="NodeHeading" class="h3">3. Render () 里面发生了什么</div>
+    <div data-node-id="sb-sub-2" data-type="NodeParagraph" class="p">renderer->Render()</div>
+    <div data-node-id="sb-sub-3" data-type="NodeList" class="list">
+        <div data-node-id="sb-sub-4" data-type="NodeListItem" class="li">1. Renderer 遍历所有 Actor;</div>
+    </div>
+    <div data-node-id="sb-sub-5" data-type="NodeParagraph" class="p">所以：Render() 隐含了 Update。</div>
+    <div class="protyle-attr"><div class="protyle-attr--refcount">✦ 问: 是什么</div></div>
+</div>`.trim();
+
+            expect(isAttrQaCard(sbAttrHtml, "是什么", "")).toBe(true);
+            expect(isAttrQaCard(sbAttrHtml)).toBe(true);
+            // 含挖空的超级块仍走挖空语义
+            expect(isAttrQaCard(sbAttrHtml.replace("renderer->Render()", "<span data-type=\"mark\">renderer->Render()</span>"), "是什么", "")).toBe(false);
+
+            // 问题态遮罩：仅显属性提问，绝不剧透第 1 子块或后续子块
+            const maskedFront = maskMarkedAnswersForQuestion(sbAttrHtml, "是什么", "");
+            expect(maskedFront).toContain("是什么");
+            expect(maskedFront).toContain("lv-qa-attr-question-stage");
+            expect(maskedFront).not.toContain("3. Render () 里面发生了什么");
+            expect(maskedFront).not.toContain("renderer->Render()");
+
+            // 期望答案（朗读/判分）：包含第 1 子块与后续全部子块，不含 .protyle-attr 文本
+            const expected = extractExpectedCardAnswer(sbAttrHtml, "是什么", "");
+            expect(expected).toContain("3. Render () 里面发生了什么");
+            expect(expected).toContain("renderer->Render()");
+            expect(expected).toContain("1. Renderer 遍历所有 Actor;");
+            expect(expected).toContain("所以：Render() 隐含了 Update。");
+            expect(expected).not.toContain("✦ 问: 是什么");
+
+            // ReviewCardBody 正面：展示属性问题舞台，不退化为 .lv-riff-title-badge 顶部灰标
+            const frontView = render(ReviewCardBody, {
+                cardHtml: sbAttrHtml,
+                maskedCardHtml: maskedFront,
+                showAnswer: false,
+                customRiffTitle: "是什么",
+                customRiffAnswer: "",
+                cardAttrs: { "custom-riff-title": "是什么", "custom-lv-attr-subtype": "recite" },
+                t: {},
+            });
+            expect(frontView.container.querySelector(".lv-riff-title-badge")).toBeNull();
+            expect(frontView.container.querySelector(".lv-qa-attr-question-stage")?.textContent).toContain("是什么");
+            expect(frontView.container.textContent).not.toContain("3. Render () 里面发生了什么");
+
+            // ReviewCardBody 背面：完整呈现整个超级块（含第1子块+全部子块），不切出「超级块答案 (背面)」
+            frontView.rerender({
+                cardHtml: sbAttrHtml,
+                maskedCardHtml: maskedFront,
+                showAnswer: true,
+                customRiffTitle: "是什么",
+                customRiffAnswer: "",
+                cardAttrs: { "custom-riff-title": "是什么", "custom-lv-attr-subtype": "recite" },
+                t: {},
+            });
+            expect(frontView.container.querySelector(".lv-qa-attr-answer-stage")).not.toBeNull();
+            expect(frontView.container.textContent).not.toContain("超级块答案 (背面)");
+            expect(frontView.container.textContent).toContain("3. Render () 里面发生了什么");
+            expect(frontView.container.textContent).toContain("renderer->Render()");
+            expect(frontView.container.textContent).toContain("1. Renderer 遍历所有 Actor;");
+            expect(frontView.container.textContent).toContain("所以：Render() 隐含了 Update。");
+
+            // 顶栏卡型徽章：显示属性问答而非仅超级块
+            const headerView = render(ReviewProgressHeader, {
+                cardHtml: sbAttrHtml,
+                customRiffTitle: "是什么",
+                customRiffAnswer: "",
+                cardAttrs: { "custom-riff-title": "是什么" },
+                t: { cardTypeBadgeSuperBlock: "超级块", cardTypeBadgeAttrQa: "属性问答" },
+            });
+            expect(headerView.getByTestId("review-tag-type").textContent).toContain("属性问答");
+        });
+
+        it("普通无属性提问的超级块闪卡保持原行为：第 1 子块为问题、后续全部子块为「超级块答案 (背面)」", () => {
+            const plainSbHtml = `
+<div data-node-id="sb-plain" data-type="NodeSuperBlock" class="sb" data-sb-layout="col">
+    <div data-node-id="sb-p1" data-type="NodeParagraph" class="p">普通超级块第一行问题</div>
+    <div data-node-id="sb-p2" data-type="NodeParagraph" class="p">普通超级块第二行答案</div>
+    <div data-node-id="sb-p3" data-type="NodeParagraph" class="p">普通超级块第三行补充</div>
+</div>`.trim();
+
+            expect(isAttrQaCard(plainSbHtml)).toBe(false);
+            const maskedFront = maskMarkedAnswersForQuestion(plainSbHtml);
+            expect(maskedFront).toContain("普通超级块第一行问题");
+            expect(maskedFront).not.toContain("普通超级块第二行答案");
+            expect(maskedFront).toContain("lv-sb-answer-placeholder");
+
+            const expected = extractExpectedCardAnswer(plainSbHtml);
+            expect(expected).not.toContain("普通超级块第一行问题");
+            expect(expected).toContain("普通超级块第二行答案");
+            expect(expected).toContain("普通超级块第三行补充");
+
+            const view = render(ReviewCardBody, {
+                cardHtml: plainSbHtml,
+                maskedCardHtml: maskedFront,
+                showAnswer: false,
+                customRiffTitle: "",
+                customRiffAnswer: "",
+                cardAttrs: {},
+                t: {},
+            });
+            expect(view.container.textContent).toContain("普通超级块第一行问题");
+            expect(view.container.textContent).not.toContain("普通超级块第二行答案");
+
+            view.rerender({
+                cardHtml: plainSbHtml,
+                maskedCardHtml: maskedFront,
+                showAnswer: true,
+                customRiffTitle: "",
+                customRiffAnswer: "",
+                cardAttrs: {},
+                t: {},
+            });
+            expect(view.container.textContent).toContain("超级块答案 (背面)");
+            expect(view.container.textContent).toContain("普通超级块第二行答案");
+            expect(view.container.textContent).toContain("普通超级块第三行补充");
+        });
+
+        it("openPluginCardQuestionDialog 在 NodeSuperBlock 子块触发时自动识别外层超级块、默认选中「整个超级块」并支持范围切换与实证入组", async () => {
+            const wysiwyg = document.createElement("div");
+            wysiwyg.className = "protyle-wysiwyg";
+            const sb = document.createElement("div");
+            sb.setAttribute("data-node-id", "sb-outer");
+            sb.setAttribute("data-type", "NodeSuperBlock");
+            sb.className = "sb";
+
+            const c1 = document.createElement("div");
+            c1.setAttribute("data-node-id", "sb-c1");
+            c1.setAttribute("data-type", "NodeHeading");
+            c1.textContent = "3. Render () 里面发生了什么";
+            const c2 = document.createElement("div");
+            c2.setAttribute("data-node-id", "sb-c2");
+            c2.setAttribute("data-type", "NodeParagraph");
+            c2.textContent = "renderer->Render()";
+            const c3 = document.createElement("div");
+            c3.setAttribute("data-node-id", "sb-c3");
+            c3.setAttribute("data-type", "NodeParagraph");
+            c3.textContent = "所以：Render() 隐含了 Update。";
+            const attrEl = document.createElement("div");
+            attrEl.className = "protyle-attr";
+            attrEl.textContent = "✦ 问: 旧属性";
+            sb.append(c1, c2, c3, attrEl);
+            wysiwyg.appendChild(sb);
+            document.body.appendChild(wysiwyg);
+
+            mocks.getRiffDecks.mockResolvedValue([{ id: "d-sb-qa", name: "VTK", size: 1, created: "", updated: "" }]);
+            mocks.addRiffCards.mockResolvedValue({ id: "d-sb-qa", name: "VTK", size: 2 });
+            mocks.getBlockAttrs.mockResolvedValue({
+                "custom-riff-title": "是什么",
+                "custom-riff-decks": "d-sb-qa",
+            });
+
+            const showNotice = vi.fn();
+            const plugin: any = {
+                i18n: {},
+                settings: {},
+                showNotice,
+                v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
+            };
+
+            // 从第 1 个子块 sb-c1 触发（子块无独立属性提问 -> 默认整个超级块）
+            await openPluginCardQuestionDialog(plugin, "sb-c1");
+            expect(mocks.svelteDialog).toHaveBeenCalledTimes(1);
+            const dialogProps = mocks.svelteDialog.mock.calls[0][0].props;
+            expect(dialogProps.superblockScope).toBeTruthy();
+            expect(dialogProps.superblockScope.defaultScope).toBe("superblock");
+            expect(dialogProps.superblockScope.superBlockID).toBe("sb-outer");
+            expect(dialogProps.superblockScope.subBlockCount).toBe(3);
+
+            // 渲染 QuestionAttrDialog 验证范围切换 UI 与实时预览正文
+            const view = render(QuestionAttrDialog, {
+                ...dialogProps,
+                decks: [{ id: "d-sb-qa", name: "VTK", size: 1, created: "", updated: "" }],
+                decksLoading: false,
+            });
+            const sbScopeBtn = screen.getByRole("button", { name: /整个超级块（全部 3 段作答案）/ });
+            const pScopeBtn = screen.getByRole("button", { name: /仅当前段落/ });
+            expect(sbScopeBtn.getAttribute("aria-pressed")).toBe("true");
+            expect(pScopeBtn.getAttribute("aria-pressed")).toBe("false");
+            expect(view.container.querySelector(".lv-qa-answer-content")?.textContent).toContain("renderer->Render()");
+            expect(view.container.querySelector(".lv-qa-answer-content")?.textContent).toContain("所以：Render() 隐含了 Update。");
+            expect(view.container.querySelector(".lv-qa-answer-content")?.textContent).not.toContain("✦ 问: 旧属性");
+
+            // 切换到「仅当前段落」后预览区实时切换为当前段落正文
+            await fireEvent.click(pScopeBtn);
+            expect(pScopeBtn.getAttribute("aria-pressed")).toBe("true");
+            expect(view.container.querySelector(".lv-qa-answer-content")?.textContent).not.toContain("renderer->Render()");
+
+            // 切回「整个超级块」并填写提问保存 -> 向外层 sb-outer 写入属性并入组
+            await fireEvent.click(sbScopeBtn);
+            const qInput = screen.getByLabelText("背诵提问内容");
+            await fireEvent.input(qInput, { target: { value: "是什么" } });
+            await fireEvent.click(screen.getByText("保存闪卡问题"));
+
+            await waitFor(() => {
+                expect(mocks.setBlockAttrs).toHaveBeenCalledWith(
+                    "sb-outer",
+                    expect.objectContaining({ "custom-riff-title": "是什么", "custom-lv-attr-subtype": "recite" }),
+                );
+                expect(mocks.addRiffCards).toHaveBeenCalledWith("d-sb-qa", ["sb-outer"]);
+                expect(mocks.dialogClose).toHaveBeenCalledTimes(1);
+            });
+
+            // 若子块已有独立属性提问，则默认选中「仅当前段落」
+            cleanup();
+            vi.clearAllMocks();
+            c2.setAttribute("custom-riff-title", "子块独立问题");
+            await openPluginCardQuestionDialog(plugin, "sb-c2");
+            const childProps = mocks.svelteDialog.mock.calls[0][0].props;
+            expect(childProps.superblockScope.defaultScope).toBe("paragraph");
+            expect(childProps.blockID).toBe("sb-c2");
+
+            // 若直接在 NodeSuperBlock 本身触发，默认选中「整个超级块（全部 3 段作答案）」
+            cleanup();
+            vi.clearAllMocks();
+            await openPluginCardQuestionDialog(plugin, "sb-outer");
+            const outerProps = mocks.svelteDialog.mock.calls[0][0].props;
+            expect(outerProps.superblockScope.defaultScope).toBe("superblock");
+            expect(outerProps.blockID).toBe("sb-outer");
+            expect(outerProps.previewText).toContain("3. Render () 里面发生了什么");
+            expect(outerProps.previewText).toContain("所以：Render() 隐含了 Update。");
+
+            // 若外层超级块入组实证校验失败（custom-riff-decks 未落盘），返回 false 保窗不关闭
+            mocks.getRiffDecks.mockResolvedValue([{ id: "d-fail", name: "失败组", size: 0, created: "", updated: "" }]);
+            mocks.addRiffCards.mockResolvedValue(null);
+            mocks.getBlockAttrs.mockResolvedValue({ "custom-riff-title": "外层问题" });
+            mocks.getRiffCardsByBlockIDs.mockResolvedValue({ blocks: [] });
+
+            const failRes = await childProps.onSave({
+                question: "外层问题",
+                answer: "",
+                subtype: "recite",
+                targetDeckID: "d-fail",
+                targetBlockID: "sb-outer",
+                scope: "superblock",
+            });
+            expect(failRes).toBe(false);
+            expect(mocks.dialogClose).not.toHaveBeenCalled();
+            expect(showNotice).toHaveBeenCalledWith(expect.stringMatching(/未能.*加入|入组/), expect.any(Number), "error");
+        });
+
+        it("direct 直接问答型作用于超级块时：正面展示整个超级块正文题干（不漏答案），背面展示 custom-lv-answer", () => {
+            const directSbHtml = `
+<div data-node-id="sb-direct" data-type="NodeSuperBlock" class="sb" custom-lv-attr-subtype="direct" custom-lv-answer="调用 Update() 刷新渲染管线">
+    <div data-node-id="sb-d1" data-type="NodeParagraph" class="p">Render() 与 Mapper 的关系是什么？</div>
+    <div data-node-id="sb-d2" data-type="NodeParagraph" class="p">提示：遍历 Actor 后发生了什么？</div>
+</div>`.trim();
+
+            expect(isAttrQaCard(directSbHtml)).toBe(true);
+            const maskedFront = maskMarkedAnswersForQuestion(directSbHtml);
+            expect(maskedFront).toContain("Render() 与 Mapper 的关系是什么？");
+            expect(maskedFront).toContain("提示：遍历 Actor 后发生了什么？");
+            expect(maskedFront).not.toContain("调用 Update() 刷新渲染管线");
+
+            const view = render(ReviewCardBody, {
+                cardHtml: directSbHtml,
+                maskedCardHtml: maskedFront,
+                showAnswer: false,
+                customRiffTitle: "",
+                customRiffAnswer: "调用 Update() 刷新渲染管线",
+                cardAttrs: { "custom-lv-attr-subtype": "direct", "custom-lv-answer": "调用 Update() 刷新渲染管线" },
+                t: {},
+            });
+            expect(view.container.textContent).toContain("Render() 与 Mapper 的关系是什么？");
+            expect(view.container.textContent).toContain("提示：遍历 Actor 后发生了什么？");
+            expect(view.container.textContent).not.toContain("调用 Update() 刷新渲染管线");
+
+            view.rerender({
+                cardHtml: directSbHtml,
+                maskedCardHtml: maskedFront,
+                showAnswer: true,
+                customRiffTitle: "",
+                customRiffAnswer: "调用 Update() 刷新渲染管线",
+                cardAttrs: { "custom-lv-attr-subtype": "direct", "custom-lv-answer": "调用 Update() 刷新渲染管线" },
+                t: {},
+            });
+            expect(view.container.textContent).toContain("调用 Update() 刷新渲染管线");
+            expect(view.container.textContent).not.toContain("超级块答案 (背面)");
         });
     });
 });

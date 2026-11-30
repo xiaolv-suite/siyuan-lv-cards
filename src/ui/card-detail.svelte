@@ -5,7 +5,7 @@
     import { extractCardQuestionAttr, extractCardAnswerAttr, buildCardQuestionAttrs, buildCardAnswerAttrs } from "@/core/block-attributes";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { diffLines, type DiffRow } from "@/core/line-diff";
-    import { isSuperBlockHtml, renderSuperBlockAnswerFace } from "@/core/card-face";
+    import { isSuperBlockHtml, isAttrQaCard, renderSuperBlockAnswerFace, sanitizeReviewCardDomHtml } from "@/core/card-face";
     import { renderMathIn } from "@/libs/math-render";
     import type { SearchBlock } from "@/api/riff";
     import LvDrawer from "./kit/LvDrawer.svelte";
@@ -599,7 +599,7 @@
                 <span class="lv-chip2 lv-chip2--default"><LvIcon name="cards" size={13} /> {t.cardTypeBadgeSuperBlock ?? "超级块"}</span>
             </div>
         {/if}
-        <div class="lv-detail-preview lv-card-content lv-unified-face b3-typography" bind:this={previewEl}>{@html (html && isSuperBlockHtml(html)) ? renderSuperBlockAnswerFace(html) : (html || (block.content ?? ""))}</div>
+        <div class="lv-detail-preview lv-card-content lv-unified-face b3-typography" bind:this={previewEl}>{@html (html && isSuperBlockHtml(html) && !isAttrQaCard(html, customQuestion, customAnswer)) ? renderSuperBlockAnswerFace(html) : (html ? sanitizeReviewCardDomHtml(html) : (block.content ?? ""))}</div>
         {#if editing}
             <CardEditor t={t} original={editorMd} onsave={saveEdit} oncancel={() => (editing = false)} />
         {:else if editorLoadFail}

@@ -2,9 +2,10 @@
 
 ## v0.233.13 - 2026-11-30
 
-### v4.0.1 群友反馈专项：属性问答假入组根治、一键「超级块制卡」与底座开关磁盘持久化
+### v4.0.1 群友反馈专项：属性问答假入组根治、一键「超级块制卡」（任意 N 块合并与整体属性问答）与底座开关磁盘持久化
 - **属性问答假入组根治**：修正 `parseRiffBlocksResponse` 解析与 `loadDecksPromise` 等待时机，`question-attr-dialog` 保留 `targetDeckID` 供已有卡切换新卡组，`due-shared.ts` 不再吞掉 `setReviewSetMemberships` 异常，新增 `verifyAndEnsureEnrolled` 实证校验（失败显式报错且不关闭弹窗，杜绝假成功）；
-- **块助手一键「超级块制卡」（`make-superblock-card`）**：支持多选块合并建卡（先更新首块并实证入组，失败回滚首块且绝不误删其余原块）、已有超级块直接入组、单块快捷弹窗建卡（`superblock-card-dialog`）与只读/`data-flashcard-source="false"` 保护；
+- **块助手一键「超级块制卡」（`make-superblock-card`）**：统一收集 `batchIDs`、编辑器多块框选（`.protyle-wysiwyg--select[data-node-id]`）与鼠标跨块拖选（`window.getSelection()`），按文档序去重并过滤父块覆盖的后代节点，支持任意 N 块（`N >= 2`）一键合并为 `{{{col ...}}}` 超级块并入组（失败回滚首块且绝不误删其余原块）、已有超级块直接入组、单块快捷弹窗建卡（`superblock-card-dialog`）与只读/`data-flashcard-source="false"` 保护；
+- **属性问答支持「整个超级块作答案」**：修正 `isAttrQaCard` 与 `maskMarkedAnswersForQuestion` / `ReviewCardBody` / `ReviewProgressHeader` / `extractExpectedCardAnswer` 优先级——带显式属性提问或自定义答案且无挖空的超级块正面直接展示属性问题（不再退化为顶部小徽章），背面完整展示整个超级块全部内容（含第 1 子块与后续全部子块，不拆出「超级块答案 (背面)」），普通无属性提问超级块仍保持首块题干+后续整体答案语义；在 `NodeSuperBlock` 内部或外层触发属性问答弹窗时自动识别外层超级块并提供「整个超级块（全部 N 段作答案）」vs「仅当前段落」范围切换与外层容器实证入组；
 - **底座开关思源磁盘持久化与资产库上架**：同步最新 `lv-kit`，块助手与生态开关持久化落盘至 `/data/storage/petal/lv-kit-prefs.json`（配 `explicitWriteEpoch` 竞态防线防动态端口重启复位），资产库上架 `make-superblock-card`，保持 `disabledInPublish: true` 与 0 `:has(`。
 
 ## v0.233.12 - 2026-11-30

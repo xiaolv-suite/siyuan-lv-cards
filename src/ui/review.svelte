@@ -43,6 +43,7 @@
     import { nominateVariant } from "@/core/question-rotation";
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
+    import { extractCardQuestionAttr, extractCardAnswerAttr } from "@/core/block-attributes";
     import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isReversedRecallAllowed } from "@/core/card-face";
     import { isSequenceCard } from "@/core/sequence-card";
     import { loadReliefChoices, toggleReliefChoice, type LoadChoice } from "@/core/load-relief";
@@ -1025,15 +1026,20 @@
             }
 
             faceError = "";
-            const expected = extractExpectedCardAnswer(dom);
+            let safeAttrs = attrs || {};
+            const expected = extractExpectedCardAnswer(
+                dom,
+                extractCardQuestionAttr(safeAttrs),
+                extractCardAnswerAttr(safeAttrs),
+            );
             expectedText = expected;
             answerCache.set(blockID, expected);
 
             // 遮挡数据与块备注（宽容解析，无属性即为普通卡）
-            let safeAttrs = attrs || {};
             const holder = document.createElement("div");
             holder.innerHTML = dom;
             const marksCount = extractMarkTexts(holder).length;
+            holder.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
             const meta = parseCardAttrsMetadata(safeAttrs, expected, (holder.textContent ?? "").trim(), marksCount, parseOcclusion);
             occl = meta.occlusion;
             occlHidden = [];

@@ -165,3 +165,230 @@ export function resolveNextSiblingCandidateFromDom(blockEl: Element | null | und
     }
     return null;
 }
+
+function isDocRootBlockEl(el: Element | null | undefined): boolean {
+    if (!el) return true;
+    return el.classList.contains("protyle-wysiwyg")
+        || el.classList.contains("protyle-title")
+        || el.getAttribute("data-type") === "NodeDocument";
+}
+
+function findClosestContentBlockEl(node: Node | null | undefined): Element | null {
+    const el = node && (node as Element).nodeType === 1
+        ? (node as Element)
+        : node?.parentElement;
+    if (!el || typeof el.closest !== "function") return null;
+    const candidate = el.closest(".protyle-wysiwyg [data-node-id]");
+    if (!candidate || isDocRootBlockEl(candidate)) return null;
+    return candidate;
+}
+
+function resolveScopedProtyleWysiwyg(doc: Document, hintBlockId?: string): Element | null {
+    if (hintBlockId) {
+        const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(hintBlockId)
+            : hintBlockId.replace(/"/g, '\\"');
+        const hintedEl = doc.querySelector(`.layout__wnd--active .protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${escaped}"]`)
+            || doc.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${escaped}"]`)
+            || doc.querySelector(`.protyle-wysiwyg [data-node-id="${escaped}"]`);
+        const w = hintedEl?.closest?.(".protyle-wysiwyg");
+        if (w) return w;
+    }
+    return doc.querySelector(".layout__wnd--active .protyle:not(.fn__none) .protyle-wysiwyg")
+        || doc.querySelector(".protyle:not(.fn__none) .protyle-wysiwyg")
+        || doc.querySelector(".protyle-wysiwyg");
+}
+
+function isRangeIntersectingBlock(
+    range: Range,
+    el: Element,
+    startBlock: Element | null,
+    endBlock: Element | null,
+): boolean {
+    if (el === startBlock || el === endBlock) {
+        if (el === endBlock && range.endContainer === el && range.endOffset === 0) {
+            return false;
+        }
+        return true;
+    }
+    if (typeof range.intersectsNode === "function") {
+        try {
+            return range.intersectsNode(el);
+        } catch {
+            // fallback below
+        }
+    }
+    if (startBlock && endBlock) {
+        const docPosStart = startBlock.compareDocumentPosition(el);
+        const docPosEnd = el.compareDocumentPosition(endBlock);
+        const afterStart = Boolean(docPosStart & 4);
+        const beforeEnd = Boolean(docPosEnd & 4);
+        return afterStart && beforeEnd;
+    }
+    return false;
+}
+
+export interface CollectSuperblockCandidateOptions {
+    blockID?: string;
+    batchIDs?: string[];
+    doc?: Document | null;
+    selection?: Selection | null;
+    resolveBlockElement?: (id: string) => Element | null;
+}
+
+/**
+ * 统一收集可用于超级块制卡的候选块 ID：
+ * ① 显式传入的 batchIDs；
+ * ② 编辑器多块框选（.protyle-wysiwyg--select[data-node-id]）；
+ * ③ 活跃文本选区（window.getSelection()）跨多个兄弟 [data-node-id] 块的鼠标拖选；
+ * 按文档序去重，并过滤已被父块覆盖的后代节点（支持 2..N 块任意数量合并）。
+ */
+export function collectSuperblockCandidateBlockIDs(options: CollectSuperblockCandidateOptions): string[] {
+    const doc = options.doc ?? (typeof document !== "undefined" ? document : null);
+    const selection = options.selection ?? (typeof window !== "undefined" ? window.getSelection?.() : doc?.getSelection?.()) ?? null;
+    const primaryHint = String(options.blockID ?? "").trim();
+
+    const explicitBatch: string[] = [];
+    if (Array.isArray(options.batchIDs)) {
+        for (const raw of options.batchIDs) {
+            const id = String(raw || "").trim();
+            if (id && !explicitBatch.includes(id)) {
+                explicitBatch.push(id);
+            }
+        }
+    }
+
+    const candidateIDs: string[] = [];
+    const addId = (id: string) => {
+        const clean = String(id || "").trim();
+        if (clean && !candidateIDs.includes(clean)) {
+            candidateIDs.push(clean);
+        }
+    };
+
+    for (const id of explicitBatch) addId(id);
+    if (candidateIDs.length === 0 && primaryHint) addId(primaryHint);
+
+    if (doc) {
+        const firstId = primaryHint || candidateIDs[0] || "";
+        const scopedWysiwyg = resolveScopedProtyleWysiwyg(doc, firstId);
+
+        if (explicitBatch.length < 2) {
+            const selectRoot: ParentNode = scopedWysiwyg || doc;
+            const selectedEls = Array.from(selectRoot.querySelectorAll(".protyle-wysiwyg--select[data-node-id]"));
+            const selectedIDs = selectedEls
+                .filter(el => !isDocRootBlockEl(el))
+                .map(el => el.getAttribute("data-node-id") || "")
+                .filter(Boolean);
+            const matchesHint = !firstId || selectedIDs.includes(firstId);
+            if (selectedIDs.length >= 2 && matchesHint) {
+                for (const id of selectedIDs) addId(id);
+            }
+        }
+
+        if (explicitBatch.length < 2 && selection && selection.rangeCount > 0) {
+            for (let rIdx = 0; rIdx < selection.rangeCount; rIdx++) {
+                const range = selection.getRangeAt(rIdx);
+                if (!range || range.collapsed) continue;
+                const commonEl = range.commonAncestorContainer.nodeType === 1
+                    ? (range.commonAncestorContainer as Element)
+                    : range.commonAncestorContainer.parentElement;
+                const rangeWysiwyg = commonEl?.closest?.(".protyle-wysiwyg") || null;
+                if (!rangeWysiwyg || (scopedWysiwyg && rangeWysiwyg !== scopedWysiwyg)) continue;
+
+                const startBlock = findClosestContentBlockEl(range.startContainer);
+                const endBlock = findClosestContentBlockEl(range.endContainer);
+                if (startBlock && endBlock && startBlock === endBlock) continue;
+
+                const allBlocks = Array.from(rangeWysiwyg.querySelectorAll("[data-node-id]"));
+                const draggedIDs: string[] = [];
+                for (const el of allBlocks) {
+                    if (isDocRootBlockEl(el)) continue;
+                    // 若 el 同时严格包含 startBlock 与 endBlock（如在列表内拖拽多个列表项），跳过外层容器
+                    if (
+                        startBlock
+                        && endBlock
+                        && el !== startBlock
+                        && el !== endBlock
+                        && el.contains(startBlock)
+                        && el.contains(endBlock)
+                    ) {
+                        continue;
+                    }
+                    if (isRangeIntersectingBlock(range, el, startBlock, endBlock)) {
+                        const id = el.getAttribute("data-node-id") || "";
+                        if (id) draggedIDs.push(id);
+                    }
+                }
+                const matchesHint = !firstId
+                    || draggedIDs.includes(firstId)
+                    || Boolean(startBlock && endBlock && (
+                        startBlock.getAttribute("data-node-id") === firstId
+                        || endBlock.getAttribute("data-node-id") === firstId
+                    ));
+                if (draggedIDs.length >= 2 && matchesHint) {
+                    for (const id of draggedIDs) addId(id);
+                }
+            }
+        }
+    }
+
+    const resolveEl = (id: string): Element | null => {
+        if (!doc) return null;
+        if (options.resolveBlockElement) {
+            const found = options.resolveBlockElement(id);
+            if (found) return found;
+        }
+        const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(id)
+            : id.replace(/"/g, '\\"');
+        return doc.querySelector(`.layout__wnd--active .protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${escaped}"]`)
+            || doc.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${escaped}"]`)
+            || doc.querySelector(`[data-node-id="${escaped}"]`);
+    };
+
+    const docOrderMap = new Map<Element, number>();
+    if (doc) {
+        const orderRoot = resolveScopedProtyleWysiwyg(doc, primaryHint || candidateIDs[0] || "") || doc;
+        orderRoot.querySelectorAll("[data-node-id]").forEach((el, idx) => {
+            docOrderMap.set(el, idx);
+        });
+    }
+
+    const entries: Array<{ id: string; el: Element | null; order: number; docOrder: number }> = [];
+    for (let i = 0; i < candidateIDs.length; i++) {
+        const id = candidateIDs[i];
+        const el = resolveEl(id);
+        if (el && isDocRootBlockEl(el)) continue;
+        const docOrder = el && docOrderMap.has(el) ? docOrderMap.get(el)! : Number.MAX_SAFE_INTEGER;
+        entries.push({ id, el, order: i, docOrder });
+    }
+
+    entries.sort((a, b) => {
+        if (a.docOrder !== Number.MAX_SAFE_INTEGER && b.docOrder !== Number.MAX_SAFE_INTEGER) {
+            return a.docOrder - b.docOrder;
+        }
+        return a.order - b.order;
+    });
+
+    const filtered: string[] = [];
+    for (let i = 0; i < entries.length; i++) {
+        const cur = entries[i];
+        let coveredByAncestor = false;
+        if (cur.el) {
+            for (let j = 0; j < entries.length; j++) {
+                if (i === j) continue;
+                const other = entries[j];
+                if (other.el && other.el !== cur.el && other.el.contains(cur.el)) {
+                    coveredByAncestor = true;
+                    break;
+                }
+            }
+        }
+        if (!coveredByAncestor && !filtered.includes(cur.id)) {
+            filtered.push(cur.id);
+        }
+    }
+
+    return filtered;
+}
