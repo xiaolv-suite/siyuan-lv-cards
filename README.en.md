@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v0.233.12** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v0.233.13** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,13 +23,17 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v0.233.12 (2026-11-30 v4.0 Release)
+## 🆕 What's New In v0.233.13 (2026-11-30 v4.0.1 Release)
 
-- **v4.0 Shared `lv-kit` Slimming & Block Assistant Corridor**: Synced slimmed `lv-kit` (`172.73 KiB` `lv-notice-kit`, `14.65 KB` `ui/lv-ui.ts`, Task Horizon 3-item compatibility, Block Assistant 8px right-slot hover corridor, and deferred BA unload race guard);
-- **Ecosystem Release Closure**: Preserved deterministic `0-require` IIFE chunks (`hub` / `review` / `dialogs`) & SiYuan 3.9+ V2 dual-track closure, synchronized `check:versions`, `smoke:dist`, and `package.zip.sha256` with `disabledInPublish: true` and zero `:has(`.
+- **Root-Cause Fix for Attribute Q&A False Enrollment**: Fixed `parseRiffBlocksResponse` and `loadDecksPromise` await timing, preserved `targetDeckID` for deck switching, stopped swallowing `setReviewSetMemberships` errors, and added `verifyAndEnsureEnrolled` verification (keeping dialog open with explicit error on failure);
+- **One-Click `make-superblock-card` Action**: Added multi-block merge card creation (first-block update + verified enrollment with safe rollback and zero accidental deletion of remaining blocks), existing superblock direct enrollment, single-block modal, and readonly/`data-flashcard-source="false"` guards;
+- **Shared `lv-kit` Disk Persistence**: Persists Block Assistant & ecosystem toggles to `/data/storage/petal/lv-kit-prefs.json` (with `explicitWriteEpoch` race guard) and registers `make-superblock-card` in the Block Assistant catalog, keeping `disabledInPublish: true` and zero `:has(`.
 
 <details>
-<summary>View Historical Release Highlights (v0.233.11 and earlier)</summary>
+<summary>View Historical Release Highlights (v0.233.12 and earlier)</summary>
+
+### v0.233.12
+* v4.0 shared `lv-kit` slimming, Task Horizon compatibility, Block Assistant 8px right-slot corridor, and 3 deterministic IIFE chunks closure.
 
 ### v0.233.11
 * v3.1 SiYuan 3.9+ V2 dual-track closure, cross-plugin interop, `lv-kit` Plan B Block Assistant, and Android/desktop-mirror fixes.

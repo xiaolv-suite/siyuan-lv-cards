@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.233.13 - 2026-11-30
+
+### v4.0.1 群友反馈专项：属性问答假入组根治、一键「超级块制卡」与底座开关磁盘持久化
+- **属性问答假入组根治**：修正 `parseRiffBlocksResponse` 解析与 `loadDecksPromise` 等待时机，`question-attr-dialog` 保留 `targetDeckID` 供已有卡切换新卡组，`due-shared.ts` 不再吞掉 `setReviewSetMemberships` 异常，新增 `verifyAndEnsureEnrolled` 实证校验（失败显式报错且不关闭弹窗，杜绝假成功）；
+- **块助手一键「超级块制卡」（`make-superblock-card`）**：支持多选块合并建卡（先更新首块并实证入组，失败回滚首块且绝不误删其余原块）、已有超级块直接入组、单块快捷弹窗建卡（`superblock-card-dialog`）与只读/`data-flashcard-source="false"` 保护；
+- **底座开关思源磁盘持久化与资产库上架**：同步最新 `lv-kit`，块助手与生态开关持久化落盘至 `/data/storage/petal/lv-kit-prefs.json`（配 `explicitWriteEpoch` 竞态防线防动态端口重启复位），资产库上架 `make-superblock-card`，保持 `disabledInPublish: true` 与 0 `:has(`。
+
 ## v0.233.12 - 2026-11-30
 
 ### 第四版（v4.0）全生态底座大瘦身、Task Horizon 兼容、块助手右槽走廊与全生态合龙

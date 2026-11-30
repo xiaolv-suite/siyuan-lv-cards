@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v0.233.12** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v0.233.13** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v0.233.12-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v0.233.13-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -25,13 +25,16 @@
 
 ---
 
-## 🚀 本次更新要点（v0.233.12 · 2026-11-30 v4.0 正式版）
+## 🚀 本次更新要点（v0.233.13 · 2026-11-30 v4.0.1 正式版）
 
-- **v4.0 全生态底座大瘦身与块助手安全走廊**：同步最新 `lv-kit`（`lv-notice-kit` 瘦身至 `172.73 KiB`、`ui/lv-ui.ts` 瘦身至 `14.65 KB`、Task Horizon 3 项兼容、块助手右槽 `8px` 悬停安全走廊与 BA 延迟卸载竞态防护）；
-- **全生态 3.9+ V2 稳定与产物门禁同步**：保持 3 路确定性 IIFE 懒加载分包与 3.9+ V2 双轨闭环，完成 `check:versions`、`smoke:dist` 与 `package.zip.sha256` 校验锁同步，保持 `disabledInPublish: true` 与 0 `:has(`。
+- **属性问答假入组根治**：修正卡包入组响应解析与等待 `loadDecksPromise`，保留 `targetDeckID` 切换卡组、不吞 `setReviewSetMemberships` 异常并接入 `verifyAndEnsureEnrolled` 实证校验（失败显式报错且保窗）；
+- **块助手一键「超级块制卡」（`make-superblock-card`）**：支持多选块合并建卡（失败回滚且不误删原块）、已有超级块直入、单块快捷弹窗及只读/`data-flashcard-source="false"` 保护；
+- **底座开关思源磁盘持久化**：同步最新 `lv-kit`，块助手与生态开关落盘至 `/data/storage/petal/lv-kit-prefs.json`（配 `explicitWriteEpoch` 防动态端口重启复位），资产库上架 `make-superblock-card`，保持 `disabledInPublish: true` 与 0 `:has(`。
 
 <details>
-<summary>展开查看历史版本更新记录（v0.233.11 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+<summary>展开查看历史版本更新记录（v0.233.12 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+
+- **v0.233.12**：第四版（v4.0）全生态 `lv-kit` 底座大瘦身、Task Horizon 兼容、块助手右槽走廊与 3 路确定性 IIFE 分包合龙。
 
 - **v0.233.11**：v3.1 3.9+ V2 双轨收口、跨插件闭环、底座块助手方案 B 与真机/桌面窄屏全量清零。
 
