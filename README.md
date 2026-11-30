@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v0.233.10** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v0.233.11** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v0.233.10-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v0.233.11-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -25,14 +25,16 @@
 
 ---
 
-## 🚀 本次更新要点（v0.233.10 · 2026-11-29 第三版正式版）
+## 🚀 本次更新要点（v0.233.11 · 2026-11-30 v3.1 正式版）
 
-- **第三版三轨向下兼容与复习/牌组增强**：基于运行时能力探测实现 SiYuan v3.8.12 / v3.9+ 三轨向下兼容与 Android `Node.contains` 安全防护，增强牌组搜索批量管理、复习手势与考试/拾遗跨插件联动；
-- **全生态底座 v210 与三轮 UI/块助手根治**：同步 `lv-kit` v210（原生 `block_skill` 语义、块助手外部留白槽零遮挡+锚定按钮+排除非正文区、统一交互层 Esc 栈），修复 390px 温故底栏换行、块菜单只读守卫、4 处 IME 守卫、遮罩 `pointerdown` 防误关、闪卡篮安全区与 `36px` 触控热区；
-- **极速渲染守门**：严格保持零 `:has(`、零高模糊与主包 `<= 1300 KiB` 预算红线。
+- **3.9+ V2 收口、跨插件闭环与集市合规**：收口 SiYuan 3.9+ V2 双轨读写与打卡回调、兼容 `.lvcards` 属性问答、补齐 SQL `LIMIT` 与 `publish.resources`，并完成 `icon.png <= 20KB` 集市合规压缩；
+- **底座块助手方案 B（双端分治原生锚定）**：同步最新 `lv-kit` v210（桌面 `26×26px` 悬停单标+净空退隐、移动端零胶囊融回原生工具栏/面包屑/块菜单、根治安卓只读误判与 `lvKernelPost` 同步锁重试/报错脱敏）；
+- **安卓真机与桌面窄分栏 Bug 清零**：复习答案去重、底栏全不透明防透字、`ReviewRatingBar` `@container` 防窄栏截断、全量隐藏非帮助区键盘徽标、同步锁内核退避与负码友好错误映射，严格保持零 `:has(`。
 
 <details>
-<summary>展开查看历史版本更新记录（v0.233.9 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+<summary>展开查看历史版本更新记录（v0.233.10 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+
+- **v0.233.10**：SiYuan v3.8.12 / v3.9+ 三轨向下兼容、牌组批量/检索增强、Android `Node.contains` 防护及 `lv-kit` v210 三轮 UI/块助手清零。
 
 - **v0.233.9**：全生态底座 v200 瘦身至 ~490 KiB、恢复原版线性罗盘图标、SiYuan v3.9 双轨兼容、`lvSnapshotVault` 跨机容灾与 `lvAiGate` 隐私闸门。
 

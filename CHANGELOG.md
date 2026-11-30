@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.233.11 - 2026-11-30
+
+### v3.1 3.9+ V2 双轨收口、跨插件闭环、底座块助手方案 B 与真机/桌面窄屏全量清零
+- **SiYuan 3.9+ V2 兼容与跨插件闭环**：收口 3.9+ V2 双轨读写与小驴打卡联动回调、兼容 `.lvcards` 属性问答、补齐 SQL `LIMIT` 与 `publish.resources` 全量清单及集市图标合规压缩（`icon.png <= 20KB`）；
+- **全生态 `lv-kit` 块助手方案 B 与底座安全升级**：同步最新 `lv-kit` v210（桌面 `26×26px` 悬停单标与净空退隐、移动端零胶囊融回原生 `#keyboardToolbar`/面包屑/块菜单、根治安卓只读误判、`lvKernelPost` 同步锁重试与报错脱敏）；
+- **安卓真机与桌面窄分栏同类 Bug 清零**：修复复习双显示答案去重与排除「见答案」解析占位提示；`.lv-review-stage-bottom`/`.lv-hub-mobile-nav`/`.lv-settings-sticky-footer` 改 100% 不透明实体背景防透字；`ReviewRatingBar` 将 `(max-width: 740px/640px)` 紧凑排版镜像至 `@container` 防桌面窄栏截断按钮；窄屏与触控下全量隐藏 `.lv-kbd2`/`.lv-quiz-kbd-hint`/`.lv-choice-kbd-badge`/`.lv-judge-kbd-badge`/`.lv-desktop-kbd-hint`；`kernel-response.ts`/`request.ts` 接入同步锁退避重试、`errors.ts` 支持负码映射、`review.svelte` `loadDocReviewQueue` 改走 `friendlyError(e, t)`；保持 `disabledInPublish: true` 与 0 `:has(`。
+
 ## v0.233.10 - 2026-11-29
 
 ### 第三版核心升级：SiYuan V2/v3.9+ 三轨向下兼容、牌组批量/检索与复习打磨及三轮 UI/块助手清零

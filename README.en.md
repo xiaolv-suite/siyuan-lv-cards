@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v0.233.10** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v0.233.11** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,14 +23,17 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v0.233.10 (2026-11-29 V3 Release)
+## 🆕 What's New In v0.233.11 (2026-11-30 v3.1 Release)
 
-- **V3 3-Track Backward Compatibility & Review/Deck Upgrades**: Feature-detected 3-track compatibility across SiYuan v3.8.12 / v3.9+, Android `Node.contains` safety fix, enhanced deck search & batch operations, review UX refinements, and exam/glean cross-plugin interop;
-- **Shared `lv-kit` v210 & R3 UI/Block-Assistant Fixes**: Synced `lv-kit` v210 (native `block_skill` semantics, Block Assistant zero-occlusion/trigger-button anchor/`.protyle-wysiwyg`-only scope, unified Esc stack), fixed 390px review bar wrapping, readonly block menu guard, 4 IME guards, modal `pointerdown` scrim safety, cart safe-area & `36px` touch targets;
-- **Performance & Budget Gate**: Keeps zero `:has(`, zero heavy blur, and main bundle strictly well below `1300 KiB`.
+- **SiYuan 3.9+ V2 Closure & Marketplace Compliance**: Closed 3.9+ V2 dual-track read/write & Lv Check-in callbacks, `.lvcards` attribute Q&A interop, SQL `LIMIT` & `publish.resources`, and `icon.png <= 20KB`;
+- **Shared `lv-kit` Plan B Block Assistant**: Synced `lv-kit` v210 (desktop `26×26px` hover icon with clearance auto-hide, zero mobile capsule falling back to native `#keyboardToolbar`/breadcrumb/block menu, Android readonly root-fix, `lvKernelPost` sync-lock retries, and error sanitization);
+- **Android & Desktop-Mirror Fixes**: Deduplicated dual-display review answers, made sticky bottom bars 100% opaque, mirrored `ReviewRatingBar` compact rules into `@container` queries, hid shortcut badges on narrow/touch surfaces, and added kernel sync-lock backoff + negative-code error mapping with zero `:has(`.
 
 <details>
-<summary>View Historical Release Highlights (v0.233.9 and earlier)</summary>
+<summary>View Historical Release Highlights (v0.233.10 and earlier)</summary>
+
+### v0.233.10
+* SiYuan v3.8.12 / v3.9+ 3-track backward compatibility, Android `Node.contains` fix, deck batch/search upgrades, and `lv-kit` v210 R3 UI/Block-Assistant polish.
 
 ### v0.233.9
 * Shared `lv-kit` v200 slimming (~490 KiB main bundle), restored SiYuan `litheness` compass icon, SiYuan v3.9 dual-track compatibility, `lvSnapshotVault` disaster recovery, and `lvAiGate` privacy gate.
