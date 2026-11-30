@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v0.233.11** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v0.233.12** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,14 +23,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v0.233.11 (2026-11-30 v3.1 Release)
+## 🆕 What's New In v0.233.12 (2026-11-30 v4.0 Release)
 
-- **SiYuan 3.9+ V2 Closure & Marketplace Compliance**: Closed 3.9+ V2 dual-track read/write & Lv Check-in callbacks, `.lvcards` attribute Q&A interop, SQL `LIMIT` & `publish.resources`, and `icon.png <= 20KB`;
-- **Shared `lv-kit` Plan B Block Assistant**: Synced `lv-kit` v210 (desktop `26×26px` hover icon with clearance auto-hide, zero mobile capsule falling back to native `#keyboardToolbar`/breadcrumb/block menu, Android readonly root-fix, `lvKernelPost` sync-lock retries, and error sanitization);
-- **Android & Desktop-Mirror Fixes**: Deduplicated dual-display review answers, made sticky bottom bars 100% opaque, mirrored `ReviewRatingBar` compact rules into `@container` queries, hid shortcut badges on narrow/touch surfaces, and added kernel sync-lock backoff + negative-code error mapping with zero `:has(`.
+- **v4.0 Shared `lv-kit` Slimming & Block Assistant Corridor**: Synced slimmed `lv-kit` (`172.73 KiB` `lv-notice-kit`, `14.65 KB` `ui/lv-ui.ts`, Task Horizon 3-item compatibility, Block Assistant 8px right-slot hover corridor, and deferred BA unload race guard);
+- **Ecosystem Release Closure**: Preserved deterministic `0-require` IIFE chunks (`hub` / `review` / `dialogs`) & SiYuan 3.9+ V2 dual-track closure, synchronized `check:versions`, `smoke:dist`, and `package.zip.sha256` with `disabledInPublish: true` and zero `:has(`.
 
 <details>
-<summary>View Historical Release Highlights (v0.233.10 and earlier)</summary>
+<summary>View Historical Release Highlights (v0.233.11 and earlier)</summary>
+
+### v0.233.11
+* v3.1 SiYuan 3.9+ V2 dual-track closure, cross-plugin interop, `lv-kit` Plan B Block Assistant, and Android/desktop-mirror fixes.
 
 ### v0.233.10
 * SiYuan v3.8.12 / v3.9+ 3-track backward compatibility, Android `Node.contains` fix, deck batch/search upgrades, and `lv-kit` v210 R3 UI/Block-Assistant polish.

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.233.12 - 2026-11-30
+
+### 第四版（v4.0）全生态底座大瘦身、Task Horizon 兼容、块助手右槽走廊与全生态合龙
+- **v4.0 全生态底座大瘦身与块助手安全升级**：同步最新 `lv-kit`（`lv-notice-kit` 瘦身至 `172.73 KiB`、`ui/lv-ui.ts` 瘦身至 `14.65 KB`、Task Horizon 3 项兼容修复、块助手右槽 `8px` 悬停安全走廊与 BA chunk 延迟卸载竞态防护）；
+- **全生态跨插件协同与产物校验同步**：保持 3 路确定性 IIFE 懒加载分包（`hub` / `review` / `dialogs`）与 3.9+ V2 双轨读写闭环；同步版本元数据与 `smoke:dist` / `package.zip.sha256` 校验锁，保持 `disabledInPublish: true` 与 0 `:has(`。
+
 ## v0.233.11 - 2026-11-30
 
 ### v3.1 3.9+ V2 双轨收口、跨插件闭环、底座块助手方案 B 与真机/桌面窄屏全量清零
