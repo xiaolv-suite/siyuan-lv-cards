@@ -428,7 +428,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public ensureTopBarElement(): HTMLElement | null { return this.topbarController?.getElement() || null; }
     public refreshDueBadge(): void { this.topbarController?.refreshDueBadge(localDate(Date.now())); this.lastDue = this.topbarController?.getLastDue() ?? 0; }
     public setupBadgeTimer(): void { this.badgeReminderService.setupBadgeTimer(); } public inQuietHours(): boolean { return this.badgeReminderService.inQuietHours(); }
-    public appendRevlog(entry: any): void { this.sessionService.appendRevlog(entry); } public rollbackRevlog(cardID?: string) { return this.sessionService.rollbackRevlog(cardID); }
+    public appendRevlog(entry: any): void { this.sessionService.appendRevlog(entry); } public markNativeEventHandled(keys: readonly (string | undefined | null)[], cardID?: string): void { this.sessionService.markNativeEventHandled(keys, cardID); } public rollbackRevlog(cardID?: string) { return this.sessionService.rollbackRevlog(cardID); }
     public scheduleRevlogSave() { this.sessionService.scheduleRevlogSave(); } public flushRevlogSave() { this.sessionService.flushRevlogSave(); }
     public async targetNotebook(): Promise<{ id: string; name: string } | null> { return resolveTargetNotebook(await getNotebooks(), this.settings.targetNotebookId); }
     public isMobileHost(): boolean {

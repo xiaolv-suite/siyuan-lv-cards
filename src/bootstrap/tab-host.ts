@@ -138,6 +138,7 @@ export interface TabRegistrarHost extends TabOpenerHost {
     acceptContentVersion(blockID: string, at: number): Promise<void>;
     openOrCreateDynamicBoardDoc(): Promise<string>;
     appendRevlog(entry: any): void;
+    markNativeEventHandled?(keys: readonly (string | undefined | null)[], cardID?: string): void;
     rollbackRevlog(cardID?: string): unknown;
     tagErrorReason(cardID: string, reason: ErrorReason, blockID?: string): void;
     removeCardsFromDeck(ids: string[], deckID?: string): Promise<{ success: boolean; removedCount?: number; error?: string } | void>;

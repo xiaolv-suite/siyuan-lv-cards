@@ -15,22 +15,22 @@ import ReviewActionModals from "../src/ui/review/ReviewActionModals.svelte";
  */
 
 describe("review-unmake-and-delete 删卡与删块业务核心逻辑", () => {
-    it("buildUnmakeCardAttributes 清空所有制卡与问答属性", () => {
+    it("buildUnmakeCardAttributes 清空所有制卡与问答属性（全部设为 null 真删不留死键）", () => {
         const attrs = buildUnmakeCardAttributes();
-        expect(attrs["custom-riff-decks"]).toBe("");
-        expect(attrs["custom-riff-title"]).toBe("");
-        expect(attrs["custom-riff-answer"]).toBe("");
-        expect(attrs["custom-riff-occlusion"]).toBe("");
-        expect(attrs["custom-lv-question"]).toBe("");
-        expect(attrs["custom-card-title"]).toBe("");
-        expect(attrs["custom-card-answer"]).toBe("");
-        expect(attrs["custom-lv-card-type"]).toBe("");
-        expect(attrs["custom-lv-starred"]).toBe("");
-        expect(attrs["custom-lv-dismissed"]).toBe("");
-        expect(attrs["custom-lv-error-reason"]).toBe("");
-        expect(attrs["custom-exam-type"]).toBe("");
-        expect(attrs["custom-exam-answer"]).toBe("");
-        expect(attrs["custom-exam-analysis"]).toBe("");
+        expect(attrs["custom-riff-decks"]).toBeNull();
+        expect(attrs["custom-riff-title"]).toBeNull();
+        expect(attrs["custom-riff-answer"]).toBeNull();
+        expect(attrs["custom-riff-occlusion"]).toBeNull();
+        expect(attrs["custom-lv-question"]).toBeNull();
+        expect(attrs["custom-card-title"]).toBeNull();
+        expect(attrs["custom-card-answer"]).toBeNull();
+        expect(attrs["custom-lv-card-type"]).toBeNull();
+        expect(attrs["custom-lv-starred"]).toBeNull();
+        expect(attrs["custom-lv-dismissed"]).toBeNull();
+        expect(attrs["custom-lv-error-reason"]).toBeNull();
+        expect(attrs["custom-exam-type"]).toBeNull();
+        expect(attrs["custom-exam-answer"]).toBeNull();
+        expect(attrs["custom-exam-analysis"]).toBeNull();
     });
 
     it("executeUnmakeCard 移出卡组、解定制卡属性并刷新到期缓存", async () => {
@@ -49,7 +49,7 @@ describe("review-unmake-and-delete 删卡与删块业务核心逻辑", () => {
         expect(removeFromDeck).toHaveBeenCalledWith("block-123");
         expect(setBlockAttrs).toHaveBeenCalledWith(
             "block-123",
-            expect.objectContaining({ "custom-riff-decks": "", "custom-riff-title": "" })
+            expect.objectContaining({ "custom-riff-decks": null, "custom-riff-title": null })
         );
         expect(invalidateCache).toHaveBeenCalled();
     });

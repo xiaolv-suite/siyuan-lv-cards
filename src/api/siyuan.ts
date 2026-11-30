@@ -61,6 +61,18 @@ export const getNotebooks = async (): Promise<Notebook[]> => {
     return boxes.filter(b => !b.closed).map(b => ({ id: b.id, name: b.name }));
 };
 
+/** 列出全部笔记本（含 closed 笔记本，供文档温故等场景按需解锁重查） */
+export const listAllNotebooks = async (): Promise<Array<{ id: string; name: string; closed: boolean }>> => {
+    const data = await kernelRead<{ notebooks?: RawNotebook[] }>("/api/notebook/lsNotebooks", {});
+    const boxes: RawNotebook[] = data?.notebooks ?? [];
+    return boxes.map(b => ({ id: b.id, name: b.name, closed: Boolean(b.closed) }));
+};
+
+/** 打开已关闭的笔记本以恢复 SQL 块索引 */
+export const openNotebook = async (notebook: string): Promise<void> => {
+    await kernelPost<unknown>("/api/notebook/openNotebook", { notebook });
+};
+
 /** 创建笔记本（Anki 导入落点；同名已存在时内核报错由调用方处理） */
 export const createNotebook = async (name: string): Promise<string | null> => {
     const d = await kernelPost<CreateNotebookResult>("/api/notebook/createNotebook", { name });

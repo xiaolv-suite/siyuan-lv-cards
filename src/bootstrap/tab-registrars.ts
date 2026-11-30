@@ -690,6 +690,7 @@ export function buildReviewMountProps(
             getStarredCardIDs: () => plugin.settings.starredCards,
             toggleStarCard: async (id: string) => plugin.toggleStarCard(id),
             appendRevlog: (e: any) => plugin.appendRevlog(e),
+            markNativeEventHandled: (keys: readonly (string | undefined | null)[], cardID?: string) => plugin.markNativeEventHandled?.(keys, cardID),
             rollbackRevlog: (cardID?: string) => plugin.rollbackRevlog(cardID),
             tagErrorReason: (cardID: string, reason: string, blockID?: string) => {
                 plugin.tagErrorReason(cardID, reason as ErrorReason, blockID);

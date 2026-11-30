@@ -217,19 +217,21 @@ export async function reviewCardDualTrack(params: {
     reviewedIDs?: string[];
     isCram?: boolean;
     durationMs?: number;
-}): Promise<{ buriedSiblingIDs: string[]; leechTagged: boolean; eventID?: string; nextStateRevisionID?: string }> {
+    operationID?: string;
+}): Promise<{ buriedSiblingIDs: string[]; leechTagged: boolean; operationID?: string; eventID?: string; nextStateRevisionID?: string }> {
     const { v2State, card, rating, reviewedIDs = [], isCram = false, durationMs = 0 } = params;
     if (!isV2Active(v2State) || !card?.isV2Card || !hasV2TransportAvailable()) {
         await riffMod.reviewRiffCard(card.deckID, card.cardID, rating, reviewedIDs);
         return { buriedSiblingIDs: [], leechTagged: false };
     }
+    const operationID = params.operationID || makeOpId();
     const now = Date.now();
     const startOfDay = new Date(now);
     startOfDay.setHours(0, 0, 0, 0);
     const reviewDayStart = startOfDay.getTime();
     const reviewDayEnd = reviewDayStart + 86_400_000;
     const res = await reviewFlashcardV2({
-        operationID: makeOpId(),
+        operationID,
         cardID: card.cardID,
         stateRevisionID: card.v2StateRevisionID || "",
         rating: V2_RATING_NAMES[rating],
@@ -249,6 +251,7 @@ export async function reviewCardDualTrack(params: {
     return {
         buriedSiblingIDs,
         leechTagged,
+        operationID,
         eventID: eventID || undefined,
         nextStateRevisionID: nextStateRevisionID || undefined,
     };

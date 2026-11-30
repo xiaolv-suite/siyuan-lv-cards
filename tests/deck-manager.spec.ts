@@ -185,13 +185,37 @@ describe("deck-manager 卡包管理组件", () => {
         const deleteBtn = await screen.findByRole("menuitem", { name: "解散卡组（原笔记完整保留）" });
         await fireEvent.click(deleteBtn);
 
-        expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({
-            title: expect.stringContaining("临时空卡包"),
-            content: expect.stringContaining("原笔记中的卡片块完整保留"),
-        }));
+        expect(confirmDialog).toHaveBeenCalledTimes(1);
+        const callArgs = confirmDialog.mock.calls[0][0];
+        expect(callArgs.title).toContain("临时空卡包");
+        expect(callArgs.content).toBeInstanceOf(HTMLElement);
+        expect((callArgs.content as HTMLElement).textContent).toContain("原笔记中的卡片块完整保留");
         await waitFor(() => {
             expect(removeRiffDeck).toHaveBeenCalledWith("deck-3");
         });
+    });
+
+    it("解散含恶意 HTML 标签卡组名称时，不触发 XSS 注入", async () => {
+        const xssName = "<img src=x onerror=alert(1)>";
+        getRiffDecks.mockResolvedValue([
+            { id: "deck-xss", name: xssName, size: 0, created: "20260101000000", updated: "20260101000000" },
+        ]);
+        confirmDialog.mockImplementation((args) => { args.cancel?.(); });
+
+        render(DeckManager, { i18n: mockI18n });
+        await screen.findByText(xssName);
+
+        await fireEvent.click(screen.getByRole("button", { name: `更多操作 ${xssName}` }));
+        const deleteBtn = await screen.findByRole("menuitem", { name: "解散卡组（原笔记完整保留）" });
+        await fireEvent.click(deleteBtn);
+
+        expect(confirmDialog).toHaveBeenCalledTimes(1);
+        const callArgs = confirmDialog.mock.calls[0][0];
+        expect(callArgs.title).not.toContain("<img");
+        expect(callArgs.title).toContain("&lt;img");
+        expect(callArgs.content).toBeInstanceOf(HTMLElement);
+        expect((callArgs.content as HTMLElement).querySelector("img")).toBeNull();
+        expect((callArgs.content as HTMLElement).textContent).toContain(xssName);
     });
 
     it("支持批量清理 0 张卡片的冗余空卡包", async () => {
@@ -205,9 +229,10 @@ describe("deck-manager 卡包管理组件", () => {
         expect(cleanBtn).toBeTruthy();
         await fireEvent.click(cleanBtn);
 
-        expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({
-            content: expect.stringContaining("临时空卡包"),
-        }));
+        expect(confirmDialog).toHaveBeenCalledTimes(1);
+        const cleanArgs = confirmDialog.mock.calls[0][0];
+        expect(cleanArgs.content).toBeInstanceOf(HTMLElement);
+        expect((cleanArgs.content as HTMLElement).textContent).toContain("临时空卡包");
         await waitFor(() => {
             expect(removeRiffDeck).toHaveBeenCalledWith("deck-3");
         });

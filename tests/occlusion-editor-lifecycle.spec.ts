@@ -177,4 +177,35 @@ describe("occlusion editor pointer lifecycle", () => {
         await fireEvent.pointerUp(window, { pointerId: 3, clientX: 80, clientY: 80 });
         expect(overlay.querySelectorAll("rect")).toHaveLength(1);
     });
+
+    it("图片遮挡 2.0：支持模式切换、分组编号切换与框上提示标签保存为 v2 Schema", async () => {
+        mountEditor();
+        const addBtn = await screen.findByTestId("occlusion-add-preset");
+        await waitFor(() => expect(addBtn.hasAttribute("disabled")).toBe(false));
+
+        // 默认推荐「全遮猜一」
+        const hideAllBtn = screen.getByTestId("occlusion-mode-hide-all");
+        const hideOneBtn = screen.getByTestId("occlusion-mode-hide-one");
+        expect(hideAllBtn.getAttribute("aria-checked")).toBe("true");
+
+        // 添加第一个框并设置标签，切换到 G2 再添加第二个框，切换模式为 hide-one-guess-one
+        await fireEvent.click(addBtn);
+        const labelInput = screen.getByTestId("occlusion-rect-label-input") as HTMLInputElement;
+        await fireEvent.input(labelInput, { target: { value: "三尖瓣" } });
+
+        await fireEvent.click(screen.getByTestId("occlusion-group-btn-2"));
+        await fireEvent.click(addBtn);
+        await fireEvent.click(hideOneBtn);
+        expect(hideOneBtn.getAttribute("aria-checked")).toBe("true");
+
+        await fireEvent.click(screen.getByRole("button", { name: /Save \(2\)/ }));
+        await waitFor(() => expect(setBlockAttrs).toHaveBeenCalledTimes(1));
+
+        const written = JSON.parse(setBlockAttrs.mock.calls[0][1]["custom-lv-occlusion"]);
+        expect(written.v).toBe(2);
+        expect(written.mode).toBe("hide-one-guess-one");
+        expect(written.rects[0].group).toBe(2);
+        expect(written.rects[0].label).toBe("三尖瓣");
+        expect(written.rects[1].group).toBe(2);
+    });
 });

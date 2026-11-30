@@ -39,9 +39,9 @@ export function formatCompactDate(d: Date = new Date()): string {
 }
 
 /**
- * 解析 YYYYMMDD 或 YYYY-MM-DD 为 Date 对象（中午 12:00 避免跨时区抖动）
+ * 解析 YYYYMMDD 或 YYYY-MM-DD 为 Date 对象（中午 12:00 避免跨时区抖动）；非法日期返回 null
  */
-export function parseDateString(str: string): Date {
+export function parseDateString(str: string): Date | null {
     const clean = String(str ?? "").replace(/-/g, "").trim();
     if (/^\d{8}$/.test(clean)) {
         const y = parseInt(clean.slice(0, 4), 10);
@@ -52,7 +52,7 @@ export function parseDateString(str: string): Date {
             return date;
         }
     }
-    return new Date();
+    return null;
 }
 
 /**
@@ -120,6 +120,33 @@ export function buildDocReviewQuerySql(limit: number = 2000): string {
             ORDER BY updated ASC LIMIT ${safeLimit};`;
 }
 
+export async function queryDocReviewRowsWithClosedFallback(deps: {
+    sqlQuery: (stmt: string) => Promise<any[]>;
+    listAllNotebooks?: () => Promise<Array<{ id: string; closed?: boolean }>>;
+    openNotebook?: (id: string) => Promise<void>;
+    targetDocId?: string;
+    limit?: number;
+}): Promise<any[]> {
+    const sql = buildDocReviewQuerySql(deps.limit);
+    let rows = await deps.sqlQuery(sql);
+    const list = Array.isArray(rows) ? rows : [];
+    const needRetry = list.length === 0 || (deps.targetDocId ? !list.some((r) => String(r?.id ?? "") === deps.targetDocId) : false);
+    if (needRetry && typeof deps.listAllNotebooks === "function" && typeof deps.openNotebook === "function") {
+        try {
+            const notebooks = await deps.listAllNotebooks();
+            const closedNotebooks = (Array.isArray(notebooks) ? notebooks : []).filter((n) => n && n.closed && n.id);
+            if (closedNotebooks.length > 0) {
+                await Promise.all(closedNotebooks.map((n) => deps.openNotebook!(n.id).catch(() => undefined)));
+                rows = await deps.sqlQuery(sql);
+                return Array.isArray(rows) ? rows : [];
+            }
+        } catch {
+            /* 忽略解锁失败，保留初查结果 */
+        }
+    }
+    return list;
+}
+
 /**
  * 从思源 ial 字符串提取指定属性
  */
@@ -154,11 +181,19 @@ export function parseDocReviewItem(row: any, today: Date = new Date()): DocRevie
     // 计算到期日：全部归一化到本地零点再取整日差。
     // 旧实现拿"现在墙钟时间"直接减"正午到期时刻"再 floor——上午（00:00~12:00）打开时
     // diffMs 为负小数、floor 后恒为 -1，当天明明到期却显示"未到期"，中午后才翻正。
+    // 非法或损坏日期返回 null：保守视为立即到期，避免文档永远失踪。
     const lastDate = parseDateString(lastReviewDate);
-    const dueCal = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate() + intervalDays);
-    const todayCal = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const dueDiffDays = Math.round((todayCal.getTime() - dueCal.getTime()) / 86400000);
-    const isDue = dueDiffDays >= 0;
+    let dueDiffDays: number;
+    let isDue: boolean;
+    if (!lastDate) {
+        dueDiffDays = 0;
+        isDue = true;
+    } else {
+        const dueCal = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate() + intervalDays);
+        const todayCal = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+        dueDiffDays = Math.round((todayCal.getTime() - dueCal.getTime()) / 86400000);
+        isDue = dueDiffDays >= 0;
+    }
 
     const rawTitle = String(row.content ?? "").split("\n")[0].trim() || (row.hpath ? String(row.hpath).split("/").pop() : "") || "未命名文档";
 

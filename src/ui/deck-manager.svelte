@@ -15,7 +15,7 @@
     import { isBlockFlashcardExcluded } from "@/core/block-attributes";
     import { sqlQuery } from "@/api/siyuan";
     import { dueCache } from "@/api/due-shared";
-    import { confirmDialog } from "@/libs/dialog";
+    import { lvConfirm } from "./kit/lvConfirm";
     import {
         discoverLegacyDecks,
         syncDiscoveredDeckToRiff,
@@ -384,14 +384,19 @@
         }
     }
 
+    function escapeHtml(raw: string): string {
+        return String(raw ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    }
+
     function askConfirm(title: string, content: string): Promise<boolean> {
-        return new Promise<boolean>((resolve) => {
-            confirmDialog({
-                title,
-                content,
-                confirm: () => resolve(true),
-                cancel: () => resolve(false),
-            });
+        return lvConfirm({
+            title: escapeHtml(title),
+            content,
         });
     }
 

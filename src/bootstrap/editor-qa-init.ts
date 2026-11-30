@@ -470,7 +470,7 @@ async function resolveQaBlockScopeSnapshot(
 export async function openPluginCardQuestionDialog(plugin: any, blockID?: string): Promise<void> {
     let targetId = (blockID ?? "").trim();
     if (targetId && typeof document !== "undefined") {
-        const explicitEl = document.querySelector(`[data-node-id="${targetId}"]`);
+        const explicitEl = findActiveProtyleBlockElement(targetId);
         if (explicitEl && isDocumentRootElement(explicitEl)) {
             targetId = "";
         }
@@ -484,7 +484,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
     }
 
     const activeBlockForGuard = typeof document !== "undefined"
-        ? (findActiveProtyleBlockElement(targetId) || document.querySelector(`[data-node-id="${targetId}"]`)) as HTMLElement | null
+        ? findActiveProtyleBlockElement(targetId)
         : null;
     if (isBlockElementReadOnly(activeBlockForGuard)) {
         plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
@@ -639,7 +639,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 onSave: async (payload: { question: string; answer?: string; targetDeckID?: string; subtype?: AttrQaSubtype; hint?: string; bidi?: boolean; targetBlockID?: string; scope?: "superblock" | "paragraph" }) => {
                     const saveTargetId = String(payload.targetBlockID || initialTargetId).trim();
                     const saveEl = typeof document !== "undefined"
-                        ? (findActiveProtyleBlockElement(saveTargetId) || document.querySelector(`[data-node-id="${saveTargetId}"]`))
+                        ? findActiveProtyleBlockElement(saveTargetId)
                         : null;
                     if (isBlockElementReadOnly(saveEl)) {
                         plugin.showNotice("当前目标块处于只读锁定状态，已拦截写入操作", 2400, "info");

@@ -6,6 +6,7 @@
 import * as dueSharedApi from "../api/due-shared";
 import { addRiffCards, invalidateDueCache } from "../api/due-shared";
 import type { FlashcardV2State } from "../api/v2-contract";
+import * as riffApi from "../api/riff";
 import { getRiffCardsByBlockIDs, removeRiffCards } from "../api/riff";
 import * as siyuanApi from "../api/siyuan";
 import { appendBlock, createDocWithMd, setBlockAttrs } from "../api/siyuan";
@@ -127,7 +128,22 @@ export async function removeCardsFromDeckFlow(
             await removeRiffCards(deckID, targetIds);
         }
     } else {
-        await removeRiffCards("", ids);
+        const getRiffDecksFn = Object.prototype.hasOwnProperty.call(riffApi, "getRiffDecks")
+            ? (riffApi as any).getRiffDecks
+            : undefined;
+        if (typeof getRiffDecksFn === "function") {
+            try {
+                const decks = await getRiffDecksFn();
+                if (Array.isArray(decks)) {
+                    for (const deck of decks) {
+                        const deckID = String(deck?.id || "").trim();
+                        if (deckID) {
+                            await removeRiffCards(deckID, ids);
+                        }
+                    }
+                }
+            } catch { /* ignore */ }
+        }
     }
     invalidateDueCache();
 

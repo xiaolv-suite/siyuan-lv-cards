@@ -211,20 +211,22 @@ describe("T7880 - 第一期核心功能纯逻辑验收套件", () => {
             expect(sql).toContain('custom-lv-note-review="true"');
         });
 
-        it("parseDateString 严格解析 8 位紧凑与连字符日期，非法格式安全降级", () => {
+        it("parseDateString 严格解析 8 位紧凑与连字符日期，非法格式返回 null", () => {
             const validCompact = parseDateString("20261120");
-            expect(validCompact.getFullYear()).toBe(2026);
-            expect(validCompact.getMonth()).toBe(10);
-            expect(validCompact.getDate()).toBe(20);
+            expect(validCompact).not.toBeNull();
+            expect(validCompact!.getFullYear()).toBe(2026);
+            expect(validCompact!.getMonth()).toBe(10);
+            expect(validCompact!.getDate()).toBe(20);
 
             const validHyphen = parseDateString("2026-11-20");
-            expect(validHyphen.getFullYear()).toBe(2026);
-            expect(validHyphen.getMonth()).toBe(10);
-            expect(validHyphen.getDate()).toBe(20);
+            expect(validHyphen).not.toBeNull();
+            expect(validHyphen!.getFullYear()).toBe(2026);
+            expect(validHyphen!.getMonth()).toBe(10);
+            expect(validHyphen!.getDate()).toBe(20);
 
-            // 拦截非法日历月日（如 20261345 或 not-a-date）
+            // 拦截非法日历月日（如 20261345 或 not-a-date），返回 null
             const invalidDate = parseDateString("not-a-date");
-            expect(Number.isNaN(invalidDate.getTime())).toBe(false); // 安全降级为今日，不产生 NaN
+            expect(invalidDate).toBeNull();
         });
     });
 

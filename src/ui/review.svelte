@@ -97,7 +97,7 @@
     import ReviewCardBody from "./review/ReviewCardBody.svelte";
     import ReviewCramModal from "./review/ReviewCramModal.svelte";
     import ReviewDocumentCanvas from "./review/ReviewDocumentCanvas.svelte";
-    import { buildDocReviewQuerySql, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReviewItem } from "@/core/document-review";
+    import { queryDocReviewRowsWithClosedFallback, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReviewItem } from "@/core/document-review";
     import { filterCramCards, CRAM_LEECH_THRESHOLD, type CramScope } from "@/core/cram-mode";
     import { createOnboardingSampleCards } from "@/core/workspace-samples";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -164,7 +164,8 @@
         /** BI-3：移动端退场（打开原笔记前判定 + 收起复习模态） */
         isMobile?: boolean;
         closeMobileReviewDialog?: () => void;
-        appendRevlog: (entry: { cardID: string; deckID: string; blockID: string; rating: number; source: "plugin" }) => void;
+        appendRevlog: (entry: { cardID: string; deckID: string; blockID: string; rating: number; source: "plugin"; operationID?: string; eventID?: string }) => void;
+        markNativeEventHandled?: (keys: readonly (string | undefined | null)[], cardID?: string) => void;
         rollbackRevlog?: (cardID?: string) => void;
         /** BJ-4：遗忘卡错误原因标注（旁路增强，支持块属性同步） */
         tagErrorReason?: (cardID: string, reason: string, blockID?: string) => void;
@@ -1207,10 +1208,10 @@
                         },
                     },
                 );
-                syncWaitingMsg = "";
                 if (seq !== queueSeq) {
                     return; // 旧响应：不改队列、卡面、计数或计时器
                 }
+                syncWaitingMsg = "";
                 if (data && (data as any).v2SessionID) {
                     activeV2SessionID = String((data as any).v2SessionID);
                 }
@@ -1226,6 +1227,7 @@
                             pageSize: 100,
                             includeSuspended: false,
                         });
+                        if (seq !== queueSeq) return;
                         for (const b of allV2.blocks ?? []) {
                             const rc = (b as any).riffCard;
                             const cid = String(rc?.cardID ?? rc?.id ?? b.id ?? "");
@@ -1245,7 +1247,10 @@
                                 v2SessionID: activeV2SessionID || undefined,
                             } as unknown as QueueCard);
                         }
-                    } catch { /* 静默降级 */ }
+                    } catch {
+                        if (seq !== queueSeq) return;
+                        /* 静默降级 */
+                    }
                 }
                 if ((cramActive || isCramMode) && v2State !== "Active") {
                     // Cram 突击快刷模式下，按当前范围（卡组/笔记本/文档/全局）拉取全量卡片并与到期队列去重合并
@@ -1261,6 +1266,7 @@
                                 : scopeKey.startsWith("doc:")
                                     ? await getTreeRiffCards?.(scopeKey.slice(4), page, 100)
                                     : await getRiffCards?.(deckID, page, 100);
+                            if (seq !== queueSeq) return;
                             if (!allRes || typeof allRes !== "object") break;
                             pageCount = Number(allRes.pageCount ?? 1);
                             for (const b of allRes?.blocks ?? []) {
@@ -1289,6 +1295,7 @@
                         } while (page <= pageCount && page <= 10);
                         cards = cards.filter(c => !kernelReviewedIDs.includes(c.cardID));
                     } catch {
+                        if (seq !== queueSeq) return;
                         /* 静默降级 */
                     }
                 }
@@ -1445,6 +1452,7 @@
             } else {
                 sessionDone = false;
                 await setCurrent(queue[0]);
+                if (seq !== queueSeq) return;
             }
         } catch (e: any) {
             if (seq !== queueSeq) {
@@ -2091,8 +2099,11 @@
             const wasNew = isCardNew(ctx.getRevlog(), current.cardID);
             playSfx(rating);
             const v2State = ctx.getV2State?.() ?? null;
+            let v2OperationID: string | undefined;
             let v2EventID: string | undefined;
             if (v2State === "Active" && (current as any).isV2Card) {
+                v2OperationID = `lv-op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                ctx.markNativeEventHandled?.([v2OperationID], current.cardID);
                 const v2Res = await reviewCardDualTrack({
                     v2State,
                     card: current as unknown as DualTrackDueCard,
@@ -2100,8 +2111,12 @@
                     reviewedIDs,
                     isCram: cramActive,
                     durationMs: Date.now() - cardShownAt,
+                    operationID: v2OperationID,
                 });
                 v2EventID = v2Res.eventID;
+                if (v2EventID) {
+                    ctx.markNativeEventHandled?.([v2OperationID, v2EventID], current.cardID);
+                }
                 if (v2Res.nextStateRevisionID && current) {
                     (current as any).v2StateRevisionID = v2Res.nextStateRevisionID;
                 }
@@ -2121,6 +2136,8 @@
                 blockID: current.blockID,
                 rating,
                 source: "plugin",
+                ...(v2OperationID ? { operationID: v2OperationID } : {}),
+                ...(v2EventID ? { eventID: v2EventID } : {}),
                 ...(dur !== undefined ? { dur } : {}),
                 ...(cardQid ? { qid: cardQid } : {}),
             } as any);
@@ -3196,7 +3213,12 @@
         if (!siyuanApi.sqlQuery || isDisposed) return;
         const seq = ++docReviewSeq;
         try {
-            const rows = await siyuanApi.sqlQuery(buildDocReviewQuerySql());
+            const rows = await queryDocReviewRowsWithClosedFallback({
+                sqlQuery: siyuanApi.sqlQuery,
+                listAllNotebooks: siyuanApi.listAllNotebooks,
+                openNotebook: siyuanApi.openNotebook,
+                targetDocId,
+            });
             if (isDisposed || seq !== docReviewSeq) return;
             const items = (Array.isArray(rows) ? rows : []).map(r => parseDocReviewItem(r));
             if (targetDocId) {
@@ -3287,6 +3309,7 @@
         observer?.observe(image);
         image.addEventListener("load", throttledRemeasure);
         window.addEventListener("resize", throttledRemeasure);
+        window.addEventListener("orientationchange", throttledRemeasure);
         window.visualViewport?.addEventListener("resize", throttledRemeasure);
         window.visualViewport?.addEventListener("scroll", throttledRemeasure, { passive: true });
         return () => {
@@ -3294,6 +3317,7 @@
             observer?.disconnect();
             image.removeEventListener("load", throttledRemeasure);
             window.removeEventListener("resize", throttledRemeasure);
+            window.removeEventListener("orientationchange", throttledRemeasure);
             window.visualViewport?.removeEventListener("resize", throttledRemeasure);
             window.visualViewport?.removeEventListener("scroll", throttledRemeasure);
         };

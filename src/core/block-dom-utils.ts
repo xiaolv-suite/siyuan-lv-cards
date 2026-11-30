@@ -103,5 +103,6 @@ export function findActiveProtyleBlockElement(blockID: string, anchor?: Element 
     const visibleEl = document.querySelector(`.protyle:not(.fn__none) .protyle-wysiwyg [data-node-id="${escaped}"]`) as HTMLElement | null;
     if (visibleEl) return visibleEl;
     return (document.querySelector(`.protyle-wysiwyg [data-node-id="${escaped}"]`) as HTMLElement | null)
-        || (queryBlockElementById(blockID) as HTMLElement | null);
+        || (queryBlockElementById(blockID) as HTMLElement | null)
+        || (document.querySelector(`[data-node-id="${escaped}"]`) as HTMLElement | null);
 }

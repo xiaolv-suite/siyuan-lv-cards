@@ -164,28 +164,28 @@ export function buildMemoAttributes(memoText: string): { memo: string } {
 /**
  * 构造“取消制卡”时需要清空的块属性补丁（清空 custom-riff-*、custom-exam-*、custom-lv-occlusion 等属性，保留正文）
  */
-export function buildUnmakeCardAttributes(): Record<string, string> {
+export function buildUnmakeCardAttributes(): Record<string, null> {
     return {
-        "custom-riff-decks": "",
-        "custom-riff-title": "",
-        "custom-riff-answer": "",
-        "custom-riff-occlusion": "",
-        "custom-lv-question": "",
-        "custom-lv-answer": "",
-        "custom-card-title": "",
-        "custom-card-answer": "",
-        "custom-lv-card-type": "",
-        "custom-lv-attr-subtype": "",
-        "custom-lv-hint": "",
-        "custom-lv-bidi": "",
-        "custom-lv-starred": "",
-        "custom-lv-dismissed": "",
-        "custom-lv-error-reason": "",
-        "custom-exam-type": "",
-        "custom-exam-answer": "",
-        "custom-exam-analysis": "",
-        "custom-lv-occlusion": "",
-        "lv-occlusion": "",
+        "custom-riff-decks": null,
+        "custom-riff-title": null,
+        "custom-riff-answer": null,
+        "custom-riff-occlusion": null,
+        "custom-lv-question": null,
+        "custom-lv-answer": null,
+        "custom-card-title": null,
+        "custom-card-answer": null,
+        "custom-lv-card-type": null,
+        "custom-lv-attr-subtype": null,
+        "custom-lv-hint": null,
+        "custom-lv-bidi": null,
+        "custom-lv-starred": null,
+        "custom-lv-dismissed": null,
+        "custom-lv-error-reason": null,
+        "custom-exam-type": null,
+        "custom-exam-answer": null,
+        "custom-exam-analysis": null,
+        "custom-lv-occlusion": null,
+        "lv-occlusion": null,
     };
 }
 
@@ -206,7 +206,7 @@ export async function executeUnmakeCard(
     blockID: string,
     helpers: {
         removeFromDeck?: (blockID: string, deckID?: string) => Promise<unknown>;
-        setBlockAttrs?: (id: string, attrs: Record<string, string>) => Promise<unknown>;
+        setBlockAttrs?: (id: string, attrs: Record<string, string | null>) => Promise<unknown>;
         invalidateCache?: () => void;
         deckID?: string;
     }

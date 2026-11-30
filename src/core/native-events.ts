@@ -32,6 +32,7 @@ export interface FlashcardV2RatingCompletedEvent {
     sourceID: string;
     sourceType: string;
     rating: 1 | 2 | 3 | 4;
+    operationID: string;
     eventID: string;
     reviewMode: string;
     isReinforcement: boolean;
@@ -103,6 +104,7 @@ export function normalizeFlashcardV2RatingCompleted(
         sourceID,
         sourceType: typeof d.sourceType === "string" ? d.sourceType.trim() : "",
         rating,
+        operationID: typeof d.operationID === "string" ? d.operationID.trim() : "",
         eventID: typeof d.eventID === "string" ? d.eventID.trim() : "",
         reviewMode,
         isReinforcement,
@@ -178,23 +180,48 @@ export class NativeEventDeduper {
         this.capacity = capacity;
     }
 
-    /** true = 重复事件，应丢弃 */
-    seen(eventId?: unknown, cardID?: string, ts = Date.now()): boolean {
+    /** 预先登记已由插件侧提交的操作键（如 operationID / eventID），防止原生事件回推双计 */
+    markSeen(keys: readonly (string | undefined | null)[], cardID?: string, ts = Date.now()): void {
         this.prune(ts);
-        if (typeof eventId === "string" && eventId) {
-            if (this.byEvent.has(eventId)) {
-                return true;
+        for (const k of keys) {
+            if (typeof k === "string" && k) {
+                this.byEvent.add(k);
             }
-            this.byEvent.add(eventId);
         }
         if (cardID) {
+            this.byCard.set(cardID, ts);
+        }
+    }
+
+    /** 多键（如 operationID + eventID）联合幂等去重：任一键命中即视为重复 */
+    seenKeys(keys: readonly (string | undefined | null)[], cardID?: string, ts = Date.now()): boolean {
+        this.prune(ts);
+        const validKeys = keys.filter((k): k is string => typeof k === "string" && k.length > 0);
+        for (const k of validKeys) {
+            if (this.byEvent.has(k)) {
+                // 把其余新键也补记进去，后续任意键回推都能命中
+                for (const other of validKeys) this.byEvent.add(other);
+                return true;
+            }
+        }
+        if (validKeys.length === 0 && cardID) {
             const last = this.byCard.get(cardID);
             if (last !== undefined && ts - last < this.windowMs) {
                 return true;
             }
+        }
+        for (const k of validKeys) {
+            this.byEvent.add(k);
+        }
+        if (cardID) {
             this.byCard.set(cardID, ts);
         }
         return false;
+    }
+
+    /** true = 重复事件，应丢弃 */
+    seen(eventId?: unknown, cardID?: string, ts = Date.now()): boolean {
+        return this.seenKeys([typeof eventId === "string" ? eventId : undefined], cardID, ts);
     }
 
     private prune(now: number) {

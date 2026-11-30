@@ -148,11 +148,15 @@ export class SessionLifecycleService {
         } catch {}
     };
 
+    public markNativeEventHandled(keys: readonly (string | undefined | null)[], cardID?: string, ts = Date.now()): void {
+        this.nativeDeduper.markSeen(keys, cardID, ts);
+    }
+
     public onV2RatingCompleted = (event: CustomEvent): void => {
         try {
             const ev = normalizeFlashcardV2RatingCompleted(event?.detail, this.v2SourceIdByCard, Date.now());
             if (!ev) return;
-            if (this.nativeDeduper.seen(ev.eventID || undefined, ev.cardID, ev.ts)) {
+            if (this.nativeDeduper.seenKeys([ev.operationID, ev.eventID], ev.cardID, ev.ts)) {
                 return;
             }
             if (!ev.isReinforcement) {
@@ -201,7 +205,7 @@ export class SessionLifecycleService {
         } catch {}
     };
 
-    public appendRevlog(entry: Omit<RevlogEntry, "ts"> & { ts?: number; qid?: string }): void {
+    public appendRevlog(entry: Omit<RevlogEntry, "ts"> & { ts?: number; qid?: string; operationID?: string; eventID?: string }): void {
         if (!this.plugin.persistedRevlogSnapshot) {
             this.plugin.persistedRevlogSnapshot = cloneStore(this.plugin.revlog);
         }
@@ -209,7 +213,10 @@ export class SessionLifecycleService {
         const today = todayDate();
         const prevCount = (this.plugin.revlog.days[today]?.new ?? 0) + (this.plugin.revlog.days[today]?.review ?? 0);
         const streakBefore = calcStreak(this.plugin.revlog);
-        const { qid: explicitQid, ...revlogFields } = entry;
+        const { qid: explicitQid, operationID, eventID, ...revlogFields } = entry;
+        if (operationID || eventID) {
+            this.nativeDeduper.markSeen([operationID, eventID], entry.cardID, entry.ts ?? Date.now());
+        }
         doAppendRevlog(this.plugin.revlog, { ts: entry.ts ?? Date.now(), ...revlogFields } as RevlogEntry);
         const streakAfter = calcStreak(this.plugin.revlog);
         this.scheduleRevlogSave();

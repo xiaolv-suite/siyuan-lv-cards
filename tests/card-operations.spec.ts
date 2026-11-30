@@ -10,6 +10,7 @@ import type { KnowledgeObjectsData } from "../src/core/knowledge-objects";
 
 const {
     getRiffCardsByBlockIDs,
+    getRiffDecks,
     removeRiffCards,
     addRiffCards,
     invalidateDueCache,
@@ -18,6 +19,7 @@ const {
     setBlockAttrs,
 } = vi.hoisted(() => ({
     getRiffCardsByBlockIDs: vi.fn(),
+    getRiffDecks: vi.fn(),
     removeRiffCards: vi.fn(),
     addRiffCards: vi.fn(),
     invalidateDueCache: vi.fn(),
@@ -28,6 +30,7 @@ const {
 
 vi.mock("../src/api/riff", () => ({
     getRiffCardsByBlockIDs,
+    getRiffDecks,
     removeRiffCards,
 }));
 
@@ -78,10 +81,11 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
             expect(mutateRelations).not.toHaveBeenCalled();
         });
 
-        it("待移除块是闪卡时，调用 removeRiffCards，使缓存失效，并级联清理关系图端点", async () => {
+        it("待移除块是闪卡时，通过 getRiffDecks 安全移除，使缓存失效，并级联清理关系图端点", async () => {
             getRiffCardsByBlockIDs.mockResolvedValueOnce({
                 blocks: [{ id: "card-1" }, { id: "card-2" }],
             });
+            getRiffDecks.mockResolvedValueOnce([{ id: "deck-a", name: "Deck A", size: 2, created: "", updated: "" }]);
             removeRiffCards.mockResolvedValueOnce(undefined);
 
             const relations: CardRelationsData = {
@@ -96,7 +100,7 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
 
             expect(result.hadCards).toBe(true);
             expect(result.removedCount).toBe(2);
-            expect(removeRiffCards).toHaveBeenCalledWith("", ["card-1", "card-2"]);
+            expect(removeRiffCards).toHaveBeenCalledWith("deck-a", ["card-1", "card-2"]);
             expect(invalidateDueCache).toHaveBeenCalledTimes(1);
             expect(mutateRelations).toHaveBeenCalledTimes(1);
             // 验证关系图中涉及 card-1 的端点已被 detach
