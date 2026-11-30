@@ -458,12 +458,19 @@ function seedFlashcardActionsInStoreOnce(): void {
     try {
         if (typeof localStorage === "undefined") return;
         const SEED_KEY = "lv_cards_ba_actions_seeded_v1";
-        if (localStorage.getItem(SEED_KEY) === "1") return;
+        const SEED_SUPERBLOCK_KEY = "lv_cards_ba_superblock_seeded_v1";
+        const needBaseSeed = localStorage.getItem(SEED_KEY) !== "1";
+        const needSuperblockSeed = localStorage.getItem(SEED_SUPERBLOCK_KEY) !== "1";
+        if (!needBaseSeed && !needSuperblockSeed) return;
+
+        const targetIds = needBaseSeed
+            ? ["remove-from-deck", "add-to-inbox", "make-superblock-card"]
+            : ["make-superblock-card"];
         const cfg = lvBlockAssistant.getStoreConfig?.();
         if (cfg && Array.isArray(cfg.enabledActionIds)) {
             const nextEnabled = [...cfg.enabledActionIds];
             let changed = false;
-            for (const id of ["remove-from-deck", "add-to-inbox"]) {
+            for (const id of targetIds) {
                 if (!nextEnabled.includes(id)) {
                     nextEnabled.push(id);
                     changed = true;
@@ -473,7 +480,8 @@ function seedFlashcardActionsInStoreOnce(): void {
                 lvBlockAssistant.saveStoreConfig({ ...cfg, enabledActionIds: nextEnabled });
             }
         }
-        localStorage.setItem(SEED_KEY, "1");
+        if (needBaseSeed) localStorage.setItem(SEED_KEY, "1");
+        if (needSuperblockSeed) localStorage.setItem(SEED_SUPERBLOCK_KEY, "1");
     } catch {}
 }
 
@@ -566,6 +574,25 @@ export function setupEcosystemIntegrations(plugin: any): void {
                         skipAdd: true,
                         onPicked: (deckID: string) => void plugin.openOcclusionEditor(blockID, deckID),
                     });
+                },
+            },
+            {
+                id: "make-superblock-card",
+                group: "study" as const,
+                label: "超级块制卡",
+                subtitle: "选中多块一键合并为超级块闪卡并加入卡组（支持已有超级块直入）",
+                glyph: "🧱",
+                sourceType: "ecosystem" as const,
+                sourcePlugin: "小驴闪卡",
+                sourcePluginId: "siyuan-lv-cards",
+                requiresPlugin: "siyuan-lv-cards",
+                featured: true,
+                badgeText: "超级块",
+                supportsBatch: true,
+                installed: true,
+                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly,
+                execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
+                    await plugin.makeSuperblockCard(blockID, batchIDs);
                 },
             },
             {
@@ -668,6 +695,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
             skipAdd: true,
             onPicked: (deckID: string) => void plugin.openOcclusionEditor(blockID, deckID),
         }),
+        makeSuperblockCard: (blockID: string, batchIDs?: string[]) => plugin.makeSuperblockCard(blockID, batchIDs),
         removeCardsFromDeck: (blockIDs: string[]) => plugin.removeCardsFromDeck(blockIDs),
     }));
 

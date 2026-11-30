@@ -21,6 +21,8 @@
         /** 双面对照型双向复习开关（custom-lv-bidi） */
         initialBidi?: boolean;
         isAlreadyCard?: boolean;
+        existingDeckIDs?: string[];
+        decksLoading?: boolean;
         previewText?: string;
         decks?: RiffDeck[];
         t: any;
@@ -49,6 +51,8 @@
         initialHint = "",
         initialBidi = true,
         isAlreadyCard = false,
+        existingDeckIDs = [],
+        decksLoading = false,
         previewText = "",
         decks: initialDecks = [],
         t,
@@ -72,12 +76,25 @@
     let bidiEnabled = $state(initialBidi ?? true);
     let currentDecks = $state<RiffDeck[]>([]);
     let selectedDeckID = $state("");
+    let userSelectedDeck = $state(false);
+    // svelte-ignore state_referenced_locally
+    let isDecksLoading = $state(Boolean(decksLoading) && (!Array.isArray(initialDecks) || initialDecks.length === 0));
+
+    function pickPreferredDeckId(list: RiffDeck[]): string {
+        if (!Array.isArray(list) || list.length === 0) return "";
+        if (Array.isArray(existingDeckIDs) && existingDeckIDs.length > 0) {
+            const matched = list.find(d => existingDeckIDs.includes(d.id));
+            if (matched?.id) return matched.id;
+        }
+        return list[0]?.id || "";
+    }
 
     $effect(() => {
         if (Array.isArray(initialDecks) && initialDecks.length > 0) {
             currentDecks = initialDecks;
-            if (!selectedDeckID) {
-                selectedDeckID = initialDecks[0].id;
+            isDecksLoading = false;
+            if (!userSelectedDeck && !selectedDeckID) {
+                selectedDeckID = pickPreferredDeckId(initialDecks);
             }
         }
     });
@@ -116,7 +133,7 @@
         bidiEnabled = initialBidi ?? true;
         if (initialSubtype) subtype = initialSubtype;
         if (safeDecks.length > 0 && !selectedDeckID) {
-            selectedDeckID = safeDecks[0].id;
+            selectedDeckID = pickPreferredDeckId(safeDecks);
         }
         if (textareaEl) {
             setTimeout(() => {
@@ -130,8 +147,12 @@
             const detail = (e as CustomEvent)?.detail;
             if (detail?.blockID === blockID && Array.isArray(detail?.decks)) {
                 currentDecks = detail.decks;
-                if (!selectedDeckID && detail.decks.length > 0) {
-                    selectedDeckID = detail.decks[0]?.id || "";
+                isDecksLoading = false;
+                if (!userSelectedDeck) {
+                    const preferred = pickPreferredDeckId(detail.decks);
+                    if (!selectedDeckID || (existingDeckIDs.length > 0 && !existingDeckIDs.includes(selectedDeckID))) {
+                        selectedDeckID = preferred;
+                    }
                 }
             }
         };
@@ -285,7 +306,7 @@
             const res = await onSave({
                 question: subtype === "direct" ? "" : question.trim(),
                 answer: answer.trim(),
-                targetDeckID: !isAlreadyCard ? (selectedDeckID || undefined) : undefined,
+                targetDeckID: selectedDeckID || undefined,
                 subtype,
                 hint: subtype === "recite" ? hint.trim() : "",
                 bidi: subtype === "dual" ? bidiEnabled : false,
@@ -653,14 +674,24 @@
                 <div class="lv-qa-deck-row">
                     <span class="lv-qa-deck-label">
                         <LvIcon name="cards" size={13} />
-                        <span>{isAlreadyCard ? "当前归属卡组" : "同步制卡加入卡组"}</span>
+                        <span>{isAlreadyCard ? "当前 / 目标卡组" : "同步制卡加入卡组"}</span>
                     </span>
-                    <select bind:value={selectedDeckID} class="b3-select lv-qa-deck-select" aria-label="选择同步加入或调整的卡组">
+                    <select
+                        value={selectedDeckID}
+                        onchange={(e) => {
+                            userSelectedDeck = true;
+                            selectedDeckID = (e.currentTarget as HTMLSelectElement).value;
+                        }}
+                        class="b3-select lv-qa-deck-select"
+                        aria-label="选择同步加入或调整的卡组"
+                    >
                         {#if safeDecks.length === 0}
-                            <option value="">默认卡组（自动创建「小驴闪卡」）</option>
+                            <option value="">{isDecksLoading ? "正在加载卡组列表…" : "默认卡组（自动创建「小驴闪卡」）"}</option>
                         {:else}
                             {#each safeDecks as deck}
-                                <option value={deck.id}>{deck.name} ({deck.size || 0} 张)</option>
+                                <option value={deck.id}>
+                                    {deck.name} ({deck.size || 0} 张){existingDeckIDs.includes(deck.id) ? " · 已在组" : ""}
+                                </option>
                             {/each}
                         {/if}
                     </select>

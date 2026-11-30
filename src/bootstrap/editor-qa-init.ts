@@ -8,11 +8,20 @@
  */
 
 import { isBlockElementReadOnly, isCardEditorBlock } from "@/core/editor-qa-service";
-import { loadQuestionAttrDialog, loadOcclusionEditor } from "@/bootstrap/chunk-loaders";
+import { loadQuestionAttrDialog, loadOcclusionEditor, loadSuperblockCardDialog } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor, resolveCompactBlockAnchor } from "@/core/block-dom-utils";
 import { lvLog } from "@/libs/log";
-import { sqlQuery, setBlockAttrs } from "@/api/siyuan";
+import {
+    sqlQuery,
+    setBlockAttrs,
+    getBlockAttrs,
+    getBlockMarkdown,
+    getChildBlocks,
+    updateBlock,
+    deleteBlock,
+    flushTransaction,
+} from "@/api/siyuan";
 import { getRiffDecks, createRiffDeck, getRiffCardsByBlockIDs, type RiffDeck } from "@/api/riff";
 import {
     extractCardQuestionAttr,
@@ -28,10 +37,19 @@ import {
 } from "@/core/block-attributes";
 import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError } from "@/api/due-shared";
 import { removeCardsFromDeckFlow } from "@/core/card-operations";
-import { extractDecksFromIal } from "@/core/deck-management";
-import { svelteDialog } from "@/libs/dialog";
+import { validateCardEntry } from "@/core/card-entry-gate";
+import { parseSuperBlockMarkdown } from "@/core/flashcard-quality";
+import {
+    parseRiffBlocksResponse,
+    buildSuperblockMarkdown,
+    cleanSubBlockMarkdown,
+    resolveNextSiblingCandidateFromDom,
+} from "@/core/superblock-card";
+import { svelteDialog, bindMobileVisualViewport } from "@/libs/dialog";
 import { buildOcclusionEditorDialogArgs } from "@/bootstrap/dialog-openers";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
+
+export { parseRiffBlocksResponse };
 
 function isDocumentRootElement(el: Element | null): boolean {
     if (!el) return true;
@@ -111,6 +129,107 @@ function isBlockActionPluginAlive(plugin: any): boolean {
         && !plugin.isUnloaded
         && !plugin.isUnloading
         && !plugin.disposerRegistry?.isDisposed;
+}
+
+async function loadAvailableDecks(v2State: any): Promise<RiffDeck[]> {
+    try {
+        const list = v2State === "Active"
+            ? await import("@/api/v2-adapter").then(m => m.listDecksDualTrack("Active"))
+            : await getRiffDecks();
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+
+async function resolveOrCreateDefaultDeck(v2State: any, knownDecks?: RiffDeck[]): Promise<RiffDeck | null> {
+    const allDecks = Array.isArray(knownDecks) && knownDecks.length > 0
+        ? knownDecks
+        : await loadAvailableDecks(v2State);
+    const existing = allDecks.find((d: any) => d?.name === "小驴闪卡") || allDecks[0];
+    if (existing?.id) return existing;
+    try {
+        if (v2State === "Active") {
+            const v2Created = await import("@/api/v2-adapter").then(m => m.createReviewSetOrRiffDeck(v2State, "小驴闪卡")).catch(() => null);
+            if (v2Created?.id) return v2Created;
+        }
+        const created = await createRiffDeck("小驴闪卡");
+        return created?.id ? created : null;
+    } catch {
+        return null;
+    }
+}
+
+async function verifyAndEnsureEnrolled(params: {
+    blockID: string;
+    deckID: string;
+    deckName: string;
+    enrollResult: unknown;
+    v2State: any;
+}): Promise<{ ok: boolean; reason?: string }> {
+    const { blockID, deckID, deckName, enrollResult, v2State } = params;
+    if (enrollResult === false || (enrollResult && typeof enrollResult === "object" && (enrollResult as any).ok === false)) {
+        return { ok: false, reason: `未能将卡片加入卡组「${deckName}」` };
+    }
+    if (enrollResult && typeof enrollResult === "object" && (enrollResult as any).enrolled === false) {
+        return { ok: false, reason: `未能将卡片加入卡组「${deckName}」` };
+    }
+    if (v2State === "Active" && enrollResult && typeof enrollResult === "object" && "sources" in (enrollResult as any)) {
+        const data = enrollResult as any;
+        const srcCount = Array.isArray(data.sources) ? data.sources.length : 0;
+        const cardCount = Array.isArray(data.cards) ? data.cards.length : 0;
+        const sidCount = Array.isArray(data.sourceIDs) ? data.sourceIDs.length : 0;
+        if (srcCount === 0 && cardCount === 0 && sidCount === 0) {
+            return { ok: false, reason: `V2 制卡未生成有效卡源，未能加入卡组「${deckName}」` };
+        }
+        return { ok: true };
+    }
+
+    const probeBlockInDeck = async (): Promise<{ reachable: boolean; confirmed: boolean }> => {
+        const [attrsRes, riffRes] = await Promise.all([
+            getBlockAttrs(blockID).catch((e) => ({ __probeErr: e })),
+            getRiffCardsByBlockIDs([blockID]).catch((e) => ({ __probeErr: e })),
+        ]);
+        const hasAttrs = Boolean(attrsRes && typeof attrsRes === "object" && !("__probeErr" in attrsRes));
+        const hasRiff = Boolean(riffRes && typeof riffRes === "object" && !("__probeErr" in riffRes) && "blocks" in riffRes);
+        if (!hasAttrs && !hasRiff) {
+            return { reachable: false, confirmed: false };
+        }
+        if (hasAttrs) {
+            const rawDecks = String((attrsRes as Record<string, unknown>)["custom-riff-decks"] || "").trim();
+            if (rawDecks.split(",").map(s => s.trim()).filter(Boolean).includes(deckID)) {
+                return { reachable: true, confirmed: true };
+            }
+        }
+        if (hasRiff) {
+            const parsed = parseRiffBlocksResponse((riffRes as any).blocks, blockID);
+            if (parsed.deckIDs.includes(deckID)) {
+                return { reachable: true, confirmed: true };
+            }
+        }
+        return { reachable: true, confirmed: false };
+    };
+
+    const firstProbe = await probeBlockInDeck();
+    if (!firstProbe.reachable || firstProbe.confirmed) {
+        return { ok: true };
+    }
+
+    // 实证发现入组尚未落盘：主动刷盘并补调一次 addRiffCards 后复核
+    try {
+        await flushTransaction().catch(() => {});
+        await addRiffCards(deckID, [blockID]);
+    } catch {
+        // 交由复核统一报错
+    }
+    const secondProbe = await probeBlockInDeck();
+    if (!secondProbe.reachable || secondProbe.confirmed) {
+        return { ok: true };
+    }
+    return {
+        ok: false,
+        reason: `卡片未能真实加入卡组「${deckName}」（内核未确认入组），请重试或检查块状态`,
+    };
 }
 
 export interface AltQDuplicateCheckInput {
@@ -281,22 +400,27 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
             existingDeckIDs.add(d);
         }
         let isInV2Index = Boolean(plugin?.v2SourceIndex?.hasBlock?.(targetId));
-        if (!isInV2Index && existingDeckIDs.size === 0) {
+        if (isInV2Index && typeof plugin?.v2SourceIndex?.getEntriesForBlock === "function") {
+            try {
+                for (const entry of plugin.v2SourceIndex.getEntriesForBlock(targetId) ?? []) {
+                    if (typeof entry?.deckID === "string" && entry.deckID.trim()) {
+                        existingDeckIDs.add(entry.deckID.trim());
+                    }
+                }
+            } catch {}
+        }
+        if (existingDeckIDs.size === 0) {
             try {
                 const { blocks } = await Promise.race([
                     getRiffCardsByBlockIDs([targetId]),
-                    new Promise<{ blocks: any[] }>((resolve) => setTimeout(() => resolve({ blocks: [] }), 250)),
+                    new Promise<{ blocks: any }>((resolve) => setTimeout(() => resolve({ blocks: [] }), 250)),
                 ]);
-                for (const b of blocks ?? []) {
-                    if (b?.id) {
-                        isInV2Index = true;
-                        if (typeof (b as any).ial === "string") {
-                            for (const d of extractDecksFromIal((b as any).ial)) existingDeckIDs.add(d);
-                        }
-                        if (typeof (b as any).deckID === "string" && (b as any).deckID.trim()) {
-                            existingDeckIDs.add((b as any).deckID.trim());
-                        }
-                    }
+                const parsedRiff = parseRiffBlocksResponse(blocks, targetId);
+                for (const d of parsedRiff.deckIDs) {
+                    existingDeckIDs.add(d);
+                }
+                if (parsedRiff.hasCardRecord) {
+                    isInV2Index = true;
                 }
             } catch {}
         }
@@ -316,6 +440,16 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         const QuestionAttrComp = await loadQuestionAttrDialog();
         if (!QuestionAttrComp) throw new Error("加载问答弹窗组件失败");
 
+        const v2State = plugin?.flashcardV2?.state ?? null;
+        let resolvedDecks: RiffDeck[] = [];
+        const loadDecksPromise = loadAvailableDecks(v2State).then((decks) => {
+            resolvedDecks = decks;
+            try {
+                document.dispatchEvent(new CustomEvent("lv-cards:decks-updated", { detail: { blockID: targetId, decks } }));
+            } catch {}
+            return decks;
+        }).catch(() => [] as RiffDeck[]);
+
         const initialDecks: RiffDeck[] = [];
         let dialogHandle: { close: () => void } | null = null;
         dialogHandle = svelteDialog({
@@ -330,6 +464,8 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 initialHint: currentHint,
                 initialBidi: currentBidi,
                 isAlreadyCard,
+                existingDeckIDs: Array.from(existingDeckIDs),
+                decksLoading: true,
                 previewText,
                 decks: initialDecks,
                 t: plugin.i18n,
@@ -373,7 +509,9 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         await setBlockAttrs(targetId, patch as any);
                     }
 
-                    let targetDeckID = payload.targetDeckID || "";
+                    // 防止 loadDecksPromise 仍在异步飞行时用户提前点击保存导致 targetDeckID 为空
+                    const loadedDecks = resolvedDecks.length > 0 ? resolvedDecks : await loadDecksPromise;
+                    let targetDeckID = String(payload.targetDeckID || "").trim();
                     const saveDup = checkAltQDuplicateCard({
                         domAttrs,
                         targetDeckID,
@@ -382,18 +520,40 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     });
 
                     let skippedDuplicateEnroll = false;
+                    let enrolledDeckName = "";
+                    const resolveDeckName = (id: string, fallbackObj?: unknown): string => {
+                        const matched = loadedDecks.find((d: any) => d?.id === id);
+                        if (matched?.name) return matched.name;
+                        const fbName = (fallbackObj as any)?.name;
+                        if (typeof fbName === "string" && fbName.trim()) return fbName.trim();
+                        return "小驴闪卡";
+                    };
+
                     if (targetDeckID) {
                         if (saveDup.duplicateInTargetDeck) {
                             skippedDuplicateEnroll = true;
+                            enrolledDeckName = resolveDeckName(targetDeckID);
                         } else {
                             try {
-                                await enrollCardsDualTrack({
-                                    v2State: plugin?.flashcardV2?.state ?? null,
+                                const enrollResult = await enrollCardsDualTrack({
+                                    v2State,
                                     deckID: targetDeckID,
                                     blockIDs: [targetId],
                                     mode: "basic",
                                     legacyAddFn: addRiffCards,
                                 });
+                                enrolledDeckName = resolveDeckName(targetDeckID, enrollResult);
+                                const verified = await verifyAndEnsureEnrolled({
+                                    blockID: targetId,
+                                    deckID: targetDeckID,
+                                    deckName: enrolledDeckName,
+                                    enrollResult,
+                                    v2State,
+                                });
+                                if (!verified.ok) {
+                                    plugin.showNotice(verified.reason || "入组校验未通过，未写入目标卡组", 3500, "error");
+                                    return false;
+                                }
                                 existingDeckIDs.add(targetDeckID);
                                 plugin?.v2SourceIndex?.markBlockAdded?.(targetId, "", "basic", targetDeckID);
                             } catch (deckErr: any) {
@@ -402,30 +562,36 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                 return false;
                             }
                         }
-                    } else if (!isAlreadyCard) {
+                    } else if (!isAlreadyCard || existingDeckIDs.size === 0) {
                         try {
-                            const v2State = plugin?.flashcardV2?.state ?? null;
-                            const allDecks = v2State === "Active"
-                                ? await import("@/api/v2-adapter").then(m => m.listDecksDualTrack(v2State)).catch(() => [])
-                                : await getRiffDecks().then(d => Array.isArray(d) ? d : []);
-                            const defaultDeck = allDecks.find((d: any) => d.name === "小驴闪卡") || allDecks[0];
-                            if (defaultDeck) {
+                            const defaultDeck = await resolveOrCreateDefaultDeck(v2State, loadedDecks);
+                            if (defaultDeck?.id) {
                                 targetDeckID = defaultDeck.id;
-                            } else {
-                                const newDeck = await createRiffDeck("小驴闪卡");
-                                if (newDeck) targetDeckID = newDeck.id;
+                                enrolledDeckName = defaultDeck.name || "小驴闪卡";
                             }
                             if (!targetDeckID) {
                                 plugin.showNotice(plugin.i18n.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
                                 return false;
                             }
-                            await enrollCardsDualTrack({
+                            const enrollResult = await enrollCardsDualTrack({
                                 v2State,
                                 deckID: targetDeckID,
                                 blockIDs: [targetId],
                                 mode: "basic",
                                 legacyAddFn: addRiffCards,
                             });
+                            enrolledDeckName = resolveDeckName(targetDeckID, enrollResult);
+                            const verified = await verifyAndEnsureEnrolled({
+                                blockID: targetId,
+                                deckID: targetDeckID,
+                                deckName: enrolledDeckName,
+                                enrollResult,
+                                v2State,
+                            });
+                            if (!verified.ok) {
+                                plugin.showNotice(verified.reason || "入组校验未通过，未写入目标卡组", 3500, "error");
+                                return false;
+                            }
                             existingDeckIDs.add(targetDeckID);
                             plugin?.v2SourceIndex?.markBlockAdded?.(targetId, "", "basic", targetDeckID);
                         } catch (deckErr: any) {
@@ -435,18 +601,18 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         }
                     } else {
                         skippedDuplicateEnroll = true;
+                        const firstExisting = Array.from(existingDeckIDs)[0] || "";
+                        enrolledDeckName = firstExisting ? resolveDeckName(firstExisting) : "目标卡组";
                     }
 
                     lvBlockAssistant.refreshCapsule(targetId);
                     try {
-                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA, subtype } }));
+                        document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: targetId, question: newQ, answer: newA, subtype, deckID: targetDeckID } }));
                     } catch {}
                     if (skippedDuplicateEnroll) {
-                        plugin.showNotice("该块已在目标卡包中，已保留现有卡片并更新问答属性", 2200, "info");
+                        plugin.showNotice(`该块已在卡组「${enrolledDeckName || "目标卡包"}」中，已保留现有卡片并更新问答属性`, 2200, "info");
                     } else {
-                        plugin.showNotice(newA
-                            ? (plugin.i18n.cardQaSavedBoth ?? "闪卡问题与自定义答案已保存至块属性")
-                            : (plugin.i18n.cardQuestionSaved ?? "闪卡问题已保存至块属性"), 2000, "info");
+                        plugin.showNotice(`已保存并加入卡组「${enrolledDeckName || "小驴闪卡"}」`, 2400, "info");
                     }
                 },
                 onClear: async () => {
@@ -464,14 +630,6 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 onClose: () => dialogHandle?.close(),
             },
         });
-        const loadDecksPromise = plugin?.flashcardV2?.state === "Active"
-        ? import("@/api/v2-adapter").then(m => m.listDecksDualTrack("Active"))
-        : getRiffDecks();
-    void loadDecksPromise.then((decks) => {
-            if (Array.isArray(decks) && decks.length > 0) {
-                document.dispatchEvent(new CustomEvent("lv-cards:decks-updated", { detail: { blockID: targetId, decks } }));
-            }
-        }).catch(() => {});
     } catch (err: any) {
         plugin.showNotice(err?.message || "打开设置失败", 3000, "error");
     }
@@ -606,6 +764,442 @@ export async function removePluginCardsFromDeck(
         plugin.showNotice(msg, 3000, "error");
         return { success: false, removedCount: 0, error: msg };
     }
+}
+
+export interface MakeSuperblockCardResult {
+    ok: boolean;
+    blockID?: string;
+    deckID?: string;
+    reason?: string;
+}
+
+async function readBlockSourceMarkdown(blockID: string, el?: HTMLElement | null): Promise<string> {
+    try {
+        const md = await getBlockMarkdown(blockID);
+        if (typeof md === "string" && md.trim()) {
+            return cleanSubBlockMarkdown(md) || md.trim();
+        }
+    } catch {}
+    try {
+        const safeId = blockID.replace(/'/g, "''");
+        const rows = await Promise.race([
+            sqlQuery(`SELECT markdown, content FROM blocks WHERE id = '${safeId}' LIMIT 1`),
+            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 250)),
+        ]);
+        const row = rows?.[0];
+        const raw = String(row?.markdown || row?.content || "").trim();
+        if (raw) return cleanSubBlockMarkdown(raw) || raw;
+    } catch {}
+    const domText = (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+    return domText;
+}
+
+/**
+ * 一键「超级块制卡」（支持多块合并、已有超级块直入、单块弹窗构建 3 大高频场景）
+ */
+export async function makePluginSuperblockCard(
+    plugin: any,
+    blockID?: string,
+    batchIDs?: string[],
+): Promise<MakeSuperblockCardResult> {
+    const rawCandidateIDs = Array.isArray(batchIDs) && batchIDs.length > 0
+        ? batchIDs
+        : [String(blockID ?? "").trim()];
+    const targetIDs: string[] = [];
+    for (const rawId of rawCandidateIDs) {
+        const id = String(rawId || "").trim();
+        if (!id || targetIDs.includes(id)) continue;
+        if (typeof document !== "undefined") {
+            const el = findActiveProtyleBlockElement(id) || document.querySelector(`[data-node-id="${id}"]`);
+            if (el && isDocumentRootElement(el)) continue;
+        }
+        targetIDs.push(id);
+    }
+    if (targetIDs.length === 0) {
+        const activeId = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: false });
+        if (activeId) targetIDs.push(activeId);
+    }
+    if (targetIDs.length === 0) {
+        plugin.showNotice("请将光标置于或选中要制作超级块闪卡的笔记块", 2500, "info");
+        return { ok: false, reason: "no-block" };
+    }
+
+    // 1. 统一安全门禁：只读锁定 / V2 写保护 / data-flashcard-source="false"
+    const domById = new Map<string, HTMLElement | null>();
+    for (const id of targetIDs) {
+        const el = typeof document !== "undefined" ? findActiveProtyleBlockElement(id) : null;
+        domById.set(id, el);
+        if (isBlockElementReadOnly(el)) {
+            plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+            return { ok: false, reason: "readonly" };
+        }
+        if (isBlockFlashcardExcluded(el)) {
+            plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+            return { ok: false, reason: "excluded-source" };
+        }
+    }
+    if (plugin?.flashcardV2?.state === "LegacyDiverged" || plugin?.flashcardV2?.state === "Preparing") {
+        const tip = plugin.flashcardV2.state === "LegacyDiverged"
+            ? "检测到思源闪卡 V2 存在同步分歧（LegacyDiverged），请先在思源原生闪卡面板完成迁移后再写入"
+            : "思源闪卡 V2 正在迁移准备中（Preparing），暂受写保护，请稍后再试";
+        plugin.showNotice(tip, 3600, "error");
+        return { ok: false, reason: "v2-protected" };
+    }
+
+    // 补充核查内核 attrs 中的排除标记（防 DOM 未渲染属性漏判）
+    for (const id of targetIDs) {
+        try {
+            const attrs = await getBlockAttrs(id);
+            if (isBlockFlashcardExcluded(attrs)) {
+                plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                return { ok: false, reason: "excluded-source" };
+            }
+        } catch {}
+    }
+
+    const v2State = plugin?.flashcardV2?.state ?? null;
+
+    const runWithPickedDeck = async (
+        executor: (deck: { id: string; name: string }) => Promise<MakeSuperblockCardResult>,
+    ): Promise<MakeSuperblockCardResult> => {
+        const decks = await loadAvailableDecks(v2State);
+        if (decks.length === 0) {
+            const created = await resolveOrCreateDefaultDeck(v2State, []);
+            if (!created?.id) {
+                plugin.showNotice(plugin.i18n?.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
+                return { ok: false, reason: "no-deck" };
+            }
+            return executor({ id: created.id, name: created.name || "小驴闪卡" });
+        }
+        if (decks.length === 1) {
+            return executor({ id: decks[0].id, name: decks[0].name || "小驴闪卡" });
+        }
+
+        return new Promise<MakeSuperblockCardResult>((resolve) => {
+            let settled = false;
+            const finish = (res: MakeSuperblockCardResult) => {
+                if (!settled) {
+                    settled = true;
+                    resolve(res);
+                }
+            };
+            const openPicker = typeof plugin?.openDeckPicker === "function"
+                ? (ids: string[], opts: any) => plugin.openDeckPicker(ids, opts)
+                : (ids: string[], opts: any) => import("@/bootstrap/dialog-actions").then(m => m.openPluginDeckPicker(plugin, ids, opts));
+
+            void Promise.resolve(openPicker([], {
+                skipAdd: true,
+                decks,
+                onPicked: async (deckID: string, deckName?: string) => {
+                    const matchedName = deckName || decks.find(d => d.id === deckID)?.name || "小驴闪卡";
+                    const res = await executor({ id: deckID, name: matchedName });
+                    finish(res);
+                    if (!res.ok) {
+                        throw new Error(res.reason || "超级块入组失败");
+                    }
+                },
+            })).catch((err: any) => {
+                plugin.showNotice(err?.message || "打开卡组选择器失败", 3000, "error");
+                finish({ ok: false, reason: err?.message || "deck-picker-error" });
+            });
+        });
+    };
+
+    const enrollAndVerifyBlock = async (targetBlockId: string, deck: { id: string; name: string }): Promise<void> => {
+        const enrollResult = await enrollCardsDualTrack({
+            v2State,
+            deckID: deck.id,
+            blockIDs: [targetBlockId],
+            mode: "quick",
+            legacyAddFn: addRiffCards,
+        });
+        const verified = await verifyAndEnsureEnrolled({
+            blockID: targetBlockId,
+            deckID: deck.id,
+            deckName: deck.name,
+            enrollResult,
+            v2State,
+        });
+        if (!verified.ok) {
+            throw new Error(verified.reason || "入组校验未通过");
+        }
+        plugin?.v2SourceIndex?.markBlockAdded?.(targetBlockId, "", "basic", deck.id);
+        lvBlockAssistant.refreshCapsule(targetBlockId);
+    };
+
+    // ── 场景①：选中多个块（batchIDs.length >= 2）──────────────────────
+    if (targetIDs.length >= 2) {
+        const firstId = targetIDs[0];
+        const restIds = targetIDs.slice(1);
+        const markdowns: string[] = [];
+        for (const id of targetIDs) {
+            const md = await readBlockSourceMarkdown(id, domById.get(id));
+            if (!md) {
+                plugin.showNotice("选中的块中包含空内容块，无法合并为超级块闪卡", 2600, "info");
+                return { ok: false, reason: "empty-block" };
+            }
+            markdowns.push(md);
+        }
+
+        const originalFirstMarkdown = markdowns[0];
+        let sbMarkdown = "";
+        try {
+            sbMarkdown = buildSuperblockMarkdown(markdowns, "col");
+        } catch (e: any) {
+            plugin.showNotice(e?.message || "无法构建超级块结构", 2800, "error");
+            return { ok: false, reason: "invalid-superblock" };
+        }
+
+        const decision = validateCardEntry({
+            blockID: "superblock-draft",
+            markdown: sbMarkdown,
+            exists: true,
+        });
+        if (!decision.ok) {
+            plugin.showNotice("合并后的超级块缺少有效题干或答案内容，已取消制卡", 2800, "info");
+            return { ok: false, reason: decision.issue || "invalid-card" };
+        }
+
+        return runWithPickedDeck(async (deck) => {
+            try {
+                await updateBlock("markdown", sbMarkdown, firstId);
+            } catch (writeErr: any) {
+                const msg = writeErr?.message || "写入超级块失败";
+                plugin.showNotice(msg, 3500, "error");
+                return { ok: false, reason: msg };
+            }
+
+            try {
+                await enrollAndVerifyBlock(firstId, deck);
+            } catch (enrollErr: any) {
+                // 写入已改首块但入组失败：立即尝试将首块回滚为原正文，且严禁删除 restIds！
+                try {
+                    await updateBlock("markdown", originalFirstMarkdown, firstId);
+                } catch {}
+                const msg = formatRiffCardEntryError(enrollErr, plugin.i18n ?? {}, enrollErr?.message || "超级块入组失败");
+                plugin.showNotice(msg, 3500, "error");
+                return { ok: false, reason: msg };
+            }
+
+            // 仅在超级块写入 + 真实入组均确认成功后，安全清理后续旧块
+            for (const oldId of restIds) {
+                try {
+                    await deleteBlock(oldId);
+                } catch {}
+            }
+            plugin.showNotice(`已合并 ${targetIDs.length} 个块为超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
+            return { ok: true, blockID: firstId, deckID: deck.id };
+        });
+    }
+
+    // ── 场景② & ③：单块判定 ──────────────────────────────────────────
+    const primaryId = targetIDs[0];
+    const primaryEl = domById.get(primaryId) ?? null;
+    const primaryMarkdown = await readBlockSourceMarkdown(primaryId, primaryEl);
+    const isDomSuperBlock = Boolean(
+        primaryEl?.getAttribute("data-type") === "NodeSuperBlock"
+        || primaryEl?.classList?.contains("sb"),
+    );
+    const parsedSb = parseSuperBlockMarkdown(primaryMarkdown);
+    const isMarkdownSuperBlock = /^\{\{\{(?:row|col)\b/i.test(primaryMarkdown.trim());
+
+    if (isDomSuperBlock || isMarkdownSuperBlock || parsedSb) {
+        // 场景②：当前块已是超级块，校验包含 >= 2 个子块
+        let childCount = 0;
+        try {
+            const children = await getChildBlocks(primaryId);
+            if (Array.isArray(children) && children.length > 0) {
+                childCount = children.length;
+            }
+        } catch {}
+        if (childCount === 0 && primaryEl) {
+            const domChildren = Array.from(primaryEl.children).filter(
+                c => !c.classList.contains("protyle-action") && (c.hasAttribute("data-node-id") || c.hasAttribute("data-type")),
+            );
+            childCount = domChildren.length;
+        }
+        if (childCount === 0 && parsedSb) {
+            childCount = 1 + parsedSb.answers.length;
+        }
+        if (childCount < 2) {
+            plugin.showNotice("当前超级块不足 2 个子块，至少需要 1 个正面题干块和 1 个背面答案块才能制卡", 2800, "info");
+            return { ok: false, reason: "insufficient-subblocks" };
+        }
+        if (primaryEl) {
+            const excludedChild = primaryEl.querySelector('[data-flashcard-source="false"]');
+            if (excludedChild) {
+                plugin.showNotice("超级块内包含标记为非闪卡来源的子块，已跳过制卡", 2600, "info");
+                return { ok: false, reason: "excluded-source" };
+            }
+        }
+
+        const sbDecision = validateCardEntry({
+            blockID: primaryId,
+            markdown: primaryMarkdown,
+            exists: true,
+        });
+        if (!sbDecision.ok && !parsedSb) {
+            plugin.showNotice("当前超级块题干或答案内容为空，无法制卡", 2600, "info");
+            return { ok: false, reason: sbDecision.issue || "invalid-card" };
+        }
+
+        return runWithPickedDeck(async (deck) => {
+            try {
+                await enrollAndVerifyBlock(primaryId, deck);
+                plugin.showNotice(`已将超级块制成闪卡并加入卡组「${deck.name}」`, 2400, "info");
+                return { ok: true, blockID: primaryId, deckID: deck.id };
+            } catch (enrollErr: any) {
+                const msg = formatRiffCardEntryError(enrollErr, plugin.i18n ?? {}, enrollErr?.message || "超级块入组失败");
+                plugin.showNotice(msg, 3500, "error");
+                return { ok: false, reason: msg };
+            }
+        });
+    }
+
+    // ── 场景③：选中单个普通块，弹出轻量对话框 ─────────────────────────
+    if (!primaryMarkdown) {
+        plugin.showNotice("当前块内容为空，请先输入正面题干内容", 2500, "info");
+        return { ok: false, reason: "empty-block" };
+    }
+
+    const domNext = resolveNextSiblingCandidateFromDom(primaryEl);
+    let nextSibling: { id: string; preview: string; markdown: string; excluded?: boolean } | null = null;
+    if (domNext?.id) {
+        let excluded = domNext.isExcluded;
+        if (!excluded) {
+            try {
+                const nextAttrs = await getBlockAttrs(domNext.id);
+                if (isBlockFlashcardExcluded(nextAttrs)) excluded = true;
+            } catch {}
+        }
+        const nextMd = excluded ? "" : await readBlockSourceMarkdown(domNext.id);
+        nextSibling = {
+            id: domNext.id,
+            preview: domNext.text || nextMd,
+            markdown: nextMd || domNext.text,
+            excluded,
+        };
+    }
+
+    const SuperblockCardComp = await loadSuperblockCardDialog();
+    if (!SuperblockCardComp) {
+        plugin.showNotice("加载超级块制卡弹窗失败", 3000, "error");
+        return { ok: false, reason: "dialog-load-failed" };
+    }
+
+    let resolvedDecks: RiffDeck[] = [];
+    const loadDecksPromise = loadAvailableDecks(v2State).then((decks) => {
+        resolvedDecks = decks;
+        try {
+            document.dispatchEvent(new CustomEvent("lv-cards:decks-updated", { detail: { blockID: primaryId, decks } }));
+        } catch {}
+        return decks;
+    }).catch(() => [] as RiffDeck[]);
+
+    const resolveTargetDeck = async (requestedDeckID?: string): Promise<{ id: string; name: string }> => {
+        const list = resolvedDecks.length > 0 ? resolvedDecks : await loadDecksPromise;
+        const cleanId = String(requestedDeckID || "").trim();
+        if (cleanId) {
+            const found = list.find(d => d.id === cleanId);
+            return { id: cleanId, name: found?.name || "小驴闪卡" };
+        }
+        const fallback = await resolveOrCreateDefaultDeck(v2State, list);
+        if (!fallback?.id) {
+            throw new Error(plugin.i18n?.deckJoinFail ?? "默认卡组不可用，入组失败");
+        }
+        return { id: fallback.id, name: fallback.name || "小驴闪卡" };
+    };
+
+    const mobile = typeof plugin?.isMobileHost === "function"
+        ? Boolean(plugin.isMobileHost())
+        : (typeof window !== "undefined" && (window.innerWidth || 1200) <= 640);
+    let dialogHandle: { close: () => void; dialog: { element: HTMLElement } } | null = null;
+    let unbindVv: (() => void) | null = null;
+
+    dialogHandle = svelteDialog({
+        title: "超级块制卡（正面 · 背面）",
+        component: SuperblockCardComp,
+        width: mobile ? "100vw" : "min(580px, 94vw)",
+        props: {
+            blockID: primaryId,
+            frontPreview: primaryMarkdown,
+            nextSibling,
+            decks: [],
+            decksLoading: true,
+            t: plugin.i18n ?? {},
+            onWrapWithAnswer: async (payload: { frontText: string; backAnswer: string; deckID?: string }) => {
+                try {
+                    const sbMarkdown = buildSuperblockMarkdown([payload.frontText, payload.backAnswer], "col");
+                    const decision = validateCardEntry({ blockID: "superblock-draft", markdown: sbMarkdown, exists: true });
+                    if (!decision.ok) {
+                        plugin.showNotice("超级块内容格式无效，请检查正面与背面内容", 2800, "info");
+                        return false;
+                    }
+                    const deck = await resolveTargetDeck(payload.deckID);
+                    await updateBlock("markdown", sbMarkdown, primaryId);
+                    try {
+                        await enrollAndVerifyBlock(primaryId, deck);
+                    } catch (enrollErr) {
+                        try { await updateBlock("markdown", primaryMarkdown, primaryId); } catch {}
+                        throw enrollErr;
+                    }
+                    plugin.showNotice(`已包裹为超级块闪卡并加入卡组「${deck.name}」`, 2400, "info");
+                    return true;
+                } catch (err: any) {
+                    const msg = formatRiffCardEntryError(err, plugin.i18n ?? {}, err?.message || "超级块制卡失败");
+                    plugin.showNotice(msg, 3500, "error");
+                    return false;
+                }
+            },
+            onMergeNext: async (payload: { frontText: string; deckID?: string }) => {
+                if (!nextSibling?.id || nextSibling.excluded) {
+                    plugin.showNotice("下一相邻块不可用或已排除闪卡来源", 2600, "info");
+                    return false;
+                }
+                const nextEl = typeof document !== "undefined" ? findActiveProtyleBlockElement(nextSibling.id) : null;
+                if (isBlockElementReadOnly(nextEl)) {
+                    plugin.showNotice("下一相邻块处于只读锁定状态，已拦截合并", 2600, "info");
+                    return false;
+                }
+                try {
+                    const nextMd = (nextSibling.markdown || "").trim() || await readBlockSourceMarkdown(nextSibling.id, nextEl);
+                    const sbMarkdown = buildSuperblockMarkdown([payload.frontText, nextMd], "col");
+                    const decision = validateCardEntry({ blockID: "superblock-draft", markdown: sbMarkdown, exists: true });
+                    if (!decision.ok) {
+                        plugin.showNotice("合并后的超级块缺少有效内容，已取消", 2800, "info");
+                        return false;
+                    }
+                    const deck = await resolveTargetDeck(payload.deckID);
+                    await updateBlock("markdown", sbMarkdown, primaryId);
+                    try {
+                        await enrollAndVerifyBlock(primaryId, deck);
+                    } catch (enrollErr) {
+                        try { await updateBlock("markdown", primaryMarkdown, primaryId); } catch {}
+                        throw enrollErr;
+                    }
+                    await deleteBlock(nextSibling.id).catch(() => {});
+                    plugin.showNotice(`已并入下一相邻块合成超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
+                    return true;
+                } catch (err: any) {
+                    const msg = formatRiffCardEntryError(err, plugin.i18n ?? {}, err?.message || "合并超级块失败");
+                    plugin.showNotice(msg, 3500, "error");
+                    return false;
+                }
+            },
+            onClose: () => dialogHandle?.close(),
+        },
+        callback: () => {
+            unbindVv?.();
+            unbindVv = null;
+        },
+    });
+    if (mobile && dialogHandle?.dialog?.element) {
+        dialogHandle.dialog.element.classList.add("lv-mobile-sheet-dialog");
+        dialogHandle.dialog.element.querySelector(".b3-dialog")?.classList.add("lv-mobile-sheet-dialog");
+        unbindVv = bindMobileVisualViewport(dialogHandle.dialog.element);
+    }
+
+    return { ok: true, blockID: primaryId };
 }
 
 export { isCardEditorBlock };

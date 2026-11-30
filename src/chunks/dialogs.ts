@@ -15,6 +15,7 @@ import QuickCard from "@/ui/quick-card.svelte";
 import Drill from "@/ui/repair-drill.svelte"; // T10 修卡演练
 import LvPalette from "@/ui/kit/LvPalette.svelte"; // T13 ⌘K 命令面板（docs/41 P0）
 import QuestionAttrDialog from "@/ui/question-attr-dialog.svelte";
+import SuperblockCardDialog from "@/ui/superblock-card-dialog.svelte";
 import { createPaletteView } from "@/ui/palette-view";
 import { aiChat } from "@/api/ai";
 import type { DialogsChunkModule } from "@/libs/chunk-loader";
@@ -41,6 +42,7 @@ const dialogsModule: DialogsChunkModule = {
         Drill,
         LvPalette,
         QuestionAttrDialog,
+        SuperblockCardDialog,
     },
     mountDialogComponent,
     createPaletteView,

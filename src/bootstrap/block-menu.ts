@@ -22,7 +22,7 @@ export function extractBlockIDs(elements?: BlockElementLike[]): string[] {
 }
 
 export interface BlockMenuItemDescriptor {
-    id: "open-block-action-center" | "add-to-deck" | "add-to-inbox" | "make-cloze" | "make-occlusion" | "remove-from-deck" | "make-from-selection" | "set-card-question" | "add-doc-review" | "remove-doc-review" | "morph-block-type";
+    id: "open-block-action-center" | "add-to-deck" | "add-to-inbox" | "make-cloze" | "make-occlusion" | "make-superblock-card" | "remove-from-deck" | "make-from-selection" | "set-card-question" | "add-doc-review" | "remove-doc-review" | "morph-block-type";
     icon: string;
     label: string;
     click: () => void | Promise<void>;
@@ -57,6 +57,8 @@ export interface BlockMenuConfig {
         addToInbox?: (blockIDs: string[]) => void;
         makeCloze?: (blockID: string) => void;
         makeOcclusion?: (blockID: string) => void;
+        /** 一键超级块制卡（支持多块合并/已有超级块直入/单块弹窗合成） */
+        makeSuperblockCard?: (blockID: string, batchIDs?: string[]) => void;
         removeFromDeck: (blockIDs: string[]) => void;
         /** R59 用编辑器选中文本打开快速制卡（题面预填），便于原位无缝制卡 */
         makeFromSelection?: (blockID: string, selectionText: string) => void;
@@ -180,6 +182,15 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
                 click: () => actions.makeOcclusion?.(blockIDs[0]),
             });
         }
+    }
+
+    if (blockIDs.length >= 1 && actions.makeSuperblockCard) {
+        items.push({
+            id: "make-superblock-card",
+            icon: "iconLvCards",
+            label: (blockIDs.length > 1 ? (i18n.menuMakeSuperblockBatch ?? "小驴闪卡：合并为超级块闪卡") : (i18n.menuMakeSuperblock ?? "小驴闪卡：超级块制卡")) + countSuffix,
+            click: () => actions.makeSuperblockCard?.(blockIDs[0], blockIDs),
+        });
     }
 
     if (isAlreadyCard !== false) {

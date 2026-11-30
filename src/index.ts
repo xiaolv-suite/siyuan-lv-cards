@@ -10,7 +10,7 @@ import {
 import { TAB_DASHBOARD, TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars"; import type { TabHostPlugin } from "@/bootstrap/tab-host";
 import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback } from "@/bootstrap/chunk-loaders";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
-import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
+import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, makePluginSuperblockCard, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
 import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, openPluginQuickCardFromSelection, openPluginOnboarding, openPluginPalette, openPluginAIWizard, openPluginMarkerCards, openPluginChallenge, openPluginPairing, openPluginRepairDrill, openPluginHelpDoc, createSampleWorkspace, openOrCreateDynamicBoardDoc, copyDiagnostics, reportDialogOpenFailure } from "@/bootstrap/dialog-actions";
 import { createBadgeReminderService, type BadgeReminderService } from "@/bootstrap/badge-reminder-service"; import { createSessionLifecycleService, type SessionLifecycleService } from "@/bootstrap/session-lifecycle";
 import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAction, receiveCardsExtract, createCardsExternalAtomicCard, setupPluginMenusAndCommands, buildPluginTopbarMenuProps } from "@/bootstrap/ecosystem-setup";
@@ -388,7 +388,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openSettingsDialog failed: ${err}`); });
         return openPluginSettingsDialog(this, onSaved, initialSection);
     }
-    public async openDeckPicker(blockIDs: string[], opts: { skipAdd?: boolean; onPicked?: (deckID: string) => void } = {}) {
+    public async openDeckPicker(blockIDs: string[], opts: { skipAdd?: boolean; decks?: any[] | null; onPicked?: (deckID: string, deckName?: string) => void | Promise<void> } = {}) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openDeckPicker failed: ${err}`); });
         return openPluginDeckPicker(this, blockIDs, opts);
     }
@@ -523,6 +523,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public openBlockActionCenter(b: string, a: HTMLElement) { return openPluginBlockActionCenter(this, b, a); }
     public makeClozeCard(b: string, r?: Range | null, t?: string) { makePluginClozeCard(this, b, r, t); }
     public openOcclusionEditor(b: string, d: string) { return openPluginOcclusionEditor(this, b, d); }
+    public makeSuperblockCard(b?: string, batchIDs?: string[]) { return makePluginSuperblockCard(this, b, batchIDs); }
     public removeCardsFromDeck(ids: string[], deckID?: string) { return removePluginCardsFromDeck(this, ids, deckID); }
     public addDocToReview(id: string) { return this.editorMenuListeners?.addDocToReview(id); }
     public removeDocFromReview(id: string) { return this.editorMenuListeners?.removeDocFromReview(id); }

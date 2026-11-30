@@ -341,30 +341,35 @@ export const enrollCardsDualTrack = async (options: EnrollCardsDualTrackOptions)
             { timeoutMs: 4000, readOnly: false, retries: 0 },
         );
         const createdData = unwrapKernelData<any>(createResp);
-        if (deckID) {
-            const sourceIDs: string[] = [];
-            if (Array.isArray(createdData?.sources)) {
-                for (const s of createdData.sources) {
-                    const sid = String(s?.id ?? s?.sourceID ?? "");
-                    if (sid) sourceIDs.push(sid);
-                }
+        const sourceIDs: string[] = [];
+        if (Array.isArray(createdData?.sources)) {
+            for (const s of createdData.sources) {
+                const sid = String(s?.id ?? s?.sourceID ?? "");
+                if (sid) sourceIDs.push(sid);
             }
-            if (sourceIDs.length > 0) {
-                try {
-                    await requestWithPolicy(
-                        () => (fetchSyncPost as any)("/api/flashcard/setReviewSetMemberships", {
-                            operationID: makeEnrollOpId(),
-                            reviewSetID: deckID,
-                            sourceIDs,
-                            action: "add",
-                            changedAt: Date.now(),
-                        }),
-                        { timeoutMs: 4000, readOnly: false, retries: 0 },
-                    );
-                } catch {
-                    // createQuickSources 已传 reviewSetIDs，此处仅补强会员关系
-                }
+        }
+        if (Array.isArray(createdData?.sourceIDs)) {
+            for (const rawSid of createdData.sourceIDs) {
+                const sid = String(rawSid ?? "").trim();
+                if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
             }
+        }
+        const createdCardsCount = Array.isArray(createdData?.cards) ? createdData.cards.length : 0;
+        if (sourceIDs.length === 0 && createdCardsCount === 0) {
+            throw new Error("V2 createQuickSources returned 0 sources");
+        }
+        if (deckID && sourceIDs.length > 0) {
+            const membershipResp: any = await requestWithPolicy(
+                () => (fetchSyncPost as any)("/api/flashcard/setReviewSetMemberships", {
+                    operationID: makeEnrollOpId(),
+                    reviewSetID: deckID,
+                    sourceIDs,
+                    action: "add",
+                    changedAt: Date.now(),
+                }),
+                { timeoutMs: 4000, readOnly: false, retries: 0 },
+            );
+            unwrapKernelData<any>(membershipResp);
         }
         invalidateDueCache();
         return createdData;

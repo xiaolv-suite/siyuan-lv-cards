@@ -100,6 +100,7 @@ export interface CardsBridgeApi {
     openDeckPicker?(blockIDs: string[]): void;
     makeClozeCard?(blockID: string): void;
     openOcclusionFlow?(blockID: string): void;
+    makeSuperblockCard?(blockID: string, batchIDs?: string[]): Promise<any> | void;
     removeCardsFromDeck?(blockIDs: string[]): Promise<any> | void;
 }
 
@@ -115,6 +116,7 @@ export interface CardsBridgeHost {
     openDeckPicker?(blockIDs: string[]): void;
     makeClozeCard?(blockID: string): void;
     openOcclusionFlow?(blockID: string): void;
+    makeSuperblockCard?(blockID: string, batchIDs?: string[]): Promise<any> | void;
     removeCardsFromDeck?(blockIDs: string[]): Promise<any> | void;
 }
 
@@ -282,6 +284,7 @@ export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
 	        openDeckPicker: (blockIDs: string[]) => host.openDeckPicker?.(blockIDs),
 	        makeClozeCard: (blockID: string) => host.makeClozeCard?.(blockID),
 	        openOcclusionFlow: (blockID: string) => host.openOcclusionFlow?.(blockID),
+	        makeSuperblockCard: (blockID: string, batchIDs?: string[]) => host.makeSuperblockCard?.(blockID, batchIDs),
 	        removeCardsFromDeck: (blockIDs: string[]) => host.removeCardsFromDeck?.(blockIDs),
 	    };
 	}

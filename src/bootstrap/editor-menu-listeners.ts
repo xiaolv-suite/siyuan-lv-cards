@@ -136,6 +136,7 @@ export function createEditorMenuListeners(plugin: any) {
                         skipAdd: true,
                         onPicked: (deckID: string) => plugin.openOcclusionEditor(id, deckID),
                     }),
+                    makeSuperblockCard: (id, batchIDs) => { void plugin.makeSuperblockCard(id, batchIDs); },
                     removeFromDeck: (ids) => plugin.removeCardsFromDeck(ids),
                 },
             });

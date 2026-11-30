@@ -132,7 +132,7 @@ export async function openPluginPalette(plugin: any): Promise<void> {
     }
 }
 
-export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts: { skipAdd?: boolean; onPicked?: (deckID: string) => void } = {}): Promise<void> {
+export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts: { skipAdd?: boolean; decks?: any[] | null; onPicked?: (deckID: string, deckName?: string) => void | Promise<void> } = {}): Promise<void> {
     const DeckPicker = await loadDeckPicker();
     svelteDialog({
         title: plugin.i18n.deckPickerTitle,
@@ -146,6 +146,7 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
             confirmLabel: plugin.i18n.deckConfirm,
             loadingLabel: plugin.i18n.deckLoading,
             busyLabel: plugin.i18n.deckSaving,
+            ...(opts.decks ? { decks: opts.decks } : {}),
             getV2State: () => plugin.flashcardV2?.state ?? null,
             onBeforeConfirm: async () => {
                 if (opts.skipAdd) return;
@@ -192,7 +193,7 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
                 }
                 return true;
             },
-            onConfirm: async (deckID: string) => {
+            onConfirm: async (deckID: string, deckName?: string) => {
                 if (!opts.skipAdd) {
                     try {
                         await enrollCardsDualTrack({
@@ -209,7 +210,7 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
                     }
                     notifyBatchCardCreation(plugin.i18n.deckAdded.replace("${n}", String(blockIDs.length)));
                 }
-                opts.onPicked?.(deckID);
+                await opts.onPicked?.(deckID, deckName);
                 return true;
             },
             onClose: noop,
