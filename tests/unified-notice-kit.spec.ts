@@ -423,7 +423,7 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
     });
 
     describe("第四阶段：全家桶联合灾备与终局闭环 (Phase 4)", () => {
-        it("lvBackup：注册备份与恢复切面，导出全家桶联合备份包并能正确一键恢复", async () => {
+        it("lvBackup：无授权裸调拒绝，经公开 openExportDialog/openRestoreDialog 完成联合备份导出与恢复", async () => {
             let restoredCardsData: any = null;
             let restoredExamData: any = null;
 
@@ -452,26 +452,79 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
                 }
             );
 
-            // 导出全量包
-            const bundle = await lvBackup.exportFull();
-            expect(bundle.ecosystem).toBe("xiaolv");
-            expect(bundle.v).toBe(1);
-            expect(bundle.plugins["siyuan-lv-cards"]).toBeDefined();
-            expect(bundle.plugins["siyuan-lv-cards"].data.decks).toHaveLength(1);
-            expect(bundle.plugins["siyuan-exam"]).toBeDefined();
-            expect(bundle.plugins["siyuan-exam"].data.papers).toHaveLength(1);
+            const origCreateObjectURL = URL.createObjectURL;
+            const origRevokeObjectURL = URL.revokeObjectURL;
+            let capturedBlob: Blob | null = null;
+            URL.createObjectURL = ((obj: Blob) => {
+                capturedBlob = obj;
+                return "blob:test-lv-backup";
+            }) as any;
+            URL.revokeObjectURL = (() => {}) as any;
 
-            // 恢复全量包
-            const restoreResult = await lvBackup.restoreFull(bundle);
-            expect(restoreResult.success).toContain("siyuan-lv-cards");
-            expect(restoreResult.success).toContain("siyuan-exam");
-            expect(restoreResult.failed).toHaveLength(0);
-            expect(restoredCardsData?.decks?.[0]?.name).toBe("英语");
-            expect(restoredExamData?.papers?.[0]?.title).toBe("期末考");
+            const flushUi = async () => {
+                for (let i = 0; i < 6; i++) {
+                    await Promise.resolve();
+                    await vi.advanceTimersByTimeAsync(0);
+                }
+            };
 
-            // 注销
-            unregCards();
-            unregExam();
+            try {
+                // 1. 无授权/伪造授权裸调必须被授权门拒绝
+                await expect(lvBackup.exportFull()).rejects.toThrow(/需要来自罗盘用户手势/);
+                await expect(lvBackup.exportFull({ authorization: { token: "forged-token" } })).rejects.toThrow(/需要来自罗盘用户手势/);
+                await expect(lvBackup.exportFull({ authorization: { userGesture: true } } as any)).rejects.toThrow(/需要来自罗盘用户手势/);
+
+                const dummyBundle: any = { v: 1, ecosystem: "xiaolv", exportedAt: new Date().toISOString(), plugins: {} };
+                await expect(lvBackup.restoreFull(dummyBundle)).rejects.toThrow(/需要来自罗盘用户手势/);
+                await expect(lvBackup.restoreFull(dummyBundle, { authorization: { token: "forged-token" } })).rejects.toThrow(/需要来自罗盘用户手势/);
+
+                // 2. 经公开 openExportDialog 打开罗盘导出弹层；非可信点击不得触发导出
+                await lvBackup.openExportDialog();
+                const exportBtn = document.querySelector("#lv-quick-workspace-mask .lv-qw-btn-primary") as HTMLButtonElement | null;
+                expect(exportBtn).not.toBeNull();
+                exportBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+                await flushUi();
+                expect(capturedBlob).toBeNull();
+
+                // 模拟用户真实手势点击确认导出
+                const trustedExportClick = new MouseEvent("click", { bubbles: true });
+                Object.defineProperty(trustedExportClick, "isTrusted", { value: true });
+                exportBtn!.dispatchEvent(trustedExportClick);
+                await flushUi();
+
+                expect(capturedBlob).not.toBeNull();
+                const exportedJson = await capturedBlob!.text();
+                const bundle = JSON.parse(exportedJson);
+                expect(bundle.ecosystem).toBe("xiaolv");
+                expect(bundle.v).toBe(1);
+                expect(bundle.plugins["siyuan-lv-cards"]).toBeDefined();
+                expect(bundle.plugins["siyuan-lv-cards"].data.decks).toHaveLength(1);
+                expect(bundle.plugins["siyuan-exam"]).toBeDefined();
+                expect(bundle.plugins["siyuan-exam"].data.papers).toHaveLength(1);
+
+                // 3. 经公开 openRestoreDialog 传入备份文件并完成联合恢复
+                const backupFile = new File([exportedJson], "xiaolv-backup.json", { type: "application/json" });
+                await lvBackup.openRestoreDialog(backupFile);
+                await flushUi();
+
+                const restoreBtn = document.querySelector("#lv-quick-workspace-mask .lv-qw-btn-primary") as HTMLButtonElement | null;
+                expect(restoreBtn).not.toBeNull();
+                expect(restoreBtn!.disabled).toBe(false);
+
+                const trustedRestoreClick = new MouseEvent("click", { bubbles: true });
+                Object.defineProperty(trustedRestoreClick, "isTrusted", { value: true });
+                restoreBtn!.dispatchEvent(trustedRestoreClick);
+                await flushUi();
+
+                expect(restoredCardsData?.decks?.[0]?.name).toBe("英语");
+                expect(restoredExamData?.papers?.[0]?.title).toBe("期末考");
+            } finally {
+                document.getElementById("lv-quick-workspace-mask")?.remove();
+                URL.createObjectURL = origCreateObjectURL;
+                URL.revokeObjectURL = origRevokeObjectURL;
+                unregCards();
+                unregExam();
+            }
         });
 
         it("lvEcosystem：全生态诊断与指示徽章文本动态生成", () => {

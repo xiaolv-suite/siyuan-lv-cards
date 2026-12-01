@@ -233,7 +233,7 @@ describe("siyuan.ts: 通用思源 API 契约与大库韧性测试", () => {
                     if (parentPath && !payload.parentID && (docs.get(parentPath)?.length ?? 0) > 1) {
                         return { code: -1, msg: "document path is ambiguous; use a document ID or resolveDocPath" };
                     }
-                    const id = `2026103110${String(++seq).padStart(4, "0")}-doc${seq}`;
+                    const id = `2026103110${String(++seq).padStart(4, "0")}-${String(seq).padStart(7, "d")}`;
                     docs.set(payload.path, [...(docs.get(payload.path) ?? []), id]);
                     created.push({ path: payload.path, parentID: payload.parentID });
                     return { code: 0, data: id };
@@ -244,11 +244,11 @@ describe("siyuan.ts: 通用思源 API 契约与大库韧性测试", () => {
         }
 
         it("父级已存在时复用，不再新建同名父文档", async () => {
-            const k = fakeKernel({ "/小驴闪卡": ["20260101000000-root"] });
+            const k = fakeKernel({ "/小驴闪卡": ["20260101000000-root001"] });
             await createDocWithMd("nb", "小驴闪卡/学习报告/2026-10-31", "# 报告");
-            expect(k.docs.get("/小驴闪卡")).toEqual(["20260101000000-root"]);
+            expect(k.docs.get("/小驴闪卡")).toEqual(["20260101000000-root001"]);
             expect(k.created).toEqual([
-                { path: "/小驴闪卡/学习报告", parentID: "20260101000000-root" },
+                { path: "/小驴闪卡/学习报告", parentID: "20260101000000-root001" },
                 { path: "/小驴闪卡/学习报告/2026-10-31", parentID: k.docs.get("/小驴闪卡/学习报告")![0] },
             ]);
         });
@@ -264,7 +264,7 @@ describe("siyuan.ts: 通用思源 API 契约与大库韧性测试", () => {
         });
 
         it("已有重复的同名父文档时取最早的一个并带 parentID 创建，不再触发歧义错误", async () => {
-            const k = fakeKernel({ "/小驴闪卡": ["20261031094036-later", "20261031093431-earlier"] });
+            const k = fakeKernel({ "/小驴闪卡": ["20261031094036-later01", "20261031093431-earlier"] });
             const id = await createDocWithMd("nb", "小驴闪卡/标记制卡", "");
             expect(id).toBeTruthy();
             expect(k.created.at(-1)).toEqual({ path: "/小驴闪卡/标记制卡", parentID: "20261031093431-earlier" });

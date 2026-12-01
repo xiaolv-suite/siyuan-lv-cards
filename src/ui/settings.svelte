@@ -33,7 +33,7 @@
     import { composeImportMarkdown, pairImportedBlocks, partitionNew, normalizeLedger, mergeLedger } from "@/core/anki-import";
     import { validateFlashcardMarkdown } from "@/core/flashcard-quality";
     import { validateCardEntry } from "@/core/card-entry-gate";
-    import { parseLvCardsPackage, previewLvCardsImport, normalizeImportedLvCard } from "@/core/lvcards-package";
+    import { parseLvCardsPackage, previewLvCardsImport, normalizeImportedLvCard, sanitizeLvCardsDocTitle } from "@/core/lvcards-package";
     import { LvCardsImportError, pairLvCardsBlocks, readLvCardsDeckIDs, readLvCardsExisting, sqlString, applyPackageCardMetadata } from "@/core/lvcards-import";
     import { inspectLvCardsImportDiff, buildImportExecutionPlan, type ImportResolveAction } from "@/core/lvcards-diff-inspector";
     // Obsidian SR 导入（v0.202.0）：块级解析 → 计划（去重/剥 tag）→ 一卡一段落落库 → 按序对位
@@ -451,10 +451,11 @@
             if (!nbId) nbId = (await createNotebook(nbName)) ?? "";
             if (!nbId?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
 
-            // 生成 Markdown 文档
+            // 生成 Markdown 文档（标题再次消毒防路径注入/畸形符号）
+            const safeDeckTitle = sanitizeLvCardsDocTitle(pkg.deck.name, "分享卡组");
             const docMarkdown = toImportCards.map(c => c.markdown).join("\n\n");
             docRequested = true;
-            const docID = await createDocWithMd(nbId, `${pkg.deck.name} ${localDate(Date.now())}`, docMarkdown);
+            const docID = await createDocWithMd(nbId, `${safeDeckTitle} ${localDate(Date.now())}`, docMarkdown);
             if (!docID?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
             retainedDocID = docID;
 

@@ -79,7 +79,7 @@ export function normalizeCardFingerprint(md: string): string {
 }
 
 /** 插件代码层版本常量（与 package.json / plugin.json / README.md 保持四处一致） */
-export const PLUGIN_VERSION = "2026.11.1";
+export const PLUGIN_VERSION = "2026.12.0";
 
 /**
  * 序列化小驴闪卡分享包为 JSON 字符串
@@ -118,6 +118,34 @@ export function serializeLvCardsPackage(
     return JSON.stringify(pkg, null, 2);
 }
 
+/** 清洗 .lvcards 卡组名称中的路径/控制符（保留普通展示字符交由 UI 转义），拦截 /、\、%、控制字符、换行与 ./.. 越级。 */
+export function sanitizeLvCardsDeckName(raw: unknown, fallback = "分享卡组"): string {
+    const cleaned = String(raw ?? "")
+        .replace(/[/\\%\p{Cc}\p{Cf}\u2028\u2029\r\n]+/gu, " ")
+        .replace(/(?:^|\s)\.\.?(?=\s|$)/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    const bounded = [...cleaned].slice(0, 80).join("").trim();
+    if (!bounded || /^[.\s]+$/.test(bounded)) {
+        return fallback;
+    }
+    return bounded;
+}
+
+/** 清洗 .lvcards 导出建档标题，额外剔除文件名非法字符。 */
+export function sanitizeLvCardsDocTitle(raw: unknown, fallback = "分享卡组"): string {
+    const cleaned = String(raw ?? "")
+        .replace(/[/\\:<>|?*"~%\p{Cc}\p{Cf}\u2028\u2029\r\n]+/gu, " ")
+        .replace(/(?:^|\s)\.\.?(?=\s|$)/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    const bounded = [...cleaned].slice(0, 80).join("").trim();
+    if (!bounded || /^[.\s]+$/.test(bounded)) {
+        return fallback;
+    }
+    return bounded;
+}
+
 /**
  * 解析并校验小驴闪卡分享包
  */
@@ -145,6 +173,7 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
     if (!parsed.deck || typeof parsed.deck !== "object" || typeof parsed.deck.name !== "string" || !parsed.deck.name.trim()) {
         return { ok: false, error: "分享包缺少有效的卡组名称" };
     }
+    const safeDeckName = sanitizeLvCardsDeckName(parsed.deck.name, "分享卡组");
 
     if (!Array.isArray(parsed.cards)) {
         return { ok: false, error: "分享包缺少卡片清单数据" };
@@ -201,7 +230,7 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
             generator: typeof parsed.generator === "string" ? parsed.generator : "siyuan-lv-cards",
             deck: {
                 id: typeof parsed.deck.id === "string" ? parsed.deck.id : "deck-imported",
-                name: parsed.deck.name.trim(),
+                name: safeDeckName,
                 description: typeof parsed.deck.description === "string" ? parsed.deck.description : undefined,
             },
             cards,

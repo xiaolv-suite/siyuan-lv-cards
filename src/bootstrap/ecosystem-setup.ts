@@ -79,7 +79,40 @@ export function friendlyCardGateMessage(detail: string): string {
     return detail;
 }
 
+const wrongQuestionFlights = new Map<string, Promise<boolean>>();
+
+async function findExistingWrongQuestionCardId(qid: string): Promise<string> {
+    const safeQid = qid
+        .replace(/\\/g, "\\\\")
+        .replace(/'/g, "''")
+        .replace(/%/g, "\\%")
+        .replace(/_/g, "\\_");
+    const rows = await sqlQuery(
+        `SELECT id FROM blocks WHERE ial LIKE '%custom-exam-card-qid="${safeQid}"%' ESCAPE '\\' LIMIT 1`,
+    );
+    return Array.isArray(rows) && rows[0]?.id ? String(rows[0].id).trim() : "";
+}
+
 export async function createCardFromWrongQuestion(plugin: any, payload: any): Promise<boolean> {
+    if (!payload) return false;
+    const rawQid = String(payload.qid || payload.questionId || payload.id || "").trim();
+    if (rawQid) {
+        const active = wrongQuestionFlights.get(rawQid);
+        if (active) return active;
+        const flight = runCreateCardFromWrongQuestion(plugin, payload);
+        wrongQuestionFlights.set(rawQid, flight);
+        try {
+            return await flight;
+        } finally {
+            if (wrongQuestionFlights.get(rawQid) === flight) {
+                wrongQuestionFlights.delete(rawQid);
+            }
+        }
+    }
+    return runCreateCardFromWrongQuestion(plugin, payload);
+}
+
+async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promise<boolean> {
     if (!payload) return false;
     try {
         const question = String(payload.question || payload.title || payload.stem || "").trim();
@@ -114,19 +147,11 @@ export async function createCardFromWrongQuestion(plugin: any, payload: any): Pr
             }
         }
 
-        // 按题号 qid 幂等去重：已建卡则不重复建块，直接确保入组并同步映射
+        // 按题号 qid 幂等去重：SQL 查重失败必须 fail-closed 中止，严禁吞错继续新建重复卡
         if (qid) {
             let existingCardBlockId: string = plugin?.wrongQuestionBlockMap?.get?.(qid) ?? "";
             if (!existingCardBlockId) {
-                try {
-                    const safeQid = qid.replace(/'/g, "''").replace(/\\/g, "\\\\");
-                    const rows = await sqlQuery(
-                        `SELECT id FROM blocks WHERE ial LIKE '%custom-exam-card-qid="${safeQid}"%' LIMIT 1`,
-                    ).catch(() => []);
-                    if (Array.isArray(rows) && rows[0]?.id) {
-                        existingCardBlockId = String(rows[0].id);
-                    }
-                } catch {}
+                existingCardBlockId = await findExistingWrongQuestionCardId(qid);
             }
             if (existingCardBlockId) {
                 cacheQid(existingCardBlockId);
@@ -177,15 +202,35 @@ export async function createCardFromWrongQuestion(plugin: any, payload: any): Pr
         if (payload.examType) examAttrs["custom-exam-type"] = String(payload.examType);
         if (qid) examAttrs["custom-exam-card-qid"] = qid;
 
-        const created = await retryTransientKernel(() => executeQuickCardCreation({
-            nbId: defaultNb,
-            deckID,
-            markdown: cardMd,
-            sourceBlockID: sourceBlockId ? String(sourceBlockId) : undefined,
-            sourceTitle: payload.examName || payload.paperName || "小驴考试错题",
-            examAttrs: Object.keys(examAttrs).length > 0 ? examAttrs : undefined,
-            v2State,
-        }), 2, 500);
+        // 写链（createDocWithMd + appendBlock + addRiffCards）严禁包裹在 retryTransientKernel 中盲目重放
+        let created: { docID: string; blockID: string } | null = null;
+        try {
+            created = await executeQuickCardCreation({
+                nbId: defaultNb,
+                deckID,
+                markdown: cardMd,
+                sourceBlockID: sourceBlockId ? String(sourceBlockId) : undefined,
+                sourceTitle: payload.examName || payload.paperName || "小驴考试错题",
+                examAttrs: Object.keys(examAttrs).length > 0 ? examAttrs : undefined,
+                v2State,
+            });
+        } catch (writeErr) {
+            if (qid) {
+                const recoveredBlockId = await findExistingWrongQuestionCardId(qid).catch(() => "");
+                if (recoveredBlockId) {
+                    cacheQid(recoveredBlockId);
+                    await enrollCardsDualTrack({
+                        v2State,
+                        deckID,
+                        blockIDs: [recoveredBlockId],
+                        legacyAddFn: addRiffCards,
+                    });
+                    notifyBatchCardCreation(`已自动将考试错题转化为闪卡入库`);
+                    return true;
+                }
+            }
+            throw writeErr;
+        }
 
         cacheQid(created.blockID);
 

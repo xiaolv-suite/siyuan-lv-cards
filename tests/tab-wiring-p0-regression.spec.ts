@@ -78,7 +78,7 @@ vi.mock("siyuan", () => {
                 return { code: 0, data: { notebooks: mockState.notebooks } };
             }
             if (url === "/api/filetree/createDocWithMd") {
-                const id = `doc-created-${mockState.createdDocs.length + 1}`;
+                const id = `20261101120000-${String(mockState.createdDocs.length + 1).padStart(7, "0")}`;
                 mockState.createdDocs.push({ notebook: data.notebook, path: data.path, markdown: data.markdown, id });
                 return { code: 0, data: id };
             }

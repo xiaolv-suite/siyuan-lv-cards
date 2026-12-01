@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.11.1** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.0** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.11.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.0-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -25,16 +25,15 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.11.1 · 2026-11-30 生态 v4.1 统一日历版）
+## 🚀 本次更新要点（v2026.12.0 · 2026-12-01 安全止血与底座一致性版）
 
-> 全生态 8 款插件自本版起统一启用 `YYYY.M.N` 日历版本号。
-
-- **图片遮挡 2.0（Hide All, Guess One）**：支持全部遮罩猜一（同组脉冲高亮防剧透）、单组遮罩与框内打字自检回忆，100% 兼容 v1 存量遮挡矩形；
-- **6 项 P1 一致性与安全清零**：20 个制卡属性 `null` 真删、解散卡组防 XSS、复习加载 `queueSeq` 竞态守卫、遍历 `getRiffDecks` 安全移卡、`findActiveProtyleBlockElement` 作用域收口、V2 `operationID` 防双计与 `closed` 本重查；
-- **全生态 `lv-kit` v4.1 底座同步**：同步 `openExternalUrl` `http/https` 白名单与去全局挂载、AI 路由路径闸门及底座防重入加固，保持 `disabledInPublish: true` 与 0 `:has(`。
+- **P1 制卡安全与配置持久性加固**：加固 `api/siyuan.ts`、`bootstrap/ecosystem-setup.ts`、`core/storage-coordinator.ts` 与 `ui/settings.svelte` 写盘隔离与安全门禁，补齐 `v41-cards-p1-security.spec.ts`；
+- **全生态 `lv-kit` 底座同步**：同步 `lv-kit-compass.js`（`listOpenNotebooksStrict` 严格 Fail-Closed 闭库拦截）、`lv-kit-reconcile.js`、`lv-notice-kit.ts` 与 `lv-ai-router.ts`，保持 `disabledInPublish: true` 与 0 `:has(`。
 
 <details>
-<summary>展开查看历史版本更新记录（v0.233.13 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+<summary>展开查看历史版本更新记录（v2026.11.1 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+
+- **v2026.11.1**：生态 v4.1 统一日历版本里程碑 · 图片遮挡 2.0（Hide All, Guess One）与 6 项 P1 安全/一致性清零。
 
 - **v0.233.13**：v4.0.1 属性问答假入组根治、块助手一键「超级块制卡」（N 块合并与整体属性问答）及底座开关思源磁盘持久化。
 

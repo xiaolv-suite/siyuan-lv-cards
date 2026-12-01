@@ -94,32 +94,90 @@ export function isMetadataNotReadyError(error: unknown): boolean {
     );
 }
 
+const SIYUAN_BLOCK_ID_RE = /^\d{14}-[0-9a-z]{7}$/;
+
+export function isValidSiyuanBlockId(value: unknown): value is string {
+    return typeof value === "string" && SIYUAN_BLOCK_ID_RE.test(value.trim());
+}
+
+async function getDocIDsByHPath(notebook: string, hpath: string): Promise<string[]> {
+    const ids = await kernelPost<string[] | null>("/api/filetree/getIDsByHPath", { notebook, path: hpath });
+    if (!Array.isArray(ids)) return [];
+    return ids.map((id) => (typeof id === "string" ? id.trim() : "")).filter((id) => isValidSiyuanBlockId(id));
+}
+
 /**
  * 按人类可读路径查找文档；同名文档有多个时取最早创建的一个（ID 以创建时间开头），保证每次落到同一处。
  * getIDsByHPath 读文档树而非 SQL 索引，刚建好的文档也能立即查到。
  */
 export async function findDocIDByHPath(notebook: string, hpath: string): Promise<string | null> {
-    const ids = await kernelPost<string[] | null>("/api/filetree/getIDsByHPath", { notebook, path: hpath });
-    if (!Array.isArray(ids) || ids.length === 0) return null;
+    const ids = await getDocIDsByHPath(notebook, hpath);
+    if (ids.length === 0) return null;
     return [...ids].sort()[0];
 }
 
+const containerDocFlights = new Map<string, Promise<string | null>>();
+const parentDocFlights = new Map<string, Promise<string | null>>();
+const contentDocMutexes = new Map<string, Promise<unknown>>();
+
+async function withDocPathMutex<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const prev = contentDocMutexes.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const chained = prev.catch(() => undefined).then(() => gate);
+    contentDocMutexes.set(key, chained);
+    await prev.catch(() => undefined);
+    try {
+        return await task();
+    } finally {
+        release();
+        if (contentDocMutexes.get(key) === chained) {
+            contentDocMutexes.delete(key);
+        }
+    }
+}
+
 /** 在指定父文档下（或笔记本根部）新建文档；带 parentID 时内核不再按路径解析父级，同名父文档不会造成歧义。 */
-async function createDocUnder(notebook: string, hpath: string, markdown: string, parentID?: string): Promise<string | null> {
-    // 内核冷启动时可能返回 metadata not ready，按退避重试
+async function createDocUnder(
+    notebook: string,
+    hpath: string,
+    markdown: string,
+    parentID?: string,
+): Promise<string | null> {
+    const preExistingIds = markdown
+        ? new Set(await getDocIDsByHPath(notebook, hpath).catch(() => [] as string[]))
+        : new Set<string>();
+    // 内核冷启动时可能返回 metadata not ready，按退避重试（每次重试前先查重，防止上轮其实已建文）
     let lastError: unknown;
     for (let attempt = 0; attempt < 5; attempt++) {
         if (attempt > 0) {
+            const currentIds = await getDocIDsByHPath(notebook, hpath).catch(() => [] as string[]);
+            if (!markdown && currentIds.length > 0) {
+                return [...currentIds].sort()[0];
+            }
+            if (markdown) {
+                const newlyCreated = currentIds.filter((id) => !preExistingIds.has(id));
+                if (newlyCreated.length > 0) {
+                    const sorted = [...newlyCreated].sort();
+                    return sorted[sorted.length - 1] ?? newlyCreated[0];
+                }
+            }
             await new Promise(r => setTimeout(r, 200 * Math.pow(1.5, attempt - 1)));
         }
         try {
-            const docID = await kernelPost<string | null>("/api/filetree/createDocWithMd", {
+            const rawDocID = await kernelPost<unknown>("/api/filetree/createDocWithMd", {
                 notebook,
                 path: hpath,
                 markdown,
                 ...(parentID ? { parentID } : {}),
             });
-            if (docID) return docID;
+            const docID = typeof rawDocID === "string" ? rawDocID.trim() : "";
+            if (!isValidSiyuanBlockId(docID)) {
+                throw new Error(`createDocWithMd 返回无效块 ID: ${String(rawDocID ?? "")}`);
+            }
+            return docID;
         } catch (e: any) {
             lastError = e;
             if (!isMetadataNotReadyError(e)) {
@@ -131,11 +189,30 @@ async function createDocUnder(notebook: string, hpath: string, markdown: string,
     return null;
 }
 
+async function ensureParentPathID(notebook: string, currentPath: string, parentID?: string): Promise<string | null> {
+    const flightKey = `${notebook}::${currentPath}`;
+    const existingFlight = parentDocFlights.get(flightKey);
+    if (existingFlight) return existingFlight;
+    const promise = (async () => {
+        const found = await findDocIDByHPath(notebook, currentPath);
+        if (found) return found;
+        return await createDocUnder(notebook, currentPath, "", parentID);
+    })();
+    parentDocFlights.set(flightKey, promise);
+    try {
+        return await promise;
+    } finally {
+        if (parentDocFlights.get(flightKey) === promise) {
+            parentDocFlights.delete(flightKey);
+        }
+    }
+}
+
 /**
  * Markdown 创建文档，返回文档块 ID（快速制卡/示例卡/报告落点）。
  * 父级逐级“先查后建”：已存在就复用，不存在才新建，避免重复的同名父文档让后续按路径建文档失败。
- * markdown 为空时视为容器文档（快速制卡、标记制卡、示例卡等），同路径已存在则直接复用；
- * 带内容的文档（报告、导入）每次新建。
+ * markdown 为空时视为容器文档（快速制卡、标记制卡、示例卡等），同路径并发走 single-flight 且已存在直接复用；
+ * 带内容的文档（报告、导入）按 (notebook, fullPath) 串行护栏防竞争后新建。
  */
 export const createDocWithMd = async (notebook: string, path: string, markdown: string): Promise<string | null> => {
     const parts = path.split("/").filter(Boolean);
@@ -152,21 +229,39 @@ export const createDocWithMd = async (notebook: string, path: string, markdown: 
             }
         }
     }
-    let parentID: string | undefined;
-    let currentPath = "";
-    for (const part of parts.slice(0, -1)) {
-        currentPath += `/${part}`;
-        parentID = (await findDocIDByHPath(notebook, currentPath))
-            ?? (await createDocUnder(notebook, currentPath, "", parentID))
-            ?? undefined;
-        if (!parentID) return null;
-    }
     const fullPath = `/${parts.join("/")}`;
+    const flightKey = `${notebook}::${fullPath}`;
+
+    const runCreate = async (): Promise<string | null> => {
+        let parentID: string | undefined;
+        let currentPath = "";
+        for (const part of parts.slice(0, -1)) {
+            currentPath += `/${part}`;
+            parentID = (await ensureParentPathID(notebook, currentPath, parentID)) ?? undefined;
+            if (!parentID) return null;
+        }
+        if (!markdown) {
+            const existing = await findDocIDByHPath(notebook, fullPath);
+            if (existing) return existing;
+        }
+        return createDocUnder(notebook, fullPath, markdown, parentID);
+    };
+
     if (!markdown) {
-        const existing = await findDocIDByHPath(notebook, fullPath);
-        if (existing) return existing;
+        const active = containerDocFlights.get(flightKey);
+        if (active) return active;
+        const promise = runCreate();
+        containerDocFlights.set(flightKey, promise);
+        try {
+            return await promise;
+        } finally {
+            if (containerDocFlights.get(flightKey) === promise) {
+                containerDocFlights.delete(flightKey);
+            }
+        }
     }
-    return createDocUnder(notebook, fullPath, markdown, parentID);
+
+    return withDocPathMutex(flightKey, runCreate);
 };
 
 /** 让内核立即提交待写入的 SQL 索引（刚写入的块否则要等内核下一次批量提交才查得到） */

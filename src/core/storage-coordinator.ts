@@ -13,7 +13,8 @@ import { withExternalIntakeLock } from "@/libs/external-intake-lock";
 import { readPluginJsonFile, writePluginJsonFile } from "@/api/plugin-json-file";
 import { INTAKE_JOURNAL, assertSafeIntakeRestore } from "@/core/external-card-intake";
 import { applyRestoreTransaction } from "@/core/data-transfer";
-import { ALL_STORE_KEYS, TIER1_STORE_KEYS } from "@/bootstrap/storage-keys";
+import { ALL_STORE_KEYS, SETTINGS_DATA, TIER1_STORE_KEYS } from "@/bootstrap/storage-keys";
+import { stripSecretsForStorage, type LvCardsSettings } from "@/core/settings";
 import {
     readAllPluginStores,
     readTier1PluginStores,
@@ -349,7 +350,11 @@ export class StorageCoordinator {
         await this.ensureTier2Loaded();
         await this.flush();
 
-        const stores = await this.readAllStores();
+        const rawStores = await this.readAllStores();
+        const stores = { ...rawStores };
+        if (stores[SETTINGS_DATA] && typeof stores[SETTINGS_DATA] === "object" && !Array.isArray(stores[SETTINGS_DATA])) {
+            stores[SETTINGS_DATA] = stripSecretsForStorage(stores[SETTINGS_DATA] as LvCardsSettings);
+        }
         return {
             v: 1,
             plugin: this.pluginName,

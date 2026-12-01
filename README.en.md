@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.11.1** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.0** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,16 +23,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.11.1 (2026-11-30 Ecosystem v4.1 CalVer Milestone)
+## 🆕 What's New In v2026.12.0 (2026-12-01 Safety Hemostasis & Kit Consistency Release)
 
-> All 8 Xiaolv ecosystem plugins adopt unified `YYYY.M.N` calendar versioning starting from this release.
-
-- **Image Occlusion 2.0 (Hide All, Guess One)**: Backward-compatible v2 occlusion `mode`/`group`/`label` schema, pulse highlight for the active target group, in-box typing recall, and `ResizeObserver` responsiveness with zero `:has(`;
-- **6 P1 Safety & Consistency Fixes**: True `null`-removal of all 20 flashcard attributes on unmake, XSS-safe deck dissolve confirmation, `queueSeq` stale-load guards, safe `getRiffDecks` unenrollment, Protyle-scoped block lookup, V2 `operationID` revlog deduplication, and closed-notebook unlocking during doc review;
-- **v4.1 Shared `lv-kit` Upgrade**: Synced `openExternalUrl` `http/https` allowlist & global unmount, AI router relative-path gate, and v4.1 kit hardening while keeping `disabledInPublish: true` and zero `:has(`.
+- **P1 Flashcard Security & Storage Hardening**: Hardened write isolation and safety gates across `api/siyuan.ts`, `bootstrap/ecosystem-setup.ts`, `core/storage-coordinator.ts`, and `ui/settings.svelte`, backed by `v41-cards-p1-security.spec.ts`;
+- **Shared `lv-kit` Alignment**: Synced `lv-kit-compass.js` (`listOpenNotebooksStrict` fail-closed notebook probe), `lv-kit-reconcile.js`, `lv-notice-kit.ts`, and `lv-ai-router.ts` while keeping `disabledInPublish: true` and zero `:has(`.
 
 <details>
-<summary>View Historical Release Highlights (v0.233.13 and earlier)</summary>
+<summary>View Historical Release Highlights (v2026.11.1 and earlier)</summary>
+
+### v2026.11.1
+* Ecosystem v4.1 CalVer milestone — Image Occlusion 2.0 (Hide All, Guess One) and 6 P1 safety/consistency fixes.
 
 ### v0.233.13
 * v4.0.1 Attribute Q&A enrollment verification, one-click `make-superblock-card` (N-block merge & whole-superblock answer), and disk persistence for `lv-kit` toggles.
