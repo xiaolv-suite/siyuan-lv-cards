@@ -251,6 +251,80 @@ export function shouldIgnoreReviewKeydown(e: {
     return false;
 }
 
+export interface WindowShortcutGuardOptions {
+    allowInputs?: boolean;
+    allowContentEditable?: boolean;
+    allowForegroundModal?: boolean;
+    requireVisibleContainer?: boolean;
+}
+
+/**
+ * 统一后台窗口快捷键守卫（覆盖全生态 12 个 <svelte:window onkeydown> 宿主表面）：
+ * 1. 拦截 IME 合成期（isComposing / keyCode === 229）；
+ * 2. 拦截 input / textarea / select 与富文本 [contenteditable="true"] 祖先（思源 Protyle 编辑器）；
+ * 3. 拦截不可见或已卸载的后台容器（切走页签后不劫持前台打字）；
+ * 4. 拦截被前景弹窗遮挡的背景页面（b3-dialog / lv-modal-backdrop / aria-modal）。
+ */
+export function shouldHandleWindowShortcut(
+    e: { isComposing?: boolean; keyCode?: number; target?: EventTarget | null } | null | undefined,
+    containerEl?: HTMLElement | null,
+    options: WindowShortcutGuardOptions = {},
+): boolean {
+    if (!e) return false;
+    if (e.isComposing || (typeof e.keyCode === "number" && e.keyCode === 229)) {
+        return false;
+    }
+
+    const target = e.target as HTMLElement | null | undefined;
+    if (target && typeof target === "object") {
+        const tag = typeof target.tagName === "string" ? target.tagName.toLowerCase() : "";
+        if (!options.allowInputs && (tag === "input" || tag === "textarea" || tag === "select")) {
+            return false;
+        }
+        if (!options.allowContentEditable) {
+            const isEditable = Boolean((target as HTMLElement).isContentEditable)
+                || (typeof target.getAttribute === "function" && target.getAttribute("contenteditable") === "true")
+                || (typeof target.closest === "function" && Boolean(target.closest('[contenteditable="true"]')));
+            if (isEditable) {
+                return false;
+            }
+        }
+    }
+
+    if (options.requireVisibleContainer !== false && containerEl) {
+        if (!containerEl.isConnected) return false;
+        if (typeof containerEl.closest === "function" && containerEl.closest(".fn__none, [hidden], [aria-hidden='true']")) {
+            return false;
+        }
+        if (typeof getComputedStyle === "function") {
+            try {
+                const st = getComputedStyle(containerEl);
+                if (st.display === "none" || st.visibility === "hidden") return false;
+                if (st.position !== "fixed" && containerEl.offsetParent === null) {
+                    const rect = containerEl.getBoundingClientRect?.();
+                    const hasDocLayout = typeof document !== "undefined" && Boolean(document.body?.offsetWidth || document.body?.offsetHeight);
+                    if (hasDocLayout && (!rect || (rect.width === 0 && rect.height === 0))) {
+                        return false;
+                    }
+                }
+            } catch { /* ignore */ }
+        }
+    }
+
+    if (!options.allowForegroundModal && typeof document !== "undefined") {
+        const activeDialogs = document.querySelectorAll('.b3-dialog, .lv-modal-backdrop, .lv-modal-overlay, [role="dialog"][aria-modal="true"]');
+        for (const dlg of Array.from(activeDialogs)) {
+            if (!(dlg instanceof HTMLElement)) continue;
+            const st = typeof getComputedStyle === "function" ? getComputedStyle(dlg) : null;
+            if (st && (st.display === "none" || st.visibility === "hidden")) continue;
+            if (containerEl && dlg.contains(containerEl)) continue;
+            return false;
+        }
+    }
+
+    return true;
+}
+
 export interface ModalKeyboardResolution {
     shouldIntercept: boolean;
     shouldClose: boolean;

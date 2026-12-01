@@ -8,6 +8,7 @@ import {
     hasV2TransportAvailable,
     startFlashcardSession,
     getFlashcardSessionQueue,
+    updateFlashcardSessionCard,
     reviewFlashcardV2,
     undoFlashcardReview,
     finishFlashcardSession,
@@ -479,20 +480,18 @@ export async function summarizeV2OverviewDualTrack(
 export async function createReviewSetOrRiffDeck(v2State: FlashcardV2State | null | undefined, name: string): Promise<RiffDeck | null> {
     const clean = name.trim();
     if (!clean) return null;
+    if (v2State === "Preparing" || v2State === "LegacyDiverged") {
+        throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许新建卡组");
+    }
     if (isV2Active(v2State) && hasV2TransportAvailable()) {
-        try {
-            const res = await saveFlashcardEntity({
-                operationID: makeOpId(),
-                entityType: "reviewSet",
-                payload: { name: clean },
-            });
-            const id = String((res as any)?.entity?.entityID ?? (res as any)?.entityID ?? (res as any)?.id ?? "");
-            if (id) {
-                return { id, name: clean, size: 0, created: String(Date.now()), updated: String(Date.now()) };
-            }
-        } catch {
-            // 回落 legacy 创建，内核兼容层会自动同步
-        }
+        const res = await saveFlashcardEntity({
+            operationID: makeOpId(),
+            entityType: "reviewSet",
+            payload: { name: clean },
+        });
+        const id = String((res as any)?.entity?.entityID ?? (res as any)?.entityID ?? (res as any)?.id ?? "");
+        if (!id) throw new Error("V2 saveEntity 未返回有效卡组 ID");
+        return { id, name: clean, size: 0, created: String(Date.now()), updated: String(Date.now()) };
     }
     return riffMod.createRiffDeck(clean);
 }
@@ -531,6 +530,81 @@ export async function fetchV2StatisticsSafe(reviewSetID?: string): Promise<Recor
     } catch {
         return null;
     }
+}
+
+export async function skipV2SessionCardSafe(params: {
+    v2State?: FlashcardV2State | null;
+    sessionID?: string;
+    cardID: string;
+}): Promise<boolean> {
+    if (!isV2Active(params.v2State) || !hasV2TransportAvailable() || !params.cardID) return false;
+    if (!params.sessionID) return true;
+    await updateFlashcardSessionCard({
+        operationID: makeOpId(),
+        sessionID: params.sessionID,
+        cardID: params.cardID,
+        status: "skipped",
+        updatedAt: Date.now(),
+    });
+    return true;
+}
+
+export async function rescheduleV2CardsSafe(params: {
+    v2State?: FlashcardV2State | null;
+    cardIDs: string[];
+    dueMs: number;
+}): Promise<boolean> {
+    if (!isV2Active(params.v2State) || !hasV2TransportAvailable() || params.cardIDs.length === 0) return false;
+    await manageFlashcards({
+        operationID: makeOpId(),
+        action: "reschedule",
+        cardIDs: params.cardIDs,
+        due: params.dueMs,
+        changedAt: Date.now(),
+    });
+    return true;
+}
+
+export async function renameReviewSetOrRiffDeck(
+    v2State: FlashcardV2State | null | undefined,
+    deckID: string,
+    name: string,
+): Promise<void> {
+    const clean = name.trim();
+    if (!clean || !deckID) return;
+    if (v2State === "Preparing" || v2State === "LegacyDiverged") {
+        throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许重命名卡组");
+    }
+    if (isV2Active(v2State) && hasV2TransportAvailable()) {
+        await saveFlashcardEntity({
+            operationID: makeOpId(),
+            entityType: "reviewSet",
+            entityID: deckID,
+            payload: { name: clean },
+        });
+        return;
+    }
+    await riffMod.renameRiffDeck(deckID, clean);
+}
+
+export async function removeReviewSetOrRiffDeck(
+    v2State: FlashcardV2State | null | undefined,
+    deckID: string,
+): Promise<void> {
+    if (!deckID) return;
+    if (v2State === "Preparing" || v2State === "LegacyDiverged") {
+        throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许解散卡组");
+    }
+    if (isV2Active(v2State) && hasV2TransportAvailable()) {
+        await saveFlashcardEntity({
+            operationID: makeOpId(),
+            entityType: "reviewSet",
+            entityID: deckID,
+            deleted: true,
+        });
+        return;
+    }
+    await riffMod.removeRiffDeck(deckID);
 }
 
 export async function manageV2CardsSafe(action: string, cardIDs: string[], extra: Record<string, unknown> = {}): Promise<boolean> {

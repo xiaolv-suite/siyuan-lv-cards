@@ -561,13 +561,26 @@ export type QuizKeyboardAction =
 /**
  * 交互式题型快捷键解析器（选择题 A/B/C/D 与数字键、多选提交回车、判断题 T/F/Y/N/1/2）
  */
+import { isInputOrEditable } from "./review-shortcuts";
+
 export function resolveQuizKeyboardAction(
-    e: { key: string },
+    e: {
+        key: string;
+        ctrlKey?: boolean;
+        metaKey?: boolean;
+        altKey?: boolean;
+        isComposing?: boolean;
+        keyCode?: number;
+        target?: EventTarget | null;
+    },
     interactiveQuiz: InteractiveQuizData | null,
     selectedChoiceKeys: readonly string[],
     showAnswer: boolean
 ): QuizKeyboardAction {
     if (showAnswer || !interactiveQuiz) return null;
+    if (e.isComposing || e.keyCode === 229) return null;
+    if (e.ctrlKey || e.metaKey || e.altKey) return null;
+    if (isInputOrEditable(e.target)) return null;
 
     if (interactiveQuiz.kind === "choice" && interactiveQuiz.options.length >= 2) {
         if (interactiveQuiz.isMultiple && (e.key === "Enter" || e.key === " ") && selectedChoiceKeys.length > 0) {

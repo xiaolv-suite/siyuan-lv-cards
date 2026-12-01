@@ -14,6 +14,9 @@
     import LvIcon from "./kit/LvIcon.svelte";
     import LvLive from "./kit/LvLive.svelte";
     import type { InboxData, InboxItem, InboxStatus } from "@/core/inbox";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let pageRootEl = $state<HTMLElement | null>(null);
 
     let {
         i18n,
@@ -225,7 +228,7 @@
     }
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
         if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")) {
             e.preventDefault();
             const input = document.querySelector(".lv-inbox-search-input") as HTMLInputElement | null;
@@ -243,7 +246,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<LvPage eyebrow="制卡收件箱" title={t.title} subtitle={`${t.tabInbox} ${counts.inbox} · ${t.tabStaged} ${counts.staged} · ${t.tabSelected} ${counts.selected} · ${t.tabDismissed} ${counts.dismissed}`}>
+<LvPage bind:rootEl={pageRootEl} eyebrow="制卡收件箱" title={t.title} subtitle={`${t.tabInbox} ${counts.inbox} · ${t.tabStaged} ${counts.staged} · ${t.tabSelected} ${counts.selected} · ${t.tabDismissed} ${counts.dismissed}`}>
     {#snippet actions()}
         <input
             class="b3-text-field lv-inbox-search-input"

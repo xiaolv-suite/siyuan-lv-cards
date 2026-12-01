@@ -41,6 +41,15 @@
     const targetGroups = $derived(getOcclusionTargetGroups(occl));
     const currentGroup = $derived(resolveActiveOcclusionGroup(occl, activeGroup));
 
+    // 切卡时复位遮挡 2.0 组别，防止上一张卡停留的 G2 串到下一张卡
+    let lastOcclRef: OcclusionData | null | undefined = undefined;
+    $effect(() => {
+        if (occl !== lastOcclRef) {
+            lastOcclRef = occl;
+            activeGroup = undefined;
+        }
+    });
+
     // 切卡或切组时重置本地打字自检状态
     $effect(() => {
         void occl;

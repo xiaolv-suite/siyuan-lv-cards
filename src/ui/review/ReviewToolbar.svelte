@@ -22,6 +22,7 @@
         ctxOpen = false,
         prefsOpen = false,
         hasOverrides = false,
+        showMoreToolbar = $bindable(false),
         t,
         onOpenCramModal = () => {},
         onAdjustFontScale,
@@ -61,6 +62,7 @@
         ctxOpen?: boolean;
         prefsOpen?: boolean;
         hasOverrides?: boolean;
+        showMoreToolbar?: boolean;
         t: any;
         onOpenCramModal?: () => void;
         onScopeChange?: () => void;
@@ -87,7 +89,6 @@
         onOpenContextMenu?: (e: MouseEvent) => void;
     } = $props();
 
-    let showMoreToolbar = $state(false);
     let moreMenuEl = $state<HTMLDivElement | null>(null);
 
     $effect(() => {

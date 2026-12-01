@@ -5,6 +5,7 @@
  */
 
 import { lvLog } from "@/libs/log";
+import { attachCardSourceBacklink } from "./block-attributes";
 import { fnv1a } from "./ai-provenance";
 import { localDate } from "./revlog";
 import { estimateTokens, parseCards } from "@/api/ai-parse";
@@ -600,8 +601,7 @@ export class AICardService {
 
                 let cardMarkdown = buildAiCardBlockMarkdown(card.q, card.a, marker);
                 if (sourceMeta?.docId) {
-                    const cleanLabel = (sourceMeta.label || "原笔记").replace(/["\n\r]/g, " ").trim();
-                    cardMarkdown += `\n\n> 来源：(( ${sourceMeta.docId} "${cleanLabel}" ))`;
+                    cardMarkdown = attachCardSourceBacklink(cardMarkdown, sourceMeta.docId, sourceMeta.label || "原笔记");
                 }
 
                 if (!blockID) {
@@ -636,7 +636,8 @@ export class AICardService {
                     blockIDs: [blockID],
                     legacyAddFn: addRiffCards,
                 });
-                await this.options.rememberSourceFingerprint(blockID, docID, cardMarkdown);
+                // 传 undefined 让指纹记录直读内核实际落盘块内容，杜绝因超级块/反链规范化差异触发虚假篡改告警
+                await this.options.rememberSourceFingerprint(blockID, docID);
 
                 if (job) {
                     const r = transitionJob(job, { type: "CARD_CREATED", index: card.origIndex, blockID });

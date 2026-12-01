@@ -11,6 +11,9 @@
     import LvTabs from "./kit/LvTabs.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import GoalsPage from "./goals-page.svelte";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let pageRootEl = $state<HTMLElement | null>(null);
 
     type LearningTab = "recap" | "plans" | "calendar";
     const MAX_FORECAST_PAGES = 20;
@@ -200,7 +203,7 @@
     });
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
         if (e.key === "1" && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
             selectTab("recap");
@@ -216,7 +219,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<LvPage eyebrow="学习追踪" title={copy.title ?? i18n.hubPrimaryLearning ?? "学习"} subtitle={copy.subtitle ?? "看见进展，安排下一步。"}>
+<LvPage bind:rootEl={pageRootEl} eyebrow="学习追踪" title={copy.title ?? i18n.hubPrimaryLearning ?? "学习"} subtitle={copy.subtitle ?? "看见进展，安排下一步。"}>
     {#snippet actions()}
         <div class="lv-learning-tabs" aria-label={i18n.hubSecondaryLabel ?? "学习分面"}>
             <LvTabs tabs={[{ id: "recap", label: tabLabels.recap }, { id: "plans", label: tabLabels.plans }, { id: "calendar", label: tabLabels.calendar }]} active={selectedTab} onchange={(id) => selectTab(id as LearningTab)} panelId="lv-learning-panel" />

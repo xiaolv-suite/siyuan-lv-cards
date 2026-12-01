@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.0** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.1** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.0-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -25,13 +25,15 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.0 · 2026-12-01 安全止血与底座一致性版）
+## 🚀 本次更新要点（v2026.12.1 · 2026-12-02 Wave 1A 生态安全与底座升级版）
 
-- **P1 制卡安全与配置持久性加固**：加固 `api/siyuan.ts`、`bootstrap/ecosystem-setup.ts`、`core/storage-coordinator.ts` 与 `ui/settings.svelte` 写盘隔离与安全门禁，补齐 `v41-cards-p1-security.spec.ts`；
-- **全生态 `lv-kit` 底座同步**：同步 `lv-kit-compass.js`（`listOpenNotebooksStrict` 严格 Fail-Closed 闭库拦截）、`lv-kit-reconcile.js`、`lv-notice-kit.ts` 与 `lv-ai-router.ts`，保持 `disabledInPublish: true` 与 0 `:has(`。
+- **思源 v3.8.12 对齐与不可伪造生态桥凭据**：完成闪卡 v3.8.12 对齐与全生态 8 P0 + 75 P1 收口；接入 `lv-kit` `WeakMap` 绑定式 `callerProof` 与宿主注册表双重鉴权；
+- **全生态 `lv-kit` 底座升级**：同步可重入跨窗互斥锁与局域网 HTTP 降级策略、目录唯一源与 `12-01` 空日记安全清理向导，保持 `disabledInPublish: true` 与 0 `:has(`。
 
 <details>
-<summary>展开查看历史版本更新记录（v2026.11.1 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+<summary>展开查看历史版本更新记录（v2026.12.0 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+
+- **v2026.12.0**：生态 2026.12.0 安全止血与底座一致性升级 · P1 写盘/设置/桥接安全加固与 `listOpenNotebooksStrict` 严格闭库拦截。
 
 - **v2026.11.1**：生态 v4.1 统一日历版本里程碑 · 图片遮挡 2.0（Hide All, Guess One）与 6 项 P1 安全/一致性清零。
 

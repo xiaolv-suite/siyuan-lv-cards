@@ -167,6 +167,8 @@ export class SessionLifecycleService {
                     blockID: ev.blockID,
                     rating: ev.rating,
                     source: "native",
+                    ...(ev.operationID ? { operationID: ev.operationID } : {}),
+                    ...(ev.eventID ? { eventID: ev.eventID } : {}),
                 });
                 void this.syncTodayReviewToCheckin();
             } else {
@@ -196,6 +198,16 @@ export class SessionLifecycleService {
         try {
             const undone = normalizeFlashcardV2Undone(event?.detail);
             if (!undone) return;
+            const rawDetail = (event?.detail ?? {}) as Record<string, unknown>;
+            const opId = typeof rawDetail.operationID === "string" ? rawDetail.operationID.trim() : "";
+            const dedupeKeys = [
+                undone.reviewEventID ? `undo:${undone.reviewEventID}` : undefined,
+                opId ? `undo-op:${opId}` : undefined,
+            ];
+            if (this.nativeDeduper.seenKeys(dedupeKeys, undone.cardID, Date.now())) {
+                return;
+            }
+            this.nativeDeduper.markSeen(dedupeKeys, undone.cardID, Date.now());
             if (!undone.reviewMode || undone.reviewMode === "normal") {
                 this.rollbackRevlog(undone.cardID);
             } else {
@@ -248,6 +260,7 @@ export class SessionLifecycleService {
             if (streakAfter !== streakBefore) {
                 (this.plugin.eventBus as any).emit(LV_EVENTS.streakChanged, streakChangedEvent(streakAfter));
             }
+            const opId = operationID || eventID;
             dispatchCardReviewedEvent({
                 cardID: entry.cardID,
                 deckID: entry.deckID,
@@ -256,6 +269,7 @@ export class SessionLifecycleService {
                 source: entry.source,
                 ts: entry.ts,
                 ...(resolvedQid ? { qid: resolvedQid } : {}),
+                ...(opId ? { opId } : {}),
             });
         } catch {}
     }
@@ -316,11 +330,12 @@ export class SessionLifecycleService {
             });
             if (related.length === 0) return;
 
+            const isRemoteSync = (files as any)?.type === "sync";
             const now = Date.now();
             const lastWrites = this.plugin.storageLastWrite ?? {};
-            const allEchoes = related.every((f) => {
+            const allEchoes = !isRemoteSync && related.every((f) => {
                 const name = f.split(/[\\/]/).pop();
-                return name ? now - (lastWrites[name] ?? 0) < 3000 : false;
+                return name ? now - (lastWrites[name] ?? 0) < 1200 : false;
             });
             if (allEchoes) return;
 

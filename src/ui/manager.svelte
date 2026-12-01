@@ -27,6 +27,9 @@
     import { confirmDialog } from "@/libs/dialog";
     import { trapFocus } from "@/libs/focus-trap";
     import { parseManagerView } from "@/core/settings";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let pageRootEl = $state<HTMLElement | null>(null);
     import { srExportLine, composeSrExport } from "@/core/obsidian-import";
     import { isSequenceCard } from "@/core/sequence-card";
     import { localDate } from "@/core/revlog";
@@ -932,6 +935,20 @@
                         await manageV2CardsSafe("reset", resolveSelectedV2CardIDs(blockIDs));
                     } else {
                         await resetRiffCards("0", "", "", blockIDs);
+                        // SiYuan v3.8.12 ResetFlashcards 会先删后建并生成全新 cardID，回读最新 riffCardID 同步更新本地引用
+                        const refreshed = await getRiffCardsByBlockIDs(blockIDs).catch(() => null);
+                        if (refreshed?.blocks?.length) {
+                            const freshByBlock = new Map<string, any>(refreshed.blocks.map((nb: any) => [nb.id, nb]));
+                            blocks = blocks.map(blk => {
+                                const fresh = freshByBlock.get(blk.id);
+                                if (!fresh) return blk;
+                                return {
+                                    ...blk,
+                                    ...(fresh.riffCard ? { riffCard: fresh.riffCard } : {}),
+                                    ...(fresh.riffCardID ? { riffCardID: fresh.riffCardID } : {}),
+                                };
+                            });
+                        }
                     }
                     invalidateDueCache(); // AT-4：重置调度数据改变到期数
                     selected = [];
@@ -1095,24 +1112,35 @@
                 batchBusy = "remove";
                 batchError = "";
                 try {
-                    const deckIDs = new Set<string>();
-                    if (deckScope?.id) deckIDs.add(deckScope.id);
-                    if (b.ial) {
-                        for (const d of extractDecksFromIal(String(b.ial))) deckIDs.add(d);
-                    }
-                    if (deckIDs.size === 0) {
-                        const attrsFn = getBlockAttrsFn();
-                        const attrs = typeof attrsFn === "function" ? await attrsFn(b.id).catch(() => ({} as Record<string, string>)) : ({} as Record<string, string>);
-                        for (const d of String(attrs?.["custom-riff-decks"] || "").split(",").map(s => s.trim()).filter(Boolean)) {
-                            deckIDs.add(d);
-                        }
-                    }
-                    if (deckIDs.size > 0) {
-                        for (const deckID of deckIDs) {
-                            await removeRiffCards(deckID, [b.id]);
+                    const v2State = ctx.getV2State?.() ?? null;
+                    if (v2State === "Active" && hasV2TransportAvailable()) {
+                        const cardIDs = resolveSelectedV2CardIDs([b.id]);
+                        if (deckScope?.id) {
+                            const sourceID = String((b as any).riffCard?.sourceID ?? b.id);
+                            await setV2ReviewSetMembershipsSafe(deckScope.id, [sourceID], "remove");
+                        } else {
+                            await manageV2CardsSafe("remove", cardIDs);
                         }
                     } else {
-                        await removeRiffCards("", [b.id]);
+                        const deckIDs = new Set<string>();
+                        if (deckScope?.id) deckIDs.add(deckScope.id);
+                        if (b.ial) {
+                            for (const d of extractDecksFromIal(String(b.ial))) deckIDs.add(d);
+                        }
+                        if (deckIDs.size === 0) {
+                            const attrsFn = getBlockAttrsFn();
+                            const attrs = typeof attrsFn === "function" ? await attrsFn(b.id).catch(() => ({} as Record<string, string>)) : ({} as Record<string, string>);
+                            for (const d of String(attrs?.["custom-riff-decks"] || "").split(",").map(s => s.trim()).filter(Boolean)) {
+                                deckIDs.add(d);
+                            }
+                        }
+                        if (deckIDs.size > 0) {
+                            for (const deckID of deckIDs) {
+                                await removeRiffCards(deckID, [b.id]);
+                            }
+                        } else {
+                            await removeRiffCards("", [b.id]);
+                        }
                     }
                     if (ctx.detachCards) {
                         await ctx.detachCards([b.id]);
@@ -1387,7 +1415,7 @@
     }
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
         if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")) {
             e.preventDefault();
             const input = document.getElementById("lv-manager-filter") as HTMLInputElement | null;
@@ -1405,6 +1433,7 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <LvPage
+    bind:rootEl={pageRootEl}
     pageId="lv-manager-page"
     onscroll={capturePageScroll}
     onfocusin={capturePageFocus}

@@ -99,9 +99,32 @@ export function createDueCache<T>(opts: {
         stats.invalidations++;
     }
 
+    /** 原地更新当前缓存条目（如活跃会话期间本地扣减已跳过/已复习卡，避免发空 reviewedCards 清空内核跳过缓存） */
+    function updateAll(updater: (value: T, key: string) => T) {
+        for (const [key, entry] of entries) {
+            if (entry.gen === gen) {
+                entry.value = updater(entry.value, key);
+            }
+        }
+    }
+
+    /** 检查是否已存在有效缓存条目 */
+    function hasValid(key: string): boolean {
+        const e = entries.get(key);
+        return Boolean(e && e.gen === gen && now() - e.filledAt < ttlMs);
+    }
+
+    /** 只读窥视最近条目（供活跃会话跨 scope 保底扣减而不发空 reviewedCards） */
+    function peek(key: string): T | undefined {
+        return entries.get(key)?.value;
+    }
+
     return {
         get,
         invalidate,
+        updateAll,
+        hasValid,
+        peek,
         stats: (): DueCacheStats => ({ ...stats, entries: entries.size, }),
     };
 }

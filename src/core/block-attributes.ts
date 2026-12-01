@@ -164,8 +164,14 @@ export function buildCardQuestionAttrs(question: string): Record<string, string>
  * 构建免侵入问答闪卡的自定义答案属性补丁（保存至 custom-riff-answer，空串表示回退正文）
  * 严格清洗换行符为单个空格，杜绝损坏思源 IAL 语法结构导致思源无法更换块模式/块类型
  */
-export function buildCardAnswerAttrs(answer: string): Record<string, string> {
+export function buildCardAnswerAttrs(answer: string, subtype?: AttrQaSubtype | null): Record<string, string> {
     const a = (answer ?? "").trim().replace(/[\r\n]+/g, " ");
+    if (subtype === "direct") {
+        return {
+            [ATTR_LV_ANSWER]: a,
+            [ATTR_RIFF_ANSWER]: a,
+        };
+    }
     return {
         [ATTR_RIFF_ANSWER]: a,
     };
@@ -378,5 +384,6 @@ export function attachCardSourceBacklink(markdown: string, sourceRefId: string, 
     if (raw.startsWith("{{{") && raw.endsWith("}}}")) {
         return raw;
     }
-    return `${raw}${buildCardSourceBacklink(sourceRefId, title)}`;
+    // 包入单块超级块 {{{row ... }}}，防止思源内核把 `\n\n> 来源：...` 拆成 2 个独立块而留下未入组孤儿块
+    return `{{{row\n${raw}${buildCardSourceBacklink(sourceRefId, title)}\n}}}`;
 }

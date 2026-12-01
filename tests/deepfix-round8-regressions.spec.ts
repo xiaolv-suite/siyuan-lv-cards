@@ -19,7 +19,7 @@ import { resolveReviewKeyAction } from "@/core/review-shortcuts";
 import { MobileDialogController } from "@/bootstrap/mobile-dialog-controller";
 import { parseRevlogCsv } from "@/core/revlog-csv";
 import { computeWeekOverview } from "@/core/report-writer";
-import { emptyRevlog } from "@/core/revlog";
+import { emptyRevlog, localDate } from "@/core/revlog";
 import LvHeatmap from "@/ui/kit/LvHeatmap.svelte";
 import LearningPage from "@/ui/learning-page.svelte";
 import i18n from "../public/i18n/zh-CN.json";
@@ -307,13 +307,14 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
         });
 
         it("统计中心与热力图统一统计有效正式评分总量 day.new + day.review", () => {
+            const recentDateStr = localDate(Date.now() - 86_400_000);
             const days = [
-                { date: "2026-11-25", stat: { new: 4, review: 0, forget: 0 } },
+                { date: recentDateStr, stat: { new: 4, review: 0, forget: 0 } },
             ];
             const heatView = render(LvHeatmap, { days });
             const cell = heatView.container.querySelector(".lv-cell-today") as HTMLElement;
             expect(cell.getAttribute("style")).not.toContain("transparent");
-            expect(cell.getAttribute("title")).toContain("2026-11-25: 4");
+            expect(cell.getAttribute("title")).toContain(`${recentDateStr}: 4`);
 
             const week = computeWeekOverview({
                 heat: [{ date: "2026-11-25", stat: { new: 4, review: 0, forget: 0 } }],
@@ -323,7 +324,7 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
             expect(week.days[2].active).toBe(true);
 
             const revlog = emptyRevlog();
-            revlog.days["2026-11-25"] = { new: 4, review: 0, forget: 0 };
+            revlog.days[recentDateStr] = { new: 4, review: 0, forget: 0 };
             const lp = render(LearningPage, {
                 i18n,
                 goals: { get: () => ({ version: 1, goals: [] }), save: vi.fn(), remove: vi.fn() },

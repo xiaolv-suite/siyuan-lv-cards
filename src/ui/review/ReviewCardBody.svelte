@@ -4,7 +4,7 @@
     import { isMeaningfulCardAnswerAttr } from "@/core/flashcard-quality";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
-    import { isSequenceCard, parseSequenceCard, revealAllSequence, type SequenceCardModel } from "@/core/sequence-card";
+    import { isSequenceCard, parseSequenceCard, advanceSequenceStep, revealAllSequence, resetSequenceProgress, type SequenceCardModel } from "@/core/sequence-card";
     import ReviewInteractiveQuiz from "./ReviewInteractiveQuiz.svelte";
     import ReviewSequenceCard from "./ReviewSequenceCard.svelte";
 
@@ -13,6 +13,7 @@
         faceError?: string;
         currentCardID?: string;
         showAnswer?: boolean;
+        isPeeking?: boolean;
         maskedCardHtml?: string;
         interactiveQuiz?: InteractiveQuizData | null;
         selectedChoiceKeys?: string[];
@@ -46,6 +47,7 @@
         faceError = "",
         currentCardID = "",
         showAnswer = false,
+        isPeeking = false,
         maskedCardHtml = "",
         interactiveQuiz = null,
         selectedChoiceKeys = [],
@@ -95,6 +97,28 @@
             seqModel = revealAllSequence(seqModel);
         }
     });
+
+    export function stepSequenceCard(forceAll = false): boolean {
+        if (!isSeq || !seqModel || seqModel.isFullyRevealed) return false;
+        if (forceAll) {
+            seqModel = revealAllSequence(seqModel);
+            onSequenceFullyRevealed();
+            return false;
+        }
+        seqModel = advanceSequenceStep(seqModel);
+        if (seqModel.isFullyRevealed) {
+            onSequenceFullyRevealed();
+        }
+        return true;
+    }
+
+    export function resetSequenceCard(): boolean {
+        if (!isSeq || !seqModel) return false;
+        seqModel = resetSequenceProgress(seqModel);
+        return true;
+    }
+
+    const effectiveShowAnswer = $derived(showAnswer || isPeeking);
 
     /** 判断当前卡片是否为属性问答卡（涵盖直接问答 / 背诵自测 / 双面对照 3 子型；遮挡卡须保留原图不走纯文本替换） */
     const hasOcclusionAttr = $derived(Boolean(
@@ -191,7 +215,7 @@
     let rawDisplayHtml = $derived(
         interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2
             ? cleanChoiceHtml(
-                  showAnswer
+                  effectiveShowAnswer
                       ? isQaCard
                           ? attrQaAnswerHtml
                           : isSuperBlockHtml(cardHtml)
@@ -204,7 +228,7 @@
                       : maskedCardHtml,
                   interactiveQuiz.options
               )
-            : showAnswer
+            : effectiveShowAnswer
             ? isQaCard
                 ? attrQaAnswerHtml
                 : isSuperBlockHtml(cardHtml)
@@ -280,7 +304,8 @@
             <ReviewSequenceCard
                 bind:model={seqModel}
                 {t}
-                isPeeking={showAnswer}
+                {showAnswer}
+                {isPeeking}
                 onFullyRevealed={onSequenceFullyRevealed}
             />
         {:else}
@@ -298,8 +323,8 @@
                 class="lv-card-content lv-unified-face"
                 bind:this={contentEl}
                 class:has-interactive-choice={interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2}
-                class:lv-masked={!showAnswer}
-                class:lv-cloze-clickable={!showAnswer && canClickCloze}
+                class:lv-masked={!effectiveShowAnswer}
+                class:lv-cloze-clickable={!effectiveShowAnswer && canClickCloze}
                 onclick={onCardContentClick}
                 ondblclick={onCardContentDblClick}
                 style={`font-size: ${cardFontScale || 1}em`}
@@ -311,9 +336,9 @@
                 {@html displayHtml}
             </div>
 
-            {#if isQaCard && ((attrQaSubtype === "recite" && attrHint && !showAnswer) || (attrBidiEnabled && onToggleReversed))}
+            {#if isQaCard && ((attrQaSubtype === "recite" && attrHint && !effectiveShowAnswer) || (attrBidiEnabled && onToggleReversed))}
                 <div class="lv-qa-attr-controls" data-prevent-swipe="true">
-                    {#if attrQaSubtype === "recite" && attrHint && !showAnswer}
+                    {#if attrQaSubtype === "recite" && attrHint && !effectiveShowAnswer}
                         <button
                             type="button"
                             class="b3-button b3-button--small b3-button--outline lv-btn-tool"
@@ -337,7 +362,7 @@
                         </button>
                     {/if}
                 </div>
-                {#if attrQaSubtype === "recite" && attrHint && !showAnswer && hintExpanded}
+                {#if attrQaSubtype === "recite" && attrHint && !effectiveShowAnswer && hintExpanded}
                     <div class="lv-qa-hint-callout" data-testid="attr-qa-hint-body" role="note">
                         <LvIcon name="lightbulb" size={13} />
                         <span>{attrHint}</span>
@@ -348,7 +373,7 @@
             <!-- 交互式题型作答组件（选择题/判断题/填空题） -->
             <ReviewInteractiveQuiz
                 {interactiveQuiz}
-                {showAnswer}
+                showAnswer={effectiveShowAnswer}
                 {selectedChoiceKeys}
                 {userJudgeChoice}
                 {typingInput}

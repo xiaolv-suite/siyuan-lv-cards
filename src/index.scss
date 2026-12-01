@@ -3410,7 +3410,7 @@ pre,
    可能被宿主插件 z≥11 的 sticky/fixed chrome 盖住命中测试。闪卡全部 Dialog 统一挂 lv-cards-dialog
    根类（libs/dialog.ts），此规则整体抬到宿主 chrome 之上；所有弹窗等 z，层间次序由 DOM 序决定，无副作用。 */
 .b3-dialog.lv-cards-dialog {
-    z-index: 60 !important;
+    z-index: 1100 !important;
 }
 
 /* ══════════ 文档内闪卡块视觉提示与脱离式浮动交互胶囊 ══════════

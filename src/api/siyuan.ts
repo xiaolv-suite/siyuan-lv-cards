@@ -321,6 +321,22 @@ export const getBlockDOM = async (id: string): Promise<string> => {
     return dataStr(await kernelRead<Record<string, unknown>>("/api/block/getBlockDOM", { id }), "dom");
 };
 
+/** 读文档/标题上下文 HTML（v3.8.12 NodeHeading 闪卡拉取后续答案块用） */
+export const getDoc = async (id: string, mode = 0, size = 100): Promise<{ content?: string; rootID?: string; id?: string } | null> => {
+    return await kernelRead<{ content?: string; rootID?: string; id?: string } | null>("/api/filetree/getDoc", {
+        id,
+        mode,
+        size,
+        index: 0,
+        query: "",
+    });
+};
+
+/** 展开或折叠块（v3.8.12 折叠标题卡按需展开用） */
+export const setBlockFold = async (id: string, fold: 0 | 1): Promise<void> => {
+    await kernelPost<unknown>("/api/block/setFold", { id, fold });
+};
+
 /** 写块自定义属性（支持传入 null 彻底移除指定自定义属性键） */
 export const setBlockAttrs = async (id: string, attrs: Record<string, string | null>): Promise<void> => {
     await kernelPost<unknown>("/api/attr/setBlockAttrs", { id, attrs });

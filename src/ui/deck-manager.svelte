@@ -10,10 +10,20 @@
         addRiffCards,
         type RiffDeck,
     } from "@/api/riff";
-    import { listDecksDualTrack, queryCardsDualTrack, summarizeV2OverviewDualTrack, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import {
+        listDecksDualTrack,
+        queryCardsDualTrack,
+        summarizeV2OverviewDualTrack,
+        hasV2TransportAvailable,
+        createReviewSetOrRiffDeck,
+        renameReviewSetOrRiffDeck,
+        removeReviewSetOrRiffDeck,
+        getV2MigrationNotice,
+    } from "@/api/v2-adapter";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { isBlockFlashcardExcluded } from "@/core/block-attributes";
     import { sqlQuery } from "@/api/siyuan";
+    import * as dueSharedApi from "@/api/due-shared";
     import { dueCache } from "@/api/due-shared";
     import { lvConfirm } from "./kit/lvConfirm";
     import {
@@ -295,16 +305,39 @@
         }
     }
 
+    function assertDeckWritable(v2State: FlashcardV2State | null) {
+        if (v2State === "Preparing" || v2State === "LegacyDiverged") {
+            throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许修改卡组");
+        }
+    }
+
+    async function enrollDeckCardsForTrack(v2State: FlashcardV2State | null, deckID: string, blockIDs: string[]) {
+        assertDeckWritable(v2State);
+        if (v2State === "Active" && Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack")) {
+            return (dueSharedApi as any).enrollCardsDualTrack({ v2State, deckID, blockIDs, legacyAddFn: addRiffCards });
+        }
+        return addRiffCards(deckID, blockIDs);
+    }
+
     /**
-     * 一键同步单个发现的存量/第三方卡组到原生 RiffDeck
+     * 一键同步单个发现的存量/第三方卡组到原生卡组（V2 Active 走双轨，Track A 直走 Classic Riff）
      */
     async function syncDeck(item: DiscoveredLegacyDeck) {
         busy = true;
         try {
+            const v2State = getV2State?.() ?? null;
+            assertDeckWritable(v2State);
+            const isV2 = v2State === "Active" && hasV2TransportAvailable();
             const res = await syncDiscoveredDeckToRiff(item, {
-                getRiffDecks,
-                createRiffDeck,
-                addRiffCards,
+                getRiffDecks: isV2 ? () => listDecksDualTrack(v2State) : getRiffDecks,
+                createRiffDeck: isV2
+                    ? async (name) => {
+                        const created = await createReviewSetOrRiffDeck(v2State, name);
+                        if (!created) throw new Error("创建卡组返回空");
+                        return created;
+                    }
+                    : createRiffDeck,
+                addRiffCards: (deckID, blockIDs) => enrollDeckCardsForTrack(v2State, deckID, blockIDs) as Promise<any>,
             });
             showMessage(`已将「${res.deckName}」（${res.addedCount} 张卡）成功接入小驴闪卡！`, 3000, "info");
             discoveredLegacy = discoveredLegacy.filter(d => d.name !== item.name);
@@ -325,11 +358,20 @@
         let totalCards = 0;
         let deckCount = 0;
         try {
+            const v2State = getV2State?.() ?? null;
+            assertDeckWritable(v2State);
+            const isV2 = v2State === "Active" && hasV2TransportAvailable();
             for (const item of [...discoveredLegacy]) {
                 const res = await syncDiscoveredDeckToRiff(item, {
-                    getRiffDecks,
-                    createRiffDeck,
-                    addRiffCards,
+                    getRiffDecks: isV2 ? () => listDecksDualTrack(v2State) : getRiffDecks,
+                    createRiffDeck: isV2
+                        ? async (name) => {
+                            const created = await createReviewSetOrRiffDeck(v2State, name);
+                            if (!created) throw new Error("创建卡组返回空");
+                            return created;
+                        }
+                        : createRiffDeck,
+                    addRiffCards: (deckID, blockIDs) => enrollDeckCardsForTrack(v2State, deckID, blockIDs) as Promise<any>,
                 });
                 totalCards += res.addedCount;
                 deckCount += 1;
@@ -352,7 +394,13 @@
         if (!name || busy) return;
         busy = true;
         try {
-            await createRiffDeck(name);
+            const v2State = getV2State?.() ?? null;
+            assertDeckWritable(v2State);
+            if (v2State === "Active" && hasV2TransportAvailable()) {
+                await createReviewSetOrRiffDeck(v2State, name);
+            } else {
+                await createRiffDeck(name);
+            }
             newDeckName = "";
             showNewDeckInput = false;
             showMessage(`卡组「${name}」已创建`, 2000, "info");
@@ -372,7 +420,13 @@
         if (!name || !deckID || busy) return;
         busy = true;
         try {
-            await renameRiffDeck(deckID, name);
+            const v2State = getV2State?.() ?? null;
+            assertDeckWritable(v2State);
+            if (v2State === "Active" && hasV2TransportAvailable()) {
+                await renameReviewSetOrRiffDeck(v2State, deckID, name);
+            } else {
+                await renameRiffDeck(deckID, name);
+            }
             editingDeckId = "";
             editingDeckName = "";
             showMessage("卡组名称已更新", 2000, "info");
@@ -414,7 +468,13 @@
         if (!confirmed) return;
         busy = true;
         try {
-            await removeRiffDeck(deck.id);
+            const v2State = getV2State?.() ?? null;
+            assertDeckWritable(v2State);
+            if (v2State === "Active" && hasV2TransportAvailable()) {
+                await removeReviewSetOrRiffDeck(v2State, deck.id);
+            } else {
+                await removeRiffDeck(deck.id);
+            }
             showMessage(`卡组「${deck.name}」已解散（原笔记完整保留）`, 2000, "info");
             await loadDecks();
         } catch (e: any) {
@@ -431,10 +491,15 @@
         if (!sourceDeckId || !targetMergeDeckId || sourceDeckId === targetMergeDeckId || busy) return;
         busy = true;
         try {
+            const v2State = getV2State?.() ?? null;
+            assertDeckWritable(v2State);
+            const isV2 = v2State === "Active" && hasV2TransportAvailable();
             const res = await mergeRiffDecks(sourceDeckId, targetMergeDeckId, {
-                getRiffCards,
-                addRiffCards,
-                removeRiffDeck,
+                getRiffCards: isV2
+                    ? (id, page, pageSize) => queryCardsDualTrack({ v2State, deckID: id, page, pageSize })
+                    : getRiffCards,
+                addRiffCards: (deckID, blockIDs) => enrollDeckCardsForTrack(v2State, deckID, blockIDs) as Promise<any>,
+                removeRiffDeck: isV2 ? (deckID) => removeReviewSetOrRiffDeck(v2State, deckID) : removeRiffDeck,
             }, { deleteSourceDeck: deleteSourceAfterMerge });
             showMessage((t.deckManagerMergedNotice ?? "已将 ${n} 张卡片合并至目标卡组").replace("${n}", String(res.mergedCount)), 3000, "info");
             mergingDeckId = "";
@@ -463,8 +528,15 @@
         if (!confirmed) return;
         busy = true;
         try {
+            const v2State = getV2State?.() ?? null;
+            assertDeckWritable(v2State);
+            const isV2 = v2State === "Active" && hasV2TransportAvailable();
             for (const d of emptyDecks) {
-                await removeRiffDeck(d.id);
+                if (isV2) {
+                    await removeReviewSetOrRiffDeck(v2State, d.id);
+                } else {
+                    await removeRiffDeck(d.id);
+                }
             }
             showMessage(`已清理 ${emptyDecks.length} 个空卡组`, 2500, "info");
             await loadDecks();

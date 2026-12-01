@@ -283,7 +283,7 @@ export class HostBridge implements IHostBridge {
     public resolveTargetHPath(docTitle: string, isHubNb = false): string {
         this.callCounts.resolveTargetHPath++;
         const cleanTitle = (docTitle || "").trim();
-        return isHubNb ? `/07-小驴闪卡/${cleanTitle}` : `/${cleanTitle}`;
+        return isHubNb ? `/05-小驴闪卡/${cleanTitle}` : `/${cleanTitle}`;
     }
 }
 

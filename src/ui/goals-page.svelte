@@ -10,6 +10,9 @@
     import { GOAL_PRIORITIES, LEVELS, currentCriteria, daysUntilDeadline, isGoalActive, setCriteria, sortGoalsByPriority, suggestedMinutes, type GoalPriority, type LearningGoal, type LearningGoalsData, type LearnerLevel } from "@/core/learning-goal";
     import { SESSION_PURPOSES } from "@/core/session-purpose";
     import { narrateGoalProgress, stageLabelKey } from "@/core/goal-narrative";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let pageRootEl = $state<HTMLElement | null>(null);
 
     let {
         i18n,
@@ -203,6 +206,7 @@
     function onWindowKeydown(e: KeyboardEvent) {
         if (editing) {
             if (e.isComposing || e.keyCode === 229) return;
+            if (!shouldHandleWindowShortcut(e, pageRootEl, { allowInputs: true })) return;
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !saving && !actionBusy) {
                 e.preventDefault();
                 void save();
@@ -212,7 +216,7 @@
             }
             return;
         }
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
         if ((e.key === "+" || e.key === "a") && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
             startAdd();
@@ -222,7 +226,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<LvPage eyebrow={embedded ? "" : "目标与计划"} title={embedded ? "" : t.title} subtitle={embedded ? "" : t.subtitle}>
+<LvPage bind:rootEl={pageRootEl} eyebrow={embedded ? "" : "目标与计划"} title={embedded ? "" : t.title} subtitle={embedded ? "" : t.subtitle}>
     {#snippet actions()}
         {#if !editing}
             <!-- 主动作：每屏唯一 primary -->

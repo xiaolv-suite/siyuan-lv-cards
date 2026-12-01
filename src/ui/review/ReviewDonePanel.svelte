@@ -5,6 +5,9 @@
     import { END_REASONS, type EndReason } from "@/core/session-state";
     import { PURPOSE_PROFILES, type SessionPurpose } from "@/core/session-purpose";
     import { lvLaunchpad } from "@/libs/notice";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let rootEl = $state<HTMLElement | null>(null);
 
     let {
         t,
@@ -73,7 +76,7 @@
     );
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, rootEl)) return;
         const key = e.key.toLowerCase();
         if ((key === "enter" || key === "escape") && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
@@ -100,7 +103,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="lv-center lv-done">
+<div class="lv-center lv-done" bind:this={rootEl}>
     <!-- T07 结果面（R52 results）：单面板 + check 徽 + 大数字统计 + 行式补充 + NEXT 软面板 -->
     <div class="lv-done-panel">
         <!-- Mobile Spec v1 深化：会话小结卡（替代直接静默退出） -->

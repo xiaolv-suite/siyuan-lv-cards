@@ -106,7 +106,7 @@
                     : await getRiffCards(selectedDeckId, 1, 24);
                 if (disposed || generation !== loadGeneration) return;
                 candidates = (resp.blocks ?? []).map((b: any) => ({
-                    cardID: String(b.riffCard?.id ?? b.riffCard?.cardID ?? b.id ?? ""),
+                    cardID: String(b.riffCard?.id ?? b.riffCard?.cardID ?? b.riffCardID ?? b.id ?? ""),
                     blockID: String(b.id ?? ""),
                 })).filter((c: any) => Boolean(c.cardID && c.blockID));
             } else {
@@ -121,9 +121,12 @@
             }
 
             const found: Pair[] = [];
+            const seenCardIDs = new Set<string>();
+            const seenBlockIDs = new Set<string>();
             let failedCards = 0;
             for (const c of candidates) {
                 if (found.length >= 8) { break; }
+                if ((c.cardID && seenCardIDs.has(c.cardID)) || (c.blockID && seenBlockIDs.has(c.blockID))) continue;
                 try {
                     // AQ-20：统一内核响应校验，非 0 视为单卡失败跳过
                     const html = await getBlockDOM(c.blockID);
@@ -136,6 +139,8 @@
                     holder.querySelectorAll(MARK_SELECTOR).forEach(m => m.replaceWith(document.createTextNode("____")));
                     const prompt = (holder.textContent ?? "").trim().replace(/\s+/g, " ");
                     if (prompt.length < 4) { continue; }
+                    if (c.cardID) seenCardIDs.add(c.cardID);
+                    if (c.blockID) seenBlockIDs.add(c.blockID);
                     found.push({ cardID: c.cardID, prompt, answer: marks.join(" / ") });
                 } catch {
                     if (disposed || generation !== loadGeneration) return;
@@ -150,9 +155,13 @@
                         : await getRiffCards("", 1, 20);
                     for (const b of fallbackCards.blocks ?? []) {
                         if (found.length >= 8) break;
-                        if (found.some(f => f.cardID === b.id)) continue;
+                        const bid = String(b.id ?? "");
+                        const rc = (b as any).riffCard ?? (b as any).RiffCard;
+                        const cid = String(rc?.id ?? rc?.cardID ?? (b as any).riffCardID ?? bid);
+                        if (!cid && !bid) continue;
+                        if ((cid && seenCardIDs.has(cid)) || (bid && seenBlockIDs.has(bid))) continue;
                         try {
-                            const html = await getBlockDOM(b.id);
+                            const html = await getBlockDOM(bid);
                             if (disposed || generation !== loadGeneration) return;
                             const holder = document.createElement("div");
                             holder.innerHTML = html;
@@ -161,7 +170,9 @@
                             holder.querySelectorAll(MARK_SELECTOR).forEach(m => m.replaceWith(document.createTextNode("____")));
                             const prompt = (holder.textContent ?? "").trim().replace(/\s+/g, " ");
                             if (prompt.length < 4) continue;
-                            found.push({ cardID: b.id, prompt, answer: marks.join(" / ") });
+                            if (cid) seenCardIDs.add(cid);
+                            if (bid) seenBlockIDs.add(bid);
+                            found.push({ cardID: cid, prompt, answer: marks.join(" / ") });
                         } catch {
                             // 跳过单卡读取失败
                         }

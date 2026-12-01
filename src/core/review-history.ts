@@ -45,6 +45,10 @@ export interface ReviewHistorySnapshot<TCard = any> {
     suspendedCardID?: string;
     /** V2 Active 模式下的内核评分事件 ID，供 undoReviewDualTrack 真撤销 */
     v2EventID?: string;
+    /** C1 状态机评分操作 ID（供 rate_undo(targetOpId) 靶向撤销） */
+    rateOpId?: string;
+    /** 遮挡 2.0 当前分组快照，撤销时原样还原不丢失 */
+    occlusionActiveGroup?: number;
     /** 单调递增快照序号（标量值，避免 Svelte 5 $state Proxy === 比对失配） */
     snapshotSeq?: number;
 }
@@ -74,6 +78,8 @@ export function createReviewHistorySnapshot<TCard>(input: {
     dismissedBlockID?: string;
     suspendedCardID?: string;
     v2EventID?: string;
+    rateOpId?: string;
+    occlusionActiveGroup?: number;
     snapshotSeq?: number;
 }): ReviewHistorySnapshot<TCard> {
     return {
@@ -86,7 +92,12 @@ export function createReviewHistorySnapshot<TCard>(input: {
         cardHtml: input.cardHtml,
         expectedText: input.expectedText,
         faceError: input.faceError,
-        occlusion: input.occlusion ? { v: input.occlusion.v, rects: [...input.occlusion.rects] } : null,
+        occlusion: input.occlusion
+            ? {
+                  ...input.occlusion,
+                  rects: input.occlusion.rects.map(r => ({ ...r })),
+              }
+            : null,
         counters: { ...input.counters },
         ...(input.customRiffTitle !== undefined ? { customRiffTitle: input.customRiffTitle } : {}),
         ...(input.customRiffAnswer !== undefined ? { customRiffAnswer: input.customRiffAnswer } : {}),
@@ -96,6 +107,8 @@ export function createReviewHistorySnapshot<TCard>(input: {
         ...(input.dismissedBlockID ? { dismissedBlockID: input.dismissedBlockID } : {}),
         ...(input.suspendedCardID ? { suspendedCardID: input.suspendedCardID } : {}),
         ...(input.v2EventID ? { v2EventID: input.v2EventID } : {}),
+        ...(input.rateOpId ? { rateOpId: input.rateOpId } : {}),
+        ...(input.occlusionActiveGroup !== undefined ? { occlusionActiveGroup: input.occlusionActiveGroup } : {}),
         ...(input.snapshotSeq !== undefined ? { snapshotSeq: input.snapshotSeq } : {}),
     };
 }

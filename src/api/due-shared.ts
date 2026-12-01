@@ -25,8 +25,31 @@ import { unwrapKernelData } from "../libs/kernel-response";
 
 let dueV2StateProvider: (() => FlashcardV2State | null) | null = null;
 
+export interface ActiveReviewSessionSnapshot {
+    scopeKey?: string;
+    reviewedIDs: string[];
+    skippedIDs: string[];
+    remainingCards?: RiffDueCard[];
+}
+
+let activeReviewSessionProvider: (() => ActiveReviewSessionSnapshot | null) | null = null;
+
 export function setDueV2StateProvider(provider: (() => FlashcardV2State | null) | null): void {
     dueV2StateProvider = provider;
+}
+
+export function setActiveReviewSessionProvider(provider: (() => ActiveReviewSessionSnapshot | null) | null): void {
+    activeReviewSessionProvider = provider;
+}
+
+function buildDueDataFromCards(cards: RiffDueCard[]): RiffDueCardsData {
+    const newCount = cards.filter(c => c.state === 0).length;
+    return {
+        cards,
+        unreviewedCount: cards.length,
+        unreviewedNewCardCount: newCount,
+        unreviewedOldCardCount: cards.length - newCount,
+    };
 }
 
 export function resolveDueV2State(explicit?: FlashcardV2State | null): FlashcardV2State | null {
@@ -47,28 +70,87 @@ export function resolveDueV2State(explicit?: FlashcardV2State | null): Flashcard
     return null;
 }
 
+function normalizeDueScopeKey(scope?: string): string {
+    return !scope || scope === "all" ? "" : scope;
+}
+
+function filterCardsForScope(cards: readonly RiffDueCard[], scopeKey: string): RiffDueCard[] {
+    const norm = normalizeDueScopeKey(scopeKey);
+    if (!norm) return [...cards];
+    if (norm.startsWith("deck:")) {
+        const deckId = norm.slice(5);
+        return cards.filter(c => c.deckID === deckId);
+    }
+    return [];
+}
+
 /** Track A + V2 只读双轨到期汇总：V2 Active 下严禁调 startSession 写库，改走 summarizeReviewSets + queryCards */
 export async function getDueCardsDualTrack(
     scopeKey = "",
     v2State?: FlashcardV2State | null,
 ): Promise<RiffDueCardsData> {
     const resolvedState = resolveDueV2State(v2State);
+    const activeSession = activeReviewSessionProvider?.() ?? null;
     if (!isV2Active(resolvedState) || !hasV2TransportAvailable()) {
+        // v3.8.12 致命坑防护：活跃复习会话期间严禁传 reviewedCards: [] 调 getRiffDueCards，
+        // 否则会立即清空内核 reviewCardCache / skipCardCache
+        if (activeSession) {
+            const excluded = new Set([...activeSession.reviewedIDs, ...activeSession.skippedIDs]);
+            if (activeSession.reviewedIDs.length > 0) {
+                const res = await getRiffDueCardsForScope(scopeKey, activeSession.reviewedIDs);
+                const filtered = (res.cards ?? []).filter(c => !excluded.has(c.cardID));
+                return buildDueDataFromCards(filtered);
+            }
+            const reqScope = normalizeDueScopeKey(scopeKey);
+            const sessScope = normalizeDueScopeKey(activeSession.scopeKey);
+            const canDeriveFromSession =
+                reqScope === sessScope ||
+                (sessScope === "" && reqScope.startsWith("deck:"));
+            if (canDeriveFromSession) {
+                const baseCards = activeSession.remainingCards ?? [];
+                const scopedCards = reqScope === sessScope
+                    ? [...baseCards]
+                    : filterCardsForScope(baseCards, reqScope);
+                return buildDueDataFromCards(scopedCards.filter(c => !excluded.has(c.cardID)));
+            }
+            // reviewedIDs === [] 期间任何跨 scope 查询（无论 skippedIDs 是否为空）：
+            // 绝不 fall-through 到 getRiffDueCardsForScope 发空 reviewedCards:[]，也不冒借他组/全库/文档卡片
+            const peekFn = typeof (dueCache as any).peek === "function" ? (dueCache as any).peek : null;
+            const cached = (peekFn?.(scopeKey) ?? (reqScope !== scopeKey ? peekFn?.(reqScope) : undefined)) as RiffDueCardsData | undefined;
+            if (cached) {
+                return buildDueDataFromCards((cached.cards ?? []).filter(c => !excluded.has(c.cardID)));
+            }
+            return buildDueDataFromCards([]);
+        }
         return getRiffDueCardsForScope(scopeKey);
     }
 
     const now = Date.now();
     const deckId = scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
+    const PAGE_SIZE = 200;
+    const MAX_PAGES = 20;
+    const fetchAllPages = async () => {
+        const allBlocks: any[] = [];
+        for (let page = 1; page <= MAX_PAGES; page++) {
+            const res = await queryCardsDualTrack({
+                v2State: resolvedState,
+                deckID: deckId || undefined,
+                page,
+                pageSize: PAGE_SIZE,
+                includeSuspended: false,
+                sortBy: "due",
+            });
+            const blocks = res?.blocks ?? [];
+            allBlocks.push(...blocks);
+            if (blocks.length < PAGE_SIZE || page >= Number(res?.pageCount ?? 1)) {
+                break;
+            }
+        }
+        return { blocks: allBlocks };
+    };
     const [overview, queried] = await Promise.all([
         summarizeV2OverviewDualTrack(resolvedState).catch(() => null),
-        queryCardsDualTrack({
-            v2State: resolvedState,
-            deckID: deckId || undefined,
-            page: 1,
-            pageSize: 100,
-            includeSuspended: false,
-            sortBy: "due",
-        }).catch(() => null),
+        fetchAllPages().catch(() => null),
     ]);
 
     if (!overview && !queried) {
@@ -135,6 +217,18 @@ export const cachedDueBlockIDs = async (scope = "", v2State?: FlashcardV2State |
 
 /** 任何改变内核 due 的事实（评分/建卡/改期）发生后调用：下一次读取立即拉新 */
 export const invalidateDueCache = () => dueCache.invalidate();
+
+/** 活跃复习会话期间本地扣减已跳过/已复习卡片，避免 invalidateDueCache 后发空 reviewedCards:[] 清空内核 skipCardCache */
+export const deductCardsFromDueCache = (cardIDs: readonly string[]) => {
+    const removeSet = new Set(cardIDs.filter(Boolean));
+    if (removeSet.size === 0) return;
+    if (typeof (dueCache as any).updateAll === "function") {
+        (dueCache as any).updateAll((data: RiffDueCardsData) => {
+            const nextCards = (data?.cards ?? []).filter(c => !removeSet.has(c.cardID));
+            return buildDueDataFromCards(nextCards);
+        });
+    }
+};
 
 /** 制卡统一入口（index.ts 全部建卡路径经此）：成功后新卡即时到期，同步失效共享缓存 */
 export class RiffCardEntryGateError extends Error {
@@ -373,8 +467,8 @@ export const enrollCardsDualTrack = async (options: EnrollCardsDualTrackOptions)
         }
         invalidateDueCache();
         return createdData;
-    } catch {
-        // 兼容早期 V2 仅通过 legacy 代理入组或 deckID 为旧 Riff 卡组 ID 的场景
-        return legacyAddFn(deckID, uniqueBlockIDs);
+    } catch (err) {
+        // V2 Active 严禁静默回退到 Classic Riff addRiffCards，否则会直接制造 LegacyDiverged 状态分歧！
+        throw err instanceof Error ? err : new Error(String(err ?? "V2 card enrollment failed"));
     }
 };

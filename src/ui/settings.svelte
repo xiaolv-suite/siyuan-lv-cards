@@ -113,6 +113,37 @@
         return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
     }
 
+    async function enrollImportedBlocks(v2State: FlashcardV2State | null, deckID: string, blockIDs: string[]) {
+        const enrollFn = Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack")
+            ? (dueSharedApi as any).enrollCardsDualTrack
+            : undefined;
+        if (typeof enrollFn === "function" && (v2State === "Active" || v2State === "Preparing" || v2State === "LegacyDiverged")) {
+            return enrollFn({ v2State, deckID, blockIDs, legacyAddFn: addRiffCards });
+        }
+        return addRiffCards(deckID, blockIDs);
+    }
+
+    async function resolveImportNotebookAndPath(
+        preferredNames: readonly string[],
+        fallbackNbName: string,
+        subCategory: string,
+        docTitle: string,
+    ): Promise<{ nbId: string; hpath: string }> {
+        const boxes = await getNotebooks();
+        for (const name of preferredNames) {
+            const matched = boxes.find((b) => b.name === name);
+            if (matched?.id) {
+                return { nbId: matched.id, hpath: `外部导入/${subCategory}/${docTitle}` };
+            }
+        }
+        const hubNb = boxes.find((b) => /^(🐴\s*)?小驴(生态|空间|笔记本)/.test(b.name?.trim() || ""));
+        if (hubNb?.id) {
+            return { nbId: hubNb.id, hpath: `/05-小驴闪卡/外部导入/${subCategory}/${docTitle}` };
+        }
+        const createdId = (await createNotebook(fallbackNbName)) ?? "";
+        return { nbId: createdId, hpath: `外部导入/${subCategory}/${docTitle}` };
+    }
+
     let inputFocused = $state(false);
     function syncSettingsInputFocus(e: FocusEvent) {
         const root = e.currentTarget as HTMLElement | null;
@@ -243,12 +274,17 @@
                 content: `<div class="b3-typography">${escapeDialogHtml(summary)}</div>`,
             });
             if (!okGo) { return; }
-            // 落点笔记本：存在同名即用，缺失创建（与 Anki 导入同模式）
-            const nbName = t.settings.obImportNbName || "Obsidian SR Import";
-            const boxes = await getNotebooks();
-            let nbId = boxes.find((b) => b.name === nbName)?.id;
-            if (!nbId) { nbId = (await createNotebook(nbName)) ?? ""; }
-            const docID = await createDocWithMd(nbId, `Obsidian SR/${base} ${localDate(Date.now())}`, composeObsidianImportMarkdown(fresh));
+            // 落点笔记本：优先兼容既有旧本，否则入驻统一大本营 /05-小驴闪卡/外部导入/Obsidian 或新建中文导入本
+            const preferredObNb = t.settings.obImportNbName && t.settings.obImportNbName !== "Obsidian SR Import"
+                ? [t.settings.obImportNbName, "Obsidian 导入", "Obsidian SR Import"]
+                : ["Obsidian 导入", "Obsidian SR Import"];
+            const { nbId, hpath: obHPath } = await resolveImportNotebookAndPath(
+                preferredObNb,
+                t.settings.obImportNbName && t.settings.obImportNbName !== "Obsidian SR Import" ? t.settings.obImportNbName : "Obsidian 导入",
+                "Obsidian",
+                `${base} ${localDate(Date.now())}`,
+            );
+            const docID = await createDocWithMd(nbId, obHPath, composeObsidianImportMarkdown(fresh));
             if (!docID) { throw new Error("createDocWithMd 返回空"); }
             // 一卡一段落对位：真实内核下 createDocWithMd 后 SQLite 索引存在异步延迟，若首查未齐则短退避重试
             const obStmt = `SELECT id, markdown FROM blocks WHERE root_id=${sqlString(docID)} AND type IN ('p','h','u','o') ORDER BY sort LIMIT ${Math.max(200, fresh.length * 2)}`;
@@ -290,7 +326,7 @@
                 if (groupBlocks.length !== group.cards.length || groupBlocks.some(id => !id)) {
                     throw new Error(t.settings.obImportMismatch ?? "落块数与卡数不一致，已中止");
                 }
-                await addRiffCards(deckID, groupBlocks);
+                await enrollImportedBlocks(obV2State, deckID, groupBlocks);
                 await Promise.all(groupBlocks.map(id => ctx.rememberSourceFingerprint?.(id, docID)));
                 added += groupBlocks.length;
                 const groupLedgerAdditions: ObLedgerEntry[] = group.cards.map((c, i) => ({
@@ -444,18 +480,20 @@
             });
             if (!confirmed) return;
 
-            // 目标笔记本
-            const nbName = "小驴闪卡/分享导入";
-            const boxes = await getNotebooks();
-            let nbId = boxes.find(b => b.name === nbName)?.id;
-            if (!nbId) nbId = (await createNotebook(nbName)) ?? "";
+            // 目标笔记本：兼容既有旧本（含历史斜杠名），新建时落入统一目录或纯中文名（不含斜杠）
+            const safeDeckTitle = sanitizeLvCardsDocTitle(pkg.deck.name, "分享卡组");
+            const { nbId, hpath: lvHPath } = await resolveImportNotebookAndPath(
+                ["小驴闪卡导入", "分享卡组导入", "小驴闪卡/分享导入"],
+                "小驴闪卡导入",
+                "分享包",
+                `${safeDeckTitle} ${localDate(Date.now())}`,
+            );
             if (!nbId?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
 
             // 生成 Markdown 文档（标题再次消毒防路径注入/畸形符号）
-            const safeDeckTitle = sanitizeLvCardsDocTitle(pkg.deck.name, "分享卡组");
             const docMarkdown = toImportCards.map(c => c.markdown).join("\n\n");
             docRequested = true;
-            const docID = await createDocWithMd(nbId, `${safeDeckTitle} ${localDate(Date.now())}`, docMarkdown);
+            const docID = await createDocWithMd(nbId, lvHPath, docMarkdown);
             if (!docID?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
             retainedDocID = docID;
 
@@ -562,13 +600,18 @@
                 content: `<div class="b3-typography">${t.settings.ankiImportPreviewBody.replace("${n}", String(fresh.length)).replace("${skip}", String(already.length)).replace("${loss}", String(preview.losses.length))}<br>${details}${remaining}</div>`,
             });
             if (!proceed) return;
-            // 落点笔记本：存在同名即用，缺失创建
-            const nbName = t.settings.ankiNbName || "Anki Import";
-            const boxes = await getNotebooks();
-            let nbId = boxes.find((b) => b.name === nbName)?.id;
-            if (!nbId) nbId = (await createNotebook(nbName)) ?? "";
+            // 落点笔记本：兼容既有旧本，否则入驻 /05-小驴闪卡/外部导入/Anki 或中文导入本
             const base = file.name.replace(/\.(apkg|colpkg)$/i, "");
-            const docID = await createDocWithMd(nbId, `Anki/${base} ${localDate(Date.now())}`, composeImportMarkdown(fresh));
+            const preferredAnkiNb = t.settings.ankiNbName && t.settings.ankiNbName !== "Anki Import"
+                ? [t.settings.ankiNbName, "Anki 导入", "Anki Import"]
+                : ["Anki 导入", "Anki Import"];
+            const { nbId, hpath: ankiHPath } = await resolveImportNotebookAndPath(
+                preferredAnkiNb,
+                t.settings.ankiNbName && t.settings.ankiNbName !== "Anki Import" ? t.settings.ankiNbName : "Anki 导入",
+                "Anki",
+                `${base} ${localDate(Date.now())}`,
+            );
+            const docID = await createDocWithMd(nbId, ankiHPath, composeImportMarkdown(fresh));
             if (!docID) throw new Error("createDocWithMd 返回空");
             const ankiStmt = `SELECT id, content, markdown FROM blocks WHERE root_id=${sqlString(docID)} AND type='p' ORDER BY sort LIMIT ${Math.max(200, fresh.length * 2)}`;
             let blockRows = (await sqlQuery(ankiStmt)) ?? [];
@@ -618,7 +661,7 @@
                 }
                 const groupBlockIDs = groupCards.map((c) => byGuid.get(c.guid)).filter((x): x is string => Boolean(x));
                 if (groupBlockIDs.length === 0) continue;
-                await addRiffCards(deckID, groupBlockIDs);
+                await enrollImportedBlocks(ankiV2State, deckID, groupBlockIDs);
                 await Promise.all(groupBlockIDs.map(id => ctx.rememberSourceFingerprint?.(id, docID, markdownByID.get(id))));
                 enrolledBlockIDs.push(...groupBlockIDs);
                 if (ctx.ankiLedger) {

@@ -15,6 +15,9 @@
     import MisconceptionPanel from "./misconception-panel.svelte";
     import type { MisconceptionCluster } from "@/core/misconception-cluster";
     import { proposeLegacyCardUpgrades } from "@/core/delimited-qa";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let pageRootEl = $state<HTMLElement | null>(null);
 
     let {
         i18n,
@@ -469,7 +472,7 @@
     onDestroy(() => { scanSeq += 1; });
 
     function onKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
         if (e.key === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
             if (!scanning && !pendingAction && !sourceHealthPendingId && !repairBusy && !rollbackBusy) {
                 e.preventDefault();
@@ -481,7 +484,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<LvPage eyebrow="卡片体检与修复" title={t.title} subtitle={t.queueCount.replace("${n}", String(total()))}>
+<LvPage bind:rootEl={pageRootEl} eyebrow="卡片体检与修复" title={t.title} subtitle={t.queueCount.replace("${n}", String(total()))}>
     {#snippet actions()}
         <button
             type="button"

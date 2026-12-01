@@ -1,6 +1,7 @@
 <script lang="ts">
     import LvSkeleton from "@/ui/kit/LvSkeleton.svelte";
     import LvIcon from "@/ui/kit/LvIcon.svelte";
+    import { sanitizeReviewCardDomHtml } from "@/core/card-face";
 
     let {
         open = false,
@@ -52,7 +53,7 @@
             <div class="lv-ctx-list">
                 {#each blocks as b (b.id)}
                     <div class="lv-ctx-block" class:lv-ctx-cur={currentBlockID && b.id === currentBlockID}>
-                        {@html b.html}
+                        {@html sanitizeReviewCardDomHtml(b.html)}
                     </div>
                 {/each}
             </div>

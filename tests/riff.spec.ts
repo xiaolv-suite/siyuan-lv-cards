@@ -78,10 +78,10 @@ describe("riff API 契约（内核 /api/riff/*）", () => {
             return jsonResponse({ code: 0, msg: "", data });
         }));
         expect(await getDueCount()).toBe(1);
-        // size=0 的卡组被跳过：只有 d1 发生了 due 查询
+        // size=0 的卡组被跳过：除 d1 外，v3.8.12 对齐并入内置卡包 20230218211946-2kw8jgx
         const dueCalls = calls.filter(c => c.url.includes("getRiffDueCards"));
-        expect(dueCalls).toHaveLength(1);
-        expect(JSON.parse(dueCalls[0].init.body).deckID).toBe("d1");
+        expect(dueCalls).toHaveLength(2);
+        expect(dueCalls.map(c => JSON.parse(c.init.body).deckID)).toEqual(["d1", "20230218211946-2kw8jgx"]);
         // 空数据 → 0（合并后重算，缺失字段不再透传 undefined）
         calls = [];
         vi.stubGlobal("fetch", vi.fn(async (url: string) => {
@@ -113,12 +113,16 @@ describe("riff API 契约（内核 /api/riff/*）", () => {
         await expect(getRiffDueCards()).rejects.toThrow("network unavailable");
     });
 
-    it("没有非空卡组时返回空集合", async () => {
-        vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    it("没有非空自定义卡组时跳过空组并仅查内置卡包，无到期卡时返回空集合", async () => {
+        vi.stubGlobal("fetch", vi.fn(async (url: string, init?: any) => {
             if (url.includes("getRiffDecks")) {
                 return jsonResponse({ code: 0, msg: "", data: [
                     { id: "d0", name: "empty", size: 0, created: "", updated: "" },
                 ] });
+            }
+            const body = JSON.parse(init?.body ?? "{}");
+            if (url.includes("getRiffDueCards") && body.deckID === "20230218211946-2kw8jgx") {
+                return jsonResponse({ code: 0, msg: "", data: { cards: [], unreviewedCount: 0, unreviewedNewCardCount: 0, unreviewedOldCardCount: 0 } });
             }
             throw new Error("unexpected due request");
         }));

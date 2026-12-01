@@ -142,11 +142,12 @@ export function dispatchCardReviewedEvent(detail: {
     source: "plugin" | "native";
     ts?: number;
     qid?: string;
+    opId?: string;
 }): void {
     if (typeof window === "undefined" || !window.dispatchEvent) return;
     try {
         const ts = detail.ts ?? Date.now();
-        const { qid, ...rest } = detail;
+        const { qid, opId, ...rest } = detail;
         window.dispatchEvent(new CustomEvent("lv-cards:reviewed", {
             detail: {
                 ...rest,
@@ -156,6 +157,7 @@ export function dispatchCardReviewedEvent(detail: {
                 occurredAt: new Date(ts).toISOString(),
                 idempotencyKey: `${detail.cardID}:${ts}`,
                 ...(qid ? { qid } : {}),
+                ...(opId ? { opId } : {}),
             },
         }));
     } catch {}

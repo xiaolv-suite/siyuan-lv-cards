@@ -300,6 +300,7 @@ const FLOAT_FIELDS: [keyof LvCardsSettings, number, number, number][] = [
 /** 枚举字段规格：字符串枚举与离散数值共用白名单语义 */
 const ENUM_FIELDS: [keyof LvCardsSettings, readonly string[], string][] = [
     ["ratingStyle", ["four", "three"], "four"],
+    ["ratingKeyScheme", ["number", "jkl", "both"], "both"],
     ["timeoutMode", ["off", "reveal", "forget"], "off"],
     ["ratingDensity", ["cozy", "compact"], "cozy"],
     ["sfxStyle", ["chime", "wood", "bell"], "chime"],
@@ -308,7 +309,7 @@ const ENUM_FIELDS: [keyof LvCardsSettings, readonly string[], string][] = [
 ];
 const BOOL_FIELDS: (keyof LvCardsSettings)[] = [
     "deepStatsOpen",
-    "randomOrder", "burySiblings", "typingEnabled", "typingStrict", "dictationEnabled", "choiceEnabled", "mixedRotation", "requeueAgain",
+    "randomOrder", "burySiblings", "typingEnabled", "typingStrict", "dictationEnabled", "choiceEnabled", "shuffleChoiceOptions", "mixedRotation", "requeueAgain",
     "xpEnabled", "markerEnabled", "hideMetaUntilAnswer", "reverseOrder", "ttsEnabled", "reminderEnabled",
     "sfxEnabled", "examEnabled", "dailyTipEnabled", "onboarded", "aiCostBudgetEnabled", "weeklyReportEnabled",
     "aiKeyConfigured", "aiFallbackKeyConfigured", "ankiClientKeyConfigured",

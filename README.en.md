@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.0** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.1** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,13 +23,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.12.0 (2026-12-01 Safety Hemostasis & Kit Consistency Release)
+## 🆕 What's New In v2026.12.1 (2026-12-02 Wave 1A Ecosystem Hardening & Kit Release)
 
-- **P1 Flashcard Security & Storage Hardening**: Hardened write isolation and safety gates across `api/siyuan.ts`, `bootstrap/ecosystem-setup.ts`, `core/storage-coordinator.ts`, and `ui/settings.svelte`, backed by `v41-cards-p1-security.spec.ts`;
-- **Shared `lv-kit` Alignment**: Synced `lv-kit-compass.js` (`listOpenNotebooksStrict` fail-closed notebook probe), `lv-kit-reconcile.js`, `lv-notice-kit.ts`, and `lv-ai-router.ts` while keeping `disabledInPublish: true` and zero `:has(`.
+- **SiYuan v3.8.12 Alignment & Unforgeable Ecosystem Bridge**: Aligned Lv Cards with SiYuan v3.8.12 alongside ecosystem-wide 8 P0 + 75 P1 fixes and `WeakMap`-backed `callerProof` + live host-registry verification;
+- **Shared `lv-kit` Upgrade**: Synced re-entrant cross-window mutexes, LAN HTTP fallback policy, single-source directory registry, and the `12-01` empty-diary cleanup wizard while keeping `disabledInPublish: true` and zero `:has(`.
 
 <details>
-<summary>View Historical Release Highlights (v2026.11.1 and earlier)</summary>
+<summary>View Historical Release Highlights (v2026.12.0 and earlier)</summary>
+
+### v2026.12.0
+* Ecosystem 2026.12.0 safety hemostasis & kit consistency release — P1 flashcard/storage hardening and `listOpenNotebooksStrict` fail-closed notebook probe.
 
 ### v2026.11.1
 * Ecosystem v4.1 CalVer milestone — Image Occlusion 2.0 (Hide All, Guess One) and 6 P1 safety/consistency fixes.

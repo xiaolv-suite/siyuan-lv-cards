@@ -8,8 +8,10 @@
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
 
     let { i18n, onExit, getV2State }: { i18n: any; onExit: () => void; getV2State?: () => FlashcardV2State | null } = $props();
+    let rootEl = $state<HTMLElement | null>(null);
 
     function resolveV2(): FlashcardV2State | null {
         if (getV2State) return getV2State();
@@ -176,6 +178,7 @@
     }
 
     function onKeydown(e: KeyboardEvent) {
+        if (!shouldHandleWindowShortcut(e, rootEl)) return;
         if (e.key === "Escape") {
             e.preventDefault();
             if (phase === "running") void requestFinish();
@@ -205,7 +208,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="lv-chal b3-typography" role="region" aria-label={t.challenge.title}>
+<div class="lv-chal b3-typography" bind:this={rootEl} role="region" aria-label={t.challenge.title}>
     {#if phase === "idle"}
         <div class="lv-chal-center">
             <div class="lv-chal-icon"><LvIcon name="timer" size={34} /></div>

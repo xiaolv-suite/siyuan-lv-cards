@@ -2,6 +2,7 @@
  * 闪卡复习 -> 小驴打卡同步服务（Track A / V2 原生复习共用）
  */
 import { findMatchingCheckinItemId, logCheckinEventSafely } from "@/libs/ecosystem-bridge-kit";
+import { getCardsBridgeCallerProof } from "@/core/bridge-caller-proof";
 
 export interface SyncReviewCheckinParams {
     configuredItemId?: string;
@@ -32,6 +33,7 @@ export async function syncReviewCheckinProgress(
         unit: "张",
         externalRef: `cards:${itemId}:${today}`,
         note: note ?? `完成闪卡复习 ${reviewedCount} 张`,
+        callerProof: getCardsBridgeCallerProof(),
     });
     return { ok, autoMatched, itemId };
 }

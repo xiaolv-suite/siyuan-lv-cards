@@ -1,8 +1,9 @@
 <script lang="ts">
-    import { onMount, onDestroy } from "svelte";
+    import { onDestroy } from "svelte";
     import { createSiYuanProtyle } from "@/api/siyuan";
     import LvIcon from "../kit/LvIcon.svelte";
     import type { DocReviewItem } from "@/core/document-review";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
 
     interface Props {
         docItem: DocReviewItem;
@@ -23,6 +24,7 @@
     }: Props = $props();
 
     let protyleContainer = $state<HTMLElement | null>(null);
+    let rootEl = $state<HTMLElement | null>(null);
     let protyleInstance: any = null;
     let isProtyleLoaded = $state(false);
 
@@ -68,11 +70,7 @@
     });
 
     function handleKeyDown(e: KeyboardEvent) {
-        if (e.isComposing || e.keyCode === 229) return;
-        const target = e.target as HTMLElement;
-        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-            return;
-        }
+        if (!shouldHandleWindowShortcut(e, rootEl)) return;
 
         if (e.key === "1") {
             e.preventDefault();
@@ -96,14 +94,7 @@
         }
     }
 
-    onMount(() => {
-        window.addEventListener("keydown", handleKeyDown);
-    });
-
     onDestroy(() => {
-        if (typeof window !== "undefined") {
-            window.removeEventListener("keydown", handleKeyDown);
-        }
         if (protyleInstance) {
             try {
                 protyleInstance.destroy?.();
@@ -113,7 +104,9 @@
     });
 </script>
 
-<div class="lv-doc-canvas-wrapper" data-prevent-swipe="true">
+<svelte:window onkeydown={handleKeyDown} />
+
+<div class="lv-doc-canvas-wrapper" bind:this={rootEl} data-prevent-swipe="true">
     <!-- 玻璃拟态顶部悬浮复习控制台 (Desktop Sticky / Mobile Fixed) -->
     <header class="lv-doc-floating-bar" data-prevent-swipe="true">
         <div class="lv-doc-meta-info">

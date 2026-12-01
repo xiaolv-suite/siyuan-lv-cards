@@ -13,6 +13,7 @@ import {
 import { TopbarController } from "../src/bootstrap/topbar-controller";
 import { BadgeReminderService } from "../src/bootstrap/badge-reminder-service";
 import { SessionLifecycleService } from "../src/bootstrap/session-lifecycle";
+import { initCardsBridgeCallerProof, clearCardsBridgeCallerProof } from "../src/core/bridge-caller-proof";
 import { readCardsForExport } from "../src/core/lvcards-export";
 import {
     normalizeImportedLvCard,
@@ -263,6 +264,8 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
 
     it("4. onV2RatingCompleted 接入小驴打卡同步，且突击强化模式不误记打卡", async () => {
         const recordEventsBatch = vi.fn().mockResolvedValue([{ kind: "recorded" }]);
+        const testCardsPlugin = { name: "siyuan-lv-cards", loadData: async () => null, saveData: async () => {} };
+        (window as any).siyuan = { ws: { app: { plugins: [testCardsPlugin] } } };
         (window as any).siyuanCheckin = {
             protocol: 1,
             capabilities: ["events.record.batch"],
@@ -271,6 +274,7 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
             recordEventsBatch,
             getItems: async () => ({ items: [{ id: "chk-cards-1", title: "闪卡复习" }] }),
         };
+        initCardsBridgeCallerProof(testCardsPlugin);
         const fakePlugin: any = {
             settings: { checkinItemId: "chk-cards-1", dailyReviewTarget: 20, leechThreshold: 8, quietStart: 25, quietEnd: 25 },
             revlog: { entries: [], days: {} },
@@ -284,20 +288,24 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
         };
         const svc = new SessionLifecycleService(fakePlugin);
 
-        // 负向验证：reinforcement 模式不记录 revlog 也不发打卡
-        svc.onV2RatingCompleted(new CustomEvent("flashcard-review-rating-completed", {
-            detail: { cardID: "c1", sourceID: "b1", rating: "good", reviewMode: "reinforcement", eventID: "e-reinf" },
-        }));
-        await Promise.resolve();
-        expect(recordEventsBatch).not.toHaveBeenCalled();
+        try {
+            // 负向验证：reinforcement 模式不记录 revlog 也不发打卡
+            svc.onV2RatingCompleted(new CustomEvent("flashcard-review-rating-completed", {
+                detail: { cardID: "c1", sourceID: "b1", rating: "good", reviewMode: "reinforcement", eventID: "e-reinf" },
+            }));
+            await Promise.resolve();
+            expect(recordEventsBatch).not.toHaveBeenCalled();
 
-        // 正向验证：normal 模式触发 appendRevlog 并同步打卡
-        svc.onV2RatingCompleted(new CustomEvent("flashcard-review-rating-completed", {
-            detail: { cardID: "c2", sourceID: "b2", rating: "good", reviewMode: "normal", eventID: "e-norm" },
-        }));
-        await waitFor(() => expect(recordEventsBatch).toHaveBeenCalledTimes(1));
-        expect(recordEventsBatch.mock.calls[0][0][0].itemId).toBe("chk-cards-1");
-        expect(recordEventsBatch.mock.calls[0][0][0].value).toBe(1);
+            // 正向验证：normal 模式触发 appendRevlog 并同步打卡
+            svc.onV2RatingCompleted(new CustomEvent("flashcard-review-rating-completed", {
+                detail: { cardID: "c2", sourceID: "b2", rating: "good", reviewMode: "normal", eventID: "e-norm" },
+            }));
+            await waitFor(() => expect(recordEventsBatch).toHaveBeenCalledTimes(1));
+            expect(recordEventsBatch.mock.calls[0][0][0].itemId).toBe("chk-cards-1");
+            expect(recordEventsBatch.mock.calls[0][0][0].value).toBe(1);
+        } finally {
+            clearCardsBridgeCallerProof(testCardsPlugin);
+        }
     });
 
     it("5. workspace-samples.ts 所有 SQL 带 LIMIT，plugin.json publish.resources 完整且 icon.png <= 20KB", () => {

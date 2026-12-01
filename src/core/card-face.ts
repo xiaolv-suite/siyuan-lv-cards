@@ -403,6 +403,110 @@ export function sanitizeReviewCardDomHtml(html: string): string {
 }
 
 /**
+ * 识别是否为思源原生 NodeHeading 标题闪卡（非超级块、非属性问答、自身不含 == 挖空）
+ */
+export function isHeadingCardHtml(html: string | undefined | null): boolean {
+    const raw = String(html ?? "").trim();
+    if (!raw || isSuperBlockHtml(raw)) return false;
+    if (!/data-type=["']NodeHeading["']/i.test(raw)) return false;
+    if (/(?:data-type=["']mark["']|<mark\b|(?<!=)==(?!=))/i.test(raw)) return false;
+    return true;
+}
+
+function parseHeadingLevelFromEl(el: Element): number {
+    const sub = String(el.getAttribute("data-subtype") ?? "").trim().toLowerCase();
+    const m = sub.match(/^h([1-6])$/);
+    if (m) return Number(m[1]);
+    const tagM = el.tagName.toLowerCase().match(/^h([1-6])$/);
+    return tagM ? Number(tagM[1]) : 6;
+}
+
+/**
+ * 依据 /api/filetree/getDoc 返回的文档片段，提取 NodeHeading 标题块及其下辖的后续同级答案块，
+ * 组装为带问题区与答案区的结构化容器 HTML（不修改原笔记）。
+ */
+export function buildHeadingCardDomHtml(
+    headingDom: string,
+    docContentHtml: string | undefined | null,
+    headingBlockId: string,
+): string {
+    if (typeof document === "undefined" || !docContentHtml || !headingBlockId) {
+        return headingDom;
+    }
+    const docTpl = document.createElement("template");
+    docTpl.innerHTML = String(docContentHtml);
+    const children = Array.from(docTpl.content.children);
+    const startIdx = children.findIndex(
+        el => el.getAttribute("data-node-id") === headingBlockId
+            || el.querySelector?.(`[data-node-id="${headingBlockId}"]`) !== null,
+    );
+    if (startIdx < 0) return headingDom;
+    const headingEl = children[startIdx];
+    const baseLevel = parseHeadingLevelFromEl(headingEl);
+    const answerEls: Element[] = [];
+    for (let i = startIdx + 1; i < children.length; i++) {
+        const el = children[i];
+        if (el.getAttribute("data-type") === "NodeHeading") {
+            const nextLevel = parseHeadingLevelFromEl(el);
+            if (nextLevel <= baseLevel) break;
+        }
+        answerEls.push(el);
+    }
+    if (answerEls.length === 0) return headingDom;
+    const answerHtml = answerEls.map(el => el.outerHTML).join("\n");
+    return [
+        `<div class="lv-heading-card" data-heading-card="true" data-heading-answer-count="${answerEls.length}">`,
+        `  <div class="lv-heading-question">${headingDom}</div>`,
+        `  <div class="lv-card-answer-divider"></div>`,
+        `  <div class="lv-heading-answers">${answerHtml}</div>`,
+        `</div>`,
+    ].join("\n");
+}
+
+function maskCalloutsForQuestion(root: ParentNode): boolean {
+    const callouts = Array.from(root.querySelectorAll('[data-type="NodeCallout"], .callout'));
+    let modified = false;
+    for (const c of callouts) {
+        if (c.closest("pre, code, svg, .lv-masked")) continue;
+        const content = c.querySelector(":scope > .callout-content") ?? c.querySelector(".callout-content");
+        if (!content) continue;
+        if (content.querySelector(MARK_SELECTOR)) continue;
+        if (!(content.textContent ?? "").trim() && !content.querySelector("img, svg, table, pre")) continue;
+        const slot = document.createElement("div");
+        slot.className = "lv-masked lv-callout-slot";
+        slot.setAttribute("data-type", "mark");
+        slot.setAttribute("aria-hidden", "true");
+        slot.title = "提示块内容将在翻面后揭晓";
+        slot.innerHTML = `<span class="lv-mask-slot">［ 提示块内容·点击翻面或敲空格揭晓 ］</span>`;
+        content.innerHTML = "";
+        content.appendChild(slot);
+        modified = true;
+    }
+    return modified;
+}
+
+function maskNestedListsForQuestion(root: ParentNode): boolean {
+    const nestedLists = Array.from(
+        root.querySelectorAll('.li > .list, [data-type="NodeListItem"] > [data-type="NodeList"], li > ul, li > ol'),
+    );
+    let modified = false;
+    for (const sub of nestedLists) {
+        if (sub.closest("pre, code, svg, .lv-masked")) continue;
+        if (sub.querySelector(MARK_SELECTOR)) continue;
+        const itemCount = sub.querySelectorAll(":scope > .li, :scope > [data-type='NodeListItem'], :scope > li").length;
+        const slot = document.createElement("div");
+        slot.className = "lv-masked lv-list-slot";
+        slot.setAttribute("data-type", "mark");
+        slot.setAttribute("aria-hidden", "true");
+        slot.title = "子列表答案将在翻面后揭晓";
+        slot.innerHTML = `<span class="lv-mask-slot">［ 子列表答案${itemCount > 0 ? `（${itemCount} 项）` : ""}·点击翻面或敲空格揭晓 ］</span>`;
+        sub.replaceWith(slot);
+        modified = true;
+    }
+    return modified;
+}
+
+/**
  * Create a display-only question-side copy: marked answers remain the same
  * approximate width, while their text/media are absent from selection and the
  * accessibility tree. Keep the original HTML for answer reveal and scoring.
@@ -451,9 +555,27 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
         if (sbMasked !== html) return sbMasked;
     }
 
+    // 0.6 NodeHeading 标题卡：仅展示标题本身，遮蔽下辖答案块
     const template = document.createElement("template");
     template.innerHTML = String(html ?? "");
     stripEditorDecorationsFromReviewFragment(template.content);
+    const headingWrap = template.content.querySelector('.lv-heading-card[data-heading-card="true"]');
+    if (headingWrap) {
+        const answersEl = headingWrap.querySelector(".lv-heading-answers");
+        if (answersEl && !answersEl.querySelector(MARK_SELECTOR)) {
+            const count = Number(headingWrap.getAttribute("data-heading-answer-count") || "0");
+            const slot = document.createElement("div");
+            slot.className = "lv-masked lv-heading-slot";
+            slot.setAttribute("data-type", "mark");
+            slot.setAttribute("aria-hidden", "true");
+            slot.title = "标题下辖答案将在翻面后揭晓";
+            slot.innerHTML = `<span class="lv-mask-slot">［ 标题下辖答案${count > 0 ? `（${count} 块）` : ""}·点击翻面或敲空格揭晓 ］</span>`;
+            answersEl.innerHTML = "";
+            answersEl.appendChild(slot);
+            return template.innerHTML;
+        }
+    }
+
     const marks = Array.from(template.content.querySelectorAll(MARK_SELECTOR));
     if (marks.length > 0) {
         let idx = 0;
@@ -481,7 +603,11 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
         return template.innerHTML;
     }
 
-    // 存量闪卡无损遮罩自适应：若无 == 标记，检查是否存在 :: 概念分隔或 Q/A 问答
+    // 0.8 思源 v3.8.12 原生 Callout（仅遮 .callout-content）与嵌套列表子表（.li > .list）
+    maskCalloutsForQuestion(template.content);
+    maskNestedListsForQuestion(template.content);
+
+    // 存量闪卡无损遮罩自适应：若无 == 标记，检查是否存在 :: 概念分隔、NodeBlockquote 或 Q/A 问答
     maskDelimitedQaInHtml(template.content);
     return template.innerHTML;
 }
@@ -963,11 +1089,67 @@ export function parseCardAttrsMetadata<TOccl = any>(
  * 直接写的声明（如 `font-family: serif;`）作用于作用域容器本身。
  */
 export function scopeCustomCardCss(rawCss: string | undefined | null, scopeSelector: string): string {
-    const css = String(rawCss ?? "")
+    const cleaned = String(rawCss ?? "")
         .replace(/<\/?\s*style[^>]*>/gi, "")
         .replace(/<\s*\/?\s*script[^>]*>/gi, "")
         .replace(/@import[^;]*;?/gi, "")
         .trim();
+    if (!cleaned) return "";
+
+    // 花括号深度均衡校验：剥除任何在 depth === 0 处提前闭合 ${scopeSelector} { 的多余 `}`，并自动补齐未闭合 `{`
+    let out = "";
+    let depth = 0;
+    let quote: '"' | "'" | null = null;
+    let inComment = false;
+    for (let i = 0; i < cleaned.length; i++) {
+        const ch = cleaned[i];
+        const next = cleaned[i + 1];
+        if (inComment) {
+            out += ch;
+            if (ch === "*" && next === "/") {
+                out += "/";
+                i++;
+                inComment = false;
+            }
+            continue;
+        }
+        if (quote) {
+            out += ch;
+            if (ch === "\\" && next !== undefined) {
+                out += next;
+                i++;
+            } else if (ch === quote) {
+                quote = null;
+            }
+            continue;
+        }
+        if (ch === "/" && next === "*") {
+            out += "/*";
+            i++;
+            inComment = true;
+            continue;
+        }
+        if (ch === '"' || ch === "'") {
+            quote = ch;
+            out += ch;
+            continue;
+        }
+        if (ch === "{") {
+            depth++;
+            out += ch;
+        } else if (ch === "}") {
+            if (depth > 0) {
+                depth--;
+                out += ch;
+            }
+            // depth === 0 的多余 '}' 直接丢弃，杜绝逃逸作用域污染全局思源界面
+        } else {
+            out += ch;
+        }
+    }
+    if (inComment) out += "*/";
+    if (depth > 0) out += " }".repeat(depth);
+    const css = out.trim();
     if (!css) return "";
     return `${scopeSelector} { ${css} }`;
 }

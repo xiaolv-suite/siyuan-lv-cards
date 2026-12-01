@@ -8,6 +8,8 @@
  * 3. 错题集：水蛭卡（≥ 4 次遗忘）自动聚合，专治知识盲区。
  */
 
+import { DEFAULT_LEECH_THRESHOLD } from "./revlog";
+
 export const DYNAMIC_BOARD_DOC_PATH = "小驴闪卡/闪卡动态看板与错题本";
 
 export function buildDynamicBoardMarkdown(i18n?: Record<string, any>): string {
@@ -20,7 +22,7 @@ export function buildDynamicBoardMarkdown(i18n?: Record<string, any>): string {
         ``,
         `> 💡 **思源原生动态看板**：${note}`,
         ``,
-        `## ⚠️ 疑难错题卡（水蛭卡 · 遗忘 ≥ 4 次）`,
+        `## ⚠️ 疑难错题卡（水蛭卡 · 遗忘 ≥ ${DEFAULT_LEECH_THRESHOLD} 次）`,
         `> 提示：复习中多次遗忘的卡片会自动打上水蛭标记，集中在此处攻克或拆解。`,
         ``,
         `{{SELECT * FROM blocks WHERE (ial LIKE '%custom-lv-leech="true"%' OR ial LIKE '%custom-lv-lapses="%') ORDER BY updated DESC LIMIT 50}}`,

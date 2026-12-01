@@ -659,11 +659,13 @@ export function buildReviewMountProps(
             preferredBudgetMin: () => plugin.settings.sessionBudgetMin,
             settings: () => ({
                 ratingStyle: plugin.settings.ratingStyle,
+                ratingKeyScheme: plugin.settings.ratingKeyScheme,
                 timeoutMode: plugin.settings.timeoutMode,
                 timeoutSeconds: plugin.settings.timeoutSeconds,
                 randomOrder: plugin.settings.randomOrder,
                 cardMaxWidth: plugin.settings.cardMaxWidth,
                 choiceEnabled: plugin.settings.choiceEnabled,
+                shuffleChoiceOptions: plugin.settings.shuffleChoiceOptions,
                 mixedRotation: plugin.settings.mixedRotation,
                 ttsEnabled: plugin.settings.ttsEnabled,
                 ttsRate: plugin.settings.ttsRate,

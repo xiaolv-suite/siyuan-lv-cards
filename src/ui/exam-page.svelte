@@ -16,6 +16,9 @@
     import LvRow from "./kit/LvRow.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let pageRootEl = $state<HTMLElement | null>(null);
 
     let { i18n, plans, onSavePlan, onDeletePlan, onReviewScope, onReport, onWriteReport, onError, getRevlog, getDailyCap }: {
         i18n: any;
@@ -245,7 +248,7 @@
 
     function onWindowKeydown(e: KeyboardEvent) {
         if (editing) return;
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
         if ((e.key === "+" || e.key === "n" || e.key === "N") && !e.ctrlKey && !e.metaKey && !e.altKey) {
             if (!actionBusy && !savingPlan) {
                 e.preventDefault();
@@ -264,7 +267,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="lv-page lv-exam">
+<div class="lv-page lv-exam" bind:this={pageRootEl}>
     {#if loadError}
         <!-- AR-8：数据源全败时错误+重试优先，不用空计划列表误导 -->
         <LvError message={t.exam.loadFailed} onretry={load} retryLabel={t.dashboard.refresh} />

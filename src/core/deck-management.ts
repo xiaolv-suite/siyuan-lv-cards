@@ -497,7 +497,13 @@ export interface DeckEcosystemBadge {
  */
 export function getDeckEcosystemBadge(deckName: string): DeckEcosystemBadge | null {
     const trimmed = (deckName || "").trim();
-    if (trimmed.startsWith("小驴考试/") || trimmed === "小驴考试" || trimmed.startsWith("siyuan-exam/")) {
+    if (
+        trimmed.startsWith("小驴考试/") ||
+        trimmed === "小驴考试" ||
+        trimmed === "小驴考试错题回炉" ||
+        trimmed.startsWith("小驴考试错题回炉/") ||
+        trimmed.startsWith("siyuan-exam/")
+    ) {
         return {
             origin: "exam",
             label: "小驴考试",

@@ -129,21 +129,46 @@ export function maskDelimitedQaInHtml(root: Node): boolean {
     if (typeof document === "undefined") return false;
     let modified = false;
 
-    // 0. 如果卡片包含引述块（blockquote 或 data-type="NodeBlockquote"），在问题态将其内容遮蔽，防止解题思路提前剧透
+    // 0. 引述块遮蔽策略（对齐思源 v3.8.12 原生规则）：
+    // - 独立引述块含 2+ 子块时：保留第 1 子块作为正面题面，仅遮蔽第 2+ 答案子块；
+    // - 单子块引述块若紧跟在外部题面段落后（嵌入式解析，如 【填空示例】 + blockquote）：整块遮蔽为参考解析。
     const elementRoot = root instanceof Element ? root : (root as any).firstElementChild || root;
     if (elementRoot && typeof elementRoot.querySelectorAll === "function") {
         const quotes: Element[] = Array.from(elementRoot.querySelectorAll("blockquote, [data-type='NodeBlockquote']"));
         for (const q of quotes) {
-            if (q.closest("pre, code, svg")) continue;
-            const slot = document.createElement("div");
-            slot.className = "lv-masked lv-analysis-slot";
-            slot.setAttribute("data-type", "mark");
-            slot.setAttribute("aria-hidden", "true");
-            slot.title = "参考解析将在翻面或查看答案后揭晓";
-            slot.innerHTML = `<span class="lv-mask-slot">［ 参考解析·查看答案时揭晓 ］</span>`;
-            q.innerHTML = "";
-            q.appendChild(slot);
-            modified = true;
+            if (q.closest("pre, code, svg, .lv-masked")) continue;
+            const childBlocks = Array.from(q.children).filter(
+                (el) => !el.classList.contains("protyle-action")
+                    && !el.classList.contains("protyle-attr")
+                    && !el.classList.contains("protyle-gutters"),
+            );
+            if (childBlocks.length >= 2) {
+                for (const ansEl of childBlocks.slice(1)) {
+                    ansEl.remove();
+                }
+                const slot = document.createElement("div");
+                slot.className = "lv-masked lv-analysis-slot";
+                slot.setAttribute("data-type", "mark");
+                slot.setAttribute("aria-hidden", "true");
+                slot.title = "引述块答案将在翻面或查看答案后揭晓";
+                slot.innerHTML = `<span class="lv-mask-slot">［ 引述答案（${childBlocks.length - 1} 块）·查看答案时揭晓 ］</span>`;
+                q.appendChild(slot);
+                modified = true;
+            } else {
+                const parentChildren = q.parentElement ? Array.from(q.parentElement.children) : [];
+                const hasSiblingBlocks = parentChildren.some((sib) => sib !== q && (sib.textContent ?? "").trim().length > 0);
+                if (hasSiblingBlocks) {
+                    const slot = document.createElement("div");
+                    slot.className = "lv-masked lv-analysis-slot";
+                    slot.setAttribute("data-type", "mark");
+                    slot.setAttribute("aria-hidden", "true");
+                    slot.title = "参考解析将在翻面或查看答案后揭晓";
+                    slot.innerHTML = `<span class="lv-mask-slot">［ 参考解析·查看答案时揭晓 ］</span>`;
+                    q.innerHTML = "";
+                    q.appendChild(slot);
+                    modified = true;
+                }
+            }
         }
     }
 
@@ -212,13 +237,38 @@ export function maskDelimitedQaInHtml(root: Node): boolean {
             continue;
         }
 
+        const hasTrailingInlineContent = (cur: Node): boolean => {
+            let s: ChildNode | null = cur.nextSibling;
+            while (s) {
+                if (s instanceof Element && /^(DIV|P|UL|OL|BLOCKQUOTE|TABLE|PRE|H[1-6])$/i.test(s.tagName)) {
+                    break;
+                }
+                if ((s.textContent ?? "").trim() || (s instanceof Element && s.querySelector("img, svg, .katex, .language-math"))) {
+                    return true;
+                }
+                s = s.nextSibling;
+            }
+            return false;
+        };
+        const stripTrailingInlineSiblings = (slotNode: Element) => {
+            while (slotNode.nextSibling) {
+                const sib = slotNode.nextSibling;
+                if (sib instanceof Element && /^(DIV|P|UL|OL|BLOCKQUOTE|TABLE|PRE|H[1-6])$/i.test(sib.tagName)) {
+                    break;
+                }
+                sib.parentNode?.removeChild(sib);
+            }
+        };
+
         // 1. 匹配 ::: 或 ::（排除命名空间如 std::vector）
         const colonMatch = text.match(/(?<![a-zA-Z0-9_])(:{2,3})(?![a-zA-Z0-9_])|\s+(:{2,3})\s+/);
         if (colonMatch && colonMatch.index !== undefined) {
             const sep = colonMatch[1] ?? colonMatch[2];
             const before = text.slice(0, colonMatch.index).trim();
+            const hasBefore = Boolean(before) || Boolean(node.previousSibling?.textContent?.trim());
             const after = text.slice(colonMatch.index + colonMatch[0].length).trim();
-            if (before && after) {
+            const hasAfter = Boolean(after) || hasTrailingInlineContent(node);
+            if (hasBefore && hasAfter) {
                 const slot = document.createElement("mark");
                 slot.className = "lv-masked";
                 slot.setAttribute("data-type", "mark");
@@ -228,7 +278,9 @@ export function maskDelimitedQaInHtml(root: Node): boolean {
 
                 node.nodeValue = text.slice(0, colonMatch.index + colonMatch[0].length);
                 parent.insertBefore(slot, node.nextSibling);
-                return true;
+                stripTrailingInlineSiblings(slot);
+                modified = true;
+                continue;
             }
         }
 
@@ -237,10 +289,7 @@ export function maskDelimitedQaInHtml(root: Node): boolean {
         if (ansMatch && ansMatch.index !== undefined) {
             const prefix = text.slice(0, ansMatch.index + ansMatch[0].length);
             const after = text.slice(ansMatch.index + ansMatch[0].length).trim();
-            if (after) {
-                const parent = node.parentNode;
-                if (!parent) continue;
-
+            if (after || hasTrailingInlineContent(node)) {
                 const slot = document.createElement("mark");
                 slot.className = "lv-masked";
                 slot.setAttribute("data-type", "mark");
@@ -250,7 +299,9 @@ export function maskDelimitedQaInHtml(root: Node): boolean {
 
                 node.nodeValue = prefix;
                 parent.insertBefore(slot, node.nextSibling);
-                return true;
+                stripTrailingInlineSiblings(slot);
+                modified = true;
+                continue;
             }
         }
     }

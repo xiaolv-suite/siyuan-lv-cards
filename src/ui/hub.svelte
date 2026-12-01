@@ -16,6 +16,7 @@
     import type { InboxData, InboxStatus } from "@/core/inbox";
     import type { LearningGoal, LearningGoalsData } from "@/core/learning-goal";
     import { getMotionDuration } from "./kit/motion";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
 
     type RecoverySnapshot = {
         aiJobs: {
@@ -461,7 +462,7 @@
     const isMac = typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.userAgent || navigator.platform || "");
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, hubRoot)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
             if (openPalette) {
                 e.preventDefault();

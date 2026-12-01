@@ -25,6 +25,9 @@
     import LvError from "./kit/LvError.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let pageRootEl = $state<HTMLElement | null>(null);
 
     export interface DashboardCtx {
         i18n: Record<string, any>;
@@ -533,7 +536,7 @@
     });
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
         if ((e.key === " " || e.key === "Enter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
             if (!todayDecision.actionDisabled && (!loading || hasLoadedSnapshot)) {
                 e.preventDefault();
@@ -558,7 +561,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<LvPage eyebrow={`今日概览 · ${heroDateText()}`} title={t.dashboard.title}>
+<LvPage bind:rootEl={pageRootEl} eyebrow={`今日概览 · ${heroDateText()}`} title={t.dashboard.title}>
     {#snippet actions()}
         <div class="lv-dashboard-action-group">
             <button

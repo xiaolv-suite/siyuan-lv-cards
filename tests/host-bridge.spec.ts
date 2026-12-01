@@ -44,9 +44,9 @@ describe("S1: HostBridge 与 IPluginContext 窄契约测试", () => {
 
         it("resolveTargetHPath 区分资产中枢与根路径", () => {
             const bridge = createHostBridge();
-            expect(bridge.resolveTargetHPath("复习计划", true)).toBe("/07-小驴闪卡/复习计划");
+            expect(bridge.resolveTargetHPath("复习计划", true)).toBe("/05-小驴闪卡/复习计划");
             expect(bridge.resolveTargetHPath("复习计划", false)).toBe("/复习计划");
-            expect(bridge.resolveTargetHPath("  带空格标题  ", true)).toBe("/07-小驴闪卡/带空格标题");
+            expect(bridge.resolveTargetHPath("  带空格标题  ", true)).toBe("/05-小驴闪卡/带空格标题");
         });
 
         it("选区提取 getSelectionInfo 与 getSelectionText 具备无异常降级容错", () => {

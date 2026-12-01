@@ -43,6 +43,7 @@ import { getNotebooks, getBlockDOM, setBlockAttrs } from "@/api/siyuan"; import 
 import { buildStarredAttrs } from "@/core/block-attributes"; import { hasImageContent } from "@/core/flashcard-quality";
 import { LV_EVENTS, settingsChangedEvent, storesChangedEvent } from "@/libs/events"; import { applyTier1PluginStores, applyTier2PluginStores, applyAllPluginStores } from "@/bootstrap/storage-loader";
 import type { ExtractEnvelope } from "@/core/incremental-learning"; import type { IntakeInput } from "@/core/external-card-intake";
+import { clearCardsBridgeCallerProof, initCardsBridgeCallerProof } from "@/core/bridge-caller-proof";
 
 function safePerfMark(name: string): void { if (typeof performance !== "undefined" && typeof performance.mark === "function") { try { performance.mark(name); } catch {} } }
 function safePerfMeasure(name: string, startMark: string, endMark: string): void { if (typeof performance !== "undefined" && typeof performance.measure === "function") { try { performance.measure(name, startMark, endMark); } catch {} } }
@@ -167,6 +168,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
 
     public async onload(): Promise<void> {
         safePerfMark("siyuan-lv-cards-onload-start");
+        initCardsBridgeCallerProof(this);
         this.isUnloading = false;
         this.isUnloaded = false;
         this.autoOnboardingTriggered = false;
@@ -241,6 +243,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public async onunload(): Promise<void> {
         const unloadStart = Date.now();
         this.isUnloading = true;
+        clearCardsBridgeCallerProof(this);
         this.storageCoordinator.incrementLoadGeneration();
         this.cancelTier2Schedule();
         if (this.editorQaService) { this.editorQaService.dispose(); this.editorQaService = undefined; }

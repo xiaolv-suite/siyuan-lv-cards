@@ -309,7 +309,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             expect(showNotice).toHaveBeenCalledWith(expect.stringContaining("已保存并加入卡组「异步卡组」"), expect.any(Number), "info");
         });
 
-        it("Track C (V2 Active) createQuickSources 返回 0 sources 时回落 legacyAddFn，绝不静默假成功", async () => {
+        it("Track C (V2 Active) createQuickSources 返回 0 sources 时显式抛错且绝不静默回落 legacyAddFn 诱发 LegacyDiverged", async () => {
             mocks.sqlQuery.mockResolvedValue([{ id: "blk-v2-qa", markdown: "正文", ial: '{: id="blk-v2-qa"}' }]);
             mocks.getBlockAttrs.mockResolvedValue({
                 "custom-lv-attr-subtype": "recite",
@@ -322,15 +322,15 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             } as any);
             const legacyAdd = vi.fn().mockResolvedValue({ id: "deck-v2", name: "测试组" });
 
-            await enrollCardsDualTrack({
+            await expect(enrollCardsDualTrack({
                 v2State: "Active",
                 deckID: "deck-v2",
                 blockIDs: ["blk-v2-qa"],
                 mode: "basic",
                 legacyAddFn: legacyAdd,
-            });
+            })).rejects.toThrow(/0 sources/);
 
-            expect(legacyAdd).toHaveBeenCalledWith("deck-v2", ["blk-v2-qa"]);
+            expect(legacyAdd).not.toHaveBeenCalled();
         });
     });
 

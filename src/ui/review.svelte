@@ -13,6 +13,8 @@
         loadDueQueueDualTrack,
         reviewCardDualTrack,
         undoReviewDualTrack,
+        skipV2SessionCardSafe,
+        rescheduleV2CardsSafe,
         fetchV2RenderModelSafe,
         finishV2SessionSafe,
         listDecksDualTrack,
@@ -25,7 +27,7 @@
     import { buildV2FacePlan, applyV2ClozeMaskToHtml } from "@/core/v2-face-renderer";
     import { buildMemoryStatusSummary } from "@/core/memory-status";
     import { type FlashcardV2State } from "@/api/v2-contract";
-    import { getNotebooks, getBlockAttrs, getBlockDOM, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
+    import { getNotebooks, getBlockAttrs, getBlockDOM, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
     import * as siyuanApi from "@/api/siyuan";
     import { isCardNew, calcStreak, isLeechCard, DEFAULT_LEECH_THRESHOLD, type RevlogData } from "@/core/revlog";
     import type { Rating1to4 } from "@/core/card-types";
@@ -44,7 +46,14 @@
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
     import { extractCardQuestionAttr, extractCardAnswerAttr } from "@/core/block-attributes";
-    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isReversedRecallAllowed } from "@/core/card-face";
+    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isReversedRecallAllowed, isHeadingCardHtml, buildHeadingCardDomHtml } from "@/core/card-face";
+    import {
+        createRatingOpStream,
+        beginPendingRateOp,
+        settleRateOp,
+        appendRateUndoOp,
+        classifyRatingWriteError,
+    } from "@/core/rating-state-machine";
     import { isSequenceCard } from "@/core/sequence-card";
     import { loadReliefChoices, toggleReliefChoice, type LoadChoice } from "@/core/load-relief";
     import { recoveryOptions, resolveRecoveryAction, createRecoverySnapshotFromCounters, type RecoveryOption, type RecoverySnapshot } from "@/core/session-recovery";
@@ -62,6 +71,7 @@
     import { computeReschedulePreview, buildRescheduleRequest, type RescheduleRequest } from "@/core/reschedule-preview";
     import { createReviewHistorySnapshot, pushReviewHistory, popReviewHistory, purgeCardFromReviewHistory, type ReviewHistorySnapshot } from "@/core/review-history";
     import { enqueueDelayedRequeue, nextRequeueDelay, createDelayedRequeueScheduler, markAsRequeueCard, isRequeueWaiting, calculateRequeueWaitSeconds, type DelayedRequeue } from "@/core/delayed-requeue";
+    import * as dueSharedApi from "@/api/due-shared";
     import { invalidateDueCache, dueCache } from "@/api/due-shared";
     import { advanceCardHint, resolveHintLevelIndicator, type HintLevel, type HintLogEntry } from "@/core/hint-ladder";
     import { renderMathIn, mathTokensPresent } from "@/libs/math-render";
@@ -791,9 +801,12 @@
     // 图片遮挡（M4·FR4 riff 先行）：数据来自块属性 lv-occlusion，坐标相对图片包围盒
     let cardEl: HTMLDivElement | null = $state(null);
     let rootEl: HTMLDivElement | null = $state(null);
+    let cardBodyRef: ReviewCardBody | null = $state(null);
     let occl = $state<OcclusionData | null>(null);
     let occlBox = $state<{ l: number; t: number; w: number; h: number } | null>(null);
     let occlHidden = $state<number[]>([]);
+    let occlActiveGroup = $state<number | undefined>(undefined);
+    const ratingOpStream = createRatingOpStream();
     const hasSvgCanvas = $derived(hasSvgOrCanvasDrawing(cardHtml));
 
     function openCanvasInEditor(canvasId?: string) {
@@ -930,7 +943,7 @@
             // 并在就绪后原子化同时提交渲染，让卡片内容与顶部面包屑同一帧刷新上屏！
             const activeCard = current;
             const isV2ActiveCard = Boolean((activeCard as any)?.isV2Card && (ctx.getV2State?.() ?? null) === "Active");
-            const [dom, attrs, breadcrumbRes, renderModel] = await retryOnSyncLock(
+            const [rawDom, attrs, breadcrumbRes, renderModel] = await retryOnSyncLock(
                 () => Promise.all([
                     getBlockDOM(blockID),
                     getBlockAttrs(blockID).catch(() => ({})),
@@ -948,6 +961,22 @@
             if (seq !== loadSeq) {
                 return; // 已切到新卡，丢弃旧响应
             }
+
+            let dom = rawDom;
+            if (isHeadingCardHtml(dom) && typeof getDoc === "function") {
+                const docRes = await getDoc(blockID, 0, 100).catch(() => null);
+                if (seq !== loadSeq) return;
+                if (docRes?.content) {
+                    dom = buildHeadingCardDomHtml(dom, docRes.content, blockID);
+                }
+            }
+
+            const prevCardHtml = cardHtml;
+            const prevCardAttrs = currentCardAttrs;
+            const safeAttrs = attrs || {};
+            const domChanged = shouldInvalidateCardDerivedState(prevCardHtml, dom);
+            const attrsChanged = JSON.stringify(prevCardAttrs ?? {}) !== JSON.stringify(safeAttrs);
+            const isSameCardRefresh = Boolean(prevCardHtml && !domChanged && !attrsChanged && !faceError);
 
             // V2 RenderModel 接线：评分间隔预报（ratingIntervals -> nextDues）、FSRS 状态更新与多块/分组挖空卡面装配
             if (renderModel && activeCard?.cardID === current?.cardID) {
@@ -996,7 +1025,7 @@
                         ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, false)
                         : frontRaw;
                     v2StepBackBlocks = facePlan.backRefIDs.map(id => refDomMap.get(id) ?? "").filter(Boolean);
-                    v2StepRevealed = 0;
+                    if (!isSameCardRefresh) v2StepRevealed = 0;
                     v2CustomAnswerHtml = [
                         facePlan.activeOcclusionIDs.length > 0
                             ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, true)
@@ -1019,7 +1048,7 @@
                 }
             }
 
-            if (shouldInvalidateCardDerivedState(cardHtml, dom)) {
+            if (domChanged) {
                 // 编辑返回后题面变化：旧选择题、打字判分与请求都失效。
                 choiceRequestSeq++;
                 answerCache.delete(blockID);
@@ -1027,7 +1056,6 @@
             }
 
             faceError = "";
-            let safeAttrs = attrs || {};
             const expected = extractExpectedCardAnswer(
                 dom,
                 extractCardQuestionAttr(safeAttrs),
@@ -1043,20 +1071,25 @@
             holder.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
             const meta = parseCardAttrsMetadata(safeAttrs, expected, (holder.textContent ?? "").trim(), marksCount, parseOcclusion);
             occl = meta.occlusion;
-            occlHidden = [];
+            if (!isSameCardRefresh) {
+                occlHidden = [];
+                occlActiveGroup = undefined;
+            }
             isCustomPluginAnswer = meta.isCustomPluginAnswer;
             cardMemo = meta.cardMemo;
             memoDraft = cardMemo;
             currentRiffTitle = meta.customRiffTitle ?? "";
             currentRiffAnswer = meta.customRiffAnswer ?? "";
 
-            interactiveQuiz = parseInteractiveQuiz({
-                domHtml: dom,
-                attrs: safeAttrs,
-                cardMemo,
-                expectedText: meta.expectedText,
-                shuffleOptions: (eff() as any).shuffleChoiceOptions !== false,
-            });
+            if (!interactiveQuiz || !isSameCardRefresh) {
+                interactiveQuiz = parseInteractiveQuiz({
+                    domHtml: dom,
+                    attrs: safeAttrs,
+                    cardMemo,
+                    expectedText: meta.expectedText,
+                    shuffleOptions: (eff() as any).shuffleChoiceOptions !== false,
+                });
+            }
             const explicitAttrAnswer = resolveRealExpectedAnswer([
                 safeAttrs["custom-exam-answer"],
                 safeAttrs["custom-lv-answer"],
@@ -1271,23 +1304,23 @@
                             pageCount = Number(allRes.pageCount ?? 1);
                             for (const b of allRes?.blocks ?? []) {
                                 const rc = (b as any).riffCard ?? (b as any).RiffCard;
-                                const cid = String(rc?.id ?? rc?.cardID ?? b.id ?? "");
+                                const cid = String(rc?.id ?? rc?.cardID ?? (b as any).riffCardID ?? b.id ?? "");
                                 const bid = String(b.id ?? "");
                                 if (!cid || kernelReviewedIDs.includes(cid)) continue;
                                 if (existingCardIDs.has(cid) || (bid && existingBlockIDs.has(bid))) continue;
-                                if (rc) {
+                                if (rc || (b as any).riffCardID) {
                                     existingCardIDs.add(cid);
                                     if (bid) existingBlockIDs.add(bid);
                                     cards.push({
                                         cardID: cid,
-                                        deckID: String(rc.deckID ?? deckID),
+                                        deckID: String(rc?.deckID ?? deckID),
                                         blockID: bid || cid,
-                                        state: Number(rc.state ?? 0),
-                                        reps: Number(rc.reps ?? 0),
-                                        lapses: Number(rc.lapses ?? 0),
-                                        due: String(rc.due ?? ""),
-                                        stability: typeof rc.stability === "number" ? rc.stability : undefined,
-                                        difficulty: typeof rc.difficulty === "number" ? rc.difficulty : undefined,
+                                        state: Number(rc?.state ?? 0),
+                                        reps: Number(rc?.reps ?? 0),
+                                        lapses: Number(rc?.lapses ?? 0),
+                                        due: String(rc?.due ?? ""),
+                                        stability: typeof rc?.stability === "number" ? rc.stability : undefined,
+                                        difficulty: typeof rc?.difficulty === "number" ? rc.difficulty : undefined,
                                     } as unknown as RiffDueCard);
                                 }
                             }
@@ -1312,7 +1345,9 @@
             if ((cramActive || isCramMode) && cramSubsetCards === null) {
                 scopedCandidate = filterCramCards(scopedCandidate as unknown as any[], {
                     scope: cramScope,
-                    leechThreshold: cramScope === "leech" ? CRAM_LEECH_THRESHOLD : eff().leechThreshold,
+                    leechThreshold: cramScope === "leech"
+                        ? Math.min(CRAM_LEECH_THRESHOLD, eff().leechThreshold ?? DEFAULT_LEECH_THRESHOLD)
+                        : (eff().leechThreshold ?? DEFAULT_LEECH_THRESHOLD),
                     randomOrder: cramRandomOrder,
                     shuffleFn: shuffleArray,
                 }) as QueueCard[];
@@ -1574,6 +1609,7 @@
         occl = null;
         occlBox = null;
         occlHidden = [];
+        occlActiveGroup = undefined;
         cardHtml = ""; // AS-3：切卡先清卡面——新卡加载失败显示占位而非上一张的残留内容
         v2NextDues = null;
         v2CustomMaskedHtml = "";
@@ -1789,6 +1825,10 @@
     }
 
     function revealNextClozeOrAll(forceAll = false): boolean {
+        if (isCurrentSequence && cardBodyRef?.stepSequenceCard?.(forceAll)) {
+            triggerHaptic(8);
+            return true;
+        }
         if (v2StepBackBlocks.length > 0 && v2StepRevealed < v2StepBackBlocks.length) {
             if (forceAll) {
                 v2StepRevealed = v2StepBackBlocks.length;
@@ -1939,7 +1979,7 @@
 
     let historySnapshotSeq = 0;
 
-    function pushHistory(opts?: { revlogAppended?: boolean; dismissedBlockID?: string; suspendedCardID?: string; v2EventID?: string }): ReviewHistorySnapshot | null {
+    function pushHistory(opts?: { revlogAppended?: boolean; dismissedBlockID?: string; suspendedCardID?: string; v2EventID?: string; rateOpId?: string }): ReviewHistorySnapshot | null {
         if (!current) return null;
         const seq = ++historySnapshotSeq;
         const snap = createReviewHistorySnapshot({
@@ -1953,6 +1993,7 @@
             expectedText,
             faceError,
             occlusion: occl,
+            occlusionActiveGroup: occlActiveGroup,
             counters: { new: sessionNew, review: sessionReview, forget: sessionForget, skip: sessionSkip },
             customRiffTitle: currentRiffTitle,
             customRiffAnswer: currentRiffAnswer,
@@ -1962,6 +2003,7 @@
             dismissedBlockID: opts?.dismissedBlockID,
             suspendedCardID: opts?.suspendedCardID,
             v2EventID: opts?.v2EventID,
+            rateOpId: opts?.rateOpId,
             snapshotSeq: seq,
         });
         pushReviewHistory(history, snap);
@@ -1978,7 +2020,7 @@
         }
     }
 
-    function undoHistory() {
+    async function undoHistory() {
         if (submitting || rescheduleBusy || dismissBusy) {
             return;
         }
@@ -1987,17 +2029,34 @@
             showMessage(t.review.undoNone, 1800, "info");
             return;
         }
-        if (snap.v2EventID && (ctx.getV2State?.() ?? null) === "Active" && snap.current?.cardID) {
-            void undoReviewDualTrack({
+        const isV2Undo = Boolean(snap.v2EventID && (ctx.getV2State?.() ?? null) === "Active" && snap.current?.cardID);
+        if (snap.rateOpId && snap.current?.cardID) {
+            appendRateUndoOp(ratingOpStream, {
+                opId: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                targetOpId: snap.rateOpId,
+                cardID: snap.current.cardID,
+                blockID: snap.current.blockID,
+                track: isV2Undo ? "track-c" : "track-a",
+            });
+        }
+        let v2UndoPromise: Promise<boolean> | null = null;
+        if (isV2Undo && snap.v2EventID && snap.current?.cardID) {
+            // 先标记该 v2EventID 已被本次插件端撤销消费，杜绝 onV2ReviewUndone 收到广播后二次 rollbackRevlog
+            ctx.markNativeEventHandled?.([`undo:${snap.v2EventID}`], snap.current.cardID);
+            v2UndoPromise = undoReviewDualTrack({
                 v2State: "Active",
                 cardID: snap.current.cardID,
                 reviewEventID: snap.v2EventID,
             }).catch((e: any) => {
                 showMessage(friendlyError(e, t), 3000, "error");
+                return false;
             });
         }
         if (snap.revlogAppended) {
             ctx.rollbackRevlog?.(snap.current?.cardID);
+        }
+        if (v2UndoPromise) {
+            await v2UndoPromise;
         }
         if (snap.dismissedBlockID && siyuanApi.setBlockAttrs) {
             void siyuanApi.setBlockAttrs(snap.dismissedBlockID, { [ATTR_LV_DISMISSED]: "" }).catch(() => {});
@@ -2024,6 +2083,7 @@
         expectedText = snap.expectedText;
         faceError = snap.faceError;
         occl = snap.occlusion;
+        occlActiveGroup = snap.occlusionActiveGroup;
         currentRiffTitle = snap.customRiffTitle ?? "";
         currentRiffAnswer = snap.customRiffAnswer ?? "";
         cardMemo = snap.cardMemo ?? "";
@@ -2049,12 +2109,24 @@
         }
         triggerHaptic(getRatingHapticPattern(rating));
         recovery = null; // BI-9：已开始评分=隐式选择继续原场
+        const v2State = ctx.getV2State?.() ?? null;
+        const isV2Op = v2State === "Active" && Boolean((current as any).isV2Card);
+        const rateOpId = `lv-rate-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        beginPendingRateOp(ratingOpStream, {
+            opId: rateOpId,
+            cardID: current.cardID,
+            blockID: current.blockID,
+            deckID: current.deckID,
+            rating,
+            track: isV2Op ? "track-c" : "track-a",
+        });
         submitting = true;
-        pushHistory({ revlogAppended: false });
+        pushHistory({ revlogAppended: false, rateOpId });
         let writeSucceeded = false;
         try {
             // A restored old session may still contain an extract. Recheck before any rating write.
             if (shouldBypassFsrs(await getBlockAttrs(current.blockID))) {
+                settleRateOp(ratingOpStream, rateOpId, "rejected");
                 writeSucceeded = true;
                 await next();
                 return;
@@ -2064,6 +2136,7 @@
             }
             // 会话强化重现卡（M3）：仅本地翻牌推进，不重复评内核、不计 revlog（调度不变）
             if (current.lvRequeue) {
+                settleRateOp(ratingOpStream, rateOpId, "applied");
                 writeSucceeded = true;
                 playSfx(rating);
                 await next();
@@ -2071,6 +2144,7 @@
             }
             // Cram 考前突击快刷模式（对标 FSRS/Obsidian Cram）：纯过筛练习，不修改内核排期 due/interval
             if (cramActive || isCramMode) {
+                settleRateOp(ratingOpStream, rateOpId, "applied");
                 writeSucceeded = true;
                 playSfx(rating);
                 reviewedIDs = [...reviewedIDs, current.cardID];
@@ -2098,11 +2172,10 @@
             }
             const wasNew = isCardNew(ctx.getRevlog(), current.cardID);
             playSfx(rating);
-            const v2State = ctx.getV2State?.() ?? null;
             let v2OperationID: string | undefined;
             let v2EventID: string | undefined;
-            if (v2State === "Active" && (current as any).isV2Card) {
-                v2OperationID = `lv-op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            if (isV2Op) {
+                v2OperationID = rateOpId;
                 ctx.markNativeEventHandled?.([v2OperationID], current.cardID);
                 const v2Res = await reviewCardDualTrack({
                     v2State,
@@ -2126,6 +2199,7 @@
             } else {
                 await reviewRiffCard(current.deckID, current.cardID, rating, reviewedIDs);
             }
+            settleRateOp(ratingOpStream, rateOpId, "applied", { v2EventID });
             writeSucceeded = true;
             // AQ-13：作答耗时按设置封顶（后台停留/离席不制造超长样本），原生事件无此字段保持 N/A
             const dur = computeAnswerDuration(cardShownAt, eff().answerTimeCapSec);
@@ -2183,10 +2257,15 @@
                 showErrTags = true;
             }
         } catch (e: any) {
-            // 评分失败保留现场（AJ11）：当前卡/答案态/队列不动，只通过 Toast 和语音提示错误，不抹除卡面
+            // 评分失败保留现场（AJ11）：当前卡/答案态/队列不动，并按 C1 状态机区分「已知拒绝」与「超时/网络未知」
+            const outcome = classifyRatingWriteError(e);
+            settleRateOp(ratingOpStream, rateOpId, outcome, { errorMessage: e instanceof Error ? e.message : String(e) });
             if (!writeSucceeded) popReviewHistory(history);
-            const err = friendlyError(e, t);
-            showMessage(err, 4000, "error");
+            const baseErr = friendlyError(e, t);
+            const err = outcome === "unknown"
+                ? `${baseErr}（评分回执未知：为避免重复记分，请先刷新队列核对状态后再评）`
+                : baseErr;
+            showMessage(err, 4500, "error");
             announce(err, "assertive");
         } finally {
             submitting = false;
@@ -2205,9 +2284,21 @@
         try {
             // 重现卡与 Cram 突击快刷不计内核跳过（同评分类：调度不变）
             if (!current.lvRequeue && !cramActive) {
-                await skipReviewRiffCard(current.deckID, current.cardID);
+                const v2State = ctx.getV2State?.() ?? null;
+                if (v2State === "Active" && (current as any).isV2Card) {
+                    await skipV2SessionCardSafe({
+                        v2State,
+                        sessionID: (current as any).v2SessionID || activeV2SessionID,
+                        cardID: current.cardID,
+                    });
+                } else {
+                    await skipReviewRiffCard(current.deckID, current.cardID);
+                }
                 writeSucceeded = true;
-                invalidateDueCache(); // AT-4：skip 移出今日到期，共享缓存失效（badge/总览下次读取拉新）
+                // v3.8.12 致命坑防护：skip 后本地扣减共享缓存，严禁 invalidateDueCache() 触发后台发 reviewedCards:[] 清空内核 skipCardCache
+                if (Object.prototype.hasOwnProperty.call(dueSharedApi, "deductCardsFromDueCache")) {
+                    (dueSharedApi as any).deductCardsFromDueCache?.([current.cardID]);
+                }
             } else {
                 // Requeue and Cram cards are local-only and do not call the kernel.
                 writeSucceeded = true;
@@ -2397,7 +2488,16 @@
         rescheduleBusy = true;
         rescheduleError = "";
         try {
-            await batchSetRiffCardsDueTime([{ id: request.cardID, due: request.due }]);
+            const v2State = ctx.getV2State?.() ?? null;
+            if (v2State === "Active" && (card as any).isV2Card) {
+                await rescheduleV2CardsSafe({
+                    v2State,
+                    cardIDs: [request.cardID],
+                    dueMs: Date.now() + request.days * 86_400_000,
+                });
+            } else {
+                await batchSetRiffCardsDueTime([{ id: request.cardID, due: request.due }]);
+            }
             retryReschedule = null;
             rescheduleError = "";
             invalidateDueCache(); // AT-4：改期改变到期时间，共享缓存失效
@@ -2422,40 +2522,56 @@
         await loadBlockDOM(current.blockID);
     }
 
-    /** 编辑返回自动刷新（M3·FR5）：监听 visible 状态与窗口 focus 恢复时刷新卡面并恢复秒表 */
+    /** 编辑返回自动刷新（M3·FR5）：仅在真正切出/失焦或离开面板并返回 ≥15s 后刷新，思考超 15s 不打断 */
+    let leftPanelSinceLastClick = false;
     $effect(() => {
         if (typeof document === "undefined") return;
         const handler = () => {
-            if (document.visibilityState === "visible") {
+            if (document.visibilityState === "hidden") {
+                leftPanelSinceLastClick = true;
+                isPeekingAnswer = false;
+            } else if (document.visibilityState === "visible") {
                 resumeStopwatch();
-                if (current) refreshCard();
+                if (current && leftPanelSinceLastClick) {
+                    leftPanelSinceLastClick = false;
+                    void refreshCard();
+                }
             }
+        };
+        const onWindowBlur = () => {
+            leftPanelSinceLastClick = true;
+            isPeekingAnswer = false;
         };
         const onWindowFocus = () => {
             resumeStopwatch();
             resumePausedSession();
         };
         document.addEventListener("visibilitychange", handler);
+        window.addEventListener("blur", onWindowBlur);
         window.addEventListener("focus", onWindowFocus);
         return () => {
             document.removeEventListener("visibilitychange", handler);
+            window.removeEventListener("blur", onWindowBlur);
             window.removeEventListener("focus", onWindowFocus);
         };
     });
 
     /** 应用内返回检测（M3）：思源内切回复习页不触发 visibilitychange，
-     * 以「离开面板 ≥15s 后重新点入」为编辑返回信号，节流刷新当前卡 */
+     * 仅在真正点击过外部容器（或窗口失焦）且「离开面板 ≥15s 后重新点入」时刷新当前卡 */
     let lastPanelPointer = 0;
     function onPanelPointerDown(e: PointerEvent) {
-        if (!current || !isEventInsideContainer(rootEl, e.target)) {
+        if (!isEventInsideContainer(rootEl, e.target)) {
+            leftPanelSinceLastClick = true;
             return;
         }
+        if (!current) return;
         resumeStopwatch();
         resumePausedSession();
         const now = Date.now();
-        if (shouldRefreshOnPanelPointer(lastPanelPointer, now)) {
-            refreshCard();
+        if (leftPanelSinceLastClick && shouldRefreshOnPanelPointer(lastPanelPointer, now)) {
+            void refreshCard();
         }
+        leftPanelSinceLastClick = false;
         lastPanelPointer = now;
     }
 
@@ -2553,14 +2669,16 @@
         }
         if (shouldIgnoreReviewKeydown(e)) return;
 
-        // 交互式题型快捷键路由（A/B/C/D、1/2、T/F/Y/N 等）
-        const quizAct = resolveQuizKeyboardAction(e, interactiveQuiz, selectedChoiceKeys, showAnswer);
-        if (quizAct) {
-            e.preventDefault();
-            if (quizAct.type === "submit-choice") submitChoiceAnswer();
-            else if (quizAct.type === "pick-option") handleOptionPick(quizAct.optionKey);
-            else if (quizAct.type === "pick-judge") handleJudgePick(quizAct.choice);
-            return;
+        // 交互式题型快捷键路由（A/B/C/D、1/2、T/F/Y/N 等；帮助/回看/偏好弹窗打开期间不穿透答题）
+        if (!helpOpen && !peek && !prefsOpen) {
+            const quizAct = resolveQuizKeyboardAction(e, interactiveQuiz, selectedChoiceKeys, showAnswer);
+            if (quizAct) {
+                e.preventDefault();
+                if (quizAct.type === "submit-choice") submitChoiceAnswer();
+                else if (quizAct.type === "pick-option") handleOptionPick(quizAct.optionKey);
+                else if (quizAct.type === "pick-judge") handleJudgePick(quizAct.choice);
+                return;
+            }
         }
 
         const action = resolveReviewKeyAction(e, {
@@ -2592,6 +2710,10 @@
 
         switch (action) {
             case "toggle-reversed":
+                if (isCurrentSequence && cardBodyRef?.resetSequenceCard?.()) {
+                    triggerHaptic(8);
+                    return;
+                }
                 if (!canReverseRecall) return;
                 reversedRecall = !reversedRecall;
                 break;
@@ -3323,7 +3445,23 @@
         };
     });
 
+    $effect(() => {
+        if (!Object.prototype.hasOwnProperty.call(dueSharedApi, "setActiveReviewSessionProvider")) return;
+        (dueSharedApi as any).setActiveReviewSessionProvider?.(() => {
+            if (isDisposed || sessionDone || !current) return null;
+            return {
+                scopeKey,
+                reviewedIDs: combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs),
+                skippedIDs: sessionSkipped,
+                remainingCards: queue,
+            };
+        });
+    });
+
     onDestroy(() => {
+        if (Object.prototype.hasOwnProperty.call(dueSharedApi, "setActiveReviewSessionProvider")) {
+            (dueSharedApi as any).setActiveReviewSessionProvider?.(null);
+        }
         isDisposed = true;
         if (prevLeftDock || prevRightDock || prevBottomDock) {
             void applyZenMode(false);
@@ -3438,87 +3576,97 @@
     {#if loading}
         <div class="lv-center" role="status" aria-live="polite" data-testid="review-loading-state">{syncWaitingMsg || t.dashboard.loading}</div>
     {:else if errorMsg}
-        <div class="lv-center lv-error-wrap">
-            <LvError message={errorMsg} onretry={loadQueue} retryLabel={t.dashboard.refresh} />
+        <div class="lv-review-nonstage-scroll">
+            <div class="lv-center lv-error-wrap">
+                <LvError message={errorMsg} onretry={loadQueue} retryLabel={t.dashboard.refresh} />
+            </div>
         </div>
     {:else if requeueWaiting}
-        <ReviewRequeueWaiting
-            {headScopeLabel}
-            {requeueWaitSeconds}
-            historyLength={history.length}
-            {actionBusy}
-            {t}
-            onRefresh={loadQueue}
-            onUndo={undoHistory}
-        />
+        <div class="lv-review-nonstage-scroll">
+            <ReviewRequeueWaiting
+                {headScopeLabel}
+                {requeueWaitSeconds}
+                historyLength={history.length}
+                {actionBusy}
+                {t}
+                onRefresh={loadQueue}
+                onUndo={undoHistory}
+            />
+        </div>
     {:else if cramEmpty}
-        <div class="lv-center lv-ready-wrap" role="region" aria-label="突击模式空态" data-testid="cram-empty-state">
-            <div class="lv-ready-hub" style="max-width: 520px; text-align: center; padding: var(--lv-sp-5);">
-                <div class="lv-ready-title-group" style="align-items: center;">
-                    <span class="lv-ready-eyebrow"><LvIcon name="zap" size={13} /> 突击快刷 · {headScopeLabel}</span>
-                    <h2 class="lv-ready-title">当前突击筛选条件下暂无匹配卡片</h2>
-                    <p class="lv-ready-desc">当前范围内没有符合当前突击条件（{cramScope === "leech" ? "水蛭卡" : cramScope === "weekDue" ? "本周到期" : "当前筛选"}）的卡片，正式复习队列与进度均保持完好。</p>
-                </div>
-                <div class="lv-ready-card-footer" style="justify-content: center; margin-top: var(--lv-sp-3);">
-                    <button type="button" class="b3-button b3-button--outline" onclick={openCramModal} data-testid="cram-empty-filter-btn">
-                        <LvIcon name="zap" size={14} /> 调整突击筛选
-                    </button>
-                    <button type="button" class="b3-button lv-btn-primary" onclick={() => exitCramSession()} data-testid="cram-empty-exit-btn">
-                        <LvIcon name="home" size={14} /> 退出突击模式
-                    </button>
+        <div class="lv-review-nonstage-scroll">
+            <div class="lv-center lv-ready-wrap" role="region" aria-label="突击模式空态" data-testid="cram-empty-state">
+                <div class="lv-ready-hub" style="max-width: 520px; text-align: center; padding: var(--lv-sp-5);">
+                    <div class="lv-ready-title-group" style="align-items: center;">
+                        <span class="lv-ready-eyebrow"><LvIcon name="zap" size={13} /> 突击快刷 · {headScopeLabel}</span>
+                        <h2 class="lv-ready-title">当前突击筛选条件下暂无匹配卡片</h2>
+                        <p class="lv-ready-desc">当前范围内没有符合当前突击条件（{cramScope === "leech" ? "水蛭卡" : cramScope === "weekDue" ? "本周到期" : "当前筛选"}）的卡片，正式复习队列与进度均保持完好。</p>
+                    </div>
+                    <div class="lv-ready-card-footer" style="justify-content: center; margin-top: var(--lv-sp-3);">
+                        <button type="button" class="b3-button b3-button--outline" onclick={openCramModal} data-testid="cram-empty-filter-btn">
+                            <LvIcon name="zap" size={14} /> 调整突击筛选
+                        </button>
+                        <button type="button" class="b3-button lv-btn-primary" onclick={() => exitCramSession()} data-testid="cram-empty-exit-btn">
+                            <LvIcon name="home" size={14} /> 退出突击模式
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
     {:else if emptyQueue}
-        <ReviewReadyDashboard
-            {headScopeLabel}
-            {qualityExcludedCardIDs}
-            bind:scopeKey
-            {decks}
-            {notebooks}
-            {t}
-            onScopeChange={() => { ctx.onScopePersist(scopeKey); changeScope(); }}
-            onRecheckQualityExcluded={recheckQualityExcluded}
-            onOpenMaintenance={() => ctx.openDashboard("maintenance")}
-            onStartCram={startCramAll}
-            onScopeNew={() => { scopeKey = "new"; ctx.onScopePersist("new"); changeScope(); }}
-            onOpenAuthoring={() => ctx.openDashboard("authoring")}
-            onOpenInbox={() => ctx.openDashboard("inbox")}
-            onOpenManager={() => ctx.openDashboard("manage")}
-            onOpenMarketplace={() => ctx.openDashboard("marketplace")}
-            onCreateSampleCards={() => void seedSampleCardsAndReload(true)}
-            {creatingSamples}
-            onRefreshQueue={loadQueue}
-            onReturnHome={() => ctx.openDashboard()}
-        />
+        <div class="lv-review-nonstage-scroll">
+            <ReviewReadyDashboard
+                {headScopeLabel}
+                {qualityExcludedCardIDs}
+                bind:scopeKey
+                {decks}
+                {notebooks}
+                {t}
+                onScopeChange={() => { ctx.onScopePersist(scopeKey); changeScope(); }}
+                onRecheckQualityExcluded={recheckQualityExcluded}
+                onOpenMaintenance={() => ctx.openDashboard("maintenance")}
+                onStartCram={startCramAll}
+                onScopeNew={() => { scopeKey = "new"; ctx.onScopePersist("new"); changeScope(); }}
+                onOpenAuthoring={() => ctx.openDashboard("authoring")}
+                onOpenInbox={() => ctx.openDashboard("inbox")}
+                onOpenManager={() => ctx.openDashboard("manage")}
+                onOpenMarketplace={() => ctx.openDashboard("marketplace")}
+                onCreateSampleCards={() => void seedSampleCardsAndReload(true)}
+                {creatingSamples}
+                onRefreshQueue={loadQueue}
+                onReturnHome={() => ctx.openDashboard()}
+            />
+        </div>
     {:else if sessionDone || !current}
-        <ReviewDonePanel
-            {t}
-            {sessionNew}
-            {sessionReview}
-            {sessionForget}
-            {sessionSkip}
-            {sessionQuizTotal}
-            {sessionQuizCorrect}
-            {purpose}
-            {budgetMin}
-            {budgetExpired}
-            {remainingDue}
-            streakMilestone={streakMilestoneText()}
-            dailyTip={dailyTip()}
-            {endPicked}
-            starredCardCount={sessionStarredCardIDs.size || starredCardIDs.size}
-            sessionDuration={sessionDurationText()}
-            sessionMinutes={Math.max(1, Math.round((Date.now() - sessionStartedAt) / 60000))}
-            targetProgress={targetProgressText()}
-            isCramMode={cramActive || isCramMode}
-            onPickEnd={pickEnd}
-            onReturnHome={(cramActive || isCramMode) ? () => exitCramSession() : () => ctx.openDashboard()}
-            onOpenManager={() => ctx.openDashboard("manage")}
-            onReviewAgain={(cramActive || isCramMode) ? () => { resetCramSessionState({ keepSubset: cramSubsetCards !== null }); void loadQueue(); } : loadQueue}
-            onCramForgotten={startCramForgotten}
-            onCramStarred={startCramStarred}
-        />
+        <div class="lv-review-nonstage-scroll">
+            <ReviewDonePanel
+                {t}
+                {sessionNew}
+                {sessionReview}
+                {sessionForget}
+                {sessionSkip}
+                {sessionQuizTotal}
+                {sessionQuizCorrect}
+                {purpose}
+                {budgetMin}
+                {budgetExpired}
+                {remainingDue}
+                streakMilestone={streakMilestoneText()}
+                dailyTip={dailyTip()}
+                {endPicked}
+                starredCardCount={sessionStarredCardIDs.size}
+                sessionDuration={sessionDurationText()}
+                sessionMinutes={Math.max(1, Math.round((Date.now() - sessionStartedAt) / 60000))}
+                targetProgress={targetProgressText()}
+                isCramMode={cramActive || isCramMode}
+                onPickEnd={pickEnd}
+                onReturnHome={(cramActive || isCramMode) ? () => exitCramSession() : () => ctx.openDashboard()}
+                onOpenManager={() => ctx.openDashboard("manage")}
+                onReviewAgain={(cramActive || isCramMode) ? () => { resetCramSessionState({ keepSubset: cramSubsetCards !== null }); void loadQueue(); } : loadQueue}
+                onCramForgotten={startCramForgotten}
+                onCramStarred={startCramStarred}
+            />
+        </div>
     {:else}
         <div class="lv-review-stage" data-testid="review-three-stage-layout">
             <!-- 阶段 1：顶部元信息与控制行 (flex: 0 0 auto) -->
@@ -3577,6 +3725,7 @@
                         {ctxOpen}
                         {prefsOpen}
                         {hasOverrides}
+                        bind:showMoreToolbar
                         {t}
                         onOpenCramModal={openCramModal}
                         onScopeChange={() => { ctx.onScopePersist(scopeKey); changeScope(); }}
@@ -3667,10 +3816,12 @@
                             </div>
                         {/if}
                         <ReviewCardBody
+                            bind:this={cardBodyRef}
                             cardHtml={effectiveCardHtml}
                             {faceError}
                             currentCardID={current?.cardID ?? ""}
-                            showAnswer={showAnswer || isPeekingAnswer}
+                            {showAnswer}
+                            isPeeking={isPeekingAnswer}
                             maskedCardHtml={isPeekingAnswer ? effectiveCardHtml : maskedCardHtml}
                             {interactiveQuiz}
                             {selectedChoiceKeys}
@@ -3718,6 +3869,7 @@
                             {occl}
                             {occlBox}
                             bind:occlHidden
+                            bind:activeGroup={occlActiveGroup}
                             showAnswer={showAnswer || isPeekingAnswer}
                         />
                         {#if !showAnswer}
@@ -3905,6 +4057,18 @@
         max-width: 800px;
         margin: 0 auto;
         width: 100%;
+
+        .lv-review-nonstage-scroll {
+            flex: 1 1 auto;
+            min-height: 0;
+            min-width: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            display: flex;
+            flex-direction: column;
+            padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        }
 
         @media (max-width: 680px) {
             padding: calc(4px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px))

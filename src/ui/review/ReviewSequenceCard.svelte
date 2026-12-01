@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { onMount } from "svelte";
     import LvIcon from "../kit/LvIcon.svelte";
     import {
         type SequenceCardModel,
@@ -12,6 +11,7 @@
     interface Props {
         model: SequenceCardModel;
         t: any;
+        showAnswer?: boolean;
         isPeeking?: boolean;
         onProgressChange?: (nextModel: SequenceCardModel) => void;
         onFullyRevealed?: () => void;
@@ -20,6 +20,7 @@
     let {
         model = $bindable(),
         t,
+        showAnswer = false,
         isPeeking = false,
         onProgressChange = () => {},
         onFullyRevealed = () => {},
@@ -59,40 +60,6 @@
             handleAdvance();
         }
     }
-
-    // 键盘心流监听与守卫
-    function handleKeyDown(e: KeyboardEvent) {
-        // 1. 输入法合成期守卫
-        if (e.isComposing || e.keyCode === 229) return;
-
-        // 2. 焦点位于输入框时守卫
-        const target = e.target as HTMLElement;
-        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-            return;
-        }
-
-        if (e.code === "Space" || e.key === " ") {
-            if (e.shiftKey) {
-                e.preventDefault();
-                handleRevealAll();
-            } else if (!model.isFullyRevealed) {
-                e.preventDefault();
-                handleAdvance();
-            }
-        } else if (e.code === "KeyR" || e.key === "r") {
-            if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-                e.preventDefault();
-                handleReset();
-            }
-        }
-    }
-
-    onMount(() => {
-        window.addEventListener("keydown", handleKeyDown);
-        return () => {
-            window.removeEventListener("keydown", handleKeyDown);
-        };
-    });
 </script>
 
 <div
@@ -139,14 +106,14 @@
     <!-- 列表要点骨架与揭晓区域（Zero CLS 零高度抖动） -->
     <div class="lv-sequence-list">
         {#each model.items as item, idx (item.id || idx)}
-            {@const isRevealed = item.status === "revealed" || isPeeking}
-            {@const isActive = item.status === "active" && !isPeeking}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <div
-                class="lv-sequence-item"
-                class:is-revealed={isRevealed}
-                class:is-active={isActive}
-                class:is-hidden={item.status === "hidden" && !isPeeking}
+                {@const isRevealed = showAnswer || isPeeking || item.status === "revealed"}
+                {@const isActive = item.status === "active" && !showAnswer && !isPeeking}
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div
+                    class="lv-sequence-item"
+                    class:is-revealed={isRevealed}
+                    class:is-active={isActive}
+                    class:is-hidden={item.status === "hidden" && !showAnswer && !isPeeking}
                 class:is-marked-correct={item.markedCorrect === true}
                 class:is-marked-wrong={item.markedCorrect === false}
                 onclick={() => handleItemClick(idx)}

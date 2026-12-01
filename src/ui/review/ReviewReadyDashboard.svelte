@@ -1,6 +1,9 @@
 <script lang="ts">
     import LvIcon from "@/ui/kit/LvIcon.svelte";
     import type { RiffDeck } from "@/api/riff";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    let rootEl = $state<HTMLElement | null>(null);
 
     let {
         headScopeLabel = "",
@@ -60,7 +63,7 @@
     );
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+        if (!shouldHandleWindowShortcut(e, rootEl)) return;
         if ((e.key === "Enter" || e.key === "Escape") && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
             onReturnHome();
@@ -74,7 +77,7 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <!-- 复习就绪看板（Review Ready Dashboard）：Bento 便当盒排布，内聚隔离提示，提供丰富的后续步骤 -->
-<div class="lv-center lv-ready-wrap" role="region" aria-label={t.review?.readyEmptyTitle ?? "复习就绪看板"}>
+<div class="lv-center lv-ready-wrap" bind:this={rootEl} role="region" aria-label={t.review?.readyEmptyTitle ?? "复习就绪看板"}>
     <div class="lv-ready-hub">
         <!-- 顶部导航与状态条 -->
         <div class="lv-ready-header">
@@ -301,7 +304,7 @@
 
             .lv-ready-title-group {
                 flex: 1;
-                min-width: 260px;
+                min-width: 0;
 
                 .lv-ready-eyebrow {
                     display: inline-flex;

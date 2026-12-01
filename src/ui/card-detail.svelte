@@ -2,7 +2,7 @@
     import { showMessage, lvBlockAssistant } from "@/libs/notice";
     import { lvConfirm } from "./kit/lvConfirm";
     import { getBlockDOM, getBlockAttrs, setBlockAttrs, sqlQuery } from "@/api/siyuan";
-    import { extractCardQuestionAttr, extractCardAnswerAttr, buildCardQuestionAttrs, buildCardAnswerAttrs } from "@/core/block-attributes";
+    import { extractCardQuestionAttr, extractCardAnswerAttr, extractAttrQaSubtype, buildCardQuestionAttrs, buildCardAnswerAttrs, type AttrQaSubtype } from "@/core/block-attributes";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { diffLines, type DiffRow } from "@/core/line-diff";
     import { isSuperBlockHtml, isAttrQaCard, renderSuperBlockAnswerFace, sanitizeReviewCardDomHtml } from "@/core/card-face";
@@ -159,12 +159,13 @@
     let isEditingAnswer = $state(false);
     let answerDraft = $state("");
     let answerSaving = $state(false);
+    let cardAttrSubtype = $state<AttrQaSubtype | null>(null);
 
     async function saveAnswer() {
         answerSaving = true;
         try {
             const trimmed = answerDraft.trim();
-            await setBlockAttrs(block.id, buildCardAnswerAttrs(trimmed));
+            await setBlockAttrs(block.id, buildCardAnswerAttrs(trimmed, cardAttrSubtype));
             customAnswer = trimmed;
             isEditingAnswer = false;
             try {
@@ -214,6 +215,7 @@
             ]);
             if (seq === loadSeq) {
                 html = dom;
+                cardAttrSubtype = extractAttrQaSubtype(attrs);
                 customQuestion = extractCardQuestionAttr(attrs);
                 questionDraft = customQuestion;
                 customAnswer = extractCardAnswerAttr(attrs);

@@ -23,6 +23,7 @@ import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError, invalidat
 import { notifyBatchCardCreation } from "@/libs/notice";
 import { safeNodeContains } from "@/libs/lv-notice-kit";
 import { validateCardEntry } from "@/core/card-entry-gate";
+import { attachCardSourceBacklink } from "@/core/block-attributes";
 import { executeQuickCardCreation } from "@/core/card-operations";
 import { serializeQaCard } from "@/core/flashcard-quality";
 import { isSelectableModel } from "@/core/ai-model-registry";
@@ -879,7 +880,7 @@ export async function openPluginMarkerCards(plugin: any): Promise<void> {
                         await plugin.hostBridge.withDocLock(docID, async () => {
                             for (const it of picked.filter((p: any) => p.kind === "qa")) {
                                 const rawQa = serializeQaCard(it.front, it.back);
-                                const cardMarkdown = `${rawQa}\n\n> 来源：(( ${it.blockID} "原笔记" ))`;
+                                const cardMarkdown = attachCardSourceBacklink(rawQa, it.blockID, "原笔记");
                                 const ids = await appendBlock("markdown", cardMarkdown, docID);
                                 if (ids?.length) {
                                     qaIds.push(ids[0]);
@@ -1088,7 +1089,7 @@ export async function getDiagnostics(plugin: any): Promise<Record<string, unknow
     });
     const ankiOnline = await probeAnkiConnection(plugin.settings.ankiClientUrl, plugin.settings.ankiClientKey, plugin.i18n);
     return {
-        version: plugin.version || "2026.12.0",
+        version: plugin.version || "2026.12.1",
         kernel: await kernelVersion().catch(() => "unknown"),
         ankiOnline,
         storage: stats,

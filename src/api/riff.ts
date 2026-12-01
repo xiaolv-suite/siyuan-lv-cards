@@ -5,6 +5,9 @@
 import { postJSON, type RequestOptions } from "@/libs/request";
 import { unwrapKernelData } from "@/libs/kernel-response";
 
+/** 思源内置默认卡包 ID（v3.8.12 kernel/model/flashcard.go:1214 builtinDeckID；GetDecks 会显式跳过它） */
+export const SIYUAN_BUILTIN_DECK_ID = "20230218211946-2kw8jgx";
+
 async function riff<T>(endpoint: string, payload: Record<string, unknown> = {}, options: RequestOptions = {}): Promise<T> {
     const resp = await postJSON<unknown>(`/api/riff/${endpoint}`, payload, options);
     return unwrapKernelData<T>(resp);
@@ -137,11 +140,12 @@ export const mergeDeckDueResults = (parts: RiffDueCardsData[]): RiffDueCardsData
  * 拉取到期卡。deckID 传空字符串表示全部卡包。
  * reviewedCards 传本场已复习的 cardID 列表（与官方前端一致，供内核增量计算）。
  *
- * 「全部卡包」按组遍历合并：内核 3.8.6 的 deckID="" 全局查询不返回任何到期卡
- * （宿主自带闪卡面板同样为 0；API/UI 建卡、新卡与已排期到期卡均不可见，deck 域正常，
- * 隔离靶场已复现定性）。逐组查询 + 去重合并让角标/总览/复习在全局口径下保持可用；
- * 任一非空卡组查询失败时整体拒绝，避免把不完整队列伪装成完整结果并进入共享缓存。
- * 没有非空卡组时返回空集合。
+ * 「全部卡包」按组遍历合并：
+ * - 内核 v3.8.12 `GetDecks()` 会跳过内置卡包 `SIYUAN_BUILTIN_DECK_ID` (`20230218211946-2kw8jgx`)，
+ *   而快捷制卡（Alt+Space / quickMakeCard）默认写入内置卡包；同时内核 `deckID=""` 全局接口只查内置卡包、
+ *   忽略所有自定义卡包！因此必须将非空自定义卡组与内置卡包一并逐组查询并按 `cardID` 去重合并；
+ * - 任一卡组查询失败时整体拒绝，避免把不完整队列伪装成完整结果并进入共享缓存。
+ * - 注意：内核 `getNotebookRiffDueCards` / `getTreeRiffDueCards` 在 v3.8.12 中仅查内置卡包。
  */
 export const getRiffDueCards = async (deckID = "", reviewedCardIDs: string[] = []): Promise<RiffDueCardsData> => {
     const reviewedCards = reviewedCardIDs.map(id => ({ cardID: id }));
@@ -149,12 +153,16 @@ export const getRiffDueCards = async (deckID = "", reviewedCardIDs: string[] = [
         return riffRead<RiffDueCardsData>("getRiffDueCards", { deckID, reviewedCards });
     }
     const decks = (await getRiffDecks()).filter(d => d.size > 0);
+    const deckIDs = decks.map(d => d.id);
+    if (!deckIDs.includes(SIYUAN_BUILTIN_DECK_ID)) {
+        deckIDs.push(SIYUAN_BUILTIN_DECK_ID);
+    }
     const CONCURRENCY = 6;
     const parts: RiffDueCardsData[] = [];
-    for (let i = 0; i < decks.length; i += CONCURRENCY) {
+    for (let i = 0; i < deckIDs.length; i += CONCURRENCY) {
         const batch = await Promise.all(
-            decks.slice(i, i + CONCURRENCY).map(d =>
-                riffRead<RiffDueCardsData>("getRiffDueCards", { deckID: d.id, reviewedCards }),
+            deckIDs.slice(i, i + CONCURRENCY).map(id =>
+                riffRead<RiffDueCardsData>("getRiffDueCards", { deckID: id, reviewedCards }),
             ),
         );
         parts.push(...batch);
