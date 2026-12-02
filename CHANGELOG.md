@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.4 - 2026-12-02
+
+### 生态 Wave 2（2026.12.4）`SiYuan v3.9.0-beta.1` 闪卡 V2 协议 8 项全对齐与 `getBlockDOM` 全清洗
+> 承接 `v2026.12.3` 统一日历版本序列，全生态 8 款插件同步晋级 `2026.12.4`。
+
+- **SiYuan v3.9.0-beta.1 闪卡 V2 协议 8 项全对齐**：根治 `unsupported flashcard card sort`，打通卡包 CRUD、制卡入组、枚举名兼容、双面 `"qa"` 分流、统计概览与 V2 移卡闭环，100% 保持 3.8.x 兼容；
+- **UI 专项 P0 修复**：实现 `getBlockDOM` 渲染前全清洗，优化卡片详情/复习/管理页展示与无障碍细节；
+- **全生态 `lv-kit` Wave 2 底座升级**：同步 AV `isDetached` 主键分流与 `batchReplaceAttributeViewBlocks`、诊断分离、3.9 原生闪卡图标避让（`::before` 8px 不侵入块内 + 反链计数右移避让 + `data-flashcard-source="false"` 优先拦截）、桌面块助手去延迟、端口防复位与 390px 防溢出，保持 `disabledInPublish: true` 与 0 `:has(`。
+
 ## v2026.12.3 - 2026-12-02
 
 ### 生态 2026.12.3 紧急热修 · 集市 `publish.resources` 合规修复与 `lv-kit` 跨版本样式隔离

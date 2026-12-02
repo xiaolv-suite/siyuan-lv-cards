@@ -9,23 +9,29 @@
  */
 
 export const V2_SOURCE_TYPES = [
-    "quick",
-    "basic",
+    "block",
+    "multi-block",
+    "qa",
     "cloze",
     "ordered",
+    "image-occlusion",
+    "choice",
+    "multi-line",
+    "typed-answer",
+    "anki",
+    "av-row",
+    "plugin",
+    // 向后兼容历史模式别名
+    "quick",
+    "basic",
     "orderedSingle",
     "orderedCards",
-    "image-occlusion",
     "imageOcclusion",
-    "multi-line",
     "multiLineAll",
     "multiLineSteps",
-    "typed-answer",
     "typedAnswer",
-    "choice",
     "choiceSingle",
     "choiceMultiple",
-    "plugin",
 ] as const;
 
 export interface V2IndexedEntry {
@@ -55,7 +61,7 @@ function extractCardAndBlockFromItem(item: any): V2IndexedEntry | null {
     if (sourceStatus === "deleted" || card.generationStatus === "deleted") {
         return null;
     }
-    const sourceType = String(item.sourceType ?? card.sourceType ?? item.source?.sourceType ?? "quick").trim() || "quick";
+    const sourceType = String(item.sourceType ?? card.sourceType ?? item.source?.sourceType ?? "block").trim() || "block";
 
     const candidateBlockIDs: string[] = [];
     if (typeof item.primaryRefID === "string" && item.primaryRefID.trim()) {

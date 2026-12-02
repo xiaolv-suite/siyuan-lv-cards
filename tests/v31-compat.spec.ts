@@ -83,7 +83,10 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
             if (url === "/api/flashcard/getStatistics") {
                 return {
                     code: 0,
-                    data: { overview: { totalCards: 12, dueCards: 5, newDueCards: 2, reviewDueCards: 3 } },
+                    data: {
+                        overview: { currentCards: 12, reviewStates: { new: 2, learning: 1, review: 2, relearning: 0 } },
+                        dashboard: { pastDue: 5 },
+                    },
                 } as any;
             }
             if (url === "/api/flashcard/queryCards") {
@@ -167,7 +170,13 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
                 } as any;
             }
             if (url === "/api/flashcard/getStatistics") {
-                return { code: 0, data: { overview: { totalCards: 3, dueCards: 1 } } } as any;
+                return {
+                    code: 0,
+                    data: {
+                        overview: { currentCards: 3, reviewStates: { new: 1, learning: 0, review: 2, relearning: 0 } },
+                        dashboard: { pastDue: 1 },
+                    },
+                } as any;
             }
             if (url === "/api/flashcard/queryCards") {
                 return {

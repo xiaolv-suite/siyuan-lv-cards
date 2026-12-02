@@ -127,6 +127,7 @@ export async function getDueCardsDualTrack(
 
     const now = Date.now();
     const deckId = scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
+    const rootId = scopeKey.startsWith("doc:") ? scopeKey.slice(4) : "";
     const PAGE_SIZE = 200;
     const MAX_PAGES = 20;
     const fetchAllPages = async () => {
@@ -135,6 +136,7 @@ export async function getDueCardsDualTrack(
             const res = await queryCardsDualTrack({
                 v2State: resolvedState,
                 deckID: deckId || undefined,
+                rootID: rootId || undefined,
                 page,
                 pageSize: PAGE_SIZE,
                 includeSuspended: false,
@@ -430,35 +432,47 @@ export const enrollCardsDualTrack = async (options: EnrollCardsDualTrackOptions)
             () => (fetchSyncPost as any)("/api/flashcard/createQuickSources", {
                 operationID: makeEnrollOpId(),
                 blockIDs: uniqueBlockIDs,
-                ...(deckID ? { reviewSetIDs: [deckID] } : {}),
+                createdAt: Date.now(),
             }),
             { timeoutMs: 4000, readOnly: false, retries: 0 },
         );
         const createdData = unwrapKernelData<any>(createResp);
         const sourceIDs: string[] = [];
-        if (Array.isArray(createdData?.sources)) {
-            for (const s of createdData.sources) {
-                const sid = String(s?.id ?? s?.sourceID ?? "");
-                if (sid) sourceIDs.push(sid);
-            }
-        }
         if (Array.isArray(createdData?.sourceIDs)) {
             for (const rawSid of createdData.sourceIDs) {
                 const sid = String(rawSid ?? "").trim();
                 if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
             }
         }
-        const createdCardsCount = Array.isArray(createdData?.cards) ? createdData.cards.length : 0;
-        if (sourceIDs.length === 0 && createdCardsCount === 0) {
+        if (Array.isArray(createdData?.sources)) {
+            for (const s of createdData.sources) {
+                const sid = String(s?.id ?? s?.sourceID ?? s ?? "").trim();
+                if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
+            }
+        }
+        const cardIDs: string[] = [];
+        if (Array.isArray(createdData?.cardIDs)) {
+            for (const rawCid of createdData.cardIDs) {
+                const cid = String(rawCid ?? "").trim();
+                if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
+            }
+        }
+        if (Array.isArray(createdData?.cards)) {
+            for (const c of createdData.cards) {
+                const cid = String(c?.id ?? c?.cardID ?? c ?? "").trim();
+                if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
+            }
+        }
+        if (sourceIDs.length === 0 && cardIDs.length === 0) {
             throw new Error("V2 createQuickSources returned 0 sources");
         }
-        if (deckID && sourceIDs.length > 0) {
+        if (deckID && cardIDs.length > 0) {
             const membershipResp: any = await requestWithPolicy(
                 () => (fetchSyncPost as any)("/api/flashcard/setReviewSetMemberships", {
                     operationID: makeEnrollOpId(),
                     reviewSetID: deckID,
-                    sourceIDs,
-                    action: "add",
+                    cardIDs,
+                    mode: "include",
                     changedAt: Date.now(),
                 }),
                 { timeoutMs: 4000, readOnly: false, retries: 0 },

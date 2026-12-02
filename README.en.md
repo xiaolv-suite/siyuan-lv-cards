@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.3** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.4** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,13 +23,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.12.3 (2026-12-02 Hotfix & Bazaar Compliance Release)
+## 🆕 What's New In v2026.12.4 (2026-12-02 Ecosystem Wave 2 Release)
 
-- **Bazaar `publish.resources` Compliance (`siyuan-note/bazaar#2620`)**: Removed `"kernel.js"` from `plugin.json` `publish.resources` while keeping `dist/kernel.js` bundled in `package.zip`, and enforced explicit rejection of `"kernel.js"`/`"plugin.json"` in `tests/v31-compat.spec.ts`;
-- **Shared `lv-kit` Style Isolation & Compass Self-Healing**: Synced `lv-notice-kit.ts` and `lv-kit-compass.js` hotfix (isolated `<style id="lv-chunk-style-...">`, monotonic version guard, legacy migration, and automatic CSS re-injection) while keeping `disabledInPublish: true` and zero `:has(`.
+- **SiYuan v3.9.0-beta.1 Flashcard V2 Protocol Alignment**: Fixed `unsupported flashcard card sort` and aligned all 8 V2 protocol capabilities (deck CRUD, card creation into deck, enum mapping, two-sided `"qa"` routing, stats overview, and V2 card moves) with 100% 3.8.x backward compatibility;
+- **UI P0 Fixes & Shared `lv-kit` Wave 2 Upgrade**: Added full `getBlockDOM` sanitization; synced AV `isDetached` primary-key routing, diagnostic separation, SiYuan 3.9 native flashcard icon avoidance, desktop Block Assistant debounce optimization, port-change toggle guard, and 390px overflow fixes while keeping `disabledInPublish: true` and zero `:has(`.
 
 <details>
-<summary>View Historical Release Highlights (v2026.12.2 and earlier)</summary>
+<summary>View Historical Release Highlights (v2026.12.3 and earlier)</summary>
+
+### v2026.12.3
+* Ecosystem 2026.12.3 hotfix — Bazaar `publish.resources` compliance (`siyuan-note/bazaar#2620`) and cross-version `lv-kit` style isolation.
 
 ### v2026.12.2
 * Ecosystem Wave 1B (2026.12.2) `revlog-shards` monthly sharding, starred attribute sanitization, zero-copy intake, `doc#59` minimalist notifications, and 7 Compass fixes.

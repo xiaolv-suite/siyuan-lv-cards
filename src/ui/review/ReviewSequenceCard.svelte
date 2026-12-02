@@ -1,5 +1,6 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
+    import { sanitizeReviewCardDomHtml } from "@/core/card-face";
     import {
         type SequenceCardModel,
         advanceSequenceStep,
@@ -125,7 +126,7 @@
                 <div class="lv-sequence-item-content">
                     {#if isRevealed}
                         <div class="lv-sequence-revealed-text">
-                            {@html item.rawHtml || item.cleanText}
+                            {#if item.rawHtml}{@html sanitizeReviewCardDomHtml(item.rawHtml)}{:else}{item.cleanText}{/if}
                         </div>
                     {:else if isActive}
                         <div class="lv-sequence-active-prompt">

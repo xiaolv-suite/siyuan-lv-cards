@@ -12,15 +12,19 @@ import {
     reviewFlashcardV2,
     undoFlashcardReview,
     finishFlashcardSession,
+    previewFlashcardReviewSet,
     queryFlashcards,
+    getFlashcardEntity,
     listFlashcardEntities,
+    mutateFlashcardEntities,
+    deleteFlashcardReviewSet,
     summarizeFlashcardReviewSets,
     getFlashcardStatistics,
     getFlashcardRenderModel,
     manageFlashcards,
+    manageFlashcardSourceLifecycle,
     setFlashcardEditLater,
     setFlashcardReviewSetMemberships,
-    saveFlashcardEntity,
     type FlashcardV2RenderModel,
 } from "./v2-client";
 import { openTab } from "siyuan";
@@ -204,10 +208,19 @@ export async function loadDueQueueDualTrack(params: {
     };
 }
 
-export async function finishV2SessionSafe(v2State: FlashcardV2State | null | undefined, sessionID?: string): Promise<void> {
+export async function finishV2SessionSafe(
+    v2State: FlashcardV2State | null | undefined,
+    sessionID?: string,
+    options?: { status?: "completed" | "abandoned" },
+): Promise<void> {
     if (!isV2Active(v2State) || !sessionID || !hasV2TransportAvailable()) return;
     try {
-        await finishFlashcardSession({ operationID: makeOpId(), sessionID, finishedAt: Date.now() });
+        await finishFlashcardSession({
+            operationID: makeOpId(),
+            sessionID,
+            status: options?.status ?? "completed",
+            endedAt: Date.now(),
+        });
     } catch { /* 旁路清理 */ }
 }
 
@@ -293,24 +306,21 @@ export async function queryCardsDualTrack(params: {
     }
 
     const offset = (page - 1) * pageSize;
+    const hasSortBy = Boolean(params.sortBy);
     const options: Record<string, unknown> = {
         now: Date.now(),
         includeInactive: false,
         includeSuspended: params.includeSuspended ?? true,
         includeBuried: true,
         includePaused: true,
-        groupBySource: true,
+        groupBySource: !hasSortBy,
         limit: pageSize + 1,
         offset,
     };
     if (params.sortBy) {
         options.sortBy = params.sortBy;
     }
-    const payload: Record<string, unknown> = { options };
     const predicates: Array<Record<string, unknown>> = [];
-    if (deckID) {
-        predicates.push({ operator: "predicate", field: "reviewSetID", comparator: "equal", value: deckID });
-    }
     if (params.tagID) {
         predicates.push({ operator: "predicate", field: "tagID", comparator: "equal", value: params.tagID });
     }
@@ -318,18 +328,74 @@ export async function queryCardsDualTrack(params: {
         predicates.push({ operator: "predicate", field: "rootID", comparator: "equal", value: params.rootID });
     }
     if (params.state) {
-        predicates.push({ operator: "predicate", field: "state", comparator: "equal", value: params.state });
+        predicates.push({ operator: "predicate", field: "reviewState", comparator: "equal", value: params.state });
     }
     if (typeof params.suspended === "boolean") {
         predicates.push({ operator: "predicate", field: "suspended", comparator: "equal", value: params.suspended });
     }
-    if (predicates.length === 1) {
-        payload.query = { version: 1, root: predicates[0] };
-    } else if (predicates.length > 1) {
-        payload.query = { version: 1, root: { operator: "and", children: predicates } };
+    const query = predicates.length === 1
+        ? { version: 1, root: predicates[0] }
+        : predicates.length > 1
+            ? { version: 1, root: { operator: "and", children: predicates } }
+            : undefined;
+
+    let res: { cardIDs?: string[]; cards?: any[]; total?: number } | undefined;
+    if (deckID) {
+        res = await previewFlashcardReviewSet({
+            reviewSetID: deckID,
+            ...(query ? { query } : {}),
+            options: {
+                ...options,
+                returnCards: true,
+            },
+        });
+        const previewCards = Array.isArray(res?.cards) ? res.cards : [];
+        const missingDetailCardIDs = previewCards
+            .filter((item: any) => !item?.sourceBlockID && !Array.isArray(item?.references))
+            .map((item: any) => String(item?.card?.id ?? item?.id ?? "").trim())
+            .filter(Boolean);
+        if (missingDetailCardIDs.length > 0) {
+            const detailRes = await queryFlashcards({
+                query: {
+                    version: 1,
+                    root: missingDetailCardIDs.length === 1
+                        ? { operator: "predicate", field: "cardID", comparator: "equal", value: missingDetailCardIDs[0] }
+                        : { operator: "predicate", field: "cardID", comparator: "in", value: missingDetailCardIDs },
+                },
+                options: {
+                    now: options.now,
+                    includeInactive: false,
+                    includeSuspended: options.includeSuspended,
+                    includeBuried: true,
+                    includePaused: true,
+                    groupBySource: false,
+                    limit: missingDetailCardIDs.length,
+                    offset: 0,
+                },
+            }).catch(() => null);
+            const detailByCardID = new Map<string, any>();
+            for (const d of (detailRes?.cards ?? []) as any[]) {
+                const cid = String(d?.card?.id ?? d?.id ?? "").trim();
+                if (cid) detailByCardID.set(cid, d);
+            }
+            for (const item of previewCards as any[]) {
+                const cid = String(item?.card?.id ?? item?.id ?? "").trim();
+                const detail = detailByCardID.get(cid);
+                if (detail) {
+                    if (detail.sourceBlockID) item.sourceBlockID = detail.sourceBlockID;
+                    if (detail.sourceTitle) item.sourceTitle = detail.sourceTitle;
+                    if (Array.isArray(detail.references)) item.references = detail.references;
+                }
+            }
+        }
+    } else {
+        const payload: Record<string, unknown> = { options };
+        if (query) {
+            payload.query = query;
+        }
+        res = await queryFlashcards(payload);
     }
 
-    const res = await queryFlashcards(payload);
     const rawItems = Array.isArray(res?.cards) ? res.cards : [];
     const hasExplicitTotal = typeof res?.total === "number" && Number.isFinite(res.total) && res.total >= 0;
     const hasMore = hasExplicitTotal ? (offset + pageSize < res.total!) : (rawItems.length > pageSize);
@@ -361,7 +427,7 @@ export async function queryCardsDualTrack(params: {
                 id: String(card?.id ?? blockID),
                 cardID: String(card?.id ?? blockID),
                 sourceID: String(card?.sourceID ?? blockID),
-                sourceType: String(item?.sourceType ?? "quick"),
+                sourceType: String(item?.sourceType ?? item?.source?.sourceType ?? "block"),
                 deckID,
                 state: mapV2StateNumber(rs?.state),
                 reps: Number(rs?.reps ?? 0),
@@ -414,6 +480,7 @@ export async function listDecksDualTrack(v2State?: FlashcardV2State | null): Pro
                 size: Number(sum?.cards ?? 0),
                 created: String(e.payload?.createdAt ?? e.updatedAt ?? ""),
                 updated: String(e.updatedAt ?? ""),
+                ...(e.payload?.queryAST ? { isDynamic: true } : {}),
             };
         });
     } catch {
@@ -459,22 +526,42 @@ export async function summarizeV2OverviewDualTrack(
         sumCards += cards;
     }
 
-    const overview = (statsRes?.overview ?? statsRes ?? {}) as Record<string, unknown>;
-    const num = (k: string): number | undefined => {
-        const v = Number(overview[k]);
+    const overview = (statsRes?.overview ?? {}) as Record<string, unknown>;
+    const dashboard = (statsRes?.dashboard ?? {}) as Record<string, unknown>;
+    const reviewStates = (overview.reviewStates && typeof overview.reviewStates === "object")
+        ? (overview.reviewStates as Record<string, unknown>)
+        : {};
+    const pickNonNeg = (obj: Record<string, unknown>, k: string): number | undefined => {
+        if (!(k in obj) || obj[k] === undefined || obj[k] === null || obj[k] === "") return undefined;
+        const v = Number(obj[k]);
         return Number.isFinite(v) && v >= 0 ? v : undefined;
     };
-    const statTotal = num("totalCards") ?? num("cardsCount") ?? num("total");
-    const statDue = num("dueCards") ?? num("dueCount") ?? num("due");
-    const statNew = num("newDueCards") ?? num("dueNewCards") ?? num("newCards");
-    const statReview = num("reviewDueCards") ?? num("dueReviewCards") ?? num("oldCards");
+    const statTotal = pickNonNeg(overview, "currentCards");
+    const statDue = pickNonNeg(dashboard, "pastDue");
+    const statNew = pickNonNeg(reviewStates, "new");
+    const learningCnt = pickNonNeg(reviewStates, "learning");
+    const reviewCnt = pickNonNeg(reviewStates, "review");
+    const relearningCnt = pickNonNeg(reviewStates, "relearning");
+    const hasNonNewStates = learningCnt !== undefined || reviewCnt !== undefined || relearningCnt !== undefined;
+    const statReview = hasNonNewStates
+        ? ((learningCnt ?? 0) + (reviewCnt ?? 0) + (relearningCnt ?? 0))
+        : undefined;
 
-    const dueCount = statDue ?? sumDue;
+    const dueCount = statDue !== undefined ? Math.max(statDue, sumDue) : sumDue;
     const newCount = statNew !== undefined ? Math.min(dueCount, statNew) : 0;
-    const oldCount = statReview !== undefined ? Math.min(dueCount, statReview) : Math.max(0, dueCount - newCount);
+    const oldCount = statNew !== undefined
+        ? Math.max(0, dueCount - newCount)
+        : (statReview !== undefined ? Math.min(dueCount, statReview) : Math.max(0, dueCount - newCount));
     const totalCards = statTotal ?? sumCards;
 
     return { dueCount, newCount, oldCount, totalCards, perDeckSummary };
+}
+
+function getDefaultReviewSetConfig(): { newLimit: number; reviewLimit: number } {
+    const fc = typeof window !== "undefined" ? (window as any)?.siyuan?.config?.flashcard : undefined;
+    const newLimit = Number.isFinite(Number(fc?.newCardLimit)) && Number(fc?.newCardLimit) >= 0 ? Number(fc.newCardLimit) : 20;
+    const reviewLimit = Number.isFinite(Number(fc?.reviewCardLimit)) && Number(fc?.reviewCardLimit) >= 0 ? Number(fc.reviewCardLimit) : 200;
+    return { newLimit, reviewLimit };
 }
 
 export async function createReviewSetOrRiffDeck(v2State: FlashcardV2State | null | undefined, name: string): Promise<RiffDeck | null> {
@@ -484,25 +571,48 @@ export async function createReviewSetOrRiffDeck(v2State: FlashcardV2State | null
         throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许新建卡组");
     }
     if (isV2Active(v2State) && hasV2TransportAvailable()) {
-        const res = await saveFlashcardEntity({
+        const entityID = makeOpId();
+        const now = Date.now();
+        const { newLimit, reviewLimit } = getDefaultReviewSetConfig();
+        const res = await mutateFlashcardEntities({
             operationID: makeOpId(),
-            entityType: "reviewSet",
-            payload: { name: clean },
+            mutations: [{
+                entityType: "reviewSet",
+                entityID,
+                requireAbsent: true,
+                updatedAt: now,
+                deleted: false,
+                payload: {
+                    id: entityID,
+                    name: clean,
+                    order: { mode: "priorityDue" },
+                    newLimit,
+                    reviewLimit,
+                    defaultReviewMode: "normal",
+                },
+            }],
         });
-        const id = String((res as any)?.entity?.entityID ?? (res as any)?.entityID ?? (res as any)?.id ?? "");
-        if (!id) throw new Error("V2 saveEntity 未返回有效卡组 ID");
-        return { id, name: clean, size: 0, created: String(Date.now()), updated: String(Date.now()) };
+        const id = String((res as any)?.revisions?.[0]?.entityID ?? entityID);
+        if (!id) throw new Error("V2 mutateEntities 未返回有效卡组 ID");
+        return { id, name: clean, size: 0, created: String(now), updated: String(now) };
     }
     return riffMod.createRiffDeck(clean);
 }
 
-export async function setV2ReviewSetMembershipsSafe(reviewSetID: string, sourceIDs: string[], action: "add" | "remove" = "add"): Promise<boolean> {
-    if (!reviewSetID || sourceIDs.length === 0 || !hasV2TransportAvailable()) return false;
+export type ReviewSetMembershipMode = "include" | "exclude" | "automatic";
+
+export async function setV2ReviewSetMembershipsSafe(
+    reviewSetID: string,
+    cardIDs: string[],
+    mode: ReviewSetMembershipMode = "include",
+): Promise<boolean> {
+    const cleanIDs = [...new Set(cardIDs.map(id => String(id || "").trim()).filter(Boolean))];
+    if (!reviewSetID || cleanIDs.length === 0 || !hasV2TransportAvailable()) return false;
     await setFlashcardReviewSetMemberships({
         operationID: makeOpId(),
         reviewSetID,
-        sourceIDs,
-        action,
+        cardIDs: cleanIDs,
+        mode,
         changedAt: Date.now(),
     });
     return true;
@@ -524,6 +634,7 @@ export async function fetchV2StatisticsSafe(reviewSetID?: string): Promise<Recor
             now: Date.now(),
             futureDays: 30,
             timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+            dashboard: true,
         };
         if (reviewSetID) payload.reviewSetID = reviewSetID;
         return await getFlashcardStatistics(payload);
@@ -557,7 +668,7 @@ export async function rescheduleV2CardsSafe(params: {
     if (!isV2Active(params.v2State) || !hasV2TransportAvailable() || params.cardIDs.length === 0) return false;
     await manageFlashcards({
         operationID: makeOpId(),
-        action: "reschedule",
+        action: "setDue",
         cardIDs: params.cardIDs,
         due: params.dueMs,
         changedAt: Date.now(),
@@ -576,11 +687,32 @@ export async function renameReviewSetOrRiffDeck(
         throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许重命名卡组");
     }
     if (isV2Active(v2State) && hasV2TransportAvailable()) {
-        await saveFlashcardEntity({
+        const existing = await getFlashcardEntity({ entityType: "reviewSet", entityID: deckID }).catch(() => null);
+        const existingPayload = (existing?.revision?.payload && typeof existing.revision.payload === "object")
+            ? existing.revision.payload
+            : {};
+        const expectedRevisionID = typeof existing?.revision?.revisionID === "string"
+            ? existing.revision.revisionID
+            : undefined;
+        const { newLimit, reviewLimit } = getDefaultReviewSetConfig();
+        await mutateFlashcardEntities({
             operationID: makeOpId(),
-            entityType: "reviewSet",
-            entityID: deckID,
-            payload: { name: clean },
+            mutations: [{
+                entityType: "reviewSet",
+                entityID: deckID,
+                ...(expectedRevisionID ? { expectedRevisionID } : {}),
+                updatedAt: Date.now(),
+                deleted: false,
+                payload: {
+                    order: { mode: "priorityDue" },
+                    newLimit,
+                    reviewLimit,
+                    defaultReviewMode: "normal",
+                    ...existingPayload,
+                    id: deckID,
+                    name: clean,
+                },
+            }],
         });
         return;
     }
@@ -596,15 +728,113 @@ export async function removeReviewSetOrRiffDeck(
         throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许解散卡组");
     }
     if (isV2Active(v2State) && hasV2TransportAvailable()) {
-        await saveFlashcardEntity({
+        const existing = await getFlashcardEntity({ entityType: "reviewSet", entityID: deckID }).catch(() => null);
+        const expectedRevisionID = typeof existing?.revision?.revisionID === "string"
+            ? existing.revision.revisionID
+            : undefined;
+        await deleteFlashcardReviewSet({
             operationID: makeOpId(),
-            entityType: "reviewSet",
-            entityID: deckID,
-            deleted: true,
+            reviewSetID: deckID,
+            ...(expectedRevisionID ? { expectedRevisionID } : {}),
+            deletedAt: Date.now(),
         });
         return;
     }
     await riffMod.removeRiffDeck(deckID);
+}
+
+export async function removeV2CardsByBlockIDs(params: {
+    blockIDs: string[];
+    deckID?: string;
+    isDynamicDeck?: boolean;
+    mode?: "automatic" | "exclude";
+}): Promise<{ hadCards: boolean; blockIDs: string[]; cardIDs: string[]; sourceIDs: string[] }> {
+    const cleanIDs = [...new Set(params.blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
+    if (cleanIDs.length === 0 || !hasV2TransportAvailable()) {
+        return { hadCards: false, blockIDs: [], cardIDs: [], sourceIDs: [] };
+    }
+    const now = Date.now();
+    const queryByField = async (field: "blockID" | "sourceID" | "cardID") => {
+        const res = await queryFlashcards({
+            query: {
+                version: 1,
+                root: cleanIDs.length === 1
+                    ? { operator: "predicate", field, comparator: "equal", value: cleanIDs[0] }
+                    : { operator: "predicate", field, comparator: "in", value: cleanIDs },
+            },
+            options: {
+                now,
+                includeInactive: false,
+                includeSuspended: true,
+                includeBuried: true,
+                includePaused: true,
+                groupBySource: false,
+                limit: Math.max(100, cleanIDs.length * 10),
+                offset: 0,
+            },
+        });
+        return Array.isArray(res?.cards) ? res.cards : [];
+    };
+
+    let matched = await queryByField("blockID");
+    if (matched.length === 0) {
+        matched = await queryByField("sourceID").catch(() => []);
+    }
+    if (matched.length === 0) {
+        matched = await queryByField("cardID").catch(() => []);
+    }
+    if (matched.length === 0) {
+        return { hadCards: false, blockIDs: [], cardIDs: [], sourceIDs: [] };
+    }
+
+    const cardIDs: string[] = [];
+    const sourceIDs: string[] = [];
+    const matchedBlockIDs: string[] = [];
+    for (const raw of matched as any[]) {
+        const card = raw?.card ?? raw;
+        const cid = String(card?.id ?? raw?.cardID ?? "").trim();
+        const sid = String(card?.sourceID ?? raw?.sourceID ?? "").trim();
+        const bid = String(raw?.sourceBlockID ?? (Array.isArray(raw?.references) ? raw.references.find((r: any) => r?.entityID && (!r?.entityType || r.entityType === "block"))?.entityID : undefined) ?? sid ?? cid).trim();
+        if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
+        if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
+        if (bid && !matchedBlockIDs.includes(bid)) matchedBlockIDs.push(bid);
+    }
+
+    if (params.deckID) {
+        let mode: "automatic" | "exclude" | undefined = params.mode;
+        if (!mode) {
+            if (typeof params.isDynamicDeck === "boolean") {
+                mode = params.isDynamicDeck ? "exclude" : "automatic";
+            } else {
+                const entityRes = await getFlashcardEntity({ entityType: "reviewSet", entityID: params.deckID }).catch(() => null);
+                mode = entityRes?.revision?.payload?.queryAST ? "exclude" : "automatic";
+            }
+        }
+        await setV2ReviewSetMembershipsSafe(params.deckID, cardIDs, mode);
+    } else {
+        let deletedViaSource = false;
+        if (sourceIDs.length > 0) {
+            try {
+                for (const sourceID of sourceIDs) {
+                    await manageFlashcardSourceLifecycle({
+                        operationID: makeOpId(),
+                        sourceID,
+                        action: "delete",
+                        changedAt: Date.now(),
+                    });
+                }
+                deletedViaSource = true;
+            } catch {
+                deletedViaSource = false;
+            }
+        }
+        if (!deletedViaSource && cardIDs.length > 0) {
+            await manageV2CardsSafe("remove", cardIDs);
+        }
+    }
+
+    const returnedBlocks = matchedBlockIDs.length > 0 ? matchedBlockIDs : cleanIDs;
+    return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs };
 }
 
 export async function manageV2CardsSafe(action: string, cardIDs: string[], extra: Record<string, unknown> = {}): Promise<boolean> {

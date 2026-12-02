@@ -871,6 +871,12 @@
         }).filter(Boolean);
     }
 
+    function resolveV2MembershipRemoveMode(): "automatic" | "exclude" {
+        const matched = availableDecks.find(d => d.id === deckScope?.id) as any;
+        const isDynamic = Boolean((deckScope as any)?.isDynamic ?? matched?.isDynamic);
+        return isDynamic ? "exclude" : "automatic";
+    }
+
     function batchRemove() {
         if (selected.length === 0 || batchBusy) return;
         const blockIDs = [...selected];
@@ -887,9 +893,9 @@
                     if (v2State === "Active" && hasV2TransportAvailable()) {
                         const cardIDs = resolveSelectedV2CardIDs(blockIDs);
                         if (deckScope?.id) {
-                            await setV2ReviewSetMembershipsSafe(deckScope.id, blockIDs, "remove");
+                            await setV2ReviewSetMembershipsSafe(deckScope.id, cardIDs, resolveV2MembershipRemoveMode());
                         } else {
-                            await manageV2CardsSafe("remove", cardIDs).catch(() => manageV2CardsSafe("delete", cardIDs));
+                            await manageV2CardsSafe("remove", cardIDs);
                         }
                     } else {
                         const deckToIds = await resolveSelectedDeckMappings(blockIDs);
@@ -973,7 +979,7 @@
         try {
             const v2State = ctx.getV2State?.() ?? null;
             if (v2State === "Active" && hasV2TransportAvailable()) {
-                await manageV2CardsSafe(suspend ? "suspend" : "unsuspend", cardIDs);
+                await manageV2CardsSafe(suspend ? "suspend" : "resume", cardIDs);
             } else {
                 const setAttrsFn = getSetBlockAttrsFn();
                 if (suspend) {
@@ -1064,19 +1070,21 @@
         batchError = "";
         const blockIDs = [...selected];
         try {
-            const enrollFn = getEnrollDualTrackFn();
-            const addFn = getAddRiffCardsFn();
-            if (typeof enrollFn === "function") {
-                await enrollFn({ v2State, deckID: targetDeckId, blockIDs, legacyAddFn: addFn });
-            } else if (typeof addFn === "function") {
-                await addFn(targetDeckId, blockIDs);
-            }
-            if (modalMode === "move") {
-                if (v2State === "Active" && hasV2TransportAvailable()) {
-                    if (deckScope?.id && deckScope.id !== targetDeckId) {
-                        await setV2ReviewSetMembershipsSafe(deckScope.id, blockIDs, "remove");
-                    }
-                } else {
+            if (v2State === "Active" && hasV2TransportAvailable()) {
+                const cardIDs = resolveSelectedV2CardIDs(blockIDs);
+                await setV2ReviewSetMembershipsSafe(targetDeckId, cardIDs, "include");
+                if (modalMode === "move" && deckScope?.id && deckScope.id !== targetDeckId) {
+                    await setV2ReviewSetMembershipsSafe(deckScope.id, cardIDs, resolveV2MembershipRemoveMode());
+                }
+            } else {
+                const enrollFn = getEnrollDualTrackFn();
+                const addFn = getAddRiffCardsFn();
+                if (typeof enrollFn === "function") {
+                    await enrollFn({ v2State, deckID: targetDeckId, blockIDs, legacyAddFn: addFn });
+                } else if (typeof addFn === "function") {
+                    await addFn(targetDeckId, blockIDs);
+                }
+                if (modalMode === "move") {
                     const deckToIds = await resolveSelectedDeckMappings(blockIDs);
                     for (const [dId, ids] of deckToIds.entries()) {
                         if (dId !== targetDeckId) {
@@ -1116,8 +1124,7 @@
                     if (v2State === "Active" && hasV2TransportAvailable()) {
                         const cardIDs = resolveSelectedV2CardIDs([b.id]);
                         if (deckScope?.id) {
-                            const sourceID = String((b as any).riffCard?.sourceID ?? b.id);
-                            await setV2ReviewSetMembershipsSafe(deckScope.id, [sourceID], "remove");
+                            await setV2ReviewSetMembershipsSafe(deckScope.id, cardIDs, resolveV2MembershipRemoveMode());
                         } else {
                             await manageV2CardsSafe("remove", cardIDs);
                         }

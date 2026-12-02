@@ -208,7 +208,13 @@ describe("第三版 Wave 1 · 小驴闪卡核心强化与 v3.9 三轨兼容专�
                     return { code: 0, data: { summaries: { "rs-1": { reviewSetID: "rs-1", cards: 42, due: 7 } } } } as any;
                 }
                 if (url === "/api/flashcard/getStatistics") {
-                    return { code: 0, data: { overview: { totalCards: 42, dueCards: 7, newDueCards: 2, reviewDueCards: 5 } } } as any;
+                    return {
+                        code: 0,
+                        data: {
+                            overview: { currentCards: 42, reviewStates: { new: 2, learning: 1, review: 4, relearning: 0 } },
+                            dashboard: { pastDue: 7 },
+                        },
+                    } as any;
                 }
                 return { code: 0, data: {} } as any;
             });

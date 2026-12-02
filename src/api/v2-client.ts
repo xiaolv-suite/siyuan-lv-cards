@@ -159,17 +159,48 @@ export const getFlashcardRenderModel = (payload: { cardID: string; includeRating
 
 // ---- 查询与管理 ----
 
+export const previewFlashcardReviewSet = (payload: Record<string, unknown>) =>
+    v2Post<{ cardIDs?: string[]; cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("previewReviewSet", payload);
+
 export const queryFlashcards = (payload: Record<string, unknown>) =>
     v2Post<{ cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("queryCards", payload);
 
 export const manageFlashcards = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("manageCards", payload);
 
+export const manageFlashcardSourceLifecycle = (payload: {
+    operationID: string;
+    sourceID: string;
+    action: "delete" | "restore";
+    expectedRevision?: string;
+    changedAt: number;
+}) => v2Post<Record<string, unknown>>("manageSourceLifecycle", payload as unknown as Record<string, unknown>);
+
 export const listFlashcardEntities = (payload: Record<string, unknown>) =>
     v2Post<{ entities?: Array<{ entityID: string; entityType: string; deleted?: boolean; revisionID?: string; updatedAt?: number; payload?: Record<string, unknown> }>; total?: number }>("listEntities", payload);
 
 export const getFlashcardEntity = (payload: { entityType: string; entityID: string }) =>
-    v2Post<{ found?: boolean; revision?: { entityID: string; entityType: string; payload?: Record<string, unknown> } }>("getEntity", payload);
+    v2Post<{ found?: boolean; revision?: { entityID: string; entityType: string; revisionID?: string; updatedAt?: number; deleted?: boolean; payload?: Record<string, unknown> } }>("getEntity", payload);
+
+export const mutateFlashcardEntities = (payload: {
+    operationID: string;
+    mutations: Array<{
+        entityType: string;
+        entityID: string;
+        expectedRevisionID?: string;
+        requireAbsent?: boolean;
+        updatedAt: number;
+        deleted?: boolean;
+        payload?: Record<string, unknown>;
+    }>;
+}) => v2Post<{ batch?: Record<string, unknown>; revisions?: Array<{ entityID: string; entityType: string; revisionID?: string; payload?: Record<string, unknown> }> }>("mutateEntities", payload as unknown as Record<string, unknown>);
+
+export const deleteFlashcardReviewSet = (payload: {
+    operationID: string;
+    reviewSetID: string;
+    expectedRevisionID?: string;
+    deletedAt: number;
+}) => v2Post<Record<string, unknown>>("deleteReviewSet", payload as unknown as Record<string, unknown>);
 
 export const summarizeFlashcardReviewSets = (payload: { reviewSetIDs: string[]; now?: number }) =>
     v2Post<{ summaries?: Record<string, { reviewSetID: string; cards: number; due: number; included?: number; excluded?: number }> }>("summarizeReviewSets", payload);
@@ -192,9 +223,6 @@ export const setFlashcardEditLater = (payload: {
     note?: string;
     changedAt: number;
 }) => v2Post<Record<string, unknown>>("setCardEditLater", payload);
-
-export const saveFlashcardEntity = (payload: Record<string, unknown>) =>
-    v2Post<Record<string, unknown>>("saveEntity", payload);
 
 export const setFlashcardReviewSetMemberships = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("setReviewSetMemberships", payload);

@@ -161,7 +161,7 @@ async function resolveOrCreateDefaultDeck(v2State: any, knownDecks?: RiffDeck[])
     }
 }
 
-async function verifyAndEnsureEnrolled(params: {
+export async function verifyAndEnsureEnrolled(params: {
     blockID: string;
     deckID: string;
     deckName: string;
@@ -175,12 +175,16 @@ async function verifyAndEnsureEnrolled(params: {
     if (enrollResult && typeof enrollResult === "object" && (enrollResult as any).enrolled === false) {
         return { ok: false, reason: `未能将卡片加入卡组「${deckName}」` };
     }
-    if (v2State === "Active" && enrollResult && typeof enrollResult === "object" && "sources" in (enrollResult as any)) {
+    if (v2State === "Active") {
+        if (!enrollResult || typeof enrollResult !== "object") {
+            return { ok: false, reason: `V2 制卡未返回有效结果，未能加入卡组「${deckName}」` };
+        }
         const data = enrollResult as any;
         const srcCount = Array.isArray(data.sources) ? data.sources.length : 0;
         const cardCount = Array.isArray(data.cards) ? data.cards.length : 0;
         const sidCount = Array.isArray(data.sourceIDs) ? data.sourceIDs.length : 0;
-        if (srcCount === 0 && cardCount === 0 && sidCount === 0) {
+        const cidCount = Array.isArray(data.cardIDs) ? data.cardIDs.length : 0;
+        if (srcCount === 0 && cardCount === 0 && sidCount === 0 && cidCount === 0) {
             return { ok: false, reason: `V2 制卡未生成有效卡源，未能加入卡组「${deckName}」` };
         }
         return { ok: true };
@@ -922,11 +926,15 @@ export async function removePluginCardsFromDeck(
     deckID?: string,
 ): Promise<{ success: boolean; removedCount: number; error?: string }> {
     try {
+        const v2State = plugin?.flashcardV2?.state ?? null;
         const result = await removeCardsFromDeckFlow(
             blockIDs,
             plugin.cardRelations,
             (mutator) => plugin.cardRelationsMutations(mutator),
-            deckID ? { deckID } : undefined,
+            {
+                ...(deckID ? { deckID } : {}),
+                v2State,
+            },
         );
         if (!result.hadCards) {
             const msg = plugin.i18n.deckNotCard ?? "该块还不是闪卡";
@@ -934,7 +942,9 @@ export async function removePluginCardsFromDeck(
             return { success: false, removedCount: 0, error: msg };
         }
         for (const id of result.cardIDs) {
-            plugin?.v2SourceIndex?.markBlockRemoved?.(id);
+            if (!(v2State === "Active" && deckID)) {
+                plugin?.v2SourceIndex?.markBlockRemoved?.(id);
+            }
             lvBlockAssistant.refreshCapsule(id);
         }
         plugin.showNotice(plugin.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");

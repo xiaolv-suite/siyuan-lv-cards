@@ -33,6 +33,8 @@ export interface RemoveCardsResult {
     removedCount: number;
     cardIDs: string[];
     hadCards: boolean;
+    v2CardIDs?: string[];
+    v2SourceIDs?: string[];
 }
 
 /**
@@ -42,11 +44,52 @@ export async function removeCardsFromDeckFlow(
     blockIDs: string[],
     cardRelations: CardRelationsData,
     mutateRelations: (mutator: (next: CardRelationsData) => void) => Promise<unknown>,
-    options?: { deckID?: string },
+    options?: {
+        deckID?: string;
+        v2State?: FlashcardV2State | null;
+        isDynamicDeck?: boolean;
+        mode?: "automatic" | "exclude";
+    },
 ): Promise<RemoveCardsResult> {
     const cleanInputIDs = [...new Set(blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
     if (cleanInputIDs.length === 0) {
         return { removedCount: 0, cardIDs: [], hadCards: false };
+    }
+
+    if (options?.v2State === "Preparing" || options?.v2State === "LegacyDiverged") {
+        const { getV2MigrationNotice } = await import("../api/v2-adapter");
+        throw new Error(getV2MigrationNotice(options.v2State) ?? "V2 状态受保护，暂不允许移除卡片");
+    }
+
+    if (options?.v2State === "Active") {
+        const v2Adapter = await import("../api/v2-adapter");
+        if (v2Adapter.hasV2TransportAvailable()) {
+            const v2Res = await v2Adapter.removeV2CardsByBlockIDs({
+                blockIDs: cleanInputIDs,
+                deckID: options.deckID,
+                isDynamicDeck: options.isDynamicDeck,
+                mode: options.mode,
+            });
+            if (!v2Res.hadCards) {
+                return { removedCount: 0, cardIDs: [], hadCards: false };
+            }
+            invalidateDueCache();
+            const detachTargets = [...new Set([...v2Res.blockIDs, ...v2Res.cardIDs, ...cleanInputIDs])];
+            if (!options.deckID && detachTargets.some(id => cardRelations.relations.some(r => r.from === id || r.to === id))) {
+                await mutateRelations(next => {
+                    for (const id of detachTargets) {
+                        detachCard(next, id);
+                    }
+                });
+            }
+            return {
+                removedCount: v2Res.blockIDs.length,
+                cardIDs: v2Res.blockIDs,
+                hadCards: true,
+                v2CardIDs: v2Res.cardIDs,
+                v2SourceIDs: v2Res.sourceIDs,
+            };
+        }
     }
 
     const { blocks } = await getRiffCardsByBlockIDs(cleanInputIDs);

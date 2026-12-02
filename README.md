@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.3** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.4** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.3-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.4-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -25,13 +25,15 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.3 · 2026-12-02 紧急热修与集市合规升级版）
+## 🚀 本次更新要点（v2026.12.4 · 2026-12-02 生态 Wave 2 闪卡 V2 协议对齐版）
 
-- **集市 `publish.resources` 合规修复**：按思源集市规范从 `plugin.json` `publish.resources` 移除 `"kernel.js"`（`dist/kernel.js` 仍正常打包进 `package.zip`）；
-- **全生态 `lv-kit` 样式隔离与罗盘自愈**：同步 `lv-notice-kit.ts` 与 `lv-kit-compass.js` 热修（独立 `<style id="lv-chunk-style-...">`、单调版本防降级与打开入口自愈重注），保持 `disabledInPublish: true` 与 0 `:has(`。
+- **SiYuan v3.9.0-beta.1 闪卡 V2 协议 8 项全对齐**：根治 `unsupported flashcard card sort`，打通卡包 CRUD、制卡入组、枚举名、双面 `"qa"` 分流、统计概览与 V2 移卡闭环，100% 保持 3.8.x 兼容；
+- **UI 专项 P0 修复与底座升级**：完成 `getBlockDOM` 渲染前全清洗；同步 `lv-kit` AV 主键分流、诊断分离、3.9 原生闪卡图标避让、桌面块助手去延迟、端口防复位与 390px 防溢出，保持 `disabledInPublish: true` 与 0 `:has(`。
 
 <details>
-<summary>展开查看历史版本更新记录（v2026.12.2 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+<summary>展开查看历史版本更新记录（v2026.12.3 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
+
+- **v2026.12.3**：生态 2026.12.3 紧急热修 · 集市 `publish.resources` 合规修复与 `lv-kit` 跨版本样式隔离。
 
 - **v2026.12.2**：生态 Wave 1B（2026.12.2）`revlog-shards` 写月分片、星标数据净化与脱敏、外部卡片零拷贝入组及 `doc#59` 通知极简改造。
 

@@ -373,7 +373,7 @@ export function sanitizeBlockBodyHtmlForFace(html: string): string {
  * contenteditable / spellcheck / draggable 与 custom-* 属性，严防块助手侵入复习区。
  */
 export function stripEditorDecorationsFromReviewFragment(root: ParentNode): void {
-    root.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
+    root.querySelectorAll('.protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill, script, object, embed, base, meta, link[rel~="import"]').forEach((el) => el.remove());
     root.querySelectorAll("div > table").forEach((tbl) => {
         tbl.parentElement?.classList.add("lv-table-wrap");
     });
@@ -381,9 +381,18 @@ export function stripEditorDecorationsFromReviewFragment(root: ParentNode): void
         el.removeAttribute("contenteditable");
         el.removeAttribute("spellcheck");
         el.removeAttribute("draggable");
+        el.removeAttribute("srcdoc");
         for (const attr of Array.from(el.attributes)) {
-            if (attr.name.startsWith("custom-")) {
+            const name = attr.name.toLowerCase();
+            if (name.startsWith("custom-") || /^on[a-z]+$/i.test(name)) {
                 el.removeAttribute(attr.name);
+                continue;
+            }
+            if (name === "href" || name === "src" || name === "action" || name === "formaction" || name === "xlink:href") {
+                const normalized = attr.value.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+                if (/^(?:javascript|vbscript|data:text\/html):/.test(normalized) || normalized.startsWith("data:text/html")) {
+                    el.removeAttribute(attr.name);
+                }
             }
         }
     });
@@ -399,6 +408,9 @@ export function sanitizeReviewCardDomHtml(html: string): string {
         return template.innerHTML;
     }
     return stripAnswerAttrsFromHtml(raw)
+        .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+        .replace(/<\/?(?:object|embed|base|meta)\b[^>]*>/gi, "")
+        .replace(/\s+(?:on[a-z]+|srcdoc)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
         .replace(/\s+(?:custom-[a-z0-9_-]+)=(?:"[^"]*"|'[^']*')/gi, "");
 }
 
@@ -552,7 +564,7 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
     // 彻底解决在问题态把背面所有答案块当成题面提前剧透曝光的问题
     if (isSuperBlockHtml(html)) {
         const sbMasked = maskSuperBlockForQuestion(html);
-        if (sbMasked !== html) return sbMasked;
+        if (sbMasked !== html) return sanitizeReviewCardDomHtml(sbMasked);
     }
 
     // 0.6 NodeHeading 标题卡：仅展示标题本身，遮蔽下辖答案块

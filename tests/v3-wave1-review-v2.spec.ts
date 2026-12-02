@@ -71,7 +71,13 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
                 return { code: 0, data: { summaries: { "rs-1": { reviewSetID: "rs-1", cards: 2, due: 2 } } } };
             }
             if (url === "/api/flashcard/getStatistics") {
-                return { code: 0, data: { overview: { totalCards: 2, dueCards: 2 } } };
+                return {
+                    code: 0,
+                    data: {
+                        overview: { currentCards: 2, reviewStates: { new: 1, learning: 0, review: 1, relearning: 0 } },
+                        dashboard: { pastDue: 2 },
+                    },
+                };
             }
             if (url === "/api/flashcard/startSession") {
                 return { code: 0, data: { session: { id: data.sessionID } } };

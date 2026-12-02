@@ -2,7 +2,7 @@
     import { fade } from "svelte/transition";
     import LvIcon from "@/ui/kit/LvIcon.svelte";
     import { getMotionDuration } from "@/ui/kit/motion";
-    import { maskMarkedAnswersForQuestion } from "@/core/card-face";
+    import { maskMarkedAnswersForQuestion, sanitizeReviewCardDomHtml } from "@/core/card-face";
     import { trapFocus } from "@/libs/focus-trap";
 
     let {
@@ -120,7 +120,7 @@
             </button>
         </div>
         <div class="lv-peek-body b3-typography lv-card-content" class:lv-masked={!peek.revealed}>
-            {@html peek.revealed ? peek.html : maskMarkedAnswersForQuestion(peek.html, (peek as any).customRiffTitle)}
+            {@html sanitizeReviewCardDomHtml(peek.revealed ? peek.html : maskMarkedAnswersForQuestion(peek.html, (peek as any).customRiffTitle))}
         </div>
     </div>
 {/if}

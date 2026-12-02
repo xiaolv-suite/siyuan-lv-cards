@@ -9,6 +9,7 @@
  * 5. 跨端与零 CLS：预先提供 totalCount，支撑 UI 骨架槽预填充与高度防抖。
  */
 import { cleanTitleText } from "./review-breadcrumbs";
+import { sanitizeReviewCardDomHtml } from "./card-face";
 
 export interface SequenceItem {
     index: number;
@@ -70,7 +71,7 @@ export function parseSequenceFastFallback(
             items.push({
                 index: idx,
                 id: `item-${idx}`,
-                rawHtml: itemHtml.trim(),
+                rawHtml: sanitizeReviewCardDomHtml(itemHtml.trim()),
                 cleanText,
                 status: idx === 0 ? "active" : "hidden",
             });
@@ -88,7 +89,7 @@ export function parseSequenceFastFallback(
                 items.push({
                     index: idx,
                     id: `item-${idx}`,
-                    rawHtml: itemHtml.trim(),
+                    rawHtml: sanitizeReviewCardDomHtml(itemHtml.trim()),
                     cleanText,
                     status: idx === 0 ? "active" : "hidden",
                 });
@@ -191,7 +192,7 @@ export function parseSequenceCard(
             items.push({
                 index: idx,
                 id: li.getAttribute("data-node-id") || `item-${idx}`,
-                rawHtml: clone.innerHTML.trim(),
+                rawHtml: sanitizeReviewCardDomHtml(clone.innerHTML.trim()),
                 cleanText,
                 status: idx === 0 ? "active" : "hidden",
             });
@@ -218,7 +219,7 @@ export function parseSequenceCard(
             items.push({
                 index: idx,
                 id: sbChild.getAttribute("data-node-id") || `item-${idx}`,
-                rawHtml: clone.outerHTML.trim(),
+                rawHtml: sanitizeReviewCardDomHtml(clone.outerHTML.trim()),
                 cleanText,
                 status: idx === 0 ? "active" : "hidden",
             });

@@ -34,7 +34,7 @@ export function buildV2FacePlan(model: any, sessionCard?: any): V2FacePlan {
     const frontRefIDs: string[] = [];
     const backRefIDs: string[] = [];
 
-    if (sourceType === "basic") {
+    if (sourceType === "qa" || sourceType === "basic") {
         const reversed = variantKey === "reverse" || variantData.direction === "backward";
         for (const r of sortedRefs) {
             const id = String(r?.entityID ?? "").trim();

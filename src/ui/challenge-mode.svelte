@@ -4,7 +4,7 @@
     import * as dueSharedApi from "@/api/due-shared";
     import type { FlashcardV2State } from "@/api/v2-contract";
     import { getBlockDOM } from "@/api/siyuan";
-    import { maskMarkedAnswersForQuestion } from "@/core/card-face";
+    import { maskMarkedAnswersForQuestion, sanitizeReviewCardDomHtml } from "@/core/card-face";
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
@@ -317,7 +317,7 @@
         {#if cards[idx]}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <div class="lv-chal-card lv-card2 b3-typography" data-testid="challenge-card" onclick={() => (revealed = true)}>
-                {@html revealed ? cards[idx].dom : maskMarkedAnswersForQuestion(cards[idx].dom)}
+                {@html sanitizeReviewCardDomHtml(revealed ? cards[idx].dom : maskMarkedAnswersForQuestion(cards[idx].dom))}
             </div>
             {#if !revealed}
                 <div class="lv-chal-reveal">
