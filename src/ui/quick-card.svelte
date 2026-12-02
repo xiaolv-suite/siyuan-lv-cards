@@ -6,6 +6,7 @@
     import type { FlashcardV2State } from "@/api/v2-contract";
     import { inspectCardLearnability, validateQaDraft, hasMarkedAnswer, type CardSplitDraft } from "@/core/flashcard-quality";
     import type { AttrQaSubtype } from "@/core/block-attributes";
+    import { buildCreationMaskPreview } from "@/core/card-face";
     import { parsePastedQuestionText } from "@/core/question-splitter";
     import { extractDroppedBlockText } from "@/core/drag-drop";
     import { compressImageFile } from "@/core/image-compress";
@@ -65,6 +66,7 @@
     let template = $state<TemplateKind>("qa");
     let isBidirectional = $state(false);
     let previewAnswer = $state(false);
+    let maskPreviewEnabled = $state(false);
     let createdNotice = $state("");
 
     // R59/R60 卡面表达支持问答/属性问答（3子型）/挖空/阶梯列表/超级块/选择题/公式推导
@@ -352,6 +354,16 @@
     const canCreateDeck = $derived(decks.some(d => d.id === selected) || !!newName.trim());
     const clozeParts = $derived(q.split("____"));
     const hasClozeMarker = $derived(clozeParts.length > 1);
+    const liveMaskPreview = $derived(
+        maskPreviewEnabled && q.trim()
+            ? buildCreationMaskPreview({
+                template,
+                q,
+                a,
+                attrSubtype: template === "attr-qa" ? attrSubType : null,
+            })
+            : null
+    );
 
     // 制卡必须要素硬核核查（未满足不可完成制卡）
     const deckReady = $derived(Boolean(decks.some(d => d.id === selected) || !!newName.trim()));
@@ -1392,11 +1404,30 @@
                         {/if}
                     </span>
                 </div>
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                    class:lv-btn-primary={maskPreviewEnabled}
+                    aria-pressed={maskPreviewEnabled}
+                    data-testid="qc-mask-preview-toggle"
+                    title="开启/关闭问题态遮罩即时预览（复用 4 类原生卡型与挖空遮罩，当场确认不泄题）"
+                    onclick={() => (maskPreviewEnabled = !maskPreviewEnabled)}
+                >
+                    <LvIcon name="cards" size={13} /> <span>{maskPreviewEnabled ? "问题态遮罩预览" : "普通预览"}</span>
+                </button>
                 <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool lv-qc-reveal" aria-expanded={previewAnswer} aria-controls="lv-qc-preview-face" onclick={() => (previewAnswer = !previewAnswer)}>
                     <LvIcon name="eye" size={13} /> <span>{previewAnswer ? t.quickCardHideAnswer : t.quickCardShowAnswer}</span>
                 </button>
             </div>
-            <div class="ft__smaller ft__on-surface lv-qc-preview-sub">{t.quickCardPreviewNote}</div>
+            <div class="ft__smaller ft__on-surface lv-qc-preview-sub">
+                {#if liveMaskPreview && !previewAnswer}
+                    <span data-testid="qc-mask-leak-badge" style="color: {liveMaskPreview.leaksAnswer ? 'var(--lv-color-danger)' : 'var(--lv-color-success)'}; font-weight: 600;">
+                        {liveMaskPreview.leaksAnswer ? "⚠️ 检测到答案可能暴露在问题面，建议改用挖空/属性隔离" : "🔒 问题态遮罩已生效 · 当场确认不泄题"}
+                    </span>
+                {:else}
+                    {t.quickCardPreviewNote}
+                {/if}
+            </div>
             <div
                 class="lv-qc-preview-face lv-unified-face"
                 id="lv-qc-preview-face"
@@ -1415,7 +1446,11 @@
             >
                 <span class="lv-qc-preview-label">{t.quickCardPreviewFront}</span>
                 {#if q.trim()}
-                    {#if template === "choice"}
+                    {#if maskPreviewEnabled && liveMaskPreview && template !== "choice"}
+                        <div class="lv-qc-masked-face" data-testid="qc-mask-preview-body">
+                            {@html previewAnswer ? liveMaskPreview.answerHtml : liveMaskPreview.questionHtml}
+                        </div>
+                    {:else if template === "choice"}
                         <p>{q}</p>
                         {#if choiceMode !== "judge"}
                             <div class="lv-qc-preview-options">
@@ -1469,7 +1504,7 @@
                 {:else}
                     <p class="lv-qc-placeholder">{t.quickCardPreviewEmpty}</p>
                 {/if}
-                {#if previewAnswer}
+                {#if previewAnswer && !(maskPreviewEnabled && liveMaskPreview && template !== "choice")}
                     <div class="lv-qc-preview-answer">
                         <span class="lv-qc-preview-label">{t.quickCardPreviewBack}</span>
                         {#if template === "choice"}

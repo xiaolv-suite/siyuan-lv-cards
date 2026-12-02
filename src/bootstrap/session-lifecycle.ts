@@ -5,6 +5,17 @@
 
 import { lvLog } from "@/libs/log";
 import { localDate, appendRevlog as doAppendRevlog, rollbackLastRevlogEntry, calcStreak, emptyRevlog, DEFAULT_LEECH_THRESHOLD, type RevlogEntry } from "@/core/revlog";
+import {
+    RevlogShardBatchWriter,
+    compactOwnRevlogShards,
+    legacyFallbackDedupKey,
+    loadAndMergeRevlogWithShards,
+    resolveRevlogDeviceId,
+    type RevlogMigrationReport,
+    type RevlogShardStorage,
+    type ShardedRevlogMeta,
+} from "@/core/revlog-shards";
+import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
 import { setBlockAttrs } from "@/api/siyuan";
 import { buildLeechAttrs } from "@/core/block-attributes";
 import { invalidateDueCache } from "@/api/due-shared";
@@ -34,9 +45,108 @@ export class SessionLifecycleService {
     private readonly plugin: any;
     private readonly nativeDeduper = new NativeEventDeduper();
     private readonly v2SourceIdByCard = new Map<string, string>();
+    private revlogShardStorage: RevlogShardStorage | null = null;
+    private revlogShardWriter: RevlogShardBatchWriter | null = null;
+    private revlogDeviceId = "";
+    private knownShardKeys = new Set<string>();
+    private revlogMetaMarkedSharded = false;
+    private revlogDirty = false;
+    private revlogRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    private revlogRetryCount = 0;
+    private eventIdByEntryKey = new Map<string, string>();
 
     constructor(plugin: any) {
         this.plugin = plugin;
+    }
+
+    public getDeviceId(): string {
+        if (!this.revlogDeviceId) {
+            this.revlogDeviceId = resolveRevlogDeviceId();
+        }
+        return this.revlogDeviceId;
+    }
+
+    public getShardStorage(): RevlogShardStorage {
+        if (!this.revlogShardStorage) {
+            this.revlogShardStorage = createPluginRevlogShardStorage(this.plugin);
+        }
+        return this.revlogShardStorage;
+    }
+
+    private getShardWriter(): RevlogShardBatchWriter {
+        if (!this.revlogShardWriter) {
+            this.revlogShardWriter = new RevlogShardBatchWriter(
+                this.getShardStorage(),
+                this.getDeviceId(),
+                {
+                    flushDelayMs: 2000,
+                    flushLimit: 10,
+                    onFlushed: (writtenKeys) => {
+                        for (const k of writtenKeys) this.knownShardKeys.add(k);
+                        this.plugin.scheduleVaultAutoBackup?.();
+                    },
+                },
+            );
+        }
+        return this.revlogShardWriter;
+    }
+
+    public hasPendingRevlogWrites(): boolean {
+        return Boolean(this.revlogDirty || this.plugin.saveRevlogTimer || this.revlogRetryTimer || this.revlogShardWriter?.hasPending());
+    }
+
+    public isRevlogDirty(): boolean {
+        return this.revlogDirty || Boolean(this.revlogShardWriter?.hasPending());
+    }
+
+    public async hydrateRevlogShards(legacyRaw: unknown): Promise<RevlogMigrationReport | null> {
+        try {
+            const storage = this.getShardStorage();
+            const deviceId = this.getDeviceId();
+            const res = await loadAndMergeRevlogWithShards({
+                storage,
+                deviceId,
+                legacyRaw,
+                migrateLegacy: !this.plugin.storageCoordinator?.isSlotReadOnly?.(REVLOG_DATA),
+            });
+            this.plugin.revlog = res.revlog;
+            this.plugin.revlogMutationVersion = (this.plugin.revlogMutationVersion ?? 0) + 1;
+            this.plugin.persistedRevlogSnapshot = cloneStore(res.revlog);
+            this.plugin.revlogMigrationReport = res.report;
+            this.knownShardKeys = new Set(res.shardKeys);
+            this.eventIdByEntryKey = res.eventIdByEntryKey;
+            this.getShardWriter().setInitialSeq(res.maxSeqByDevice[deviceId] ?? 0);
+
+            const rawObj = (legacyRaw && typeof legacyRaw === "object" ? legacyRaw : null) as Partial<ShardedRevlogMeta> | null;
+            this.revlogMetaMarkedSharded = Boolean(rawObj?.sharded);
+
+            if (
+                (res.report.migratedCount > 0 || res.report.conflictCount > 0)
+                && this.plugin.storageCoordinator
+                && !this.plugin.storageCoordinator.isSlotReadOnly?.(REVLOG_DATA)
+            ) {
+                const metaPayload: ShardedRevlogMeta = {
+                    version: 2,
+                    sharded: true,
+                    entries: [],
+                    days: res.revlog.days,
+                    knownCards: res.revlog.knownCards,
+                    shardKeys: res.shardKeys,
+                    preShardDays: res.revlog.days,
+                    lastMigrationReport: res.report,
+                };
+                this.revlogMetaMarkedSharded = true;
+                void this.plugin.storageCoordinator.save(REVLOG_DATA, metaPayload).catch(() => {});
+            }
+            return res.report;
+        } catch (err) {
+            lvLog("warn", `[revlog-shards] hydrate failed, fallback to normalized revlog: ${err instanceof Error ? err.message : String(err)}`);
+            return null;
+        }
+    }
+
+    public async compactOwnShards(): Promise<{ compactedKeys: string[]; removedRecords: number }> {
+        return compactOwnRevlogShards(this.getShardStorage(), this.getDeviceId());
     }
 
     public isCardRelatedWsEvent(detail: any): boolean {
@@ -223,13 +333,18 @@ export class SessionLifecycleService {
         }
         this.plugin.revlogMutationVersion += 1;
         const today = todayDate();
-        const prevCount = (this.plugin.revlog.days[today]?.new ?? 0) + (this.plugin.revlog.days[today]?.review ?? 0);
         const streakBefore = calcStreak(this.plugin.revlog);
         const { qid: explicitQid, operationID, eventID, ...revlogFields } = entry;
         if (operationID || eventID) {
             this.nativeDeduper.markSeen([operationID, eventID], entry.cardID, entry.ts ?? Date.now());
         }
-        doAppendRevlog(this.plugin.revlog, { ts: entry.ts ?? Date.now(), ...revlogFields } as RevlogEntry);
+        const fullEntry = { ts: entry.ts ?? Date.now(), ...revlogFields } as RevlogEntry;
+        doAppendRevlog(this.plugin.revlog, fullEntry);
+        this.revlogDirty = true;
+        const shardEid = this.getShardWriter().enqueueAppend(fullEntry, {
+            eventId: eventID || operationID || undefined,
+        });
+        this.eventIdByEntryKey.set(legacyFallbackDedupKey(fullEntry), shardEid);
         const streakAfter = calcStreak(this.plugin.revlog);
         this.scheduleRevlogSave();
 
@@ -245,12 +360,7 @@ export class SessionLifecycleService {
 
         invalidateDueCache();
         this.plugin.refreshDueBadge();
-
-        const target = this.plugin.settings.dailyReviewTarget;
-        const nextCount = (this.plugin.revlog.days[today]?.new ?? 0) + (this.plugin.revlog.days[today]?.review ?? 0);
-        if (target > 0 && prevCount < target && nextCount >= target && !this.plugin.inQuietHours()) {
-            this.plugin.showNotice(this.plugin.i18n.dailyTargetReached, 3000, "info");
-        }
+        void today;
         try {
             const resolvedQid = explicitQid || (entryBlockID ? this.plugin.blockQidCache?.get?.(entryBlockID) : undefined);
             (this.plugin.eventBus as any).emit(LV_EVENTS.reviewed, reviewedEvent({
@@ -281,6 +391,9 @@ export class SessionLifecycleService {
         this.plugin.revlogMutationVersion += 1;
         const removed = rollbackLastRevlogEntry(this.plugin.revlog, cardID);
         if (removed) {
+            this.revlogDirty = true;
+            const targetEventId = this.eventIdByEntryKey.get(legacyFallbackDedupKey(removed));
+            this.getShardWriter().enqueueRollback(removed.cardID, { targetEventId });
             this.scheduleRevlogSave();
             invalidateDueCache();
             this.plugin.refreshDueBadge();
@@ -292,24 +405,72 @@ export class SessionLifecycleService {
         if (this.plugin.saveRevlogTimer) {
             clearTimeout(this.plugin.saveRevlogTimer);
         }
-        this.plugin.saveRevlogTimer = setTimeout(() => this.flushRevlogSave(), 2000);
+        if (this.revlogRetryTimer) {
+            clearTimeout(this.revlogRetryTimer);
+            this.revlogRetryTimer = null;
+        }
+        if (this.getShardWriter().getPendingCount() >= 10) {
+            void this.flushRevlogSave().catch(() => {});
+            return;
+        }
+        this.plugin.saveRevlogTimer = setTimeout(() => {
+            void this.flushRevlogSave().catch(() => {});
+        }, 2000);
     }
 
-    public flushRevlogSave(): void {
+    public flushRevlogSave(options: { syncMeta?: boolean } = {}): Promise<void> {
         if (this.plugin.saveRevlogTimer) {
             clearTimeout(this.plugin.saveRevlogTimer);
             this.plugin.saveRevlogTimer = null;
         }
-        const version = this.plugin.revlogMutationVersion;
+        if (this.revlogRetryTimer) {
+            clearTimeout(this.revlogRetryTimer);
+            this.revlogRetryTimer = null;
+        }
         const next = cloneStore(this.plugin.revlog);
-        this.plugin.storageCoordinator.save(REVLOG_DATA, next).then(() => {
-            this.plugin.persistedRevlogSnapshot = next;
-            this.plugin.scheduleVaultAutoBackup?.();
-        }).catch(() => {
-            if (version === this.plugin.revlogMutationVersion) {
-                this.plugin.revlog = cloneStore(this.plugin.persistedRevlogSnapshot ?? next);
-                this.plugin.refreshDueBadge();
+        const prevShardCount = this.knownShardKeys.size;
+
+        return this.getShardWriter().flushNow().then((writtenKeys) => {
+            const hasNewShard = writtenKeys.some((k) => !this.knownShardKeys.has(k)) || this.knownShardKeys.size !== prevShardCount;
+            for (const k of writtenKeys) this.knownShardKeys.add(k);
+
+            const shouldWriteMeta = Boolean(options.syncMeta || hasNewShard || !this.revlogMetaMarkedSharded);
+            if (!shouldWriteMeta || !this.plugin.storageCoordinator) {
+                this.revlogDirty = this.getShardWriter().hasPending();
+                this.revlogRetryCount = 0;
+                this.plugin.persistedRevlogSnapshot = next;
+                this.plugin.scheduleVaultAutoBackup?.();
+                return;
             }
+
+            const metaPayload: ShardedRevlogMeta = {
+                version: 2,
+                sharded: true,
+                entries: [],
+                days: next.days,
+                knownCards: next.knownCards,
+                shardKeys: [...this.knownShardKeys].sort(),
+                preShardDays: next.days,
+                ...(this.plugin.revlogMigrationReport ? { lastMigrationReport: this.plugin.revlogMigrationReport } : {}),
+            };
+            this.revlogMetaMarkedSharded = true;
+            return this.plugin.storageCoordinator.save(REVLOG_DATA, metaPayload).then(() => {
+                this.revlogDirty = this.getShardWriter().hasPending();
+                this.revlogRetryCount = 0;
+                this.plugin.persistedRevlogSnapshot = next;
+                this.plugin.scheduleVaultAutoBackup?.();
+            });
+        }).catch((err) => {
+            this.revlogDirty = true;
+            if (!this.plugin.isUnloading && this.revlogRetryCount < 5 && !this.revlogRetryTimer) {
+                this.revlogRetryCount += 1;
+                const backoffMs = Math.min(30_000, 2000 * Math.pow(2, this.revlogRetryCount - 1));
+                this.revlogRetryTimer = setTimeout(() => {
+                    this.revlogRetryTimer = null;
+                    void this.flushRevlogSave(options).catch(() => {});
+                }, backoffMs);
+            }
+            throw err;
         });
     }
 
@@ -361,6 +522,12 @@ export class SessionLifecycleService {
             clearTimeout(this.plugin.saveRevlogTimer);
             this.plugin.saveRevlogTimer = null;
         }
+        if (this.revlogRetryTimer) {
+            clearTimeout(this.revlogRetryTimer);
+            this.revlogRetryTimer = null;
+        }
+        this.revlogDirty = false;
+        this.revlogShardWriter?.discardPending();
         if (this.plugin.settingsSaveTimer) {
             clearTimeout(this.plugin.settingsSaveTimer);
             this.plugin.settingsSaveTimer = null;
@@ -379,8 +546,8 @@ export class SessionLifecycleService {
                 // 灾备还原路径：先取消并丢弃挂起的内存脏缓冲，绝不用旧内存覆写刚还原的磁盘文件
                 this.discardPendingSaveTimers();
             } else {
-                if (this.plugin.saveRevlogTimer) {
-                    this.flushRevlogSave();
+                if (this.plugin.saveRevlogTimer || this.hasPendingRevlogWrites()) {
+                    await this.flushRevlogSave({ syncMeta: true });
                 }
                 if (this.plugin.settingsSaveTimer) {
                     clearTimeout(this.plugin.settingsSaveTimer);
@@ -416,10 +583,28 @@ export class SessionLifecycleService {
         const previous = cloneStore(this.plugin.persistedRevlogSnapshot ?? this.plugin.revlog);
         const next = emptyRevlog();
         const version = ++this.plugin.revlogMutationVersion;
+        this.discardPendingSaveTimers();
         this.plugin.revlog = next;
         this.plugin.refreshDueBadge();
         try {
-            await this.plugin.storageCoordinator.save(REVLOG_DATA, next);
+            const storage = this.getShardStorage();
+            const devId = this.getDeviceId();
+            const shardKeys = await storage.listKeys("revlog-shards/").catch(() => [] as string[]);
+            for (const sk of shardKeys) {
+                if (sk.startsWith(`revlog-shards/${devId}-`)) {
+                    await storage.writeJson(sk, { v: 1, deviceId: devId, month: sk.match(/(\d{4}-\d{2})\.json$/)?.[1] || "", records: [] });
+                }
+            }
+            const metaPayload: ShardedRevlogMeta = {
+                version: 2,
+                sharded: true,
+                entries: [],
+                days: {},
+                knownCards: [],
+                shardKeys: [...this.knownShardKeys].sort(),
+            };
+            this.revlogMetaMarkedSharded = true;
+            await this.plugin.storageCoordinator.save(REVLOG_DATA, metaPayload);
             if (version === this.plugin.revlogMutationVersion) this.plugin.persistedRevlogSnapshot = next;
             this.plugin.showNotice(this.plugin.i18n.settingsSaved, 2000, "info");
         } catch {

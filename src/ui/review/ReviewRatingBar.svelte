@@ -15,11 +15,14 @@
         suggestedRating = null,
         actionBusy = false,
         compact = false,
+        canUndo = false,
         dueText = () => "",
         t,
         onRevealAnswer,
         onRevealNextCloze,
         onRate,
+        onSwipeSkip,
+        onSwipeUndo,
     }: {
         showAnswer?: boolean;
         stepRevealedCount?: number;
@@ -30,12 +33,45 @@
         suggestedRating?: number | null;
         actionBusy?: boolean;
         compact?: boolean;
+        canUndo?: boolean;
         dueText?: (rating: string) => string;
         t: any;
         onRevealAnswer: () => void;
         onRevealNextCloze?: () => void;
         onRate: (rating: Rating) => void;
+        onSwipeSkip?: () => void;
+        onSwipeUndo?: () => void;
     } = $props();
+
+    let barTouchStartX = 0;
+    let barTouchStartY = 0;
+    let swipeHintText = $state("");
+
+    function onBarTouchStart(e: TouchEvent) {
+        if (e.touches.length !== 1) return;
+        barTouchStartX = e.touches[0].clientX;
+        barTouchStartY = e.touches[0].clientY;
+    }
+
+    function onBarTouchEnd(e: TouchEvent) {
+        if (!barTouchStartX && !barTouchStartY) return;
+        const touch = e.changedTouches?.[0];
+        if (!touch) return;
+        const dx = touch.clientX - barTouchStartX;
+        const dy = touch.clientY - barTouchStartY;
+        barTouchStartX = 0;
+        barTouchStartY = 0;
+        if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4 || actionBusy) return;
+        if (dx < 0 && onSwipeSkip) {
+            swipeHintText = "← 已跳过";
+            setTimeout(() => { swipeHintText = ""; }, 900);
+            onSwipeSkip();
+        } else if (dx > 0 && canUndo && onSwipeUndo) {
+            swipeHintText = "→ 已撤销";
+            setTimeout(() => { swipeHintText = ""; }, 900);
+            onSwipeUndo();
+        }
+    }
 
     const k1 = $derived(ratingKeyScheme === "jkl" ? "J" : ratingKeyScheme === "both" ? "1/J" : "1");
     const k2 = $derived(ratingKeyScheme === "jkl" ? "K" : ratingKeyScheme === "both" ? "2/K" : "2");
@@ -48,6 +84,23 @@
     const isPressed4 = $derived(pressedKeyFeedback === "4" || pressedKeyFeedback === ";" || pressedKeyFeedback === "；");
 </script>
 
+<div
+    class="lv-actions-dock-band"
+    role="region"
+    aria-label="评分操作手势带"
+    data-testid="review-gesture-rating-band"
+    ontouchstart={onBarTouchStart}
+    ontouchend={onBarTouchEnd}
+>
+{#if onSwipeSkip || (canUndo && onSwipeUndo)}
+    <div class="lv-gesture-strip-hint" aria-hidden="true">
+        {#if swipeHintText}
+            <span class="lv-gesture-feedback">{swipeHintText}</span>
+        {:else}
+            <span>← 左滑跳过{#if canUndo && onSwipeUndo} · 右滑撤销 →{/if}</span>
+        {/if}
+    </div>
+{/if}
 <div class="lv-actions" class:lv-actions-compact={compact} role="group" aria-label={t.review?.ratingAriaLabel ?? "评分操作区"}>
     {#if !showAnswer}
         {#if stepRevealedCount > 0}
@@ -211,8 +264,40 @@
         </button>
     {/if}
 </div>
+</div>
 
 <style lang="scss">
+    .lv-actions-dock-band {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        touch-action: pan-y;
+    }
+    .lv-gesture-strip-hint {
+        display: none;
+        font-size: 10.5px;
+        line-height: 1.2;
+        color: var(--lv-color-text-muted);
+        opacity: 0.78;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    .lv-gesture-feedback {
+        color: var(--lv-color-brand);
+        font-weight: 600;
+    }
+    @media (max-width: 680px) {
+        .lv-gesture-strip-hint {
+            display: block;
+        }
+    }
+    @container (max-width: 440px) {
+        .lv-gesture-strip-hint {
+            display: block;
+        }
+    }
     .lv-actions {
         display: flex;
         gap: var(--lv-sp-2);

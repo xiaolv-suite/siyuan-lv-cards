@@ -96,7 +96,12 @@ export function setupStorageInfrastructure(plugin: any) {
         applyTier2Stores: (l) => plugin.applyTier2Stores(l),
         reloadLocalStoresBounded: (k, opts) => plugin.reloadLocalStoresBounded(k, opts),
         getIsUnloading: () => plugin.isUnloading,
-        triggerRevlogSave: () => { if (plugin.saveRevlogTimer) plugin.flushRevlogSave(); },
+        triggerRevlogSave: () => {
+            if (plugin.saveRevlogTimer || plugin.sessionService?.hasPendingRevlogWrites?.()) {
+                return plugin.flushRevlogSave?.({ syncMeta: true });
+            }
+        },
+        getMergedRevlog: () => plugin.revlog,
         triggerSettingsSave: async () => {
             if (plugin.settingsSaveTimer) {
                 clearTimeout(plugin.settingsSaveTimer);

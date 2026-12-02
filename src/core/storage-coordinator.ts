@@ -13,7 +13,7 @@ import { withExternalIntakeLock } from "@/libs/external-intake-lock";
 import { readPluginJsonFile, writePluginJsonFile } from "@/api/plugin-json-file";
 import { INTAKE_JOURNAL, assertSafeIntakeRestore } from "@/core/external-card-intake";
 import { applyRestoreTransaction } from "@/core/data-transfer";
-import { ALL_STORE_KEYS, SETTINGS_DATA, TIER1_STORE_KEYS } from "@/bootstrap/storage-keys";
+import { ALL_STORE_KEYS, REVLOG_DATA, SETTINGS_DATA, TIER1_STORE_KEYS } from "@/bootstrap/storage-keys";
 import { stripSecretsForStorage, type LvCardsSettings } from "@/core/settings";
 import {
     readAllPluginStores,
@@ -42,8 +42,9 @@ export interface StorageCoordinatorOptions {
     applyTier2Stores?: (loaded: Record<string, unknown>) => Promise<void> | void;
     reloadLocalStoresBounded?: (keys: string[], options?: { discardPending?: boolean }) => Promise<void>;
     getIsUnloading: () => boolean;
-    triggerRevlogSave?: () => void;
+    triggerRevlogSave?: () => Promise<void> | void;
     triggerSettingsSave?: () => Promise<void>;
+    getMergedRevlog?: () => unknown;
     discardPendingTimers?: () => void;
     hasPendingTimers?: () => boolean;
     loadHubServices?: () => Promise<any>;
@@ -299,7 +300,7 @@ export class StorageCoordinator {
                 }
                 if (this.options.triggerRevlogSave) {
                     try {
-                        this.options.triggerRevlogSave();
+                        await this.options.triggerRevlogSave();
                     } catch (e) {
                         flushErrors.push(e);
                     }
@@ -352,6 +353,12 @@ export class StorageCoordinator {
 
         const rawStores = await this.readAllStores();
         const stores = { ...rawStores };
+        if (this.options.getMergedRevlog) {
+            const mergedRevlog = this.options.getMergedRevlog();
+            if (mergedRevlog && typeof mergedRevlog === "object") {
+                stores[REVLOG_DATA] = JSON.parse(JSON.stringify(mergedRevlog));
+            }
+        }
         if (stores[SETTINGS_DATA] && typeof stores[SETTINGS_DATA] === "object" && !Array.isArray(stores[SETTINGS_DATA])) {
             stores[SETTINGS_DATA] = stripSecretsForStorage(stores[SETTINGS_DATA] as LvCardsSettings);
         }

@@ -13,7 +13,8 @@ export function isWithinQuietHours(
     quietEnd: string,
     now: Date = new Date(),
 ): boolean {
-    const toMin = (t: string) => {
+    const toMin = (t: string | number | null | undefined) => {
+        if (typeof t !== "string") return null;
         const [h, m] = t.split(":").map(Number);
         return Number.isFinite(h) ? h * 60 + (m || 0) : null;
     };

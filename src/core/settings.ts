@@ -99,8 +99,8 @@ export interface LvCardsSettings {
     examEnabled: boolean;
     /** 考试日期 YYYY-MM-DD，空为未设置 */
     examDate: string;
-    /** 星标重点卡片 ID 集合（对标 Anki Flag / Quizlet Starred） */
-    starredCards: string[];
+    /** 已废弃冗余字段（Wave 1B 起以 custom-lv-starred 块属性为唯一事实源，仅迁移期只读兜底） */
+    starredCards?: string[];
     /** 联动小驴打卡目标条目 ID（可选，空=不联动） */
     checkinItemId: string;
     /** 已存筛选（管理器命名收藏，M6） */
@@ -244,7 +244,6 @@ export function defaultSettings(): LvCardsSettings {
         answerTimeCapSec: 60,
         examEnabled: false,
         examDate: "",
-        starredCards: [],
         checkinItemId: "",
         savedFilters: [],
         uiMode: "advanced",
@@ -326,6 +325,13 @@ export function hasSiyuanAiApiKey(): boolean {
     return typeof apiKey === "string" && apiKey.trim().length > 0;
 }
 
+export function extractLegacyStarredCards(raw: unknown): string[] {
+    if (!raw || typeof raw !== "object") return [];
+    const arr = (raw as { starredCards?: unknown }).starredCards;
+    if (!Array.isArray(arr)) return [];
+    return [...new Set(arr.filter((id): id is string => typeof id === "string" && id.trim().length > 0 && id.length < 64).map(id => id.trim()))];
+}
+
 export function normalizeSettings(raw: unknown): LvCardsSettings {
     const def = defaultSettings();
     if (!raw || typeof raw !== "object") {
@@ -345,7 +351,6 @@ export function normalizeSettings(raw: unknown): LvCardsSettings {
         quietEnd: toHHMM(obj.quietEnd, def.quietEnd),
         reminderTime: toHHMM(obj.reminderTime, def.reminderTime),
         examDate: toDateStr(obj.examDate),
-        starredCards: Array.isArray(obj.starredCards) ? obj.starredCards.filter(id => typeof id === "string" && id.length < 64) : [],
         savedFilters: toFilters(obj.savedFilters),
         ankiClientUrl: toStr(obj.ankiClientUrl, def.ankiClientUrl),
         blockActionPreferences: {
@@ -357,6 +362,7 @@ export function normalizeSettings(raw: unknown): LvCardsSettings {
                 : [],
         },
     } as LvCardsSettings;
+    delete (merged as unknown as Record<string, unknown>).starredCards;
     for (const [key, d, min, max] of INT_FIELDS) {
         (merged as unknown as Record<string, unknown>)[key] = toInt(obj[key], d, min, max);
     }

@@ -181,7 +181,7 @@ export function notifyDailyReviewReminder(options: {
         return null;
     }
 
-    return lvNotify.card({
+    const cardOpts: CardNoticeOptions & { allowMute?: boolean; startupDigest?: boolean } = {
         source: "小驴闪卡",
         category: "daily-review-reminder",
         title: options.title || "今日复习提醒",
@@ -189,6 +189,8 @@ export function notifyDailyReviewReminder(options: {
         level: "info",
         duration: 15000,
         firstRun: true,
+        allowMute: true,
+        startupDigest: true,
         actions: [
             {
                 label: "开始复习",
@@ -198,16 +200,8 @@ export function notifyDailyReviewReminder(options: {
                 },
             },
         ],
-        snooze: {
-            options: [
-                { label: "稍后提醒 (15分钟)", durationMs: 15 * 60 * 1000 },
-                { label: "稍后提醒 (1小时)", durationMs: 60 * 60 * 1000 },
-                { label: "今日免打扰", muteToday: true },
-                { label: "未来3天不通知", muteDays: 3 },
-                { label: "未来一周不通知", muteDays: 7 },
-            ],
-        },
-    });
+    };
+    return lvNotify.card(cardOpts);
 }
 
 /**

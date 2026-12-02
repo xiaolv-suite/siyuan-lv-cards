@@ -3,7 +3,9 @@
  * 统管每分钟心跳驱动的角标对齐、每日复习提醒、积压预警与备考节点提醒。
  */
 
-import { lvTicker, notifyDailyReviewReminder, lvNotify } from "@/libs/notice";
+import { lvTicker, notifyDailyReviewReminder, lvNotify, type CardNoticeOptions } from "@/libs/notice";
+
+type Wave1bCardOptions = CardNoticeOptions & { allowMute?: boolean; startupDigest?: boolean };
 import { localDate } from "@/core/revlog";
 import { cachedDueCount } from "@/api/due-shared";
 import {
@@ -106,13 +108,15 @@ export class BadgeReminderService {
         });
         if (decision.shouldNotify && decision.plan && decision.daysLeft !== undefined && decision.key) {
             this.examNotifiedFor = decision.key;
-            lvNotify.card({
+            const milestoneOpts: Wave1bCardOptions = {
                 source: "小驴闪卡",
                 category: "exam-milestone",
                 title: this.plugin.i18n.examNotifTitle || "备考倒计时提醒",
                 message: this.plugin.i18n.examNotifBody.replace("${name}", decision.plan.name).replace("${n}", String(decision.daysLeft)),
                 level: "warn",
                 duration: 10000,
+                allowMute: true,
+                startupDigest: true,
                 actions: [
                     {
                         label: "查看看板",
@@ -120,11 +124,20 @@ export class BadgeReminderService {
                         onClick: () => this.plugin.openTabOf(TAB_DASHBOARD),
                     },
                 ],
-            });
+            };
+            lvNotify.card(milestoneOpts);
         }
     }
 
     public checkDailyReminder(): void {
+        if (this.inQuietHours()) return;
+        if (
+            lvNotify.isMutedToday("daily-review-reminder")
+            || lvNotify.isCategoryMuted?.("daily-review-reminder")
+            || lvNotify.isCategorySnoozed?.("daily-review-reminder")
+        ) {
+            return;
+        }
         const today = todayDate();
         if (!shouldTriggerDailyReminder({
             reminderEnabled: this.plugin.settings.reminderEnabled,

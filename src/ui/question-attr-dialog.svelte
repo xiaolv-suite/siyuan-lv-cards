@@ -5,6 +5,7 @@
     import { aiChat } from "@/api/ai";
     import type { RiffDeck } from "@/api/riff";
     import { extractSuggestedQuestionFromAiResponse, type AttrQaSubtype } from "@/core/block-attributes";
+    import { buildCreationMaskPreview } from "@/core/card-face";
     import { killSwitchBlock } from "@/core/ai-kill-switch";
     import { budgetState } from "@/core/ai-cost-ledger";
     import { scanSensitive, maskSensitive } from "@/core/ai-sensitive";
@@ -105,6 +106,7 @@
 
     // 预览翻牌面：front (正面提问) | back (背面答案)
     let previewFace = $state<"front" | "back">("front");
+    let maskPreviewEnabled = $state(false);
     // 使用指南抽屉展开状态（默认收起，点击随时呼出，不抢占工作区）
     let showGuideDrawer = $state(false);
 
@@ -187,6 +189,17 @@
     const charCount = $derived(question.trim().length);
     const answerCharCount = $derived(answer.trim().length);
     const hasCustomAnswer = $derived(answerCharCount > 0);
+    const qaMaskPreview = $derived(
+        maskPreviewEnabled
+            ? buildCreationMaskPreview({
+                template: "attr-qa",
+                q: subtype === "direct" ? (activePreviewText || "") : question.trim(),
+                a: answer.trim(),
+                attrSubtype: subtype,
+                bodyMarkdown: activePreviewText || "",
+            })
+            : null
+    );
     const isMac = typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.userAgent || navigator.platform || "");
 
     const aiStageText = $derived.by(() => {
@@ -848,6 +861,18 @@
                     <button
                         type="button"
                         class="lv-qa-flip-btn"
+                        class:is-active={maskPreviewEnabled}
+                        aria-pressed={maskPreviewEnabled}
+                        data-testid="qa-mask-preview-toggle"
+                        onclick={() => { maskPreviewEnabled = !maskPreviewEnabled; }}
+                        title="切换 card-face 问题态遮罩即时预览，确认不泄题"
+                    >
+                        <LvIcon name="cards" size={12} />
+                        <span>{maskPreviewEnabled ? "遮罩预览中" : "问题态遮罩"}</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="lv-qa-flip-btn"
                         onclick={togglePreviewFace}
                         title="翻转卡面查看另一侧效果（或按空格键）"
                     >
@@ -880,7 +905,16 @@
 
                 <!-- 卡片正文区 -->
                 <div class="lv-mockup-body">
-                    {#if previewFace === "front"}
+                    {#if maskPreviewEnabled && qaMaskPreview}
+                        <div class="lv-qa-mask-preview-box" data-testid="qa-mask-preview">
+                            <div class="ft__smaller" style="margin-bottom: 6px; font-weight: 600; color: {qaMaskPreview.leaksAnswer ? 'var(--lv-color-danger)' : 'var(--lv-color-success)'};">
+                                {previewFace === "front"
+                                    ? (qaMaskPreview.leaksAnswer ? "⚠️ 检测到答案文本可能出现在正面，请检查" : "🔒 问题态遮罩预览已生效 · 确认不泄题")
+                                    : "📖 背面答案揭晓预览"}
+                            </div>
+                            {@html previewFace === "front" ? qaMaskPreview.questionHtml : qaMaskPreview.answerHtml}
+                        </div>
+                    {:else if previewFace === "front"}
                         <div class="lv-mockup-front">
                             <div class="lv-mockup-q-badge">{subtype === "direct" ? "📄 正文题干" : subtype === "dual" ? "⇄ 正面概念" : "💡 提问"}</div>
                             <div class="lv-mockup-q-text" class:is-empty={subtype !== "direct" && !question.trim()}>

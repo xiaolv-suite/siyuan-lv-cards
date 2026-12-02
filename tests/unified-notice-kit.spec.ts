@@ -195,9 +195,9 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
         const snoozeBtns = host?.querySelectorAll("[data-snooze-idx]");
         expect(snoozeBtns?.length).toBeGreaterThanOrEqual(5);
 
-        // 点击第 3 个按钮：今日免打扰 (另含未来3天/未来一周长效免打扰)
+        // 点击第 3 个按钮：今日不再提醒 (doc#59 收敛口径；另含未来3天/未来一周长效免打扰)
         const muteBtn = snoozeBtns?.[2] as HTMLButtonElement;
-        expect(muteBtn.textContent).toContain("今日免打扰");
+        expect(muteBtn.textContent).toContain("今日不再提醒");
         muteBtn.click();
 
         // 当日免打扰生效

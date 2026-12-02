@@ -1153,3 +1153,145 @@ export function scopeCustomCardCss(rawCss: string | undefined | null, scopeSelec
     if (!css) return "";
     return `${scopeSelector} { ${css} }`;
 }
+
+export interface CreationMaskPreviewResult {
+    questionHtml: string;
+    answerHtml: string;
+    leaksAnswer: boolean;
+    nativeKind: "cloze" | "superblock" | "attr-qa" | "callout" | "list" | "heading" | "blockquote" | "qa";
+}
+
+function stripTagsToText(html: string): string {
+    return String(html || "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;|&#160;/gi, " ")
+        .replace(/\u00a0/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+/**
+ * 制卡弹窗「问题态遮罩即时预览」：复用 card-face 遮罩引擎与 4 类原生卡型遮罩（Callout/List/Heading/Blockquote），
+ * 让用户在制卡当场确认问题态不泄题。
+ */
+export function buildCreationMaskPreview(input: {
+    template: "qa" | "attr-qa" | "cloze" | "sequence" | "superblock" | "choice" | "formula";
+    q: string;
+    a: string;
+    attrSubtype?: AttrQaSubtype | null;
+    bodyMarkdown?: string;
+}): CreationMaskPreviewResult {
+    const q = String(input.q ?? "").trim();
+    const a = String(input.a ?? "").trim();
+    const bodyMd = String(input.bodyMarkdown ?? "").trim();
+
+    if (input.template === "attr-qa") {
+        const sub: AttrQaSubtype = input.attrSubtype ?? (q ? "recite" : "direct");
+        const face = renderUnifiedCardFace({
+            markdown: bodyMd || (sub === "direct" ? q : a) || "（笔记正文）",
+            customQuestion: sub === "direct" ? "" : q,
+            customAnswer: sub === "direct" ? a : (bodyMd ? a : ""),
+            attrSubtype: sub,
+        });
+        const qText = stripTagsToText(face.questionHtml);
+        const targetAns = sub === "direct" ? a : (a || bodyMd);
+        const leaksAnswer = Boolean(targetAns && targetAns.length >= 2 && qText.includes(targetAns));
+        return { questionHtml: face.questionHtml, answerHtml: face.answerHtml, leaksAnswer, nativeKind: "attr-qa" };
+    }
+
+    if (input.template === "cloze" || input.template === "formula") {
+        const ans = a || "答案";
+        const md = q.includes("____")
+            ? q.split("____").join(`==${ans}==`)
+            : (/(?<!=)==.+==(?!=)/.test(q) ? q : (a ? `${q} ==${ans}==` : q));
+        const face = renderUnifiedCardFace({ markdown: md, template: "cloze" });
+        const qText = stripTagsToText(face.questionHtml);
+        const leaksAnswer = Boolean(a && a.length >= 2 && qText.includes(a));
+        return { questionHtml: face.questionHtml, answerHtml: face.answerHtml, leaksAnswer, nativeKind: "cloze" };
+    }
+
+    if (input.template === "superblock") {
+        const qHtml = `<div data-type="NodeParagraph"><div contenteditable="true">${escapeHtml(q || "题干")}</div></div>`;
+        const ansParas = (a || "答案").split(/\n{2,}/).filter(Boolean).map(p => `<div data-type="NodeParagraph"><div contenteditable="true">${escapeHtml(p)}</div></div>`).join("");
+        const rawSb = `<div data-type="NodeSuperBlock" class="sb">${qHtml}${ansParas}</div>`;
+        const masked = maskMarkedAnswersForQuestion(rawSb);
+        const qText = stripTagsToText(masked);
+        const leaksAnswer = Boolean(a && a.length >= 2 && qText.includes(a));
+        return {
+            questionHtml: masked,
+            answerHtml: `<div class="lv-sb-preview">${formatMarkdownToSafeHtml(q)}\n<div class="lv-card-answer-divider"></div>\n${formatMarkdownToSafeHtml(a)}</div>`,
+            leaksAnswer,
+            nativeKind: "superblock",
+        };
+    }
+
+    // 原生 4 类卡型检测：Callout / Heading / Nested List / Blockquote
+    if (/^>\s*\[![a-z]+\]/im.test(q)) {
+        const lines = q.split(/\r?\n/);
+        const titleLine = lines[0].replace(/^>\s*\[![a-z]+\]\s*/i, "").trim() || "提示块标题";
+        const bodyLines = lines.slice(1).map(l => l.replace(/^>\s?/, "")).join("\n").trim() || a || "提示内容";
+        const rawCallout = `<div data-type="NodeCallout" class="callout"><div class="callout-info">${escapeHtml(titleLine)}</div><div class="callout-content"><p>${escapeHtml(bodyLines)}</p></div></div>`;
+        const masked = maskMarkedAnswersForQuestion(rawCallout);
+        const qText = stripTagsToText(masked);
+        return {
+            questionHtml: masked,
+            answerHtml: rawCallout,
+            leaksAnswer: Boolean(bodyLines.length >= 2 && qText.includes(bodyLines)),
+            nativeKind: "callout",
+        };
+    }
+
+    if (/^#{1,6}\s+/.test(q) && (q.includes("\n") || a)) {
+        const lines = q.split(/\r?\n/);
+        const head = lines[0].replace(/^#{1,6}\s+/, "").trim();
+        const ansBody = lines.slice(1).join("\n").trim() || a || "下辖答案内容";
+        const rawHeading = `<div class="lv-heading-card" data-heading-card="true" data-heading-answer-count="1"><div class="lv-heading-question"><h3>${escapeHtml(head)}</h3></div><div class="lv-card-answer-divider"></div><div class="lv-heading-answers"><p>${escapeHtml(ansBody)}</p></div></div>`;
+        const masked = maskMarkedAnswersForQuestion(rawHeading);
+        const qText = stripTagsToText(masked);
+        return {
+            questionHtml: masked,
+            answerHtml: rawHeading,
+            leaksAnswer: Boolean(ansBody.length >= 2 && qText.includes(ansBody)),
+            nativeKind: "heading",
+        };
+    }
+
+    if (input.template === "sequence" || (/^[-*+]\s+/.test(q) && /\n\s{2,}[-*+]\s+/.test(q))) {
+        const title = input.template === "sequence" ? q : q.split(/\r?\n/)[0].replace(/^[-*+]\s+/, "");
+        const items = (input.template === "sequence" ? a : q.split(/\r?\n/).slice(1).join("\n"))
+            .split(/\r?\n/).map(l => l.trim().replace(/^[-*+]\s+/, "")).filter(Boolean);
+        const subLis = items.map(it => `<div data-type="NodeListItem" class="li"><div>${escapeHtml(it)}</div></div>`).join("");
+        const rawList = `<div data-type="NodeList" class="list"><div data-type="NodeListItem" class="li"><div>${escapeHtml(title)}</div><div data-type="NodeList" class="list">${subLis}</div></div></div>`;
+        const masked = maskMarkedAnswersForQuestion(rawList);
+        const qText = stripTagsToText(masked);
+        const firstItem = items[0] || "";
+        return {
+            questionHtml: masked,
+            answerHtml: rawList,
+            leaksAnswer: Boolean(firstItem.length >= 2 && qText.includes(firstItem)),
+            nativeKind: "list",
+        };
+    }
+
+    if (/^>\s+/.test(q)) {
+        const cleanQ = q.replace(/^>\s?/gm, "").trim();
+        const rawBq = `<div data-type="NodeBlockquote" class="bq"><p>${escapeHtml(cleanQ)}</p></div>`;
+        const masked = maskMarkedAnswersForQuestion(rawBq);
+        const face = renderUnifiedCardFace({ question: q, answer: a, template: "qa" });
+        return {
+            questionHtml: a ? face.questionHtml : masked,
+            answerHtml: face.answerHtml,
+            leaksAnswer: Boolean(a && a.length >= 2 && stripTagsToText(a ? face.questionHtml : masked).includes(a)),
+            nativeKind: "blockquote",
+        };
+    }
+
+    const face = renderUnifiedCardFace({ question: q, answer: a, template: "qa" });
+    const qText = stripTagsToText(face.questionHtml);
+    return {
+        questionHtml: face.questionHtml,
+        answerHtml: face.answerHtml,
+        leaksAnswer: Boolean(a && a.length >= 2 && qText.includes(a) && !q.includes(a)),
+        nativeKind: "qa",
+    };
+}

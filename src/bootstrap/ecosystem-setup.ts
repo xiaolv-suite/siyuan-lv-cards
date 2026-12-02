@@ -88,7 +88,7 @@ async function findExistingWrongQuestionCardId(qid: string): Promise<string> {
         .replace(/%/g, "\\%")
         .replace(/_/g, "\\_");
     const rows = await sqlQuery(
-        `SELECT id FROM blocks WHERE ial LIKE '%custom-exam-card-qid="${safeQid}"%' ESCAPE '\\' LIMIT 1`,
+        `SELECT id FROM blocks WHERE (ial LIKE '%custom-exam-card-qid="${safeQid}"%' ESCAPE '\\' OR ial LIKE '%custom-exam-qid="${safeQid}"%' ESCAPE '\\' OR ial LIKE '%custom-exam-id="${safeQid}"%' ESCAPE '\\') LIMIT 1`,
     );
     return Array.isArray(rows) && rows[0]?.id ? String(rows[0].id).trim() : "";
 }
@@ -171,7 +171,7 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
             try {
                 const sid = String(sourceBlockId);
                 if (qid) {
-                    try { await setBlockAttrs(sid, { "custom-exam-card-qid": qid }); } catch {}
+                    try { await setBlockAttrs(sid, { "custom-exam-card-qid": qid, "custom-exam-qid": qid }); } catch {}
                     cacheQid(sid);
                 }
                 await retryTransientKernel(() => enrollCardsDualTrack({
@@ -200,7 +200,10 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
 
         const examAttrs: Record<string, string> = {};
         if (payload.examType) examAttrs["custom-exam-type"] = String(payload.examType);
-        if (qid) examAttrs["custom-exam-card-qid"] = qid;
+        if (qid) {
+            examAttrs["custom-exam-card-qid"] = qid;
+            examAttrs["custom-exam-qid"] = qid;
+        }
 
         // 写链（createDocWithMd + appendBlock + addRiffCards）严禁包裹在 retryTransientKernel 中盲目重放
         let created: { docID: string; blockID: string } | null = null;
@@ -322,6 +325,16 @@ export function getExternalIntake(plugin: any) {
                 "custom-lv-card-block": createdBlockId,
             });
         },
+        verifySourceBlock: async (sourceBlockId: string) => {
+            const { isValidSiyuanBlockId, getBlockDOM } = await import("@/api/siyuan");
+            if (!isValidSiyuanBlockId(sourceBlockId)) return false;
+            try {
+                const dom = await getBlockDOM(sourceBlockId);
+                return Boolean(dom && dom.trim());
+            } catch {
+                return false;
+            }
+        },
         inbox: async (docID: string) => {
             const current = await readPluginJsonFile(plugin.name, INBOX_DATA) as { version?: number; items?: unknown } | null;
             if (current && (current.version !== 1 || !Array.isArray(current.items))) throw new Error("Invalid material inbox; no replacement written");
@@ -344,9 +357,19 @@ export function receiveCardsExtract(plugin: any, envelope: ExtractEnvelope) {
 
 export function createCardsExternalAtomicCard(plugin: any, input: IntakeInput) {
     const content = input.content.replace(/\s*\n+\s*/g, " ").trim();
-    const decision = validateCardEntry({ blockID: "external-draft", markdown: content, attrs: input.cardAttrs });
-    if (!decision.ok) return Promise.resolve({ ok: false as const, code: "invalid-card", message: "Atomic card requires an independently recallable question and answer" });
-    return getExternalIntake(plugin)({ ...input, content }, "atomic");
+    const qid = String(input.qid || input.cardAttrs?.["custom-exam-qid"] || input.cardAttrs?.["custom-exam-card-qid"] || "").trim();
+    const mergedCardAttrs = qid
+        ? { ...(input.cardAttrs ?? {}), "custom-exam-qid": qid, "custom-exam-card-qid": qid }
+        : input.cardAttrs;
+    if (!(input.sourceBlockId && qid)) {
+        const decision = validateCardEntry({ blockID: "external-draft", markdown: content, attrs: mergedCardAttrs });
+        if (!decision.ok) return Promise.resolve({ ok: false as const, code: "invalid-card", message: "Atomic card requires an independently recallable question and answer" });
+    }
+    if (qid && input.sourceBlockId) {
+        if (!plugin.blockQidCache) plugin.blockQidCache = new Map<string, string>();
+        plugin.blockQidCache.set(input.sourceBlockId, qid);
+    }
+    return getExternalIntake(plugin)({ ...input, content, cardAttrs: mergedCardAttrs, ...(qid ? { qid } : {}) }, "atomic");
 }
 
 export function handleCardsQuickAction(plugin: any, action: string): void {
@@ -897,6 +920,23 @@ export function setupEcosystemIntegrations(plugin: any): void {
         window.addEventListener("lv-cards:incremental-extract", onIncrementalExtract);
         plugin.disposerRegistry.register(() => {
             window.removeEventListener("lv-cards:incremental-extract", onIncrementalExtract);
+        });
+
+        const onNoticeMuteForever = (evt: Event) => {
+            const detail = (evt as CustomEvent<{ category?: string; source?: string }>).detail;
+            const cat = detail?.category;
+            if (cat === "daily-review-reminder" || cat === "exam-milestone" || detail?.source === "小驴闪卡") {
+                if (plugin.settings?.reminderEnabled !== false) {
+                    plugin.settings.reminderEnabled = false;
+                    if (typeof plugin.saveSettingsNow === "function") {
+                        void plugin.saveSettingsNow().catch(() => {});
+                    }
+                }
+            }
+        };
+        window.addEventListener("lv-notice-mute-forever", onNoticeMuteForever);
+        plugin.disposerRegistry.register(() => {
+            window.removeEventListener("lv-notice-mute-forever", onNoticeMuteForever);
         });
     }
 }

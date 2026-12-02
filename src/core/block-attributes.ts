@@ -318,11 +318,11 @@ export function extractSuggestedQuestionFromAiResponse(raw: string): { ok: boole
 }
 
 /**
- * 构建星标卡块属性补丁
+ * 构建星标卡块属性补丁（取消星标时写 null 彻底删键，不留 "" 死键）
  */
-export function buildStarredAttrs(starred: boolean): Record<string, string> {
+export function buildStarredAttrs(starred: boolean): Record<string, string | null> {
     return {
-        [ATTR_LV_STARRED]: starred ? "true" : "",
+        [ATTR_LV_STARRED]: starred ? "true" : null,
     };
 }
 

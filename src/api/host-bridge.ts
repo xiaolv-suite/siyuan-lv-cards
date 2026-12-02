@@ -5,13 +5,12 @@
  */
 import {
     fetchSyncPost,
-    showMessage,
     openTab as siyuanOpenTab,
     getAllTabs as siyuanGetAllTabs,
     openMobileFileById as siyuanOpenMobileFileById,
 } from "siyuan";
 import { requestKernelData, type KernelRequestOptions } from "@/libs/kernel-request";
-import { withDocLock } from "@/libs/notice";
+import { showMessage as unifiedShowMessage, withDocLock } from "@/libs/notice";
 import { isMobileFrontend } from "@/libs/lv-notice-kit";
 
 export interface SelectionInfo {
@@ -112,8 +111,8 @@ export class HostBridge implements IHostBridge {
             return;
         }
         try {
-            if (typeof showMessage === "function") {
-                showMessage(message, timeoutMs, icon);
+            if (typeof unifiedShowMessage === "function") {
+                unifiedShowMessage(message, timeoutMs, icon === "error" ? "error" : "info");
             }
         } catch {
             // SSR/Node 降级

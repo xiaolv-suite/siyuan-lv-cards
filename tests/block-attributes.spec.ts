@@ -21,9 +21,9 @@ import {
 } from "../src/core/block-attributes";
 
 describe("block-attributes 思源块属性与来源反链规约", () => {
-    it("构建星标属性补丁（点亮为 true，取消设为空串以清除）", () => {
+    it("构建星标属性补丁（点亮为 true，取消设为 null 以彻底删键不留死键）", () => {
         expect(buildStarredAttrs(true)).toEqual({ [ATTR_LV_STARRED]: "true" });
-        expect(buildStarredAttrs(false)).toEqual({ [ATTR_LV_STARRED]: "" });
+        expect(buildStarredAttrs(false)).toEqual({ [ATTR_LV_STARRED]: null });
     });
 
     it("构建水蛭疑难卡属性补丁（记录 lapses 次数与标记）", () => {

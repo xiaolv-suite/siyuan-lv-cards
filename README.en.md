@@ -1,7 +1,7 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.1** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.2** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
@@ -23,13 +23,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.12.1 (2026-12-02 Wave 1A Ecosystem Hardening & Kit Release)
+## 🆕 What's New In v2026.12.2 (2026-12-02 Wave 1B Sharding & Kit UX Release)
 
-- **SiYuan v3.8.12 Alignment & Unforgeable Ecosystem Bridge**: Aligned Lv Cards with SiYuan v3.8.12 alongside ecosystem-wide 8 P0 + 75 P1 fixes and `WeakMap`-backed `callerProof` + live host-registry verification;
-- **Shared `lv-kit` Upgrade**: Synced re-entrant cross-window mutexes, LAN HTTP fallback policy, single-source directory registry, and the `12-01` empty-diary cleanup wizard while keeping `disabledInPublish: true` and zero `:has(`.
+- **Monthly-Sharded Revlog, Starred Cleanup & Zero-Copy Intake**: Added `revlog-shards` batched monthly sharding (`2s / 10` entries), sanitized starred block attributes & storage secrets, zero-copy external card intake, and review shortcut/preview refinements;
+- **Shared `lv-kit` Wave 1B Upgrade**: Synced `doc#59` minimalist notifications (1-line card, disabled default `autoSnooze`), 7 Compass fixes, and default-expanded `🐴 小驴记录` diary toggle while keeping `disabledInPublish: true` and zero `:has(`.
 
 <details>
-<summary>View Historical Release Highlights (v2026.12.0 and earlier)</summary>
+<summary>View Historical Release Highlights (v2026.12.1 and earlier)</summary>
+
+### v2026.12.1
+* Ecosystem Wave 1A (2026.12.1) hardening & kit closure — SiYuan v3.8.12 alignment, `WeakMap` `callerProof` bridge verification, and `12-01` empty-diary cleanup wizard.
 
 ### v2026.12.0
 * Ecosystem 2026.12.0 safety hemostasis & kit consistency release — P1 flashcard/storage hardening and `listOpenNotebooksStrict` fail-closed notebook probe.

@@ -17,6 +17,7 @@ import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAct
 import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { TopbarController } from "@/bootstrap/topbar-controller"; import { appendPluginTopbarMenuItems } from "@/bootstrap/topbar-menu";
 import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex, reconcilePluginSourceHealthForScan, acknowledgePluginSourceHealth } from "@/bootstrap/maintenance-fallback";
 import { defaultSettings, normalizeSettings, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
+import type { RevlogMigrationReport } from "@/core/revlog-shards";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
 import { type SuspendTodayData } from "@/core/suspend-today"; import { type ExamPlansData } from "@/core/exam";
 import { type AIKillSwitchData, emptyKillSwitch } from "@/core/ai-kill-switch"; import { type KnowledgeObjectsData, emptyKnowledgeObjects } from "@/core/knowledge-objects";
@@ -38,8 +39,8 @@ import { createPluginContext, type IPluginContext } from "@/core/plugin-context"
 import { createMaintenanceService, type MaintenanceService } from "@/core/maintenance-service"; import { createReviewCoordinator, type ReviewCoordinator } from "@/core/review-coordinator";
 import { createDeckExamSyncService, type DeckExamSyncService } from "@/core/deck-exam-sync-service"; import { createMobileDialogController, type MobileDialogController } from "@/bootstrap/mobile-dialog-controller";
 import { createPresentationPrivacyController } from "@/core/presentation-privacy"; import { createSnapshotMutationQueue } from "@/core/snapshot-mutation-queue";
-import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad, lvSnapshotVault } from "@/libs/notice";
-import { getNotebooks, getBlockDOM, setBlockAttrs } from "@/api/siyuan"; import { resolveTargetNotebook } from "@/core/report-writer";
+import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad, lvNotify, lvSnapshotVault } from "@/libs/notice";
+import { getNotebooks, getBlockDOM, setBlockAttrs, sqlQuery } from "@/api/siyuan"; import { resolveTargetNotebook } from "@/core/report-writer";
 import { buildStarredAttrs } from "@/core/block-attributes"; import { hasImageContent } from "@/core/flashcard-quality";
 import { LV_EVENTS, settingsChangedEvent, storesChangedEvent } from "@/libs/events"; import { applyTier1PluginStores, applyTier2PluginStores, applyAllPluginStores } from "@/bootstrap/storage-loader";
 import type { ExtractEnvelope } from "@/core/incremental-learning"; import type { IntakeInput } from "@/core/external-card-intake";
@@ -118,6 +119,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public sessionState: SessionState = { date: "", reviewedIDs: [], skippedIDs: [], counters: { new: 0, review: 0, forget: 0, skip: 0 } };
     public persistedSessionStateSnapshot: SessionState | null = null; public persistedInboxSnapshot: InboxData | null = null;
     public revlogMutationVersion = 0; public persistedRevlogSnapshot: RevlogData | null = null;
+    public revlogMigrationReport: RevlogMigrationReport | null = null;
+    public readonly starredCardIds = new Set<string>();
+    public readonly pendingLegacyStarredCards = new Set<string>();
     public cachedRevlogVersion = -1; public cachedReviewedBlockIDs: Set<string> | null = null; public cachedLapsesMap: Record<string, number> | null = null;
     public externalIntake: any = null; public inboxMutationVersion = 0; public errorTagMutationVersion = 0;
     public persistedErrorTagsSnapshot: ErrorTagsData | null = null; public sessionMutationVersion = 0;
@@ -224,6 +228,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public onLayoutReady(): void {
         safePerfMark("siyuan-lv-cards-layoutready-start");
         this.refreshDueBadge(); this.setupBadgeTimer();
+        void this.refreshStarredCardIDsFromAttrs().catch(() => {});
         detectFlashcardV2().then(s => {
             const prevState = this.flashcardV2?.state ?? null;
             this.flashcardV2 = s;
@@ -249,7 +254,15 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         if (this.editorQaService) { this.editorQaService.dispose(); this.editorQaService = undefined; }
         this.isEditorQaServiceStarted = false;
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
-        if (this.saveRevlogTimer) { this.sessionService.flushRevlogSave(); }
+        let revlogFlushError: unknown = null;
+        if (this.saveRevlogTimer || this.sessionService?.hasPendingRevlogWrites?.()) {
+            try {
+                await this.sessionService.flushRevlogSave({ syncMeta: true });
+            } catch (err) {
+                revlogFlushError = err;
+                lvLog("warn", `[unload] revlog shard flush failed (pending queue retained): ${err instanceof Error ? err.message : String(err)}`);
+            }
+        }
         this.disposerRegistry.dispose();
         setDueV2StateProvider(null);
         try { lvSnapshotVault.unregister("siyuan-lv-cards"); } catch {}
@@ -263,6 +276,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             lvLog("info", "[unload] storage flush done: " + (Date.now() - unloadStart) + "ms");
         } catch (err) {
             lvLog("warn", `[unload] storage flush failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        if (revlogFlushError) {
+            throw revlogFlushError;
         }
     }
 
@@ -432,21 +448,87 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public refreshDueBadge(): void { this.topbarController?.refreshDueBadge(localDate(Date.now())); this.lastDue = this.topbarController?.getLastDue() ?? 0; }
     public setupBadgeTimer(): void { this.badgeReminderService.setupBadgeTimer(); } public inQuietHours(): boolean { return this.badgeReminderService.inQuietHours(); }
     public appendRevlog(entry: any): void { this.sessionService.appendRevlog(entry); } public markNativeEventHandled(keys: readonly (string | undefined | null)[], cardID?: string): void { this.sessionService.markNativeEventHandled(keys, cardID); } public rollbackRevlog(cardID?: string) { return this.sessionService.rollbackRevlog(cardID); }
-    public scheduleRevlogSave() { this.sessionService.scheduleRevlogSave(); } public flushRevlogSave() { this.sessionService.flushRevlogSave(); }
+    public scheduleRevlogSave() { this.sessionService.scheduleRevlogSave(); } public flushRevlogSave(options?: { syncMeta?: boolean }) { return this.sessionService.flushRevlogSave(options); }
     public async targetNotebook(): Promise<{ id: string; name: string } | null> { return resolveTargetNotebook(await getNotebooks(), this.settings.targetNotebookId); }
     public isMobileHost(): boolean {
         if ((this as any).isMobile || lvLaunchpad.isMobileFrontend()) return true;
         try { const fe = (window as any).siyuan?.getFrontend?.() ?? ""; return fe === "mobile" || fe === "browser-mobile"; } catch { return false; }
     }
+    public getStarredCardIDs(): string[] {
+        return [...this.starredCardIds];
+    }
+    public async refreshStarredCardIDsFromAttrs(): Promise<string[]> {
+        try {
+            const rows = await sqlQuery(
+                `SELECT block_id AS id FROM attributes WHERE name = 'custom-lv-starred' AND value = 'true' LIMIT 2000`,
+            );
+            if (Array.isArray(rows)) {
+                this.starredCardIds.clear();
+                for (const row of rows) {
+                    const bid = String(row?.id ?? "").trim();
+                    if (bid) this.starredCardIds.add(bid);
+                }
+                for (const pendingId of this.pendingLegacyStarredCards) {
+                    this.starredCardIds.add(pendingId);
+                }
+            }
+        } catch { /* soft */ }
+        return [...this.starredCardIds];
+    }
+    public async migrateLegacyStarredCards(legacyIds: string[]): Promise<{ migrated: string[]; failed: string[] }> {
+        if (!Array.isArray(legacyIds) || legacyIds.length === 0) return { migrated: [], failed: [] };
+        const migrated: string[] = [];
+        const failed: string[] = [];
+        for (const id of legacyIds) {
+            const cleanId = String(id || "").trim();
+            if (!cleanId) continue;
+            this.starredCardIds.add(cleanId);
+            try {
+                await setBlockAttrs(cleanId, buildStarredAttrs(true));
+                this.pendingLegacyStarredCards.delete(cleanId);
+                migrated.push(cleanId);
+            } catch {
+                this.pendingLegacyStarredCards.add(cleanId);
+                failed.push(cleanId);
+            }
+        }
+        if (
+            typeof this.storageCoordinator?.save === "function"
+            && !this.storageCoordinator.isSlotReadOnly?.(SETTINGS_DATA)
+        ) {
+            const cleaned = stripSecretsForStorage(this.settings);
+            const payload = failed.length > 0
+                ? { ...cleaned, starredCards: failed }
+                : cleaned;
+            try {
+                await this.storageCoordinator.save(SETTINGS_DATA, payload);
+            } catch {
+                // settings 写盘失败时保持原配置不动
+            }
+        }
+        return { migrated, failed };
+    }
     public async toggleStarCard(id: string): Promise<boolean> {
-        const s = new Set(this.settings.starredCards); const added = !s.delete(id); if (added) s.add(id);
-        this.settings.starredCards = [...s]; this.saveSettingsSoon();
-        try { await setBlockAttrs(id, buildStarredAttrs(added)); } catch {}
+        const cleanId = String(id || "").trim();
+        if (!cleanId) return false;
+        const added = !this.starredCardIds.delete(cleanId);
+        if (added) this.starredCardIds.add(cleanId);
+        try {
+            await setBlockAttrs(cleanId, buildStarredAttrs(added));
+            if (!added) this.pendingLegacyStarredCards.delete(cleanId);
+        } catch {}
         return added;
     }
     public async saveSettingsNow(): Promise<void> {
         this.setupBadgeTimer(); const version = ++this.settingsMutationVersion;
+        const prevReminderEnabled = this.persistedSettingsSnapshot?.reminderEnabled;
         const runtimeNext = normalizeSettings(cloneStore(this.settings));
+        if (prevReminderEnabled === false && runtimeNext.reminderEnabled === true) {
+            try {
+                lvNotify.clearCategoryMute?.("daily-review-reminder");
+                lvNotify.clearCategoryMute?.("exam-milestone");
+            } catch {}
+        }
         const boundFields: Partial<Record<CardsSecretField, boolean>> = {};
         const pendingUpdates: Partial<Record<CardsSecretSlot, string>> = {};
         const pendingFields: CardsSecretField[] = [];
@@ -488,7 +570,10 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             }
         }
 
-        const persistedNext = stripSecretsForStorage(runtimeNext, { boundFields });
+        const persistedBase = stripSecretsForStorage(runtimeNext, { boundFields });
+        const persistedNext = this.pendingLegacyStarredCards.size > 0
+            ? { ...persistedBase, starredCards: [...this.pendingLegacyStarredCards] }
+            : persistedBase;
         try {
             await this.storageCoordinator.save(SETTINGS_DATA, persistedNext);
             if (version === this.settingsMutationVersion) {
@@ -561,11 +646,6 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public showTopbarMenu(menu: subMenu) {
         appendPluginTopbarMenuItems(buildPluginTopbarMenuProps(this), menu as any);
-        const stat = this.revlog.days[localDate(Date.now())];
-        const doneToday = (stat?.new ?? 0) + (stat?.review ?? 0);
-        if (stat && this.settings.dailyReviewTarget > 0 && doneToday >= this.settings.dailyReviewTarget) {
-            this.showNotice(String(this.i18n.dailyTargetReached ?? "今日复习目标已达成！"), 3000, "info");
-        }
     }
     public receiveExtract(envelope: ExtractEnvelope) { return receiveCardsExtract(this, envelope); }
     public createExternalAtomicCard(input: IntakeInput) { return createCardsExternalAtomicCard(this, input); }

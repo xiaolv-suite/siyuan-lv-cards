@@ -305,7 +305,7 @@ export function buildHubMountProps(
                 const items = leechCards(plugin.revlog, plugin.settings.leechThreshold);
                 return items.map((i) => ({ blockID: i.blockID, lapses: i.lapses }));
             },
-            getStarredCardIDs: () => plugin.settings.starredCards,
+            getStarredCardIDs: () => plugin.getStarredCardIDs?.() ?? (Array.isArray(plugin.settings?.starredCards) ? plugin.settings.starredCards : []),
             toggleStarCard: async (id: string) => plugin.toggleStarCard(id),
             isSuspendedCard: (cardID: string) => isSuspended(plugin.suspendToday, cardID),
             suspendCards: async (cardIDs: string[]) => {
@@ -689,7 +689,7 @@ export function buildReviewMountProps(
                 checkinItemId: plugin.settings.checkinItemId,
                 leechThreshold: plugin.settings.leechThreshold,
             }),
-            getStarredCardIDs: () => plugin.settings.starredCards,
+            getStarredCardIDs: () => plugin.getStarredCardIDs?.() ?? (Array.isArray(plugin.settings?.starredCards) ? plugin.settings.starredCards : []),
             toggleStarCard: async (id: string) => plugin.toggleStarCard(id),
             appendRevlog: (e: any) => plugin.appendRevlog(e),
             markNativeEventHandled: (keys: readonly (string | undefined | null)[], cardID?: string) => plugin.markNativeEventHandled?.(keys, cardID),
@@ -708,6 +708,7 @@ export function buildReviewMountProps(
             suspendToday: (cardID: string) => plugin.suspendTodayMutations.suspend([cardID]),
             unsuspendToday: (cardID: string) => plugin.suspendTodayMutations.unsuspend([cardID]),
             removeFromDeck: (blockID: string, deckID?: string) => plugin.removeCardsFromDeck([blockID], deckID),
+            saveBlockMarkdown: (blockID: string, markdown: string) => plugin.saveBlockContentVersion(blockID, markdown, "review-inline-edit"),
             openDashboard: (tab?: string) => {
                 if (hooks?.onOpenDashboard) {
                     hooks.onOpenDashboard(tab);

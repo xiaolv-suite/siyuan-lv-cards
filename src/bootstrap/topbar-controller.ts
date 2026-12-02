@@ -161,9 +161,7 @@ export class TopbarController {
         });
     }
 
-    private milestonesSeen = new Set<string>();
-
-    public renderBadge(desc: ReturnType<typeof computeBadgeDescriptor>, plan?: ExamPlan, topBar?: HTMLElement | null) {
+    public renderBadge(desc: ReturnType<typeof computeBadgeDescriptor>, _plan?: ExamPlan, topBar?: HTMLElement | null) {
         const bar = topBar ?? this.ensureTopBarElement();
         if (!bar) return;
         // 去除顶栏刺眼的红底数字小球，保持顶栏清爽干净
@@ -182,17 +180,6 @@ export class TopbarController {
         }
         if (bar.getAttribute("aria-label") !== targetAria) {
             bar.setAttribute("aria-label", targetAria);
-        }
-
-        // 里程碑提醒（30/7/1 天，每天每档一次，内存态）
-        if (desc.milestoneDays && plan) {
-            const today = todayKey();
-            const key = `${plan.id}:${desc.milestoneDays}:${today}`;
-            if (!this.milestonesSeen.has(key)) {
-                this.milestonesSeen.add(key);
-                const tpl = this.host.i18n.examMilestone || "${name} 还有 ${n} 天";
-                this.host.showMessage?.(tpl.replace("${name}", plan.name ?? "").replace("${n}", String(desc.milestoneDays)), 4000, "info");
-            }
         }
     }
 }

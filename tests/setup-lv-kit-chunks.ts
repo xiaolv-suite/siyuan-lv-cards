@@ -37,6 +37,40 @@ for (const name of CHUNK_NAMES) {
     }
 }
 
+function createOfflineVitestFetch(): typeof fetch {
+    return (async (input: RequestInfo | URL) => {
+        const rawUrl = typeof input === "string"
+            ? input
+            : input instanceof URL
+                ? input.toString()
+                : typeof (input as Request)?.url === "string"
+                    ? (input as Request).url
+                    : "";
+        let pathname = rawUrl;
+        if (/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\//i.test(rawUrl)) {
+            pathname = new URL(rawUrl).pathname;
+        }
+        if (pathname.startsWith("/api/")) {
+            const isArrayEndpoint =
+                pathname.includes("/api/riff/getRiffDecks")
+                || pathname.includes("/api/query/sql");
+            return new Response(
+                JSON.stringify({ code: 0, data: isArrayEndpoint ? [] : {} }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+        }
+        throw new TypeError(`[Vitest Offline Guard] Unmocked network fetch blocked: ${rawUrl}`);
+    }) as typeof fetch;
+}
+
+const offlineVitestFetch = createOfflineVitestFetch();
+(globalThis as Record<string, any>).fetch = offlineVitestFetch;
+if (typeof window !== "undefined") {
+    try {
+        (window as unknown as Record<string, any>).fetch = offlineVitestFetch;
+    } catch { /* ignore */ }
+}
+
 function populateChunkRegistry(): void {
     const g = globalThis as Record<string, any>;
     g.__LV_KIT_CHUNKS__ = { ...(g.__LV_KIT_CHUNKS__ || {}), ...loadedEntries };

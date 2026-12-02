@@ -2,8 +2,8 @@ import type { ActionResult } from "../api/external-bridge";
 import { EXTERNAL_CARD_INTAKE_DATA } from "../bootstrap/storage-keys";
 import { withExternalIntakeLock } from "../libs/external-intake-lock";
 
-export interface IntakeReceipt { createdBlockID: string; blockID: string; kind: "extract" | "atomic"; enrolled: boolean; }
-export interface IntakeInput { content: string; sourceBlockId?: string; sourceDocId?: string; sourceTitle?: string; deckName?: string; requestId?: string; tags?: string[]; cardAttrs?: Record<string, string>; }
+export interface IntakeReceipt { createdBlockID: string; blockID: string; kind: "extract" | "atomic"; enrolled: boolean; zeroCopy?: boolean; }
+export interface IntakeInput { content: string; sourceBlockId?: string; sourceDocId?: string; sourceTitle?: string; deckName?: string; requestId?: string; tags?: string[]; cardAttrs?: Record<string, string>; qid?: string; zeroCopy?: boolean; }
 interface IntakeEntry { key: string; identity: string; kind: "extract" | "atomic"; notebook: string; path: string; docID?: string; blockID?: string; deckID?: string; phase: "intent" | "created" | "done"; }
 interface IntakeJournal { v: 1; entries: IntakeEntry[]; }
 export const INTAKE_JOURNAL = EXTERNAL_CARD_INTAKE_DATA;
@@ -58,6 +58,7 @@ export interface IntakeDependencies {
     ensureDeck(deckName?: string): Promise<string>; enroll(deckID: string, blockID: string): Promise<void>;
     inbox(docID: string): Promise<void>;
     markSourceCarded?: (sourceBlockId: string, createdBlockId: string) => Promise<void>;
+    verifySourceBlock?: (sourceBlockId: string) => Promise<boolean>;
 }
 
 export function createExternalCardIntake(deps: IntakeDependencies) {
@@ -69,6 +70,26 @@ export function createExternalCardIntake(deps: IntakeDependencies) {
             try {
                 const identity = intakeIdentity(input, kind);
                 const key = input.requestId?.trim() || identity;
+                const examQid = String(input.qid || input.cardAttrs?.["custom-exam-qid"] || input.cardAttrs?.["custom-exam-card-qid"] || "").trim();
+                const shouldZeroCopy = kind === "atomic" && Boolean(input.sourceBlockId?.trim()) && (Boolean(examQid) || input.zeroCopy === true);
+                if (shouldZeroCopy && input.sourceBlockId) {
+                    const sourceId = input.sourceBlockId.trim();
+                    const verified = deps.verifySourceBlock ? await deps.verifySourceBlock(sourceId) : true;
+                    if (verified) {
+                        const sharedAttrs: Record<string, string> = {
+                            ...(examQid ? { "custom-exam-qid": examQid, "custom-exam-card-qid": examQid } : {}),
+                            ...(input.sourceDocId ? { "custom-lv-source-doc": input.sourceDocId } : {}),
+                            ...(input.tags?.length ? { "custom-riff-tags": input.tags.join(" ") } : {}),
+                            ...(input.cardAttrs ?? {}),
+                        };
+                        if (Object.keys(sharedAttrs).length > 0) {
+                            await deps.attrs(sourceId, sharedAttrs);
+                        }
+                        const deckID = await deps.ensureDeck(input.deckName);
+                        await deps.enroll(deckID, sourceId);
+                        return { ok: true, data: { createdBlockID: sourceId, blockID: sourceId, kind, enrolled: true, zeroCopy: true } };
+                    }
+                }
                 let raw = await deps.load() as IntakeJournal | string | null;
                 if (raw === "") raw = null;
                 if (typeof raw === "string") {

@@ -125,6 +125,7 @@ export interface TabRegistrarHost extends TabOpenerHost {
     openPalette(): Promise<void>;
     openOnboarding(): Promise<void>;
     toggleStarCard(id: string): Promise<boolean>;
+    getStarredCardIDs?(): string[];
     getRevlogBlockIndex(): { reviewedSet: Set<string>; lapsesMap: Record<string, number> };
     openReviewWithEntry(scope: string, cram: boolean, entry?: { entryKind: EntryKind; sourceID: string; returnPoint: string }): void;
     openReviewScope(scopeKindOrKey: string, scopeIdOrCram?: string | boolean, cram?: boolean, planId?: string): void;

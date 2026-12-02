@@ -11,7 +11,7 @@
 import { lvLog } from "@/libs/log";
 import { zipLoaded, loadStore } from "@/libs/store";
 import { localDate } from "@/core/revlog";
-import { normalizeSettings, stripSecretsForStorage } from "@/core/settings";
+import { extractLegacyStarredCards, normalizeSettings, stripSecretsForStorage } from "@/core/settings";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
 import { normalizeRevlog } from "@/core/revlog";
 import { normalizeSuspendToday } from "@/core/suspend-today";
@@ -222,14 +222,30 @@ export async function applyTier1PluginStores(
 
     plugin.secretSlotBound = boundFields;
     plugin.settings = settings;
-    plugin.revlog = normalizeRevlog(loaded[REVLOG_DATA]);
-    plugin.revlogMutationVersion = (plugin.revlogMutationVersion ?? 0) + 1;
+    const legacyStarred = extractLegacyStarredCards(loaded[SETTINGS_DATA]);
+    if (legacyStarred.length > 0 && typeof plugin.migrateLegacyStarredCards === "function") {
+        await plugin.migrateLegacyStarredCards(legacyStarred);
+    }
+    if (typeof plugin?.sessionService?.hydrateRevlogShards === "function") {
+        const report = await plugin.sessionService.hydrateRevlogShards(loaded[REVLOG_DATA]);
+        if (!report) {
+            plugin.revlog = normalizeRevlog(loaded[REVLOG_DATA]);
+            plugin.revlogMutationVersion = (plugin.revlogMutationVersion ?? 0) + 1;
+            plugin.persistedRevlogSnapshot = cloneStore(plugin.revlog);
+        }
+    } else {
+        plugin.revlog = normalizeRevlog(loaded[REVLOG_DATA]);
+        plugin.revlogMutationVersion = (plugin.revlogMutationVersion ?? 0) + 1;
+        plugin.persistedRevlogSnapshot = cloneStore(plugin.revlog);
+    }
     plugin.suspendToday = normalizeSuspendToday(loaded[SUSPEND_TODAY_DATA]);
     plugin.examPlans = normalizeExamPlans(loaded[EXAM_PLANS_DATA]);
 
     // 建立 Tier 1 不可变快照基线，供乐观写入失败时回滚
     plugin.persistedSettingsSnapshot = normalizeSettings(cloneStore(plugin.settings));
-    plugin.persistedRevlogSnapshot = cloneStore(plugin.revlog);
+    if (!plugin.persistedRevlogSnapshot) {
+        plugin.persistedRevlogSnapshot = cloneStore(plugin.revlog);
+    }
 }
 
 /**

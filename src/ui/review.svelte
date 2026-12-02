@@ -27,7 +27,7 @@
     import { buildV2FacePlan, applyV2ClozeMaskToHtml } from "@/core/v2-face-renderer";
     import { buildMemoryStatusSummary } from "@/core/memory-status";
     import { type FlashcardV2State } from "@/api/v2-contract";
-    import { getNotebooks, getBlockAttrs, getBlockDOM, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
+    import { getNotebooks, getBlockAttrs, getBlockDOM, getBlockMarkdown, updateBlock, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
     import * as siyuanApi from "@/api/siyuan";
     import { isCardNew, calcStreak, isLeechCard, DEFAULT_LEECH_THRESHOLD, type RevlogData } from "@/core/revlog";
     import type { Rating1to4 } from "@/core/card-types";
@@ -45,7 +45,7 @@
     import { nominateVariant } from "@/core/question-rotation";
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
-    import { extractCardQuestionAttr, extractCardAnswerAttr } from "@/core/block-attributes";
+    import { ATTR_LV_STARRED, extractCardQuestionAttr, extractCardAnswerAttr } from "@/core/block-attributes";
     import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isReversedRecallAllowed, isHeadingCardHtml, buildHeadingCardDomHtml } from "@/core/card-face";
     import {
         createRatingOpStream,
@@ -107,6 +107,7 @@
     import ReviewCardBody from "./review/ReviewCardBody.svelte";
     import ReviewCramModal from "./review/ReviewCramModal.svelte";
     import ReviewDocumentCanvas from "./review/ReviewDocumentCanvas.svelte";
+    import CardEditor from "./card-editor.svelte";
     import { queryDocReviewRowsWithClosedFallback, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReviewItem } from "@/core/document-review";
     import { filterCramCards, CRAM_LEECH_THRESHOLD, type CramScope } from "@/core/cram-mode";
     import { createOnboardingSampleCards } from "@/core/workspace-samples";
@@ -205,9 +206,11 @@
         dismissEntry?: (entryKind: string, sourceID: string) => void;
         /** 汲取自番茄插件：复习端就地将卡片移出卡组（不伤正文） */
         removeFromDeck?: (blockID: string, deckID?: string) => Promise<{ success: boolean; removedCount?: number; error?: string } | void>;
-        /** 星标收藏卡片 ID 集合（与卡片管理器共享持久化状态） */
+        /** 星标收藏卡片 ID 集合（以 custom-lv-starred 块属性为唯一事实源） */
         getStarredCardIDs?: () => string[];
         toggleStarCard?: (id: string) => Promise<boolean> | boolean;
+        /** 原地快捷修卡：保存块 Markdown 并留存内容版本历史 */
+        saveBlockMarkdown?: (blockID: string, markdown: string) => Promise<boolean | string>;
     }
 
     let { ctx, initialScope = "all", initialCram = false, initialEntry = null }: {
@@ -430,6 +433,9 @@
 
     function isCardStarred(card: QueueCard | null | undefined): boolean {
         if (!card) return false;
+        if (card.cardID === current?.cardID && currentCardAttrs?.[ATTR_LV_STARRED] === "true") {
+            return true;
+        }
         return starredCardIDs.has(card.cardID) || (Boolean(card.blockID) && starredCardIDs.has(card.blockID));
     }
 
@@ -974,6 +980,14 @@
             const prevCardHtml = cardHtml;
             const prevCardAttrs = currentCardAttrs;
             const safeAttrs = attrs || {};
+            if (safeAttrs[ATTR_LV_STARRED] === "true") {
+                const key = current?.blockID || current?.cardID;
+                if (key && !starredCardIDs.has(key)) {
+                    const nextStar = new Set(starredCardIDs);
+                    nextStar.add(key);
+                    starredCardIDs = nextStar;
+                }
+            }
             const domChanged = shouldInvalidateCardDerivedState(prevCardHtml, dom);
             const attrsChanged = JSON.stringify(prevCardAttrs ?? {}) !== JSON.stringify(safeAttrs);
             const isSameCardRefresh = Boolean(prevCardHtml && !domChanged && !attrsChanged && !faceError);
@@ -2575,6 +2589,56 @@
         lastPanelPointer = now;
     }
 
+    /** 原地快捷修卡 / 划词转挖空微抽屉 (Wave 1B) */
+    let inlineEditOpen = $state(false);
+    let inlineEditOriginal = $state("");
+    let inlineEditLoading = $state(false);
+
+    async function openInlineEditor() {
+        const blockID = current?.blockID;
+        if (!blockID || inlineEditLoading) return;
+        inlineEditLoading = true;
+        suspendStopwatch();
+        try {
+            let md = "";
+            try {
+                md = await getBlockMarkdown(blockID);
+            } catch {}
+            if (!md && typeof document !== "undefined" && cardHtml) {
+                const tmp = document.createElement("div");
+                tmp.innerHTML = cardHtml;
+                tmp.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters").forEach(el => el.remove());
+                md = (tmp.textContent ?? "").trim();
+            }
+            inlineEditOriginal = md;
+            inlineEditOpen = true;
+        } finally {
+            inlineEditLoading = false;
+        }
+    }
+
+    function closeInlineEditor() {
+        inlineEditOpen = false;
+        resumeStopwatch();
+        returnFocus();
+    }
+
+    async function saveInlineCardEdit(nextMd: string): Promise<boolean | string> {
+        const blockID = current?.blockID;
+        if (!blockID) return false;
+        const ok = ctx.saveBlockMarkdown
+            ? await ctx.saveBlockMarkdown(blockID, nextMd)
+            : await updateBlock("markdown", nextMd, blockID);
+        if (ok !== true && typeof ok === "string") return ok;
+        if (!ok) return false;
+        inlineEditOpen = false;
+        answerCache.delete(blockID);
+        await loadBlockDOM(blockID);
+        resumeStopwatch();
+        showMessage("已原地更新卡片并刷新卡面 ✓", 1800, "info");
+        return true;
+    }
+
     /** 源上下文预览（M3）：只读展示来源块前后各 2 块 */
     let ctxOpen = $state(false);
     let ctxBlocks = $state<{ id: string; html: string }[]>([]);
@@ -2652,6 +2716,13 @@
                 showReschedule = false;
                 showCramModal = false;
                 returnFocus();
+            }
+            return;
+        }
+        if (inlineEditOpen) {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                closeInlineEditor();
             }
             return;
         }
@@ -2775,6 +2846,9 @@
                 break;
             case "open-editor":
                 openInEditor();
+                break;
+            case "open-inline-editor":
+                void openInlineEditor();
                 break;
         }
     }
@@ -3741,6 +3815,7 @@
                         onTogglePrefs={() => (prefsOpen = !prefsOpen)}
                         onTogglePeek={togglePeek}
                         onOpenInEditor={openInEditor}
+                        onOpenInlineEditor={() => void openInlineEditor()}
                         onRefreshCard={refreshCard}
                         onSuspendToday={suspendToday}
                         onOpenMemoEditor={() => (showMemoEditor = true)}
@@ -3790,6 +3865,16 @@
                         onClose={() => { isDocumentReview = false; }}
                     />
                 {:else}
+                    {#if inlineEditOpen && current}
+                        <div class="lv-inline-edit-drawer" data-testid="review-inline-edit-drawer" data-prevent-swipe="true" style={`max-width:${eff().cardMaxWidth}px; width:100%; margin: 4px auto 8px auto;`}>
+                            <CardEditor
+                                {t}
+                                original={inlineEditOriginal}
+                                onsave={saveInlineCardEdit}
+                                oncancel={closeInlineEditor}
+                            />
+                        </div>
+                    {/if}
                     <div class="lv-card b3-typography" class:lv-anim-glow={showAnswer} bind:this={cardEl} style={`max-width:${eff().cardMaxWidth}px; width:100%;`}>
                         {#if current && isLeechCard(current, eff().leechThreshold ?? DEFAULT_LEECH_THRESHOLD)}
                             <div class="lv-leech-warning-banner" role="alert" aria-live="assertive" data-testid="review-leech-warning">
@@ -3960,11 +4045,14 @@
                         {suggestedRating}
                         actionBusy={actionBusy}
                         compact={eff().ratingDensity === "compact"}
+                        canUndo={Boolean(lastAnswered || history.length > 0)}
                         {dueText}
                         {t}
                         onRevealAnswer={revealAnswer}
                         onRevealNextCloze={() => { if (!revealNextClozeOrAll(false)) revealAnswer(); }}
                         onRate={rate}
+                        onSwipeSkip={skip}
+                        onSwipeUndo={undoHistory}
                     />
                     <ReviewErrorTagBar
                         open={showErrTags && !errTagged && Boolean(ctx.tagErrorReason)}
@@ -4236,11 +4324,35 @@
                 max-width: 760px;
                 margin: 8px auto 0 auto;
                 position: sticky;
-                bottom: 0;
-                z-index: 2;
-                background: var(--lv-bg-page, var(--b3-theme-background));
-                padding-top: 4px;
+                bottom: var(--lv-keyboard-inset, 0px);
+                z-index: 4;
+                background: color-mix(in srgb, var(--lv-bg-page, var(--b3-theme-background)) 92%, transparent);
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+                padding-top: 6px;
                 padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+            }
+            @container (max-width: 440px) {
+                padding-bottom: 74px;
+                .lv-review-stage-bottom {
+                    position: fixed;
+                    left: 8px;
+                    right: 8px;
+                    width: auto;
+                    margin: 0 auto;
+                    bottom: calc(var(--lv-keyboard-inset, 0px) + 6px);
+                    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+                    border-radius: var(--lv-r-card, 14px);
+                    border: 1px solid var(--lv-border, color-mix(in srgb, var(--lv-color-text) 10%, transparent));
+                    box-shadow: var(--lv-shadow-2, 0 8px 24px rgba(15, 23, 42, 0.14));
+                }
+            }
+            @media (max-width: 680px) {
+                padding-bottom: 72px;
+                .lv-review-stage-bottom {
+                    border-top: 1px solid var(--lv-border-subtle, color-mix(in srgb, var(--lv-color-text) 8%, transparent));
+                    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+                }
             }
         }
 

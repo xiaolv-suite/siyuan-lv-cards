@@ -21,6 +21,7 @@ export type ReviewKeyAction =
     | "undo"
     | "dismiss"
     | "open-editor"
+    | "open-inline-editor"
     | "toggle-reversed"
     | "toggle-zen"
     | "toggle-star"
@@ -45,6 +46,7 @@ export interface ReviewKeyEventLike {
     code?: string;
     ctrlKey?: boolean;
     metaKey?: boolean;
+    shiftKey?: boolean;
     target?: EventTarget | null;
     preventDefault?: () => void;
 }
@@ -152,6 +154,13 @@ export function resolveReviewKeyAction(
     }
     if (e.key === "s") {
         return "suspend";
+    }
+    if ((e.key === "e" || e.key === "E") && e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        if (ctx.hasCurrent) {
+            e.preventDefault?.();
+            return "open-inline-editor";
+        }
+        return null;
     }
     if (e.key === "e" || e.key === "E" || e.key === "o" || e.key === "O") {
         if (ctx.hasCurrent) {

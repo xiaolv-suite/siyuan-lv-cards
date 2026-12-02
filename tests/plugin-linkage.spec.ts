@@ -61,16 +61,18 @@ describe("思源笔记文档深度联动机制 (D1)", () => {
         vi.clearAllMocks();
     });
 
-    it("toggleStarCard：点亮与取消星标时同步镜像 custom-lv-starred 块属性", async () => {
+    it("toggleStarCard：以 custom-lv-starred 块属性为唯一事实源，取消星标写 null 彻底删键且不写 settings.starredCards", async () => {
         const added = await plugin.toggleStarCard("block-star-1");
         expect(added).toBe(true);
-        expect(plugin.settings.starredCards).toContain("block-star-1");
+        expect(plugin.getStarredCardIDs()).toContain("block-star-1");
+        expect((plugin.settings as any).starredCards).toBeUndefined();
         expect(setBlockAttrs).toHaveBeenCalledWith("block-star-1", { "custom-lv-starred": "true" });
 
         const removed = await plugin.toggleStarCard("block-star-1");
         expect(removed).toBe(false);
-        expect(plugin.settings.starredCards).not.toContain("block-star-1");
-        expect(setBlockAttrs).toHaveBeenCalledWith("block-star-1", { "custom-lv-starred": "" });
+        expect(plugin.getStarredCardIDs()).not.toContain("block-star-1");
+        expect((plugin.settings as any).starredCards).toBeUndefined();
+        expect(setBlockAttrs).toHaveBeenCalledWith("block-star-1", { "custom-lv-starred": null });
     });
 
     it("appendRevlog：当遗忘次数达到水蛭阈值时，自动镜像 custom-lv-leech 与 custom-lv-lapses 块属性", () => {

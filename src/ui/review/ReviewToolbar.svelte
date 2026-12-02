@@ -36,6 +36,7 @@
         onTogglePrefs,
         onTogglePeek,
         onOpenInEditor,
+        onOpenInlineEditor,
         onRefreshCard,
         onOpenMemoEditor,
         onOpenRetireModal,
@@ -78,6 +79,7 @@
         onTogglePrefs: () => void;
         onTogglePeek: () => void;
         onOpenInEditor: () => void;
+        onOpenInlineEditor?: () => void;
         onRefreshCard: () => void;
         onSuspendToday?: () => void;
         onOpenMemoEditor: () => void;
@@ -372,6 +374,22 @@
                     <span class="lv-menu-icon"><LvIcon name="lightbulb" size={16} /></span>
                     <span>{t.review?.tbMemo ?? "助记便签"}</span>
                 </button>
+
+                {#if onOpenInlineEditor}
+                    <button
+                        type="button"
+                        class="lv-toolbar-menu-item"
+                        disabled={!current || actionBusy}
+                        title="原地快捷修卡 / 划词转挖空 (Shift+E)"
+                        aria-keyshortcuts="Shift+E"
+                        data-testid="review-inline-edit-btn"
+                        onclick={() => { onOpenInlineEditor(); showMoreToolbar = false; }}
+                    >
+                        <span class="lv-menu-icon"><LvIcon name="edit" size={16} /></span>
+                        <span>原地快捷修卡 (Shift+E)</span>
+                        <span class="lv-menu-scope">不离场</span>
+                    </button>
+                {/if}
 
                 <button
                     type="button"
