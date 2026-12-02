@@ -319,7 +319,6 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
         const pluginJson = JSON.parse(fs.readFileSync(path.join(root, "plugin.json"), "utf8"));
         const resources: string[] = pluginJson?.publish?.resources ?? [];
         expect(resources).toEqual(expect.arrayContaining([
-            "kernel.js",
             "chunks/hub.js",
             "chunks/hub.css",
             "chunks/review.js",
@@ -332,6 +331,8 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
             "lv-kit-reconcile.js",
             "lv-kit-vault.js",
         ]));
+        expect(resources).not.toContain("kernel.js");
+        expect(resources).not.toContain("plugin.json");
 
         const iconSize = fs.statSync(path.join(root, "icon.png")).size;
         expect(iconSize).toBeLessThanOrEqual(20 * 1024);

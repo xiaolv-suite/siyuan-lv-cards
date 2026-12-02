@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.3 - 2026-12-02
+
+### 生态 2026.12.3 紧急热修 · 集市 `publish.resources` 合规修复与 `lv-kit` 跨版本样式隔离
+> 承接 `v2026.12.2` 统一日历版本序列，全生态 8 款插件同步晋级 `2026.12.3`。
+
+- **集市索引合规修复（`siyuan-note/bazaar#2620`）**：从 `plugin.json` 的 `publish.resources` 中移除 `"kernel.js"`（`dist/kernel.js` 仍正常打包进 `package.zip`），同步更新 `tests/v31-compat.spec.ts` 显式禁止 `"kernel.js"` 与 `"plugin.json"` 进入 `publish.resources`；
+- **全生态 `lv-kit` 样式隔离与罗盘自愈**：同步 `lv-notice-kit.ts` 与 `lv-kit-compass.js` 热修（独立 `<style id="lv-chunk-style-...">`、严格版本防降级、`data-lv-chunks` 升级迁移与打开入口自愈重注），保持 `disabledInPublish: true` 与 0 `:has(`。
+
 ## v2026.12.2 - 2026-12-02
 
 ### 生态 Wave 1B（2026.12.2）revlog 写月分片、星标净化、外部导入零拷贝与 `doc#59` 通知收口

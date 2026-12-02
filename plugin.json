@@ -2,7 +2,7 @@
   "name": "siyuan-lv-cards",
   "author": "xiaolv-suite",
   "url": "https://github.com/xiaolv-suite/siyuan-lv-cards",
-  "version": "2026.12.2",
+  "version": "2026.12.3",
   "minAppVersion": "3.8.4",
   "settingsWindow": true,
   "kernels": [
@@ -17,7 +17,6 @@
   "disabledInPublish": true,
   "publish": {
     "resources": [
-      "kernel.js",
       "chunks/hub.js",
       "chunks/hub.css",
       "chunks/review.js",

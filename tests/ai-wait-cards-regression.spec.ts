@@ -140,7 +140,7 @@ describe("AI 等待页补漏与主页术语微润回归", () => {
             // 挂载紧凑设计态 .lv-ai-thinking，按钮图标进入旋转态，且已注入全局样式
             const thinkingCard = view.container.querySelector(".lv-aiwiz-card .lv-ai-thinking.lv-ai-thinking--compact");
             expect(thinkingCard).toBeTruthy();
-            expect(document.getElementById("lv-notice-styles")?.textContent).toContain(".lv-ai-thinking");
+            expect(document.getElementById("lv-chunk-style-lv-kit-ai-hub")?.textContent).toContain(".lv-ai-thinking");
             expect(thinkingCard?.textContent).toContain("已思考 0 秒");
             expect(thinkingCard?.textContent).toContain("正在重新生成 #1");
             expect(regenBtn.querySelector(".lv-aiwiz-regen-spin")).toBeTruthy();
