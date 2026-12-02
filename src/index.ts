@@ -196,6 +196,12 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         setDueV2StateProvider(() => this.flashcardV2?.state ?? null);
         this.addIcons(TopbarController.ICON_SVG);
 
+        registerDashboardTab(this, { loadHubMount, loadReviewMount, mountChunkFallback, loadHubServices });
+        registerReviewTab(this, { loadHubMount, loadReviewMount, mountChunkFallback, loadHubServices });
+        this.initEditorQaService();
+        this.editorMenuListeners = createEditorMenuListeners(this);
+        setupPluginMenusAndCommands(this);
+
         await this.applyTier1Stores(await this.readTier1Stores());
         const readOnlyTier1 = this.storageCoordinator.getReadOnlySlots();
         if (readOnlyTier1.length > 0) {
@@ -208,11 +214,6 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         safePerfMark("siyuan-lv-cards-tier1-ready");
         safePerfMeasure("siyuan-lv-cards-tier1-load", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-tier1-ready");
 
-        registerDashboardTab(this, { loadHubMount, loadReviewMount, mountChunkFallback, loadHubServices });
-        registerReviewTab(this, { loadHubMount, loadReviewMount, mountChunkFallback, loadHubServices });
-        this.initEditorQaService();
-        this.editorMenuListeners = createEditorMenuListeners(this);
-        setupPluginMenusAndCommands(this);
         setupEcosystemIntegrations(this);
         this.bindExamPlansSync();
 
