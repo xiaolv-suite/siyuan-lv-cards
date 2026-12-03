@@ -1,11 +1,26 @@
+<div align="center">
+
+<img src="icon.png" width="88" alt="Lv Cards Logo" />
+
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.4** ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.5** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+
+[![Release](https://img.shields.io/badge/release-v2026.12.5-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
+[![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
+[![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
 
 **Turn your notes into long-term knowledge you can actually remember, apply, trace, revise, afford, and own.**
 
-Built on SiYuan's native FSRS algorithm · Block-level bi-directional context tracing · Multi-modal interactive recall · R54 Modern Design System · Auditable, governed AI assistance
+Built on SiYuan's native FSRS algorithm · SiYuan 3.9 Flashcard V2 & 3.8.x Dual-Track · Block-level bi-directional context tracing · Auditable, governed AI assistance
+
+<br/>
+
+<img src="preview.png" alt="Lv Cards Preview" width="880" />
+
+</div>
 
 ---
 
@@ -23,10 +38,15 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.12.4 (2026-12-02 Ecosystem Wave 2 Release)
+## 🆕 What's New In v2026.12.5 (2026-12-03 Ecosystem Release)
 
-- **SiYuan v3.9.0-beta.1 Flashcard V2 Protocol Alignment**: Fixed `unsupported flashcard card sort` and aligned all 8 V2 protocol capabilities (deck CRUD, card creation into deck, enum mapping, two-sided `"qa"` routing, stats overview, and V2 card moves) with 100% 3.8.x backward compatibility;
-- **UI P0 Fixes & Shared `lv-kit` Wave 2 Upgrade**: Added full `getBlockDOM` sanitization; synced AV `isDetached` primary-key routing, diagnostic separation, SiYuan 3.9 native flashcard icon avoidance, desktop Block Assistant debounce optimization, port-change toggle guard, and 390px overflow fixes while keeping `disabledInPublish: true` and zero `:has(`.
+- **SiYuan `3.9.0-beta.2` Flashcard V2 Queue Mapping & Full Protocol Alignment**: Fixed V2 `sourceID` UUID false-positive quality quarantine via short-deadline bounded-concurrency `queryCards` enrichment, field-level deep merge, `getRenderModel` block resolution, and HTML-escaped standalone V2 card fallback, plus `data-flashcard-source="false"` & 8px native flashcard icon clearance, with 100% `3.8.x` backward compatibility;
+- **`revlog-shards` Monthly Sharding & Block Assistant Superblock Cards**: Sharded `revlog` history by month (`revlog-shards`) to eliminate write amplification; `Alt+B` Block Assistant supports 1-click in-place `make-superblock-card`, with `.lv-ai-thinking` cancelable AI wait UX;
+- **Shared `lv-kit` Ecosystem Upgrade**: Integrated **Lv Compass & Quick Action Dock** (20 built-in actions / 3 scene presets / short-alias direct trigger / no-code Custom Action Workshop), minimalist `lvNotify` center (with diagnostic separation), `lvAiGate` privacy guard, per-device cross-machine Vault (`/data/storage/petal/xiaolv-suite/vault/devices/<deviceId>/`), and 390px overflow fixes while keeping `disabledInPublish: true` and zero `:has(`.
+
+![Live Demo](assets/demo-siyuan-lv-cards.webp)
+
+> 📺 Full interactive guides & HD video walkthroughs: [Lv Cards Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) · [Ecosystem Integration Guide](https://docs.68298100.xyz/40-插件联动指南)
 
 <details>
 <summary>View Historical Release Highlights (v2026.12.3 and earlier)</summary>
@@ -335,13 +355,29 @@ Lv Cards contains zero third-party analytics or telemetry SDKs. Aside from expli
 
 ### Local Data Files (stored in `data/storage/petal/siyuan-lv-cards/`):
 * `settings.json`: User preferences, module toggles, and algorithm options.
-* `revlog.json`: Local review history logs (timestamps, card IDs, ratings, duration).
+* `revlog.json` & `revlog-shards/`: Monthly sharded local review history logs (timestamps, card IDs, ratings, duration).
 * `exam-plans.json`: Sprint goals, target scopes, and review quotas.
 * `learning-goals.json`: Personal learning goals and progress records.
 * `inbox.json`: Unprocessed material blocks in the inbox queue.
 * `source-health.json`: Block validity checks and source fingerprint history.
 * `ai-deny-list.json`: Outbound AI blacklists and whitelists.
 * `ai-killswitch.json`: Emergency killswitch state and safety event audit logs.
+* **Cross-Device Snapshot Vault & AI Gate**: `lvSnapshotVault` writes per-device isolated shards under `/data/storage/petal/xiaolv-suite/vault/devices/<deviceId>/` (`manifest.json` + `siyuan-lv-cards.lvsnap.gz`), automatically stripping secrets and preventing empty-store overwrites; `lvAiGate` enforces "SiYuan Built-in AI Only" (`aiSiyuanOnly`) when enabled in Lv Compass.
+
+---
+
+## 🐴 XiaoLv Plugin Ecosystem
+
+| Plugin | Core Purpose | Repository |
+| :--- | :--- | :--- |
+| **Lv Check-in** | Local-first habit tracking, countdowns, and yearly heatmaps | [`siyuan-checkin`](https://github.com/xiaolv-suite/siyuan-checkin) |
+| **Lv Home** | 1-to-1 `.sy` household archive, expiry alerts, and LifeLog sync | [`siyuan-home`](https://github.com/xiaolv-suite/siyuan-home) |
+| **Lv Contacts** | One-person-one-doc PRM, offline China map, and pre-meeting briefs | [`siyuan-contacts`](https://github.com/xiaolv-suite/siyuan-contacts) |
+| **Lv Glean** | Deep reading library, grounded library Q&A, and 4 academic citations | [`siyuan-glean`](https://github.com/xiaolv-suite/siyuan-glean) |
+| **Lv Cards** | Native FSRS flashcards, SiYuan 3.9 V2 compatibility, and authoring studio | [`siyuan-lv-cards`](https://github.com/xiaolv-suite/siyuan-lv-cards) |
+| **Lv Exam** | Timed mock exams, targeted wrongbook drills, and A4 dual-column printing | [`siyuan-exam`](https://github.com/xiaolv-suite/siyuan-exam) |
+| **Lv Common** | Native block snippets, dynamic variable forms, and safe clipboard history | [`xiaolv-common`](https://github.com/xiaolv-suite/xiaolv-common) |
+| **Lv Speed Switch** | Instant tab switcher, sequential snippet stack, snippet lab, and FAB | [`siyuan-speed-switch`](https://github.com/xiaolv-suite/siyuan-speed-switch) |
 
 ---
 

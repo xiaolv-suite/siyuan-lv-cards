@@ -24,7 +24,7 @@
         hasV2TransportAvailable,
         type DualTrackDueCard,
     } from "@/api/v2-adapter";
-    import { buildV2FacePlan, applyV2ClozeMaskToHtml } from "@/core/v2-face-renderer";
+    import { buildV2FacePlan, applyV2ClozeMaskToHtml, resolveV2BlockID, buildV2FallbackFaceHtml, isSiyuanBlockId } from "@/core/v2-face-renderer";
     import { buildMemoryStatusSummary } from "@/core/memory-status";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { getNotebooks, getBlockAttrs, getBlockDOM, getBlockMarkdown, updateBlock, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
@@ -949,11 +949,12 @@
             // 并在就绪后原子化同时提交渲染，让卡片内容与顶部面包屑同一帧刷新上屏！
             const activeCard = current;
             const isV2ActiveCard = Boolean((activeCard as any)?.isV2Card && (ctx.getV2State?.() ?? null) === "Active");
-            const [rawDom, attrs, breadcrumbRes, renderModel] = await retryOnSyncLock(
+            let effectiveBlockID = blockID;
+            let [rawDom, attrs, breadcrumbRes, renderModel] = await retryOnSyncLock(
                 () => Promise.all([
-                    getBlockDOM(blockID),
+                    isV2ActiveCard ? getBlockDOM(blockID).catch(() => "") : getBlockDOM(blockID),
                     getBlockAttrs(blockID).catch(() => ({})),
-                    resolveCardBreadcrumbsFast(blockID),
+                    resolveCardBreadcrumbsFast(blockID).catch(() => ({ currentHPath: "", currentBreadcrumbs: null })),
                     isV2ActiveCard && activeCard?.cardID
                         ? fetchV2RenderModelSafe(activeCard.cardID)
                         : Promise.resolve(null),
@@ -968,12 +969,48 @@
                 return; // 已切到新卡，丢弃旧响应
             }
 
+            if (isV2ActiveCard && renderModel) {
+                const modelBlockID = resolveV2BlockID(renderModel);
+                if (modelBlockID && modelBlockID !== effectiveBlockID && (!rawDom || !isSiyuanBlockId(effectiveBlockID))) {
+                    const [resolvedDom, resolvedAttrs, resolvedBc] = await Promise.all([
+                        getBlockDOM(modelBlockID).catch(() => ""),
+                        getBlockAttrs(modelBlockID).catch(() => ({})),
+                        resolveCardBreadcrumbsFast(modelBlockID).catch(() => ({ currentHPath: "", currentBreadcrumbs: null })),
+                    ]);
+                    if (seq !== loadSeq) return;
+                    if (resolvedDom) {
+                        rawDom = resolvedDom;
+                        attrs = resolvedAttrs;
+                        breadcrumbRes = resolvedBc;
+                        effectiveBlockID = modelBlockID;
+                        if (current && activeCard?.cardID === current.cardID) {
+                            current = { ...current, blockID: modelBlockID };
+                        }
+                    }
+                }
+            }
+
             let dom = rawDom;
-            if (isHeadingCardHtml(dom) && typeof getDoc === "function") {
-                const docRes = await getDoc(blockID, 0, 100).catch(() => null);
+            let usedV2FallbackFace = false;
+            if (!dom && isV2ActiveCard) {
+                const v2Fallback = buildV2FallbackFaceHtml(renderModel) ?? buildV2FallbackFaceHtml(activeCard);
+                if (v2Fallback) {
+                    dom = v2Fallback.backHtml || v2Fallback.frontHtml;
+                    v2CustomMaskedHtml = v2Fallback.frontHtml;
+                    v2CustomAnswerHtml = v2Fallback.hasBack
+                        ? `${v2Fallback.frontHtml}<hr class="lv-v2-face-sep"/>${v2Fallback.backHtml}`
+                        : v2Fallback.frontHtml;
+                    usedV2FallbackFace = true;
+                }
+            }
+            if (!dom) {
+                throw new Error(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除");
+            }
+            if (!usedV2FallbackFace && isHeadingCardHtml(dom) && typeof getDoc === "function") {
+                const docRes = await getDoc(effectiveBlockID, 0, 100).catch(() => null);
                 if (seq !== loadSeq) return;
                 if (docRes?.content) {
-                    dom = buildHeadingCardDomHtml(dom, docRes.content, blockID);
+                    dom = buildHeadingCardDomHtml(dom, docRes.content, effectiveBlockID);
                 }
             }
 
@@ -1018,54 +1055,56 @@
                         ...(rs.stateRevisionID ? { v2StateRevisionID: String(rs.stateRevisionID) } : {}),
                     } as any;
                 }
-                const facePlan = buildV2FacePlan(renderModel, { optionOrder: (activeCard as any)?.v2OptionOrder });
-                v2ActiveOcclusionIDs = facePlan.activeOcclusionIDs;
-                const extraRefIDs = [...new Set([...facePlan.frontRefIDs, ...facePlan.backRefIDs])]
-                    .filter(id => id && id !== blockID)
-                    .slice(0, 20);
-                const refDomMap = new Map<string, string>([[blockID, dom]]);
-                if (extraRefIDs.length > 0) {
-                    const fetchedDoms = await Promise.all(
-                        extraRefIDs.map(async (id) => [id, await getBlockDOM(id).catch(() => "")] as const),
-                    );
-                    if (seq !== loadSeq) return;
-                    for (const [id, d] of fetchedDoms) {
-                        if (d) refDomMap.set(id, d);
+                if (!usedV2FallbackFace) {
+                    const facePlan = buildV2FacePlan(renderModel, { optionOrder: (activeCard as any)?.v2OptionOrder });
+                    v2ActiveOcclusionIDs = facePlan.activeOcclusionIDs;
+                    const extraRefIDs = [...new Set([...facePlan.frontRefIDs, ...facePlan.backRefIDs])]
+                        .filter(id => id && id !== effectiveBlockID)
+                        .slice(0, 20);
+                    const refDomMap = new Map<string, string>([[effectiveBlockID, dom]]);
+                    if (extraRefIDs.length > 0) {
+                        const fetchedDoms = await Promise.all(
+                            extraRefIDs.map(async (id) => [id, await getBlockDOM(id).catch(() => "")] as const),
+                        );
+                        if (seq !== loadSeq) return;
+                        for (const [id, d] of fetchedDoms) {
+                            if (d) refDomMap.set(id, d);
+                        }
                     }
-                }
-                if (facePlan.revealMode === "steps" && facePlan.backRefIDs.length > 0) {
-                    const frontRaw = facePlan.frontRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n") || dom;
-                    v2CustomMaskedHtml = facePlan.activeOcclusionIDs.length > 0
-                        ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, false)
-                        : frontRaw;
-                    v2StepBackBlocks = facePlan.backRefIDs.map(id => refDomMap.get(id) ?? "").filter(Boolean);
-                    if (!isSameCardRefresh) v2StepRevealed = 0;
-                    v2CustomAnswerHtml = [
-                        facePlan.activeOcclusionIDs.length > 0
-                            ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, true)
-                            : frontRaw,
-                        ...v2StepBackBlocks,
-                    ].join('<hr class="lv-v2-face-sep"/>');
-                } else if (facePlan.isMultiBlock && (facePlan.backRefIDs.length > 0 || facePlan.frontRefIDs.length > 1)) {
-                    const frontRaw = facePlan.frontRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n") || dom;
-                    const backRaw = facePlan.backRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n");
-                    v2CustomMaskedHtml = facePlan.activeOcclusionIDs.length > 0
-                        ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, false)
-                        : frontRaw;
-                    const fullRaw = [frontRaw, backRaw].filter(Boolean).join('<hr class="lv-v2-face-sep"/>');
-                    v2CustomAnswerHtml = facePlan.activeOcclusionIDs.length > 0
-                        ? applyV2ClozeMaskToHtml(fullRaw, facePlan.activeOcclusionIDs, true)
-                        : fullRaw;
-                } else if (facePlan.activeOcclusionIDs.length > 0) {
-                    v2CustomMaskedHtml = applyV2ClozeMaskToHtml(dom, facePlan.activeOcclusionIDs, false);
-                    v2CustomAnswerHtml = applyV2ClozeMaskToHtml(dom, facePlan.activeOcclusionIDs, true);
+                    if (facePlan.revealMode === "steps" && facePlan.backRefIDs.length > 0) {
+                        const frontRaw = facePlan.frontRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n") || dom;
+                        v2CustomMaskedHtml = facePlan.activeOcclusionIDs.length > 0
+                            ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, false)
+                            : frontRaw;
+                        v2StepBackBlocks = facePlan.backRefIDs.map(id => refDomMap.get(id) ?? "").filter(Boolean);
+                        if (!isSameCardRefresh) v2StepRevealed = 0;
+                        v2CustomAnswerHtml = [
+                            facePlan.activeOcclusionIDs.length > 0
+                                ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, true)
+                                : frontRaw,
+                            ...v2StepBackBlocks,
+                        ].join('<hr class="lv-v2-face-sep"/>');
+                    } else if (facePlan.isMultiBlock && (facePlan.backRefIDs.length > 0 || facePlan.frontRefIDs.length > 1)) {
+                        const frontRaw = facePlan.frontRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n") || dom;
+                        const backRaw = facePlan.backRefIDs.map(id => refDomMap.get(id)).filter(Boolean).join("\n");
+                        v2CustomMaskedHtml = facePlan.activeOcclusionIDs.length > 0
+                            ? applyV2ClozeMaskToHtml(frontRaw, facePlan.activeOcclusionIDs, false)
+                            : frontRaw;
+                        const fullRaw = [frontRaw, backRaw].filter(Boolean).join('<hr class="lv-v2-face-sep"/>');
+                        v2CustomAnswerHtml = facePlan.activeOcclusionIDs.length > 0
+                            ? applyV2ClozeMaskToHtml(fullRaw, facePlan.activeOcclusionIDs, true)
+                            : fullRaw;
+                    } else if (facePlan.activeOcclusionIDs.length > 0) {
+                        v2CustomMaskedHtml = applyV2ClozeMaskToHtml(dom, facePlan.activeOcclusionIDs, false);
+                        v2CustomAnswerHtml = applyV2ClozeMaskToHtml(dom, facePlan.activeOcclusionIDs, true);
+                    }
                 }
             }
 
             if (domChanged) {
                 // 编辑返回后题面变化：旧选择题、打字判分与请求都失效。
                 choiceRequestSeq++;
-                answerCache.delete(blockID);
+                answerCache.delete(effectiveBlockID);
                 resetEphemeralQuiz();
             }
 
@@ -1076,7 +1115,7 @@
                 extractCardAnswerAttr(safeAttrs),
             );
             expectedText = expected;
-            answerCache.set(blockID, expected);
+            answerCache.set(effectiveBlockID, expected);
 
             // 遮挡数据与块备注（宽容解析，无属性即为普通卡）
             const holder = document.createElement("div");
@@ -1112,7 +1151,7 @@
                 interactiveQuiz?.fillExpected,
             ]);
             expectedText = explicitAttrAnswer || resolveRealExpectedAnswer([meta.expectedText]);
-            answerCache.set(blockID, expectedText);
+            answerCache.set(effectiveBlockID, expectedText);
 
             // 🌟 原子化同时赋值：面包屑与卡片 DOM 处于同一个微任务渲染批次，彻底终结闪烁！
             currentHPath = breadcrumbRes.currentHPath;
@@ -1290,6 +1329,9 @@
                                 stability: rc?.stability,
                                 difficulty: rc?.difficulty,
                                 retrievability: rc?.retrievability,
+                                ...(rc?.sourceID ? { v2SourceID: String(rc.sourceID) } : {}),
+                                ...(rc?.sourceType ? { v2SourceType: String(rc.sourceType) } : {}),
+                                ...(typeof rc?.hasBlockRef === "boolean" ? { v2HasBlockRef: rc.hasBlockRef } : {}),
                                 isV2Card: true,
                                 v2SessionID: activeV2SessionID || undefined,
                             } as unknown as QueueCard);
@@ -2139,7 +2181,11 @@
         let writeSucceeded = false;
         try {
             // A restored old session may still contain an extract. Recheck before any rating write.
-            if (shouldBypassFsrs(await getBlockAttrs(current.blockID))) {
+            let preRateAttrs: Record<string, string> = {};
+            try {
+                preRateAttrs = await getBlockAttrs(current.blockID);
+            } catch {}
+            if (shouldBypassFsrs(preRateAttrs)) {
                 settleRateOp(ratingOpStream, rateOpId, "rejected");
                 writeSucceeded = true;
                 await next();

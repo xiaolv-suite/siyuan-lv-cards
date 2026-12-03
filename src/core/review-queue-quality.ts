@@ -8,6 +8,48 @@ export interface ReviewQualityCard {
     blockID: string;
     cardID?: string;
     isV2Card?: boolean;
+    v2SourceID?: string;
+    v2SourceType?: string;
+    v2HasBlockRef?: boolean;
+    v2Front?: string;
+    v2Back?: string;
+    front?: string;
+    back?: string;
+    v2VariantData?: Record<string, unknown>;
+}
+
+const SIYUAN_BLOCK_ID_RE = /^\d{14}-[0-9a-z]{7}$/;
+const NON_BLOCK_V2_SOURCE_TYPES = new Set(["anki", "plugin", "av-row"]);
+
+function hasV2CardFaceContent(card: ReviewQualityCard): boolean {
+    if (typeof card.v2Front === "string" && card.v2Front.trim()) return true;
+    if (typeof card.v2Back === "string" && card.v2Back.trim()) return true;
+    if (typeof card.front === "string" && card.front.trim()) return true;
+    if (typeof card.back === "string" && card.back.trim()) return true;
+    if (card.v2VariantData && typeof card.v2VariantData === "object") {
+        for (const k of ["front", "back", "question", "answer", "prompt", "text"]) {
+            const v = card.v2VariantData[k];
+            if (typeof v === "string" && v.trim()) return true;
+        }
+    }
+    return false;
+}
+
+function isV2NonBlockOrUuidCard(card: ReviewQualityCard, blockID: string): boolean {
+    if (!card.isV2Card) return false;
+    if (card.v2HasBlockRef === false) return true;
+    if (hasV2CardFaceContent(card)) return true;
+    const srcType = String(card.v2SourceType ?? "").trim().toLowerCase();
+    if (srcType && (NON_BLOCK_V2_SOURCE_TYPES.has(srcType) || srcType.startsWith("plugin"))) {
+        return true;
+    }
+    // SiYuan 3.9 Flashcard V2: sourceID / cardID 为 UUID 或非 14位-7字符 思源块 ID，
+    // 或 blockID 仅为 sourceID 回退而非显式解析到的 sourceBlockID 时，不可因 blocks 表无该 UUID 误判结构异常。
+    if (!blockID || !SIYUAN_BLOCK_ID_RE.test(blockID)) return true;
+    if (card.v2SourceID && blockID === String(card.v2SourceID) && card.v2HasBlockRef !== true) {
+        return true;
+    }
+    return false;
 }
 
 export interface ReviewQualityRow {
@@ -68,9 +110,15 @@ export function partitionReviewCardsByQuality<T extends ReviewQualityCard>(
         const exists = Boolean(row);
         const markdown = row?.markdown ?? "";
         const attrs = row?.attrs ?? parseIalAttrs(row?.ial);
-        if ((card as any).isV2Card && exists && !isBlockFlashcardExcluded(attrs)) {
-            valid.push(card);
-            continue;
+        if (card.isV2Card) {
+            if (exists && !isBlockFlashcardExcluded(attrs)) {
+                valid.push(card);
+                continue;
+            }
+            if (!exists && isV2NonBlockOrUuidCard(card, blockID)) {
+                valid.push(card);
+                continue;
+            }
         }
         const decision = validateCardEntry({
             blockID,
@@ -102,8 +150,16 @@ export async function filterReviewQueueByQuality<T extends ReviewQualityCard>(
     if (cards.length === 0) return { valid: [], invalid: [] };
 
     const blockIDs: string[] = Array.from(
-        new Set(cards.map((card): string => String(card.blockID ?? "")).filter(Boolean))
+        new Set(
+            cards
+                .filter(card => !(card.isV2Card && card.v2HasBlockRef === false))
+                .map((card): string => String(card.blockID ?? ""))
+                .filter(Boolean)
+        )
     );
+    if (blockIDs.length === 0) {
+        return partitionReviewCardsByQuality(cards, [], new Set(), { allowLegacyFormat: true });
+    }
     const chunkSize = 400;
     const concurrency = 3;
     const chunks: string[][] = Array.from({ length: Math.ceil(blockIDs.length / chunkSize) }, (_, index) =>

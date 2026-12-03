@@ -85,4 +85,54 @@ describe("review-queue-quality 出题队列卡片质量过滤", () => {
         expect(res.valid.map(c => c.cardID)).toEqual(["c-qa", "c-exam"]);
         expect(res.invalid).toHaveLength(0);
     });
+
+    it("SiYuan 3.9.0-beta.2 V2 sourceID 为 UUID 且 SQLite blocks 无匹配行时不被误判为结构异常，且 3.8.x Riff 坏卡检测零退化", async () => {
+        const mixedCards: ReviewQualityCard[] = [
+            {
+                cardID: "v2-uuid-card",
+                blockID: "550e8400-e29b-41d4-a716-446655440000",
+                v2SourceID: "550e8400-e29b-41d4-a716-446655440000",
+                isV2Card: true,
+            },
+            {
+                cardID: "v2-anki-card",
+                blockID: "anki-uuid-001",
+                v2SourceID: "anki-src-001",
+                v2SourceType: "anki",
+                v2Front: "V2 独立正面",
+                v2Back: "V2 独立背面",
+                isV2Card: true,
+            },
+            {
+                cardID: "v2-excluded-card",
+                blockID: "20261203120000-ex00001",
+                v2SourceID: "src-excluded-1",
+                v2HasBlockRef: true,
+                isV2Card: true,
+            },
+            { cardID: "riff-missing", blockID: "20261203120000-lost001" },
+            { cardID: "riff-empty", blockID: "20261203120000-emp0001" },
+        ];
+
+        const queryBlocks = async () => [
+            {
+                id: "20261203120000-ex00001",
+                markdown: "排除 ==块==",
+                ial: '{: id="20261203120000-ex00001" data-flashcard-source="false"}',
+            },
+            {
+                id: "20261203120000-emp0001",
+                markdown: "",
+                ial: '{: id="20261203120000-emp0001"}',
+            },
+        ];
+
+        const res = await filterReviewQueueByQuality(mixedCards, queryBlocks, async () => ({}), () => null);
+        expect(res.valid.map(c => c.cardID)).toEqual(["v2-uuid-card", "v2-anki-card"]);
+        expect(res.invalid).toEqual([
+            { blockID: "20261203120000-ex00001", cardID: "v2-excluded-card", issue: "excluded-source" },
+            { blockID: "20261203120000-lost001", cardID: "riff-missing", issue: "missing-block" },
+            { blockID: "20261203120000-emp0001", cardID: "riff-empty", issue: "empty-card" },
+        ]);
+    });
 });

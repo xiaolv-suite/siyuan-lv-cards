@@ -27,6 +27,7 @@ import {
     setFlashcardReviewSetMemberships,
     type FlashcardV2RenderModel,
 } from "./v2-client";
+import { resolveV2BlockID } from "../core/v2-face-renderer";
 import { openTab } from "siyuan";
 
 const V2_RATING_NAMES: Record<Rating, "again" | "hard" | "good" | "easy"> = {
@@ -78,11 +79,167 @@ export interface DualTrackDueCard extends RiffDueCard {
     v2StateRevisionID?: string;
     v2SourceID?: string;
     v2SourceType?: string;
+    v2HasBlockRef?: boolean;
+    v2SourceTitle?: string;
+    v2Front?: string;
+    v2Back?: string;
     v2VariantKey?: string;
     v2VariantData?: Record<string, unknown>;
     v2OptionOrder?: string[];
     v2DynamicOptions?: Array<{ id: string; entityID: string; entityType: string }>;
     v2TagIDs?: string[];
+}
+
+function extractV2FrontBackText(item: any, card: any): { v2Front?: string; v2Back?: string } {
+    const vd = (card?.variantData && typeof card.variantData === "object") ? card.variantData : undefined;
+    const pluginData = (item?.source?.pluginData && typeof item.source.pluginData === "object") ? item.source.pluginData : undefined;
+    const pick = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+    const v2Front =
+        pick(item?.front) ??
+        pick(card?.front) ??
+        pick(vd?.front) ??
+        pick(vd?.question) ??
+        pick(vd?.prompt) ??
+        pick(pluginData?.front) ??
+        pick(pluginData?.question);
+    const v2Back =
+        pick(item?.back) ??
+        pick(card?.back) ??
+        pick(vd?.back) ??
+        pick(vd?.answer) ??
+        pick(pluginData?.back) ??
+        pick(pluginData?.answer);
+    return {
+        ...(v2Front ? { v2Front } : {}),
+        ...(v2Back ? { v2Back } : {}),
+    };
+}
+
+const V2_DETAIL_ENRICH_DEADLINE_MS = 1500;
+const V2_DETAIL_ENRICH_CONCURRENCY = 3;
+
+export async function fetchV2CardDetailsMap(
+    cardIDs: string[],
+    now: number,
+    options?: { deadlineMs?: number; concurrency?: number },
+): Promise<Map<string, any>> {
+    const detailByCardID = new Map<string, any>();
+    const uniqueIDs = [...new Set(cardIDs.map(id => String(id || "").trim()).filter(Boolean))];
+    if (uniqueIDs.length === 0) return detailByCardID;
+
+    const deadlineMs = Math.max(50, options?.deadlineMs ?? V2_DETAIL_ENRICH_DEADLINE_MS);
+    const concurrency = Math.max(1, options?.concurrency ?? V2_DETAIL_ENRICH_CONCURRENCY);
+    const deadlineAt = Date.now() + deadlineMs;
+    const chunkSize = 100;
+    const chunks: string[][] = [];
+    for (let i = 0; i < uniqueIDs.length; i += chunkSize) {
+        chunks.push(uniqueIDs.slice(i, i + chunkSize));
+    }
+
+    let nextIndex = 0;
+    const worker = async (): Promise<void> => {
+        while (nextIndex < chunks.length) {
+            const remaining = deadlineAt - Date.now();
+            if (remaining <= 0) break;
+            const chunk = chunks[nextIndex++];
+            let timer: ReturnType<typeof setTimeout> | null = null;
+            try {
+                const reqPromise = queryFlashcards({
+                    query: {
+                        version: 1,
+                        root: chunk.length === 1
+                            ? { operator: "predicate", field: "cardID", comparator: "equal", value: chunk[0] }
+                            : { operator: "predicate", field: "cardID", comparator: "in", value: chunk },
+                    },
+                    options: {
+                        now,
+                        includeInactive: false,
+                        includeSuspended: true,
+                        includeBuried: true,
+                        includePaused: true,
+                        groupBySource: false,
+                        limit: chunk.length,
+                        offset: 0,
+                    },
+                }, {
+                    timeoutMs: remaining,
+                    retries: 0,
+                    latestKey: "",
+                }).catch(() => null);
+                const timeoutPromise = new Promise<null>((resolve) => {
+                    timer = setTimeout(() => resolve(null), remaining);
+                });
+                const detailRes = await Promise.race([reqPromise, timeoutPromise]);
+                for (const d of (detailRes?.cards ?? []) as any[]) {
+                    const cid = String(d?.card?.id ?? d?.id ?? "").trim();
+                    if (cid) detailByCardID.set(cid, d);
+                }
+            } catch {
+                // 单批失败立即继续下一批，不阻断复习队列加载
+            } finally {
+                if (timer !== null) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+            }
+        }
+    };
+
+    const workerCount = Math.min(concurrency, chunks.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    return detailByCardID;
+}
+
+function mergeNonEmptyObjectFields(targetObj: Record<string, unknown>, detailObj: Record<string, unknown>): void {
+    for (const [k, v] of Object.entries(detailObj)) {
+        if (v === undefined || v === null || v === "") continue;
+        const existing = targetObj[k];
+        if (v && typeof v === "object" && !Array.isArray(v)) {
+            if (!existing || typeof existing !== "object" || Array.isArray(existing)) {
+                targetObj[k] = { ...(v as Record<string, unknown>) };
+            } else {
+                mergeNonEmptyObjectFields(existing as Record<string, unknown>, v as Record<string, unknown>);
+            }
+        } else if (Array.isArray(v)) {
+            if (!Array.isArray(existing) || (existing.length === 0 && v.length > 0)) {
+                targetObj[k] = [...v];
+            }
+        } else if (existing === undefined || existing === null || existing === "") {
+            targetObj[k] = v;
+        }
+    }
+}
+
+export function mergeV2DetailFields(target: any, detail: any): void {
+    if (!target || !detail) return;
+    const isEmpty = (v: unknown) => v === undefined || v === null || v === "";
+    if (!isEmpty(detail.sourceBlockID) && isEmpty(target.sourceBlockID)) target.sourceBlockID = detail.sourceBlockID;
+    if (!isEmpty(detail.primaryRefID) && isEmpty(target.primaryRefID)) target.primaryRefID = detail.primaryRefID;
+    if (!isEmpty(detail.blockID) && isEmpty(target.blockID)) target.blockID = detail.blockID;
+    if (!isEmpty(detail.sourceTitle) && isEmpty(target.sourceTitle)) target.sourceTitle = detail.sourceTitle;
+    if (!isEmpty(detail.sourceType) && isEmpty(target.sourceType)) target.sourceType = detail.sourceType;
+    if (!isEmpty(detail.sourcePath) && isEmpty(target.sourcePath)) target.sourcePath = detail.sourcePath;
+    if (!isEmpty(detail.sourceRootID) && isEmpty(target.sourceRootID)) target.sourceRootID = detail.sourceRootID;
+    if (!isEmpty(detail.front) && isEmpty(target.front)) target.front = detail.front;
+    if (!isEmpty(detail.back) && isEmpty(target.back)) target.back = detail.back;
+    if (detail.source && typeof detail.source === "object") {
+        if (!target.source || typeof target.source !== "object") {
+            target.source = {};
+        }
+        mergeNonEmptyObjectFields(target.source as Record<string, unknown>, detail.source as Record<string, unknown>);
+    }
+    if (detail.card && typeof detail.card === "object" && target.card && typeof target.card === "object") {
+        mergeNonEmptyObjectFields(target.card as Record<string, unknown>, detail.card as Record<string, unknown>);
+    }
+    if (detail.template && typeof detail.template === "object") {
+        if (!target.template || typeof target.template !== "object") {
+            target.template = {};
+        }
+        mergeNonEmptyObjectFields(target.template as Record<string, unknown>, detail.template as Record<string, unknown>);
+    }
+    if (Array.isArray(detail.references) && (!Array.isArray(target.references) || (target.references.length === 0 && detail.references.length > 0))) {
+        target.references = detail.references;
+    }
 }
 
 export interface DualTrackDueResult {
@@ -103,6 +260,7 @@ export async function loadDueQueueDualTrack(params: {
     includePaused?: boolean;
     newLimit?: number;
     reviewLimit?: number;
+    detailEnrichDeadlineMs?: number;
 }): Promise<DualTrackDueResult> {
     const { v2State, scopeKey, reviewedIDs = [], isCram = false } = params;
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
@@ -165,7 +323,7 @@ export async function loadDueQueueDualTrack(params: {
     });
     const reviewedSet = new Set(reviewedIDs);
     const rawCards = Array.isArray(queueRes?.cards) ? queueRes.cards : [];
-    const cards: DualTrackDueCard[] = [];
+    const pendingItems: Array<{ item: any; card: any; rs: any; sc: any; cardID: string }> = [];
     for (const item of rawCards) {
         const card = item?.card;
         const rs = item?.reviewState;
@@ -173,8 +331,31 @@ export async function loadDueQueueDualTrack(params: {
         const cardID = String(card?.id ?? sc?.cardID ?? "");
         if (!cardID || reviewedSet.has(cardID)) continue;
         if (sc?.status === "reviewed" || sc?.status === "skipped") continue;
-        const sourceID = String(card?.sourceID ?? "");
-        const blockID = sourceID || cardID;
+        pendingItems.push({ item, card, rs, sc, cardID });
+    }
+
+    const missingDetailCardIDs = pendingItems
+        .filter(({ item }) => !resolveV2BlockID(item))
+        .map(({ cardID }) => cardID);
+    const detailByCardID = missingDetailCardIDs.length > 0
+        ? await fetchV2CardDetailsMap(missingDetailCardIDs, now, {
+            ...(params.detailEnrichDeadlineMs !== undefined ? { deadlineMs: params.detailEnrichDeadlineMs } : {}),
+        })
+        : new Map<string, any>();
+
+    const cards: DualTrackDueCard[] = [];
+    for (const { item, card, rs, sc, cardID } of pendingItems) {
+        const detail = detailByCardID.get(cardID);
+        if (detail) {
+            mergeV2DetailFields(item, detail);
+        }
+        const sourceID = String(card?.sourceID ?? (item as any)?.sourceID ?? "");
+        const explicitBlockID = resolveV2BlockID(item);
+        const blockID = explicitBlockID || sourceID || cardID;
+        const v2HasBlockRef = explicitBlockID ? true : (detail ? false : undefined);
+        const v2SourceType = String((item as any)?.sourceType ?? (item as any)?.source?.sourceType ?? (card as any)?.sourceType ?? "").trim() || undefined;
+        const v2SourceTitle = String((item as any)?.sourceTitle ?? "").trim() || undefined;
+        const faceTexts = extractV2FrontBackText(item, card);
         cards.push({
             cardID,
             deckID: scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "",
@@ -192,6 +373,10 @@ export async function loadDueQueueDualTrack(params: {
             v2SessionID: sessionID,
             v2StateRevisionID: String(rs?.stateRevisionID ?? sc?.stateRevisionID ?? ""),
             v2SourceID: sourceID,
+            ...(v2SourceType ? { v2SourceType } : {}),
+            ...(v2HasBlockRef !== undefined ? { v2HasBlockRef } : {}),
+            ...(v2SourceTitle ? { v2SourceTitle } : {}),
+            ...faceTexts,
             v2VariantKey: card?.variantKey,
             v2VariantData: (card?.variantData && typeof card.variantData === "object") ? card.variantData : undefined,
             v2OptionOrder: Array.isArray(sc?.optionOrder) ? sc.optionOrder : undefined,
@@ -351,40 +536,16 @@ export async function queryCardsDualTrack(params: {
         });
         const previewCards = Array.isArray(res?.cards) ? res.cards : [];
         const missingDetailCardIDs = previewCards
-            .filter((item: any) => !item?.sourceBlockID && !Array.isArray(item?.references))
+            .filter((item: any) => !resolveV2BlockID(item))
             .map((item: any) => String(item?.card?.id ?? item?.id ?? "").trim())
             .filter(Boolean);
         if (missingDetailCardIDs.length > 0) {
-            const detailRes = await queryFlashcards({
-                query: {
-                    version: 1,
-                    root: missingDetailCardIDs.length === 1
-                        ? { operator: "predicate", field: "cardID", comparator: "equal", value: missingDetailCardIDs[0] }
-                        : { operator: "predicate", field: "cardID", comparator: "in", value: missingDetailCardIDs },
-                },
-                options: {
-                    now: options.now,
-                    includeInactive: false,
-                    includeSuspended: options.includeSuspended,
-                    includeBuried: true,
-                    includePaused: true,
-                    groupBySource: false,
-                    limit: missingDetailCardIDs.length,
-                    offset: 0,
-                },
-            }).catch(() => null);
-            const detailByCardID = new Map<string, any>();
-            for (const d of (detailRes?.cards ?? []) as any[]) {
-                const cid = String(d?.card?.id ?? d?.id ?? "").trim();
-                if (cid) detailByCardID.set(cid, d);
-            }
+            const detailByCardID = await fetchV2CardDetailsMap(missingDetailCardIDs, Number(options.now));
             for (const item of previewCards as any[]) {
                 const cid = String(item?.card?.id ?? item?.id ?? "").trim();
                 const detail = detailByCardID.get(cid);
                 if (detail) {
-                    if (detail.sourceBlockID) item.sourceBlockID = detail.sourceBlockID;
-                    if (detail.sourceTitle) item.sourceTitle = detail.sourceTitle;
-                    if (Array.isArray(detail.references)) item.references = detail.references;
+                    mergeV2DetailFields(item, detail);
                 }
             }
         }
@@ -407,10 +568,8 @@ export async function queryCardsDualTrack(params: {
         const item = raw as any;
         const card = item?.card ?? item;
         const rs = item?.reviewState;
-        const refBlock = Array.isArray(item?.references)
-            ? item.references.find((r: any) => r?.entityID && (!r?.entityType || r.entityType === "block"))?.entityID
-            : undefined;
-        const blockID = String(item?.sourceBlockID ?? refBlock ?? card?.sourceID ?? item?.sourceID ?? card?.id ?? "");
+        const explicitBlockID = resolveV2BlockID(item);
+        const blockID = String(explicitBlockID || card?.sourceID || item?.sourceID || card?.id || "");
         if (!blockID || seen.has(blockID)) continue;
         seen.add(blockID);
         const tagIDs = Array.isArray(item?.effectiveTagIDs)
@@ -427,7 +586,8 @@ export async function queryCardsDualTrack(params: {
                 id: String(card?.id ?? blockID),
                 cardID: String(card?.id ?? blockID),
                 sourceID: String(card?.sourceID ?? blockID),
-                sourceType: String(item?.sourceType ?? item?.source?.sourceType ?? "block"),
+                sourceType: String(item?.sourceType ?? item?.source?.sourceType ?? card?.sourceType ?? "block"),
+                ...(explicitBlockID ? { hasBlockRef: true } : {}),
                 deckID,
                 state: mapV2StateNumber(rs?.state),
                 reps: Number(rs?.reps ?? 0),
@@ -794,7 +954,7 @@ export async function removeV2CardsByBlockIDs(params: {
         const card = raw?.card ?? raw;
         const cid = String(card?.id ?? raw?.cardID ?? "").trim();
         const sid = String(card?.sourceID ?? raw?.sourceID ?? "").trim();
-        const bid = String(raw?.sourceBlockID ?? (Array.isArray(raw?.references) ? raw.references.find((r: any) => r?.entityID && (!r?.entityType || r.entityType === "block"))?.entityID : undefined) ?? sid ?? cid).trim();
+        const bid = (resolveV2BlockID(raw) || sid || cid).trim();
         if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
         if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
         if (bid && !matchedBlockIDs.includes(bid)) matchedBlockIDs.push(bid);

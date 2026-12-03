@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.5 - 2026-12-03
+
+### 生态 2026.12.5 里程碑 · SiYuan `3.9.0-beta.2` V2 `sourceID` UUID 修复、罗盘快捷动作坞与实机焕新
+> 承接 `v2026.12.4` 统一日历版本序列，全生态 8 款插件同步晋级 `2026.12.5`。
+
+- **SiYuan `3.9.0-beta.2` Flashcard V2 队列映射与质量门禁根治**：修复 `v2-adapter.ts` 将 V2 Source UUID 误作 `blockID` 导致复习队列被 `filterReviewQueueByQuality` 误隔离为「结构异常」的高危缺陷——新增短 deadline 并发受限 `queryCards` 批量补全、字段级深度合并与 `getRenderModel` 二次块解析，新增无块独立 V2 卡正反面安全转义兜底渲染并兼容 `3.8.x` Riff 坏卡检测；
+- **全生态小驴罗盘快捷动作坞（Phase 1 & Phase 2）**：同步 `lv-kit-compass-dock.js`（20 项内置动作 / 3 套场景 / 短别名直触发 / 无代码自定义工坊）；
+- **实机视觉与文档闭环**：替换纯浅色多核心子页 `preview.png`，新增轻量 `assets/demo-siyuan-lv-cards.webp` 实机操作动图，全面焕新中英文 README 与 `plugin.json` 多语种键并直达 `https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇`。
+
 ## v2026.12.4 - 2026-12-02
 
 ### 生态 Wave 2（2026.12.4）`SiYuan v3.9.0-beta.1` 闪卡 V2 协议 8 项全对齐与 `getBlockDOM` 全清洗

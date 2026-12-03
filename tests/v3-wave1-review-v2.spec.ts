@@ -216,4 +216,201 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
         });
         expect(rollbackRevlog).toHaveBeenCalledWith("card-v2-1");
     });
+
+    it("SiYuan 3.9.0-beta.2 V2 sourceID 为 UUID 且 SQLite blocks 表无该 UUID 行时，能映射真实块并正常复习与评分（含独立 V2 卡兜底）", async () => {
+        const REAL_BLOCK_ID = "20261203120000-abc1234";
+        const V2_SOURCE_UUID_1 = "550e8400-e29b-41d4-a716-446655440001";
+        const V2_SOURCE_UUID_2 = "550e8400-e29b-41d4-a716-446655440002";
+        const calls: Array<{ url: string; data: any }> = [];
+
+        mocks.sqlQuery.mockImplementation(async (stmt: string) => {
+            if (stmt.includes("hpath")) return [{ hpath: "/计算机/V2测试" }];
+            if (stmt.includes("markdown FROM blocks")) {
+                // SQLite blocks 表仅包含真实 14-7 思源块 ID，绝无 V2 Source UUID
+                if (stmt.includes(REAL_BLOCK_ID)) {
+                    return [{ id: REAL_BLOCK_ID, markdown: "3.9 beta.2 ==真实块答案==", ial: `{: id="${REAL_BLOCK_ID}"}` }];
+                }
+                return [];
+            }
+            return [];
+        });
+        mocks.getBlockAttrs.mockImplementation(async (id: string) => {
+            if (id === REAL_BLOCK_ID) return {};
+            throw new Error(`block not found: ${id}`);
+        });
+        mocks.getBlockDOM.mockImplementation(async (id: string) => {
+            if (id === REAL_BLOCK_ID) {
+                return `<div data-node-id="${REAL_BLOCK_ID}" class="p"><div contenteditable="true">3.9 beta.2 <span data-type="mark">真实块答案</span></div></div>`;
+            }
+            throw new Error(`block not found: ${id}`);
+        });
+
+        mocks.fetchSyncPost.mockImplementation(async (url: string, data?: any) => {
+            calls.push({ url, data });
+            if (url === "/api/flashcard/listEntities") {
+                return { code: 0, data: { entities: [{ entityID: "rs-b2", payload: { name: "Beta2 卡组" } }] } };
+            }
+            if (url === "/api/flashcard/summarizeReviewSets") {
+                return { code: 0, data: { summaries: { "rs-b2": { reviewSetID: "rs-b2", cards: 2, due: 2 } } } };
+            }
+            if (url === "/api/flashcard/getStatistics") {
+                return {
+                    code: 0,
+                    data: {
+                        overview: { currentCards: 2, reviewStates: { new: 2, learning: 0, review: 0, relearning: 0 } },
+                        dashboard: { pastDue: 2 },
+                    },
+                };
+            }
+            if (url === "/api/flashcard/startSession") {
+                return { code: 0, data: { session: { id: data.sessionID } } };
+            }
+            if (url === "/api/flashcard/getSessionQueue") {
+                // 3.9.0-beta.2 真实行为：getSessionQueue 仅返回 card/reviewState/sessionCard，其中 sourceID 为 V2 Source UUID
+                return {
+                    code: 0,
+                    data: {
+                        cards: [
+                            {
+                                card: { id: "card-b2-1", sourceID: V2_SOURCE_UUID_1 },
+                                reviewState: { cardID: "card-b2-1", state: "new", reps: 0, lapses: 0, stateRevisionID: "rev-b2-1" },
+                                sessionCard: { id: "sc-b2-1", cardID: "card-b2-1", sessionID: data.sessionID, status: "queued" },
+                            },
+                            {
+                                card: {
+                                    id: "card-b2-2",
+                                    sourceID: V2_SOURCE_UUID_2,
+                                    variantData: { front: "独立 V2 卡正面题干", back: "独立 V2 卡背面答案" },
+                                },
+                                reviewState: { cardID: "card-b2-2", state: "new", reps: 0, lapses: 0, stateRevisionID: "rev-b2-2" },
+                                sessionCard: { id: "sc-b2-2", cardID: "card-b2-2", sessionID: data.sessionID, status: "queued" },
+                            },
+                        ],
+                    },
+                };
+            }
+            if (url === "/api/flashcard/queryCards") {
+                return {
+                    code: 0,
+                    data: {
+                        total: 2,
+                        cards: [
+                            {
+                                card: { id: "card-b2-1", sourceID: V2_SOURCE_UUID_1 },
+                                sourceType: "cloze",
+                                sourceBlockID: REAL_BLOCK_ID,
+                                references: [{ entityID: REAL_BLOCK_ID, entityType: "block", role: "content" }],
+                            },
+                            {
+                                card: {
+                                    id: "card-b2-2",
+                                    sourceID: V2_SOURCE_UUID_2,
+                                    variantData: { front: "独立 V2 卡正面题干", back: "独立 V2 卡背面答案" },
+                                },
+                                sourceType: "anki",
+                                references: [],
+                            },
+                        ],
+                    },
+                };
+            }
+            if (url === "/api/flashcard/getRenderModel") {
+                if (data.cardID === "card-b2-1") {
+                    return {
+                        code: 0,
+                        data: {
+                            ratingIntervals: { again: "10分钟", hard: "1天", good: "4天", easy: "8天" },
+                            card: { id: "card-b2-1", sourceID: V2_SOURCE_UUID_1 },
+                            source: { id: V2_SOURCE_UUID_1, primaryRefID: REAL_BLOCK_ID, sourceType: "cloze" },
+                            references: [{ entityID: REAL_BLOCK_ID, entityType: "block", role: "content", sort: 0 }],
+                        },
+                    };
+                }
+                return {
+                    code: 0,
+                    data: {
+                        ratingIntervals: { again: "10分钟", hard: "1天", good: "4天", easy: "8天" },
+                        card: {
+                            id: "card-b2-2",
+                            sourceID: V2_SOURCE_UUID_2,
+                            variantData: { front: "独立 V2 卡正面题干", back: "独立 V2 卡背面答案" },
+                        },
+                        source: { id: V2_SOURCE_UUID_2, sourceType: "anki" },
+                        references: [],
+                    },
+                };
+            }
+            if (url === "/api/flashcard/reviewCard") {
+                return { code: 0, data: { event: { eventID: `evt-${data.cardID}` }, buriedSiblingIDs: [], reviewState: { stateRevisionID: "rev-next" } } };
+            }
+            return { code: 0, data: {} };
+        });
+
+        const appendRevlog = vi.fn();
+        const ctx: any = {
+            i18n: zh,
+            app: {},
+            getV2State: () => "Active",
+            settings: () => ({
+                ratingStyle: "four",
+                timeoutMode: "off",
+                timeoutSeconds: 60,
+                randomOrder: false,
+                cardMaxWidth: 720,
+                typingEnabled: false,
+                typingStrict: false,
+                choiceEnabled: false,
+                mixedRotation: false,
+                ttsEnabled: false,
+                ttsRate: 1,
+                ttsVoice: "",
+                batchLimit: 0,
+                dictationEnabled: false,
+                requeueAgain: false,
+                dailyReviewTarget: 20,
+                cardFontScale: 1,
+                ratingDensity: "cozy",
+                sfxEnabled: false,
+                sfxStyle: "chime",
+                hideMetaUntilAnswer: false,
+                reverseOrder: false,
+                answerTimeCapSec: 60,
+                leechThreshold: 4,
+                dailyTipEnabled: false,
+            }),
+            appendRevlog,
+            rollbackRevlog: vi.fn(),
+            getRevlog: () => ({ version: 1, entries: [], days: {} }),
+            isSuspendedToday: () => false,
+            suspendToday: vi.fn(),
+            openDashboard: vi.fn(),
+            onScopePersist: vi.fn(),
+            getSessionState: () => null,
+            saveSessionState: vi.fn(),
+            clearSessionState: vi.fn(),
+            emitSessionFinished: vi.fn(),
+            getContextBlocks: vi.fn().mockResolvedValue([]),
+        };
+
+        render(Review, { ctx });
+
+        // 第 1 张（有真实思源块 ID）：绝不被误隔离，正常上屏并评分
+        const content1 = await screen.findByTestId("review-card-content");
+        expect(content1.textContent).toContain("3.9 beta.2");
+        expect(screen.queryByTestId("review-quality-excluded")).toBeNull();
+        await fireEvent.click(screen.getByTestId("review-reveal-btn"));
+        await fireEvent.click(screen.getByRole("button", { name: /良好/ }));
+        await waitFor(() => expect(appendRevlog).toHaveBeenCalledTimes(1));
+
+        // 第 2 张（无块独立 V2 卡）：正常展示正反面并完成评分
+        await waitFor(() => expect(screen.getByTestId("review-card-content").textContent).toContain("独立 V2 卡正面题干"));
+        expect(screen.getByTestId("review-card-content").textContent).not.toContain("独立 V2 卡背面答案");
+        await fireEvent.click(screen.getByTestId("review-reveal-btn"));
+        await waitFor(() => expect(screen.getByTestId("review-card-content").textContent).toContain("独立 V2 卡背面答案"));
+        await fireEvent.click(screen.getByRole("button", { name: /良好/ }));
+        await waitFor(() => expect(appendRevlog).toHaveBeenCalledTimes(2));
+
+        const reviewCalls = calls.filter(c => c.url === "/api/flashcard/reviewCard");
+        expect(reviewCalls.map(c => c.data.cardID)).toEqual(["card-b2-1", "card-b2-2"]);
+    });
 });

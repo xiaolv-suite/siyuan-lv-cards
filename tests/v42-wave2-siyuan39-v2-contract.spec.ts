@@ -9,6 +9,8 @@ import {
     fetchV2StatisticsSafe,
     finishV2SessionSafe,
     listDecksDualTrack,
+    loadDueQueueDualTrack,
+    mergeV2DetailFields,
     queryCardsDualTrack,
     removeReviewSetOrRiffDeck,
     renameReviewSetOrRiffDeck,
@@ -24,8 +26,8 @@ import {
     setDueV2StateProvider,
 } from "../src/api/due-shared";
 import { removeCardsFromDeckFlow } from "../src/core/card-operations";
-import { buildV2FacePlan } from "../src/core/v2-face-renderer";
-import { V2_SOURCE_TYPES } from "../src/core/v2-source-index";
+import { buildV2FacePlan, resolveV2BlockID } from "../src/core/v2-face-renderer";
+import { V2SourceIndex, V2_SOURCE_TYPES } from "../src/core/v2-source-index";
 import { removePluginCardsFromDeck, verifyAndEnsureEnrolled } from "../src/bootstrap/editor-qa-init";
 import Manager from "../src/ui/manager.svelte";
 import zh from "../public/i18n/zh-CN.json";
@@ -694,5 +696,220 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
         expect(legacyRes.hadCards).toBe(true);
         expect(riffSpy).toHaveBeenCalledWith("d-old", ["blk-legacy-1"]);
         expect(captured.some(c => c.url.startsWith("/api/flashcard/"))).toBe(false);
+    });
+
+    it("9. [3.9.0-beta.2] loadDueQueueDualTrack 区分 V2 Source UUID 与真实思源块 ID，V2SourceIndex 同步优先提取 sourceBlockID", async () => {
+        const UUID_SRC_BLOCK = "11111111-2222-4333-8444-555555555551";
+        const UUID_SRC_ANKI = "11111111-2222-4333-8444-555555555552";
+        const REAL_BLOCK = "20261203120000-realb2k";
+
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+            if (url === "/api/flashcard/startSession") {
+                return { code: 0, data: { session: { id: payload.sessionID } } } as any;
+            }
+            if (url === "/api/flashcard/getSessionQueue") {
+                return {
+                    code: 0,
+                    data: {
+                        cards: [
+                            {
+                                card: { id: "c-real-1", sourceID: UUID_SRC_BLOCK },
+                                reviewState: { cardID: "c-real-1", state: "new", reps: 0, lapses: 0 },
+                                sessionCard: { id: "sc-1", cardID: "c-real-1", sessionID: payload.sessionID, status: "queued" },
+                            },
+                            {
+                                card: { id: "c-anki-2", sourceID: UUID_SRC_ANKI, variantData: { front: "Q", back: "A" } },
+                                reviewState: { cardID: "c-anki-2", state: "review", reps: 2, lapses: 0 },
+                                sessionCard: { id: "sc-2", cardID: "c-anki-2", sessionID: payload.sessionID, status: "queued" },
+                            },
+                        ],
+                    },
+                } as any;
+            }
+            if (url === "/api/flashcard/queryCards") {
+                return {
+                    code: 0,
+                    data: {
+                        total: 2,
+                        cards: [
+                            {
+                                card: { id: "c-real-1", sourceID: UUID_SRC_BLOCK },
+                                sourceType: "quick",
+                                sourceBlockID: REAL_BLOCK,
+                                references: [{ entityID: REAL_BLOCK, entityType: "block", role: "content" }],
+                            },
+                            {
+                                card: { id: "c-anki-2", sourceID: UUID_SRC_ANKI, variantData: { front: "Q", back: "A" } },
+                                sourceType: "anki",
+                                references: [],
+                            },
+                        ],
+                    },
+                } as any;
+            }
+            return { code: 0, data: {} } as any;
+        });
+
+        const due = await loadDueQueueDualTrack({ v2State: "Active", scopeKey: "" });
+        expect(due.cards).toHaveLength(2);
+        expect(due.cards[0]).toMatchObject({
+            cardID: "c-real-1",
+            blockID: REAL_BLOCK,
+            v2SourceID: UUID_SRC_BLOCK,
+            v2HasBlockRef: true,
+            v2SourceType: "quick",
+        });
+        expect(due.cards[1]).toMatchObject({
+            cardID: "c-anki-2",
+            blockID: UUID_SRC_ANKI,
+            v2SourceID: UUID_SRC_ANKI,
+            v2HasBlockRef: false,
+            v2SourceType: "anki",
+            v2Front: "Q",
+            v2Back: "A",
+        });
+
+        const idx = new V2SourceIndex();
+        idx.ingestCards([
+            {
+                card: { id: "c-real-1", sourceID: UUID_SRC_BLOCK },
+                sourceType: "quick",
+                sourceBlockID: REAL_BLOCK,
+            },
+        ]);
+        expect(idx.hasBlock(REAL_BLOCK)).toBe(true);
+        expect(idx.hasBlock(UUID_SRC_BLOCK)).toBe(false);
+        expect(idx.getBlockIDByCardID("c-real-1")).toBe(REAL_BLOCK);
+    });
+
+    it("10. [audit-cards-v2-fix] fetchV2CardDetailsMap 短 deadline 并发受限不拖慢队列，mergeV2DetailFields 字段级深度合并", async () => {
+        // 10a. 500 张缺引用卡（5 批 queryFlashcards）全部挂起/超时 -> 受短 deadline 保护快速降级返回原始队列
+        let queryBatchCount = 0;
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+            if (url === "/api/flashcard/startSession") {
+                return { code: 0, data: { session: { id: payload.sessionID } } } as any;
+            }
+            if (url === "/api/flashcard/getSessionQueue") {
+                const cards = Array.from({ length: 500 }, (_, i) => ({
+                    card: { id: `c-hang-${i}`, sourceID: `uuid-hang-${i}` },
+                    reviewState: { cardID: `c-hang-${i}`, state: "new", reps: 0, lapses: 0 },
+                    sessionCard: { id: `sc-${i}`, cardID: `c-hang-${i}`, sessionID: payload.sessionID, status: "queued" },
+                }));
+                return { code: 0, data: { cards } } as any;
+            }
+            if (url === "/api/flashcard/queryCards") {
+                queryBatchCount++;
+                if (queryBatchCount === 1) {
+                    return {
+                        code: 0,
+                        data: {
+                            cards: [{
+                                card: { id: "c-hang-0", sourceID: "uuid-hang-0" },
+                                sourceBlockID: "20261203120000-fast001",
+                            }],
+                        },
+                    } as any;
+                }
+                // 其余批次模拟挂起，验证总 deadline 兜底不阻塞
+                return new Promise(() => {}) as any;
+            }
+            return { code: 0, data: {} } as any;
+        });
+
+        const t0 = Date.now();
+        const hungRes = await loadDueQueueDualTrack({
+            v2State: "Active",
+            scopeKey: "",
+            detailEnrichDeadlineMs: 120,
+        });
+        const elapsedMs = Date.now() - t0;
+        expect(elapsedMs).toBeLessThan(1000);
+        expect(queryBatchCount).toBeLessThanOrEqual(4); // 首批迅速完成 + 最多 3 路并发挂起即触及 deadline
+        expect(hungRes.cards).toHaveLength(500);
+        expect(hungRes.cards[0].blockID).toBe("20261203120000-fast001");
+        expect(hungRes.cards[1].blockID).toBe("uuid-hang-1");
+
+        // 10b. 字段级深度合并：session item 已带不完整 source:{sourceType} 与空 references:[]，detail 通过 source.primaryRefID / references 补齐真实块 ID
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+            if (url === "/api/flashcard/startSession") {
+                return { code: 0, data: { session: { id: payload.sessionID } } } as any;
+            }
+            if (url === "/api/flashcard/getSessionQueue") {
+                return {
+                    code: 0,
+                    data: {
+                        cards: [
+                            {
+                                card: { id: "c-deep-1", sourceID: "uuid-deep-1" },
+                                source: { sourceType: "block" },
+                                references: [],
+                                reviewState: { cardID: "c-deep-1", state: "new", reps: 0, lapses: 0 },
+                                sessionCard: { id: "sc-d1", cardID: "c-deep-1", sessionID: payload.sessionID, status: "queued" },
+                            },
+                            {
+                                card: { id: "c-deep-2", sourceID: "uuid-deep-2" },
+                                source: { sourceType: "plugin" },
+                                references: [],
+                                reviewState: { cardID: "c-deep-2", state: "new", reps: 0, lapses: 0 },
+                                sessionCard: { id: "sc-d2", cardID: "c-deep-2", sessionID: payload.sessionID, status: "queued" },
+                            },
+                        ],
+                    },
+                } as any;
+            }
+            if (url === "/api/flashcard/queryCards") {
+                return {
+                    code: 0,
+                    data: {
+                        cards: [
+                            {
+                                card: { id: "c-deep-1", sourceID: "uuid-deep-1" },
+                                source: {
+                                    primaryRefID: "20261203120000-deep001",
+                                    pluginData: { front: "深度正面", back: "深度背面" },
+                                },
+                            },
+                            {
+                                card: { id: "c-deep-2", sourceID: "uuid-deep-2" },
+                                references: [{ entityID: "20261203120000-deep002", entityType: "block", role: "content" }],
+                            },
+                        ],
+                    },
+                } as any;
+            }
+            return { code: 0, data: {} } as any;
+        });
+
+        const deepRes = await loadDueQueueDualTrack({ v2State: "Active", scopeKey: "" });
+        expect(deepRes.cards[0]).toMatchObject({
+            cardID: "c-deep-1",
+            blockID: "20261203120000-deep001",
+            v2SourceID: "uuid-deep-1",
+            v2HasBlockRef: true,
+            v2SourceType: "block",
+            v2Front: "深度正面",
+            v2Back: "深度背面",
+        });
+        expect(deepRes.cards[1]).toMatchObject({
+            cardID: "c-deep-2",
+            blockID: "20261203120000-deep002",
+            v2SourceID: "uuid-deep-2",
+            v2HasBlockRef: true,
+            v2SourceType: "plugin",
+        });
+
+        // 直接单测 mergeV2DetailFields + resolveV2BlockID
+        const itemSample: any = {
+            card: { id: "c-s", sourceID: "uuid-s" },
+            source: { sourceType: "qa", pluginData: { extra: "keep" } },
+            references: [],
+        };
+        mergeV2DetailFields(itemSample, {
+            source: { primaryRefID: "20261203120000-merged1", pluginData: { front: "F" } },
+            references: [{ entityID: "20261203120000-merged1", entityType: "block" }],
+        });
+        expect(itemSample.source.sourceType).toBe("qa");
+        expect(itemSample.source.pluginData).toEqual({ extra: "keep", front: "F" });
+        expect(resolveV2BlockID(itemSample)).toBe("20261203120000-merged1");
     });
 });

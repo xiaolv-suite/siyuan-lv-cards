@@ -29,7 +29,7 @@ async function v2Post<T>(endpoint: string, payload: Record<string, unknown> = {}
             readOnly: options.readOnly ?? isRead,
             retries: options.retries ?? (isRead ? 1 : 0),
             dedupeKey: options.dedupeKey ?? (isRead ? `v2:${endpoint}:${JSON.stringify(payload)}` : undefined),
-            latestKey: options.latestKey ?? (isRead ? `v2:${endpoint}` : undefined),
+            latestKey: options.latestKey !== undefined ? options.latestKey : (isRead ? `v2:${endpoint}` : undefined),
         },
     );
     return unwrapKernelData<T>(resp);
@@ -162,8 +162,8 @@ export const getFlashcardRenderModel = (payload: { cardID: string; includeRating
 export const previewFlashcardReviewSet = (payload: Record<string, unknown>) =>
     v2Post<{ cardIDs?: string[]; cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("previewReviewSet", payload);
 
-export const queryFlashcards = (payload: Record<string, unknown>) =>
-    v2Post<{ cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("queryCards", payload);
+export const queryFlashcards = (payload: Record<string, unknown>, options: RequestOptions = {}) =>
+    v2Post<{ cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("queryCards", payload, options);
 
 export const manageFlashcards = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("manageCards", payload);

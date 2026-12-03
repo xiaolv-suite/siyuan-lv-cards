@@ -64,8 +64,14 @@ function extractCardAndBlockFromItem(item: any): V2IndexedEntry | null {
     const sourceType = String(item.sourceType ?? card.sourceType ?? item.source?.sourceType ?? "block").trim() || "block";
 
     const candidateBlockIDs: string[] = [];
+    if (typeof item.sourceBlockID === "string" && item.sourceBlockID.trim()) {
+        candidateBlockIDs.push(item.sourceBlockID.trim());
+    }
     if (typeof item.primaryRefID === "string" && item.primaryRefID.trim()) {
         candidateBlockIDs.push(item.primaryRefID.trim());
+    }
+    if (typeof item.source?.primaryRefID === "string" && item.source.primaryRefID.trim()) {
+        candidateBlockIDs.push(item.source.primaryRefID.trim());
     }
     if (typeof item.blockID === "string" && item.blockID.trim()) {
         candidateBlockIDs.push(item.blockID.trim());

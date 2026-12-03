@@ -18,6 +18,115 @@ export interface V2FacePlan {
     isMultiBlock: boolean;
 }
 
+const SIYUAN_BLOCK_ID_RE = /^\d{14}-[0-9a-z]{7}$/;
+
+export function isSiyuanBlockId(value: unknown): value is string {
+    return typeof value === "string" && SIYUAN_BLOCK_ID_RE.test(value.trim());
+}
+
+/**
+ * 从 V2 接口返回的条目（getSessionQueue / queryCards / getRenderModel）中提取真实思源块 ID；
+ * 若条目为无块独立 V2 卡或仅携带 V2 Source UUID，则返回空串 ""（严禁把 sourceID UUID 误当块 ID）。
+ */
+export function resolveV2BlockID(item: any): string {
+    if (!item || typeof item !== "object") return "";
+    const candidates: unknown[] = [
+        item.sourceBlockID,
+        item.primaryRefID,
+        item.source?.primaryRefID,
+        item.blockID,
+        item.card?.blockID,
+    ];
+    for (const c of candidates) {
+        if (typeof c === "string" && c.trim()) return c.trim();
+    }
+    if (Array.isArray(item.references)) {
+        for (const ref of item.references) {
+            if (ref && typeof ref.entityID === "string" && ref.entityID.trim() && (!ref.entityType || ref.entityType === "block")) {
+                return ref.entityID.trim();
+            }
+        }
+    }
+    return "";
+}
+
+function escapeV2Html(raw: string): string {
+    return raw
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function pickV2FieldText(val: unknown): string {
+    if (typeof val === "string") return val.trim();
+    if (val && typeof val === "object") {
+        const obj = val as Record<string, unknown>;
+        for (const k of ["text", "content", "markdown", "prompt", "question", "answer", "title", "label", "value"]) {
+            if (typeof obj[k] === "string" && String(obj[k]).trim()) {
+                return String(obj[k]).trim();
+            }
+        }
+    }
+    return "";
+}
+
+function textToSafeParagraphHtml(text: string): string {
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) return "";
+    return `<div class="p">${lines.map(l => `<p>${escapeV2Html(l)}</p>`).join("")}</div>`;
+}
+
+/**
+ * 为无块独立 V2 卡片（Anki / 插件卡 / 仅存于 V2 表的卡）构造安全正反面 HTML。
+ */
+export function buildV2FallbackFaceHtml(modelOrCard: any): { frontHtml: string; backHtml: string; hasBack: boolean } | null {
+    if (!modelOrCard || typeof modelOrCard !== "object") return null;
+    const card = (modelOrCard.card && typeof modelOrCard.card === "object") ? modelOrCard.card : modelOrCard;
+    const vd = (card?.variantData && typeof card.variantData === "object")
+        ? card.variantData
+        : ((modelOrCard.v2VariantData && typeof modelOrCard.v2VariantData === "object") ? modelOrCard.v2VariantData : {});
+    const pluginData = (modelOrCard.source?.pluginData && typeof modelOrCard.source.pluginData === "object")
+        ? modelOrCard.source.pluginData
+        : {};
+    const frontSpec = modelOrCard.template?.frontSpec;
+    const backSpec = modelOrCard.template?.backSpec;
+
+    const frontText =
+        pickV2FieldText(modelOrCard.v2Front) ||
+        pickV2FieldText(modelOrCard.front) ||
+        pickV2FieldText(card?.front) ||
+        pickV2FieldText(vd?.front) ||
+        pickV2FieldText(vd?.question) ||
+        pickV2FieldText(vd?.prompt) ||
+        pickV2FieldText(pluginData?.front) ||
+        pickV2FieldText(pluginData?.question) ||
+        pickV2FieldText(frontSpec) ||
+        pickV2FieldText(modelOrCard.v2SourceTitle) ||
+        pickV2FieldText(modelOrCard.sourceTitle) ||
+        pickV2FieldText(vd?.text);
+
+    const backText =
+        pickV2FieldText(modelOrCard.v2Back) ||
+        pickV2FieldText(modelOrCard.back) ||
+        pickV2FieldText(card?.back) ||
+        pickV2FieldText(vd?.back) ||
+        pickV2FieldText(vd?.answer) ||
+        pickV2FieldText(pluginData?.back) ||
+        pickV2FieldText(pluginData?.answer) ||
+        pickV2FieldText(backSpec);
+
+    if (!frontText && !backText) return null;
+    const frontHtml = textToSafeParagraphHtml(frontText || backText);
+    const backHtml = backText ? textToSafeParagraphHtml(backText) : "";
+    return {
+        frontHtml,
+        backHtml,
+        hasBack: Boolean(backHtml),
+    };
+}
+
 export function buildV2FacePlan(model: any, sessionCard?: any): V2FacePlan {
     const sourceType = String(model?.source?.sourceType ?? "quick").trim() || "quick";
     const refs: Array<{ entityID?: string; role?: string; sort?: number; fieldID?: string }> =

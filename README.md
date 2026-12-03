@@ -8,27 +8,33 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.4** ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.5** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.4-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.5-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
+[![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
 
-[⬇️ 下载安装](#-安装方式) · [🚀 快速上手](#-极速上手3-步跑通第一个场景) · [🖥️ 面板指南](#-各核心工作页面与面板用途) · [⚙️ 设置参考](#-设置项详细说明含默认值与影响) · [⌨️ 快捷键](#-快捷键速查表) · [🔒 隐私承诺](#-数据存放位置与隐私说明)
+[📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) · [⬇️ 下载安装](#-安装方式) · [🚀 快速上手](#-极速上手3-步跑通第一个场景) · [🖥️ 面板指南](#-各核心工作页面与面板用途) · [⚙️ 设置参考](#-设置项详细说明含默认值与影响) · [⌨️ 快捷键](#-快捷键速查表) · [🔒 隐私承诺](#-数据存放位置与隐私说明)
 
 <br/>
 
-<img src="preview.png" alt="小驴闪卡界面预览" width="880" />
+<img src="preview.png" alt="小驴闪卡实机界面预览" width="880" />
 
 </div>
 
 ---
 
-## 🚀 本次更新要点（v2026.12.4 · 2026-12-02 生态 Wave 2 闪卡 V2 协议对齐版）
+## 🚀 本次更新要点（v2026.12.5 · 2026-12-03 生态 3.9.0-beta.2 V2 适配与罗盘动作坞版）
 
-- **SiYuan v3.9.0-beta.1 闪卡 V2 协议 8 项全对齐**：根治 `unsupported flashcard card sort`，打通卡包 CRUD、制卡入组、枚举名、双面 `"qa"` 分流、统计概览与 V2 移卡闭环，100% 保持 3.8.x 兼容；
-- **UI 专项 P0 修复与底座升级**：完成 `getBlockDOM` 渲染前全清洗；同步 `lv-kit` AV 主键分流、诊断分离、3.9 原生闪卡图标避让、桌面块助手去延迟、端口防复位与 390px 防溢出，保持 `disabledInPublish: true` 与 0 `:has(`。
+- **SiYuan `3.9.0-beta.2` Flashcard V2 队列映射与全协议对齐**：修复 V2 `sourceID` UUID 被误判为「结构异常」的高危缺陷，通过短 deadline 并发受限 `queryCards` 批量补全、字段级深度合并与 `getRenderModel` 二次块解析精准映射真实思源块 ID，并支持无块独立 V2 卡正反面安全转义渲染；支持 `data-flashcard-source="false"` 与 8px 原生闪卡图标避让，100% 向下兼容 `3.8.x`；
+- **`revlog-shards` 写月分片 & 块助手原位超级块制卡**：复习流水采用 `revlog-shards` 按月分片落盘降低写放大；编辑器 `Alt+B` 全能块助手支持一键「超级块制卡」（N 块合并与整体属性问答），AI 制卡内置 `.lv-ai-thinking` 等待卡与取消控制；
+- **全生态 `lv-kit` 共享底座升级**：接入**小驴罗盘与快捷动作坞**（20 项动作 / 3 套场景 / 短别名直触发 / 无代码自定义工坊）、极简统一通知中心（诊断分离）、`lvAiGate` 隐私闸门、设备独占分片跨机容灾（`/data/storage/petal/xiaolv-suite/vault/devices/<deviceId>/`）与 `390px` 防溢出，保持 `disabledInPublish: true` 与 0 `:has(`。
+
+![实机演示](assets/demo-siyuan-lv-cards.webp)
+
+> 📺 查看完整交互教程与高清视频演示：[小驴闪卡官网文档中心](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) · [全生态联动指南](https://docs.68298100.xyz/40-插件联动指南)
 
 <details>
 <summary>展开查看历史版本更新记录（v2026.12.3 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
@@ -72,13 +78,13 @@
 | 插件名称 | 核心用途 | 官方集市 / 仓库 |
 | :--- | :--- | :--- |
 | **小驴打卡** | 本地优先习惯打卡、日程提醒与多维人生热力图工作台 | [`siyuan-checkin`](https://github.com/xiaolv-suite/siyuan-checkin) |
-| **小驴管家** | 家庭成员中心视角档案、证照保单到期预警与 LifeLog 流水协同 | [`siyuan-home`](https://github.com/xiaolv-suite/siyuan-home) |
-| **小驴人脉** | 一人一文档人际管理、圈层力导向关系网络与会前破冰速览 | [`siyuan-contacts`](https://github.com/xiaolv-suite/siyuan-contacts) |
-| **小驴拾遗** | 剪藏文章深度消化、视线同焦伴生导读与 4 大学术著录 | [`siyuan-glean`](https://github.com/xiaolv-suite/siyuan-glean) |
-| **小驴闪卡** | 原生 FSRS 算法调度、文档内质感序号流与全场景极速制卡 | [`siyuan-lv-cards`](https://github.com/xiaolv-suite/siyuan-lv-cards) |
-| **小驴考试** | 全真模拟考场环境、错题靶向归因复训与苏格拉底启发式 AI 导师 | [`siyuan-exam`](https://github.com/xiaolv-suite/siyuan-exam) |
-| **小驴常用** | 代码片段工作室、零卡死安全剪贴板历史与一键记事沙盒 | [`xiaolv-common`](https://github.com/xiaolv-suite/xiaolv-common) |
-| **小驴雷切** | 毫秒级多文档穿透切换、左右双文档实时分栏对照与切片代码画板 | [`siyuan-speed-switch`](https://github.com/xiaolv-suite/siyuan-speed-switch) |
+| **小驴管家** | 一物一档家庭档案、证照保单到期预警与 LifeLog 流水协同 | [`siyuan-home`](https://github.com/xiaolv-suite/siyuan-home) |
+| **小驴人脉** | 一人一文档人际管理、离线人脉地图与会前破冰速览 | [`siyuan-contacts`](https://github.com/xiaolv-suite/siyuan-contacts) |
+| **小驴拾遗** | 剪藏文章深度消化、读库正文有据问答与 4 大学术著录 | [`siyuan-glean`](https://github.com/xiaolv-suite/siyuan-glean) |
+| **小驴闪卡** | 原生 FSRS 算法调度、SiYuan 3.9 V2 双轨兼容与全场景极速制卡 | [`siyuan-lv-cards`](https://github.com/xiaolv-suite/siyuan-lv-cards) |
+| **小驴考试** | 全真模拟考场环境、错题靶向归因复训与 A4 双栏印卷 | [`siyuan-exam`](https://github.com/xiaolv-suite/siyuan-exam) |
+| **小驴常用** | 思源原生块级常用语、动态变量模板、片段嵌套与安全剪贴板历史 | [`xiaolv-common`](https://github.com/xiaolv-suite/xiaolv-common) |
+| **小驴雷切** | 极速页签切换、连续切片暂存栈、片段实验室与智能悬浮球 | [`siyuan-speed-switch`](https://github.com/xiaolv-suite/siyuan-speed-switch) |
 
 💬 **官方交流与需求反馈 QQ 群**：**871707735**（开发者实时在线，欢迎反馈问题、交流使用体验与提交新功能构想）。
 
@@ -223,8 +229,8 @@
 
 小驴闪卡绝不包含任何第三方数据分析统计 SDK，不采集您的任何笔记隐私。除您显式配置并主动确认发送的 AI 制卡请求外，**插件核心功能完全在纯离线本地环境运行**：
 * **AI 隐私统一闸门**：所有 AI 调用均接入小驴生态 `assertLvAiChannelAllowed` 统一闸门，并在设置中明确标注当前请求去向（思源内置 AI / 本地 Ollama / 用户自配外部接口）。开启「仅用思源内置 AI（`aiSiyuanOnly`）」或关闭单插件共享密钥授权后，任何自定义外发请求将被硬拦截，绝不静默绕过外发。
-* **跨机容灾快照脱敏**：接入 8 仓共用跨机容灾底座 `lvSnapshotVault`（压缩存为 `assets/xiaolv-vault-siyuan-lv-cards.lvsnap.gz` 并由总指针文档统一引用防清理误删）；导出前自动剥离全部明文 API Key / Token / 密码并启用「空库永不覆盖非空快照」护栏。
-* **全生态唯一块助手**：编辑器块助手统一归口 `lvBlockAssistant`（默认关闭，Zero-Touch `.protyle-wysiwyg` 零 DOM 写入），闪卡仅通过状态徽标与动作注册挂载。
+* **跨机容灾快照脱敏**：接入 8 仓共用跨机容灾底座 `lvSnapshotVault`，以设备独占分片写入 `/data/storage/petal/xiaolv-suite/vault/devices/<deviceId>/`（`manifest.json` + `siyuan-lv-cards.lvsnap.gz`，随思源工作空间同步带走）；导出前自动剥离全部明文 API Key / Token / 密码并启用「空库永不覆盖非空快照」护栏。
+* **全生态唯一块助手与共享底座**：编辑器块助手统一归口 `lvBlockAssistant`（`Alt+B` 触发、支持原位「超级块制卡」，Zero-Touch `.protyle-wysiwyg` 零 DOM 写入与 `3.9` 原生闪卡图标避让），联动小驴罗盘与快捷动作坞。
 
 ### 本地私有数据文件清单（均位于 `data/storage/petal/siyuan-lv-cards/`）：
 * `settings.json`：插件偏好配置、模块开关与算法参数；
