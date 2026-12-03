@@ -7,8 +7,9 @@
 import { fetchSyncPost } from "siyuan";
 import { addRiffCards as kernelAddRiffCards, getRiffDueCardsForScope, type RiffDueCard, type RiffDueCardsData } from "./riff";
 import { createDueCache } from "../libs/due-cache";
+import * as siyuanApi from "./siyuan";
 import { flushTransaction, getBlockAttrs, getBlockMarkdown, SQL_QUERY_CHUNK_SIZE, SQL_QUERY_CONCURRENCY, sqlQuery } from "./siyuan";
-import { hasQuestionContent, validateFlashcardMarkdown } from "../core/flashcard-quality";
+import { hasQuestionContent, parseSuperBlockMarkdown, validateFlashcardMarkdown } from "../core/flashcard-quality";
 import { hasDelimitedQa } from "../core/delimited-qa";
 import { validateCardEntries, type CardEntryDecision } from "../core/card-entry-gate";
 import { isBlockFlashcardExcluded } from "../core/block-attributes";
@@ -277,6 +278,7 @@ async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDec
     const uniqueIDs = [...new Set(blockIDs.map(id => String(id ?? "")))];
     const queryIDs = uniqueIDs.filter(Boolean);
     const markdownByID = new Map<string, string>();
+    const typeByID = new Map<string, string>();
     const excludedByID = new Set<string>();
     let remainingIDs = [...queryIDs];
 
@@ -288,13 +290,16 @@ async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDec
         );
         const rowsByChunk = await mapChunksOrdered(chunks, ids => {
             const safeIDs = ids.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-            return sqlQuery(`SELECT id, markdown, ial FROM blocks WHERE id IN (${safeIDs})`);
+            return sqlQuery(`SELECT id, type, markdown, ial FROM blocks WHERE id IN (${safeIDs})`);
         }, SQL_QUERY_CONCURRENCY);
         const rows = rowsByChunk.flat();
         for (const row of rows) {
             if (row?.id) {
                 const rid = String(row.id);
                 markdownByID.set(rid, String(row.markdown ?? ""));
+                if (typeof row.type === "string" && row.type) {
+                    typeByID.set(rid, row.type);
+                }
                 if (isBlockFlashcardExcluded(row.ial)) {
                     excludedByID.add(rid);
                 }
@@ -316,6 +321,40 @@ async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDec
             if (typeof markdown === "string") markdownByID.set(id, markdown);
         } catch {
             // 块不存在：保持缺失，由门禁判为 missing-block
+        }
+    }
+
+    // 思源 SQLite blocks 表中 type='s' 超级块的 markdown 列会剥离外层 {{{row / }}}，
+    // 导致普通文本形态被误判为 missing-answer（要求 ==答案== 挖空）。
+    // 对所有 type='s' 超级块或初步校验未通过的非排除块，补读保留了 {{{row ... }}} 的真实 Kramdown。
+    const superblockRefreshIDs = uniqueIDs.filter(id => {
+        if (!markdownByID.has(id) || excludedByID.has(id)) return false;
+        if (typeByID.get(id) === "s") return true;
+        const md = markdownByID.get(id) ?? "";
+        if (hasDelimitedQa(md) || parseSuperBlockMarkdown(md)) return false;
+        return validateFlashcardMarkdown(md) !== null;
+    });
+    if (superblockRefreshIDs.length > 0) {
+        const getKramdownFn = Object.prototype.hasOwnProperty.call(siyuanApi, "getBlockKramdown") && typeof (siyuanApi as any).getBlockKramdown === "function"
+            ? (siyuanApi as any).getBlockKramdown as (id: string) => Promise<string>
+            : null;
+        for (const id of superblockRefreshIDs) {
+            try {
+                let resolved = "";
+                if (getKramdownFn) {
+                    const rawKramdown = await getKramdownFn(id);
+                    if (typeof rawKramdown === "string" && parseSuperBlockMarkdown(rawKramdown)) {
+                        resolved = rawKramdown;
+                    }
+                }
+                if (!resolved) {
+                    const md = await getBlockMarkdown(id);
+                    if (typeof md === "string" && md.trim()) resolved = md;
+                }
+                if (resolved) markdownByID.set(id, resolved);
+            } catch {
+                // 保持原有 markdown
+            }
         }
     }
 

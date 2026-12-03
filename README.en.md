@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.5** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.6** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.5-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.6-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.12.5 (2026-12-03 Ecosystem Release)
+## 🆕 What's New In v2026.12.6 (2026-12-03 Ecosystem Release)
 
 - **SiYuan `3.9.0-beta.2` Flashcard V2 Queue Mapping & Full Protocol Alignment**: Fixed V2 `sourceID` UUID false-positive quality quarantine via short-deadline bounded-concurrency `queryCards` enrichment, field-level deep merge, `getRenderModel` block resolution, and HTML-escaped standalone V2 card fallback, plus `data-flashcard-source="false"` & 8px native flashcard icon clearance, with 100% `3.8.x` backward compatibility;
 - **`revlog-shards` Monthly Sharding & Block Assistant Superblock Cards**: Sharded `revlog` history by month (`revlog-shards`) to eliminate write amplification; `Alt+B` Block Assistant supports 1-click in-place `make-superblock-card`, with `.lv-ai-thinking` cancelable AI wait UX;
@@ -187,7 +187,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 * **Native Block-Level Tracing**: Cards are strongly tied to SiYuan's underlying `block_id`. The card header displays an interactive breadcrumb trail, allowing one-click navigation back to the original source note.
 * **Context Slide-Out Drawer**: Encountering doubt during review? Press a shortcut or click to slide out a drawer revealing the 2 preceding and 2 succeeding blocks of the source note—clarifying context without leaving the review flow.
 * **Highlight Cloze & Heading Tree Masking**: Highlight key text with `==` to instantly generate cloze cards. Supports multi-level heading tree clozes and sequential cloze reveals.
-* **SuperBlock Structured QA**: The first block acts as the question, with nested child blocks serving as multi-point answers—physically masked until reveal to prevent spoiler leaks.
+* **SuperBlock Structured QA & Streamlined Multi-Block Merge**: Selecting multiple blocks in the editor and opening the block-icon plugin menu presents two focused actions—① **"Merge into Superblock Card"** (merges blocks top-to-bottom into a vertical `col` superblock where the first sub-block is the question and subsequent sub-blocks are masked answers), and ② **"Merge into Attribute Q&A Card"** (opens a confirmable question dialog first with zero side effects on cancel, then merges blocks into a vertical superblock with the attribute as question and the whole superblock as answer), fully compatible with both SiYuan `3.8.x` and `3.9` Flashcard V2.
 * **Bi-Directional Memo Synchronization**: Jot down personal mnemonic cues or insights during review; memos automatically sync back to the original block attribute.
 
 ### 2. Scientific Retention Review & Multi-Modal Recall
@@ -233,14 +233,15 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 ## 🚀 Quick Start (3 Steps)
 
 ```text
-[ Select Note Text ] ──(== Cloze / Block Menu)──> [ Press Alt+K to Review ] ──(Space to Reveal / 1-4 Rating)──> [ Native FSRS Scheduling ]
+[ Select Note Text ] ──(== Cloze / Multi-Block Merge)──> [ Press Alt+K for Command Palette ] ──(Start Review / Space / 1-4 Rating)──> [ Native FSRS Scheduling ]
 ```
 
 1. **Step 1: Notes as Cards**
    * Highlight key terms in any SiYuan document and type `==` to make a cloze card (e.g., `Paris is the capital of ==France==`);
-   * Or click the icon to the left of any block and select **"Add to Deck"**.
-2. **Step 2: Enter Focus Review**
-   * Press **`Alt+K`** (or click the topbar icon). If you have cards due today, the immersive review workbench launches immediately.
+   * Click a single block's left icon to **"Add to Deck"** or **"Set Q&A"**; or select **multiple blocks** and pick **"Merge into Superblock Card"** or **"Merge into Attribute Q&A Card"**.
+2. **Step 2: Open Command Palette & Start Review**
+   * Press **`Alt+K`** to open the Command Palette (jump to Start Review, Library, Studio, or any panel, or click the topbar icon).
+   * Launch an immersive review session directly when cards are due.
 3. **Step 3: Active Recall & Rating**
    * Recall the hidden answer, then press **Space** to reveal;
    * Rate your recall using number keys:
@@ -267,6 +268,8 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 ---
 
 ## ⚙️ Settings Reference (Defaults & Impact)
+
+> Note: FSRS scheduling parameters such as `desiredRetention` and `maximumInterval` are managed natively by SiYuan's kernel FSRS settings rather than duplicated in plugin settings.
 
 | Category | Option | Label | Default | Description & Impact |
 | :--- | :--- | :--- | :---: | :--- |
@@ -299,7 +302,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 All shortcuts can be customized in SiYuan under **Settings → Shortcuts**:
 
 ### 1. Global & Navigation Shortcuts
-* **`Alt+K` / `Ctrl+K`**: **Open Command Palette** (search actions, jump to pages, quick operations)
+* **`Alt+K`**: **Open Command Palette** (search actions, jump to pages, start review, quick operations; `Ctrl+K` can be bound in SiYuan Shortcuts if desired)
 * **`Alt+Q`**: **Set Attribute Q&A Card** on the current editor block (zero-pollution)
 * **`Alt+B`**: **Open Block Assistant Action Center** on the current block
 * **`Space`**: Start review or continue active session (on Today dashboard)
@@ -312,7 +315,9 @@ All shortcuts can be customized in SiYuan under **Settings → Shortcuts**:
 * **`2`**: Rate **Hard**
 * **`3`**: Rate **Good**
 * **`4`**: Rate **Easy** (in 4-button mode)
-* **`p` / `q`**: **Undo last action** (rolls back queue, counters, dismissal state, and returns to previous card)
+* **`c` / `C`**: **Toggle Context Preview drawer** (shows 2 preceding & 2 succeeding source blocks)
+* **`z` / `Z`**: **Toggle Zen Focus Mode** (hides surrounding clutter)
+* **`Ctrl+Z` / `p` / `q`**: **Undo last action** (rolls back queue, counters, dismissal state, and returns to previous card)
 * **`*`**: **Star / unstar current card** (syncs with Card Library starred filter)
 * **`x` / `0`**: **Skip current card** (excluded from current session without rating)
 * **`s`**: **Suspend for today** (postpones until tomorrow)

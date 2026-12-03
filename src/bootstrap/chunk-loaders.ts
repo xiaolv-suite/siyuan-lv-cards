@@ -100,6 +100,7 @@ export const loadQuickCard = loadDialogsComp("QuickCard");
 export const loadRepairDrill = loadDialogsComp("Drill");
 export const loadQuestionAttrDialog = loadDialogsComp("QuestionAttrDialog");
 export const loadSuperblockCardDialog = loadDialogsComp("SuperblockCardDialog");
+export const loadClozeMarkDialog = loadDialogsComp("ClozeMarkDialog");
 
 export const loadPaletteView: () => Promise<typeof import("@/ui/palette-view").createPaletteView> = async () => {
     const module = await loadDialogsModule();

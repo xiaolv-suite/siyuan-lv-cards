@@ -177,4 +177,16 @@ describe("cachedDueBlockIDs", () => {
         await expect(addCards("deck", ["exam-md-ans"])).resolves.toEqual({ id: "deck" });
         expect(addRiffCards).toHaveBeenCalledWith("deck", ["exam-md-ans"]);
     });
+
+    it("type='s' 超级块在 SQL markdown 剥离 {{{row 时，自动读回 Kramdown 放行且绝不误报缺 ==答案== 挖空", async () => {
+        sqlQuery.mockResolvedValueOnce([
+            { id: "sb-no-cloze", type: "s", markdown: "什么是垂直超级块？\n答案第二块（无挖空）", ial: '{: id="sb-no-cloze"}' },
+        ]);
+        getBlockMarkdown.mockResolvedValueOnce("{{{row\n什么是垂直超级块？\n\n答案第二块（无挖空）\n}}}");
+        addRiffCards.mockResolvedValueOnce({ id: "deck" });
+
+        await expect(addCards("deck", ["sb-no-cloze"])).resolves.toEqual({ id: "deck" });
+        expect(getBlockMarkdown).toHaveBeenCalledWith("sb-no-cloze");
+        expect(addRiffCards).toHaveBeenCalledWith("deck", ["sb-no-cloze"]);
+    });
 });

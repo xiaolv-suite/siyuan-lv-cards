@@ -95,20 +95,34 @@ export function concealUnmarkedText(text: string): string {
 /**
  * 解析思源超级块闪卡 Markdown（`{{{row` 或 `{{{col` ... `}}}`）。
  * 遵循思源原生超级块闪卡规范：第 1 个非空子块为正面题干，第 2 个及后续非空子块为背面答案；
- * 分隔空行时跳过围栏代码块与多行公式块内部的空行，并剥离行级 `{: ...}` IAL 属性。
+ * 分隔空行时跳过围栏代码块、多行公式块及嵌套子超级块内部的空行，并剥离顶层行级 `{: ...}` IAL 属性。
  */
 export function parseSuperBlockMarkdown(markdown: string): { question: string; answers: string[] } | null {
     const trimmed = String(markdown ?? "").trim().replace(/\r\n/g, "\n");
-    const match = trimmed.match(/^\{\{\{(?:row|col)\b[^\n]*\n([\s\S]*?)\n\}\}\}(?:\s*\{:[^}\n]*\})?$/);
-    if (!match) return null;
+    const lines = trimmed.split("\n");
+    while (lines.length > 0 && /^\{:[^}\n]*\}$/.test(lines[lines.length - 1].trim())) {
+        lines.pop();
+    }
+    if (lines.length < 3) return null;
+    if (!/^\{\{\{(?:row|col)\b[^\n]*$/.test(lines[0].trim())) return null;
+    if (!/^\}\}\}(?:\s*\{:[^}\n]*\})?$/.test(lines[lines.length - 1].trim())) return null;
 
+    const innerLines = lines.slice(1, -1);
     const blocks: string[] = [];
     let current: string[] = [];
     let fence: string | null = null;
+    let sbDepth = 0;
 
-    for (const line of match[1].split("\n")) {
+    for (const line of innerLines) {
         const t = line.trim();
-        if (!fence && /^\{:\s[^}]*\}$/.test(t)) continue;
+        if (!fence && sbDepth === 0 && /^\{:\s[^}]*\}$/.test(t)) {
+            if (current.length > 0) {
+                const joined = current.join("\n").trim();
+                if (joined) blocks.push(joined);
+                current = [];
+            }
+            continue;
+        }
         const fenceMatch = t.match(/^(```+|~~~+|\$\$)/);
         if (fenceMatch) {
             const token = fenceMatch[1].slice(0, 2);
@@ -117,7 +131,19 @@ export function parseSuperBlockMarkdown(markdown: string): { question: string; a
             current.push(line);
             continue;
         }
-        if (!fence && t === "") {
+        if (!fence) {
+            if (/^\{\{\{(?:row|col)\b/.test(t)) {
+                sbDepth++;
+                current.push(line);
+                continue;
+            }
+            if (sbDepth > 0 && /^\}\}\}(?:\s*\{:[^}\n]*\})?$/.test(t)) {
+                sbDepth--;
+                current.push(line);
+                continue;
+            }
+        }
+        if (!fence && sbDepth === 0 && t === "") {
             const joined = current.join("\n").trim();
             if (joined) blocks.push(joined);
             current = [];

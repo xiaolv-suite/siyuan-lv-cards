@@ -46,6 +46,7 @@
         { k: "x / 0", d: t.review?.helpSkip ?? "跳过此卡" },
         { k: "s", d: t.review?.helpSuspend ?? "今日暂停" },
         { k: "Ctrl+D / ⌘+D", d: t.review?.helpDismiss ?? "归档隐藏此卡（可按 P/Q 撤销）" },
+        { k: "c", d: t.review?.helpContext ?? "展开 / 收起上下文" },
         { k: "m", d: t.review?.tbMemo ?? "助记便签" },
         { k: "[", d: t.review?.helpPeek ?? "回看上一张" },
         { k: "f", d: t.review?.helpReschedule ?? "快速改期" },

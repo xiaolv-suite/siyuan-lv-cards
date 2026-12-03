@@ -269,14 +269,78 @@ export const flushTransaction = async (): Promise<void> => {
     await kernelPost<unknown>("/api/sqlite/flushTransaction", {});
 };
 
-/** 读块的 kramdown 并去掉 IAL 属性行，作为 SQL 索引不可用时的 markdown 兜底 */
-export const getBlockMarkdown = async (id: string): Promise<string> => {
+/** 读块的原始 kramdown（未剥离 IAL） */
+export const getBlockKramdown = async (id: string): Promise<string> => {
     const data = await kernelPost<{ kramdown?: string } | null>("/api/block/getBlockKramdown", { id });
-    return String(data?.kramdown ?? "")
-        .split("\n")
-        .filter(line => !/^\{:\s[^}]*\}$/.test(line.trim()))
-        .join("\n")
-        .trim();
+    return String(data?.kramdown ?? "");
+};
+
+/**
+ * 剥离块外部的独立 IAL 属性行（`{: ...}`），严格跳过围栏代码块（``` / ~~~）与多行公式块（$$），
+ * 防止代码块或公式内部的字面量 `{: ...}` 行被误删。
+ */
+export function stripOuterIalLinesFenceAware(rawKramdown: string): string {
+    const lines = String(rawKramdown ?? "").replace(/\r\n/g, "\n").split("\n");
+    const out: string[] = [];
+    let fenceChar: "`" | "~" | "$" | null = null;
+    let fenceLen = 0;
+
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (fenceChar === "$") {
+            out.push(line);
+            if (/^\$\$+\s*$/.test(trimmed)) {
+                fenceChar = null;
+                fenceLen = 0;
+            }
+            continue;
+        }
+        if (fenceChar === "`" || fenceChar === "~") {
+            out.push(line);
+            const closeMatch = trimmed.match(new RegExp(`^${fenceChar}{${fenceLen},}\\s*$`));
+            if (closeMatch) {
+                fenceChar = null;
+                fenceLen = 0;
+            }
+            continue;
+        }
+
+        const openCode = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+        if (openCode) {
+            const ch = openCode[1][0] as "`" | "~";
+            const len = openCode[1].length;
+            const rest = openCode[2] ?? "";
+            // 仅当后续同一行没有闭合反引号（如单行 ```inline```）时进入围栏代码块
+            if (ch === "~" || !rest.includes(openCode[1])) {
+                fenceChar = ch;
+                fenceLen = len;
+                out.push(line);
+                continue;
+            }
+        }
+        if (/^\$\$/.test(trimmed)) {
+            out.push(line);
+            // 单行 $$...$$ 自行闭合，仅多行 $$ 开启块级公式围栏
+            if (!/^\$\$[\s\S]+\$\$$/.test(trimmed)) {
+                fenceChar = "$";
+                fenceLen = 2;
+            }
+            continue;
+        }
+
+        if (/^\{:\s*[^}]*\}$/.test(trimmed)) {
+            continue;
+        }
+        out.push(line);
+    }
+
+    return out.join("\n").trim();
+}
+
+/** 读块的 kramdown 并去掉外层 IAL 属性行（保护围栏代码块与 $$ 公式内部内容），作为 SQL 索引不可用时的 markdown 兜底 */
+export const getBlockMarkdown = async (id: string): Promise<string> => {
+    const raw = await getBlockKramdown(id);
+    return stripOuterIalLinesFenceAware(raw);
 };
 
 /** 在指定父块下追加块（快速制卡问答对） */

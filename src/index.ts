@@ -1,5 +1,5 @@
 import "./index.scss";
-import { Plugin, fetchSyncPost, type subMenu } from "siyuan";
+import { Plugin, type subMenu } from "siyuan";
 import * as siyuanNamespace from "siyuan";
 if (typeof window !== "undefined") { (window as any).__lvSiyuan = siyuanNamespace; (globalThis as any).__lvSiyuan = siyuanNamespace; }
 import {
@@ -10,7 +10,7 @@ import {
 import { TAB_DASHBOARD, TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars"; import type { TabHostPlugin } from "@/bootstrap/tab-host";
 import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback } from "@/bootstrap/chunk-loaders";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
-import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, makePluginSuperblockCard, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
+import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, makePluginSuperblockCard, makePluginMergedAttrQaCard, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
 import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, openPluginQuickCardFromSelection, openPluginOnboarding, openPluginPalette, openPluginAIWizard, openPluginMarkerCards, openPluginChallenge, openPluginPairing, openPluginRepairDrill, openPluginHelpDoc, createSampleWorkspace, openOrCreateDynamicBoardDoc, copyDiagnostics, reportDialogOpenFailure } from "@/bootstrap/dialog-actions";
 import { createBadgeReminderService, type BadgeReminderService } from "@/bootstrap/badge-reminder-service"; import { createSessionLifecycleService, type SessionLifecycleService } from "@/bootstrap/session-lifecycle";
 import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAction, receiveCardsExtract, createCardsExternalAtomicCard, setupPluginMenusAndCommands, buildPluginTopbarMenuProps } from "@/bootstrap/ecosystem-setup";
@@ -265,6 +265,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             }
         }
         this.disposerRegistry.dispose();
+        this.v2SourceIndex.clear();
         setDueV2StateProvider(null);
         try { lvSnapshotVault.unregister("siyuan-lv-cards"); } catch {}
         this.pendingHubRequest = null;
@@ -610,9 +611,10 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public openActiveBlockQuestionDialog() { openPluginActiveBlockQuestionDialog(this); }
     public openActiveBlockActionCenter() { openPluginActiveBlockActionCenter(this); }
     public openBlockActionCenter(b: string, a: HTMLElement) { return openPluginBlockActionCenter(this, b, a); }
-    public makeClozeCard(b: string, r?: Range | null, t?: string) { makePluginClozeCard(this, b, r, t); }
+    public makeClozeCard(b: string, r?: Range | null, t?: string, batchIDs?: string[]) { return makePluginClozeCard(this, b, r, t, batchIDs); }
     public openOcclusionEditor(b: string, d: string) { return openPluginOcclusionEditor(this, b, d); }
     public makeSuperblockCard(b?: string, batchIDs?: string[]) { return makePluginSuperblockCard(this, b, batchIDs); }
+    public mergeAttrQaCard(b?: string, batchIDs?: string[]) { return makePluginMergedAttrQaCard(this, b, batchIDs); }
     public removeCardsFromDeck(ids: string[], deckID?: string) { return removePluginCardsFromDeck(this, ids, deckID); }
     public addDocToReview(id: string) { return this.editorMenuListeners?.addDocToReview(id); }
     public removeDocFromReview(id: string) { return this.editorMenuListeners?.removeDocFromReview(id); }
@@ -684,10 +686,32 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public async refreshV2SourceIndexSoon(): Promise<void> {
         if (this.flashcardV2?.state !== "Active" || this.isUnloading || this.isUnloaded) return;
         await this.v2SourceIndex.ensureFresh(async (offset, limit) => {
-            const resp: any = await (fetchSyncPost as any)("/api/flashcard/queryCards", {
-                options: { now: Date.now(), includeInactive: false, includeSuspended: true, includeBuried: true, includePaused: true, groupBySource: true, limit, offset },
-            });
-            return resp && resp.code === 0 ? resp.data : null;
+            if (this.isUnloading || this.isUnloaded) return null;
+            if (typeof fetch !== "function") return null;
+            const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+            const abortOnUnload = () => { try { ctrl?.abort(); } catch {} };
+            const disposeAbort = typeof this.disposerRegistry?.register === "function"
+                ? this.disposerRegistry.register(abortOnUnload)
+                : null;
+            try {
+                const res = await fetch("/api/flashcard/queryCards", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        options: { now: Date.now(), includeInactive: false, includeSuspended: true, includeBuried: true, includePaused: true, groupBySource: true, limit, offset },
+                    }),
+                    ...(ctrl ? { signal: ctrl.signal } : {}),
+                });
+                if (!res.ok || this.isUnloading || this.isUnloaded) return null;
+                const resp: any = await res.json();
+                return resp && resp.code === 0 ? resp.data : null;
+            } catch {
+                return null;
+            } finally {
+                if (timer) clearTimeout(timer);
+                if (typeof disposeAbort === "function") disposeAbort();
+            }
         });
     }
 }

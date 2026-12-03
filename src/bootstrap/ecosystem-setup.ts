@@ -609,18 +609,18 @@ export function setupEcosystemIntegrations(plugin: any): void {
                 id: "make-cloze",
                 group: "study" as const,
                 label: "挖空制卡",
-                subtitle: "基于正文选中文本一键制作填空闪卡",
+                subtitle: "单块或多块框选制作挖空闪卡（支持划词挖空、已有 ==高亮== 直入与多块挖空）",
                 glyph: "🎯",
                 sourceType: "ecosystem" as const,
                 sourcePlugin: "小驴闪卡",
                 sourcePluginId: "siyuan-lv-cards",
                 requiresPlugin: "siyuan-lv-cards",
-                singleOnly: true,
+                supportsBatch: true,
                 excludedBlockKinds: ["code", "math", "table"],
                 installed: true,
-                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly && Boolean(s?.hasSelection) && s?.blockKind !== "code" && s?.blockKind !== "math" && s?.blockKind !== "table",
-                execute: async (blockID: string) => {
-                    plugin.makeClozeCard(blockID);
+                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly && s?.blockKind !== "code" && s?.blockKind !== "math" && s?.blockKind !== "table",
+                execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
+                    await plugin.makeClozeCard(blockID, undefined, undefined, batchIDs);
                 },
             },
             {
@@ -758,7 +758,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
         openCardQuestionDialog: (blockID?: string) => void plugin.openCardQuestionDialog(blockID),
         openBlockActionCenter: (blockID: string, anchor?: HTMLElement) => void plugin.openBlockActionCenter(blockID, anchor || document.body),
         openDeckPicker: (blockIDs: string[]) => plugin.openDeckPicker(blockIDs),
-        makeClozeCard: (blockID: string) => plugin.makeClozeCard(blockID),
+        makeClozeCard: (blockID: string, range?: Range | null, text?: string, batchIDs?: string[]) => plugin.makeClozeCard(blockID, range, text, batchIDs),
         openOcclusionFlow: (blockID: string) => plugin.openDeckPicker([blockID], {
             skipAdd: true,
             onPicked: (deckID: string) => void plugin.openOcclusionEditor(blockID, deckID),

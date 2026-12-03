@@ -98,7 +98,7 @@ export interface CardsBridgeApi {
     openCardQuestionDialog?(blockID?: string): void;
     openBlockActionCenter?(blockID: string, anchor?: HTMLElement): void;
     openDeckPicker?(blockIDs: string[]): void;
-    makeClozeCard?(blockID: string): void;
+    makeClozeCard?(blockID: string, range?: Range | null, text?: string, batchIDs?: string[]): Promise<any> | void;
     openOcclusionFlow?(blockID: string): void;
     makeSuperblockCard?(blockID: string, batchIDs?: string[]): Promise<any> | void;
     removeCardsFromDeck?(blockIDs: string[]): Promise<any> | void;
@@ -114,7 +114,7 @@ export interface CardsBridgeHost {
     openCardQuestionDialog?(blockID?: string): void;
     openBlockActionCenter?(blockID: string, anchor?: HTMLElement): void;
     openDeckPicker?(blockIDs: string[]): void;
-    makeClozeCard?(blockID: string): void;
+    makeClozeCard?(blockID: string, range?: Range | null, text?: string, batchIDs?: string[]): Promise<any> | void;
     openOcclusionFlow?(blockID: string): void;
     makeSuperblockCard?(blockID: string, batchIDs?: string[]): Promise<any> | void;
     removeCardsFromDeck?(blockIDs: string[]): Promise<any> | void;
@@ -284,7 +284,7 @@ export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
 	        openCardQuestionDialog: (blockID?: string) => host.openCardQuestionDialog?.(blockID),
 	        openBlockActionCenter: (blockID: string, anchor?: HTMLElement) => host.openBlockActionCenter?.(blockID, anchor),
 	        openDeckPicker: (blockIDs: string[]) => host.openDeckPicker?.(blockIDs),
-	        makeClozeCard: (blockID: string) => host.makeClozeCard?.(blockID),
+	        makeClozeCard: (blockID: string, range?: Range | null, text?: string, batchIDs?: string[]) => host.makeClozeCard?.(blockID, range, text, batchIDs),
 	        openOcclusionFlow: (blockID: string) => host.openOcclusionFlow?.(blockID),
 	        makeSuperblockCard: (blockID: string, batchIDs?: string[]) => host.makeSuperblockCard?.(blockID, batchIDs),
 	        removeCardsFromDeck: (blockIDs: string[]) => host.removeCardsFromDeck?.(blockIDs),

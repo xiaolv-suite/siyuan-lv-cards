@@ -46,7 +46,7 @@
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
     import { ATTR_LV_STARRED, extractCardQuestionAttr, extractCardAnswerAttr } from "@/core/block-attributes";
-    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isReversedRecallAllowed, isHeadingCardHtml, buildHeadingCardDomHtml } from "@/core/card-face";
+    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isSuperBlockHtml, isReversedRecallAllowed, isHeadingCardHtml, buildHeadingCardDomHtml } from "@/core/card-face";
     import {
         createRatingOpStream,
         beginPendingRateOp,
@@ -1029,6 +1029,13 @@
             const attrsChanged = JSON.stringify(prevCardAttrs ?? {}) !== JSON.stringify(safeAttrs);
             const isSameCardRefresh = Boolean(prevCardHtml && !domChanged && !attrsChanged && !faceError);
 
+            if (!usedV2FallbackFace) {
+                v2CustomMaskedHtml = "";
+                v2CustomAnswerHtml = "";
+            }
+            v2ActiveOcclusionIDs = [];
+            v2StepBackBlocks = [];
+
             // V2 RenderModel 接线：评分间隔预报（ratingIntervals -> nextDues）、FSRS 状态更新与多块/分组挖空卡面装配
             if (renderModel && activeCard?.cardID === current?.cardID) {
                 if (renderModel.ratingIntervals && typeof renderModel.ratingIntervals === "object") {
@@ -1055,7 +1062,8 @@
                         ...(rs.stateRevisionID ? { v2StateRevisionID: String(rs.stateRevisionID) } : {}),
                     } as any;
                 }
-                if (!usedV2FallbackFace) {
+                const isAttrOrSbDom = isSuperBlockHtml(dom) || isAttrQaCard(dom, extractCardQuestionAttr(attrs), extractCardAnswerAttr(attrs));
+                if (!usedV2FallbackFace && !isAttrOrSbDom) {
                     const facePlan = buildV2FacePlan(renderModel, { optionOrder: (activeCard as any)?.v2OptionOrder });
                     v2ActiveOcclusionIDs = facePlan.activeOcclusionIDs;
                     const extraRefIDs = [...new Set([...facePlan.frontRefIDs, ...facePlan.backRefIDs])]
@@ -2883,6 +2891,9 @@
                 break;
             case "toggle-memo":
                 showMemoEditor = !showMemoEditor;
+                break;
+            case "toggle-context":
+                void toggleContext();
                 break;
             case "undo":
                 undoHistory();

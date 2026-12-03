@@ -115,25 +115,37 @@ describe("block-menu 块图标与选区制卡菜单", () => {
             expect(setCardQuestion).toHaveBeenCalledWith("b-1");
         });
 
-        it("多块选中时（如 3 块）：显示数量后缀，并隐藏单块专用的挖空与图片遮挡", () => {
-            const config = createConfig(["b-1", "b-2", "b-3"]);
+        it("多块选中时（如 3 块）：精简仅保留合并为超级块闪卡、合并为属性问答闪卡与合并为挖空闪卡三项，绝无 ×N 批量项", () => {
+            const makeSuperblockCard = vi.fn();
+            const mergeAttrQaCard = vi.fn();
+            const makeCloze = vi.fn();
+            const config: BlockMenuConfig = {
+                ...createConfig(["b-1", "b-2", "b-3"]),
+                actions: {
+                    ...createConfig(["b-1", "b-2", "b-3"]).actions,
+                    makeSuperblockCard,
+                    mergeAttrQaCard,
+                    makeCloze,
+                },
+            };
             const items = computeBlockMenuItems(config);
 
             const ids = items.map(i => i.id);
             expect(ids).toEqual([
-                "add-to-deck",
-                "add-to-inbox",
-                "remove-from-deck",
+                "make-superblock-card",
+                "merge-attr-qa-card",
+                "make-cloze",
             ]);
+            expect(items.some(i => /×\d/.test(i.label))).toBe(false);
 
-            const addToDeckItem = items.find(i => i.id === "add-to-deck");
-            expect(addToDeckItem?.label).toBe("添加到卡组 ×3");
+            items[0].click();
+            expect(makeSuperblockCard).toHaveBeenCalledWith("b-1", ["b-1", "b-2", "b-3"]);
 
-            const addToInboxItem = items.find(i => i.id === "add-to-inbox");
-            expect(addToInboxItem?.label).toBe("加入材料收件箱 ×3");
+            items[1].click();
+            expect(mergeAttrQaCard).toHaveBeenCalledWith("b-1", ["b-1", "b-2", "b-3"]);
 
-            addToInboxItem?.click();
-            expect(config.actions.addToInbox).toHaveBeenCalledWith(["b-1", "b-2", "b-3"]);
+            items[2].click();
+            expect(makeCloze).toHaveBeenCalledWith("b-1", ["b-1", "b-2", "b-3"]);
         });
 
         it("收件箱模块关闭时隐藏对应菜单项", () => {

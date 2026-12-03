@@ -131,12 +131,13 @@ export function createEditorMenuListeners(plugin: any) {
                     addToInbox: (ids) => {
                         void plugin.addInboxItems(ids);
                     },
-                    makeCloze: (id) => plugin.makeClozeCard(id, clozeRange, clozeText),
+                    makeCloze: (id, batchIDs) => { void plugin.makeClozeCard(id, clozeRange, clozeText, batchIDs); },
                     makeOcclusion: (id) => plugin.openDeckPicker([id], {
                         skipAdd: true,
                         onPicked: (deckID: string) => plugin.openOcclusionEditor(id, deckID),
                     }),
                     makeSuperblockCard: (id, batchIDs) => { void plugin.makeSuperblockCard(id, batchIDs); },
+                    mergeAttrQaCard: (id, batchIDs) => { setTimeout(() => { void plugin.mergeAttrQaCard(id, batchIDs); }, 60); },
                     removeFromDeck: (ids) => plugin.removeCardsFromDeck(ids),
                 },
             });
@@ -167,6 +168,28 @@ export function createEditorMenuListeners(plugin: any) {
             const contentTargetEl = (detail?.element || findActiveProtyleBlockElement(blockIDs[0], detail?.protyle?.wysiwyg?.element)) as HTMLElement | null;
             if (isBlockElementReadOnly(contentTargetEl)) return;
 
+            if (blockIDs.length >= 2) {
+                detail.menu.addItem({
+                    icon: "iconLvCards",
+                    iconClass: BLOCK_MENU_ICON_CLASS,
+                    label: plugin.i18n.menuMakeSuperblockBatch ?? "小驴闪卡：合并为超级块闪卡",
+                    click: () => { void plugin.makeSuperblockCard(blockIDs[0], blockIDs); },
+                });
+                detail.menu.addItem({
+                    icon: "iconEdit",
+                    iconClass: BLOCK_MENU_ICON_CLASS,
+                    label: plugin.i18n.menuMergeAttrQaCard ?? "小驴闪卡：合并为属性问答闪卡",
+                    click: () => { setTimeout(() => { void plugin.mergeAttrQaCard(blockIDs[0], blockIDs); }, 60); },
+                });
+                detail.menu.addItem({
+                    icon: "iconLvCards",
+                    iconClass: BLOCK_MENU_ICON_CLASS,
+                    label: plugin.i18n.menuMakeClozeBatch ?? "小驴闪卡：合并为挖空闪卡",
+                    click: () => { setTimeout(() => { void plugin.makeClozeCard(blockIDs[0], undefined, undefined, blockIDs); }, 60); },
+                });
+                return;
+            }
+
             const selectedText = detail.range ? detail.range.toString().trim() : (document.getSelection()?.toString()?.trim() ?? "");
 
             detail.menu.addItem({
@@ -191,7 +214,7 @@ export function createEditorMenuListeners(plugin: any) {
             detail.menu.addItem({
                 icon: "iconLvCards",
                 iconClass: BLOCK_MENU_ICON_CLASS,
-                label: (plugin.i18n.menuAddToDeck ?? "添加到卡组") + (blockIDs.length > 1 ? ` ×${blockIDs.length}` : ""),
+                label: plugin.i18n.menuAddToDeck ?? "添加到卡组",
                 click: () => plugin.openDeckPicker(blockIDs),
             });
         } catch {}

@@ -90,36 +90,235 @@ export function parseRiffBlocksResponse(rawBlocks: unknown, targetBlockId: strin
 
 /**
  * 清理单个块的 Kramdown，剥离尾部整行 `{: ...}` IAL 与内联 `id="..."` 属性，
- * 确保拼装为超级块 `{{{col ... }}}` 时不会引发重复 ID 或语法破坏。
+ * 确保拼装为超级块 `{{{col ... }}}` 时不会引发重复 ID 或语法破坏（跳过围栏代码块与多行公式块）。
  */
 export function cleanSubBlockMarkdown(rawMarkdown: string): string {
-    let text = String(rawMarkdown ?? "").replace(/\r\n/g, "\n").trim();
+    const text = String(rawMarkdown ?? "").replace(/\r\n/g, "\n").trim();
     if (!text) return "";
 
-    // 剥离尾部独立 IAL 行
     const lines = text.split("\n");
-    while (lines.length > 0 && /^\{:\s*[^}]*\}$/.test(lines[lines.length - 1].trim())) {
+    // 仅当末尾确实不在围栏内时剥离块尾独立 IAL 行，避免误删跨代码块结尾的字面量
+    const isLineInsideFence = (targetIdx: number): boolean => {
+        let fc: "`" | "~" | "$" | null = null;
+        let fl = 0;
+        for (let i = 0; i <= targetIdx; i++) {
+            const l = lines[i];
+            const t = l.trim();
+            if (fc === "$") {
+                if (i === targetIdx) return true;
+                if (/^\$\$+\s*$/.test(t)) { fc = null; fl = 0; }
+                continue;
+            }
+            if (fc === "`" || fc === "~") {
+                if (i === targetIdx) return true;
+                if (new RegExp(`^${fc}{${fl},}\\s*$`).test(t)) { fc = null; fl = 0; }
+                continue;
+            }
+            const oc = l.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+            if (oc) {
+                const ch = oc[1][0] as "`" | "~";
+                if (ch === "~" || !(oc[2] ?? "").includes(oc[1])) {
+                    fc = ch;
+                    fl = oc[1].length;
+                    continue;
+                }
+            }
+            if (/^\$\$/.test(t) && !/^\$\$[\s\S]+\$\$$/.test(t)) {
+                fc = "$";
+                fl = 2;
+            }
+        }
+        return false;
+    };
+
+    while (
+        lines.length > 0
+        && /^\{:\s*[^}]*\}$/.test(lines[lines.length - 1].trim())
+        && !isLineInsideFence(lines.length - 1)
+    ) {
         lines.pop();
     }
-    text = lines.join("\n").trim();
 
-    // 剥离内联 IAL 中的 id="..."（保留其余非 id 的样式/属性语义或去除空 {: }）
-    text = text.replace(/\{:([^}]*)\}/g, (_m, inner: string) => {
-        const kept = String(inner || "")
-            .replace(/\bid=(?:"[^"]*"|'[^']*'|[^\s}]+)/gi, "")
-            .replace(/\s{2,}/g, " ")
-            .trim();
-        return kept ? `{: ${kept}}` : "";
-    }).trim();
+    // 逐行处理：保护围栏代码块（``` / ~~~）与块级公式（$$），仅对其余内容中的 IAL 剥离 id="..."
+    const outLines: string[] = [];
+    let fenceChar: "`" | "~" | "$" | null = null;
+    let fenceLen = 0;
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (fenceChar === "$") {
+            outLines.push(line);
+            if (/^\$\$+\s*$/.test(trimmed)) { fenceChar = null; fenceLen = 0; }
+            continue;
+        }
+        if (fenceChar === "`" || fenceChar === "~") {
+            outLines.push(line);
+            if (new RegExp(`^${fenceChar}{${fenceLen},}\\s*$`).test(trimmed)) {
+                fenceChar = null;
+                fenceLen = 0;
+            }
+            continue;
+        }
+        const openCode = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+        if (openCode) {
+            const ch = openCode[1][0] as "`" | "~";
+            if (ch === "~" || !(openCode[2] ?? "").includes(openCode[1])) {
+                fenceChar = ch;
+                fenceLen = openCode[1].length;
+                outLines.push(line);
+                continue;
+            }
+        }
+        if (/^\$\$/.test(trimmed)) {
+            outLines.push(line);
+            if (!/^\$\$[\s\S]+\$\$$/.test(trimmed)) {
+                fenceChar = "$";
+                fenceLen = 2;
+            }
+            continue;
+        }
 
-    return text;
+        const cleanedLine = line.replace(/\{:([^}]*)\}/g, (_m, inner: string) => {
+            const kept = String(inner || "")
+                .replace(/\bid=(?:"[^"]*"|'[^']*'|[^\s}]+)/gi, "")
+                .replace(/\s{2,}/g, " ")
+                .trim();
+            return kept ? `{: ${kept}}` : "";
+        });
+        outLines.push(cleanedLine);
+    }
+
+    return outLines.join("\n").trim();
+}
+
+export interface MultiBlockCompatibilityResult {
+    ok: boolean;
+    reason?: "insufficient-blocks" | "table-cell" | "cross-parent" | "partial-list";
+    message?: string;
+    /** 合并后执行 updateBlock 的目标块 ID（整组列表全选时为父 NodeList ID，否则为首块 ID） */
+    updateTargetId?: string;
+    /** 合并写入并入组后需清理的剩余旧块 ID 列表 */
+    deleteIds?: string[];
 }
 
 /**
- * 将多个块 Markdown 包装为思源原生超级块语法（`{{{col ... }}}`）：
+ * 校验框选多块在合并为垂直超级块时的容器层级兼容性：
+ * 1. 禁止直接合并表格行/单元格（NodeTableRow / NodeTableCell）；
+ * 2. 禁止跨越不同父容器层级合并（如一边在引述/列表内、一边在外部）；
+ * 3. 若框选的都是同一 NodeList 的列表项：全选整组列表时直接替换父列表 ID，仅部分选中时拦截并提示，防止破坏 SiYuan AST 或打乱顺序。
+ */
+export function validateMultiBlockSelectionCompatibility(
+    elements: Array<{ id: string; el: Element | null }>,
+): MultiBlockCompatibilityResult {
+    if (elements.length < 2) {
+        return { ok: false, reason: "insufficient-blocks", message: "至少需要选择 2 个块才能合并" };
+    }
+    const defaultResult: MultiBlockCompatibilityResult = {
+        ok: true,
+        updateTargetId: elements[0].id,
+        deleteIds: elements.slice(1).map(e => e.id),
+    };
+
+    const withDom = elements.filter((e): e is { id: string; el: Element } => Boolean(e.el));
+    if (withDom.length === 0) {
+        return defaultResult;
+    }
+
+    for (const { el } of withDom) {
+        const dt = el.getAttribute("data-type") || "";
+        const tag = el.tagName?.toLowerCase() || "";
+        if (dt === "NodeTableRow" || dt === "NodeTableCell" || tag === "tr" || tag === "td" || tag === "th") {
+            return {
+                ok: false,
+                reason: "table-cell",
+                message: "暂不支持将表格行或单元格直接合并为闪卡，请先将内容转为普通段落或列表",
+            };
+        }
+    }
+
+    if (withDom.length === elements.length) {
+        const parents = new Set<Element>();
+        for (const { el } of withDom) {
+            if (el.parentElement) {
+                parents.add(el.parentElement);
+            }
+        }
+        if (parents.size > 1) {
+            return {
+                ok: false,
+                reason: "cross-parent",
+                message: "所选块跨越了不同容器层级（如引述/列表/超级块边界），请在同一层级内连续选择多个块后再合并",
+            };
+        }
+
+        const sharedParent = parents.size === 1 ? Array.from(parents)[0] : null;
+        const parentType = sharedParent?.getAttribute("data-type") || "";
+        const isListParent = Boolean(sharedParent && (parentType === "NodeList" || sharedParent.classList.contains("list")));
+        if (isListParent && sharedParent) {
+            const listItems = Array.from(sharedParent.children).filter(
+                (child) => child.getAttribute("data-type") === "NodeListItem" || child.classList.contains("li"),
+            );
+            const selectedSet = new Set(withDom.map(e => e.el));
+            const allSelected = listItems.length > 0 && listItems.every(li => selectedSet.has(li));
+            const parentListId = sharedParent.getAttribute("data-node-id") || "";
+            if (allSelected && parentListId) {
+                return {
+                    ok: true,
+                    updateTargetId: parentListId,
+                    deleteIds: [],
+                };
+            }
+            return {
+                ok: false,
+                reason: "partial-list",
+                message: "所选列表项仅为当前列表的一部分，请选中整组列表或将列表项移出列表后再合并",
+            };
+        }
+    }
+
+    return defaultResult;
+}
+
+/**
+ * 为「合并为属性问答闪卡」从首块生成简洁、安全的默认提问摘要。
+ */
+export function deriveDefaultAttrQaQuestion(rawMarkdown: string, fallbackEl?: Element | null, maxLen = 80): string {
+    let text = String(rawMarkdown ?? "").replace(/\r\n/g, "\n").trim();
+    if (!text && fallbackEl) {
+        text = (fallbackEl.textContent ?? "").trim();
+    }
+    if (!text) return "";
+
+    // 取首段首行非空内容
+    const firstLine = text.split("\n").map(l => l.trim()).find(Boolean) || "";
+    let cleaned = firstLine
+        .replace(/\{:[^}]*\}/g, "")
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/^(?:>\s*)+/, "")
+        .replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, "")
+        .replace(/^\d+[.)]\s+/, "")
+        .replace(/\(\(([^)\s]+)\s+["']([^"']+)["']\)\)/g, "$2")
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/==([\s\S]*?)==/g, "$1")
+        .replace(/[*_`~]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    if (!cleaned) {
+        cleaned = text.replace(/\s+/g, " ").trim();
+    }
+    const chars = Array.from(cleaned);
+    if (chars.length > maxLen) {
+        return chars.slice(0, maxLen).join("").trim() + "…";
+    }
+    return cleaned;
+}
+
+/**
+ * 将多个块 Markdown 包装为思源原生垂直超级块语法（`{{{row ... }}}`）：
  * 第 1 个块为正面题干，第 2 个及后续块为背面答案。
  */
-export function buildSuperblockMarkdown(blocks: string[], layout: "col" | "row" = "col"): string {
+export function buildSuperblockMarkdown(blocks: string[], layout: "col" | "row" = "row"): string {
     const cleaned = blocks
         .map(cleanSubBlockMarkdown)
         .filter(Boolean);

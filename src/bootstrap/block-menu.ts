@@ -22,7 +22,7 @@ export function extractBlockIDs(elements?: BlockElementLike[]): string[] {
 }
 
 export interface BlockMenuItemDescriptor {
-    id: "open-block-action-center" | "add-to-deck" | "add-to-inbox" | "make-cloze" | "make-occlusion" | "make-superblock-card" | "remove-from-deck" | "make-from-selection" | "set-card-question" | "add-doc-review" | "remove-doc-review" | "morph-block-type";
+    id: "open-block-action-center" | "add-to-deck" | "add-to-inbox" | "make-cloze" | "make-occlusion" | "make-superblock-card" | "merge-attr-qa-card" | "remove-from-deck" | "make-from-selection" | "set-card-question" | "add-doc-review" | "remove-doc-review" | "morph-block-type";
     icon: string;
     label: string;
     click: () => void | Promise<void>;
@@ -55,10 +55,12 @@ export interface BlockMenuConfig {
     actions: {
         addToDeck: (blockIDs: string[]) => void;
         addToInbox?: (blockIDs: string[]) => void;
-        makeCloze?: (blockID: string) => void;
+        makeCloze?: (blockID: string, batchIDs?: string[]) => void;
         makeOcclusion?: (blockID: string) => void;
         /** 一键超级块制卡（支持多块合并/已有超级块直入/单块弹窗合成） */
         makeSuperblockCard?: (blockID: string, batchIDs?: string[]) => void;
+        /** 多块合并为垂直超级块属性问答闪卡（先弹窗确认问题，再合并为垂直超级块+设置属性问答） */
+        mergeAttrQaCard?: (blockID: string, batchIDs?: string[]) => void;
         removeFromDeck: (blockIDs: string[]) => void;
         /** R59 用编辑器选中文本打开快速制卡（题面预填），便于原位无缝制卡 */
         makeFromSelection?: (blockID: string, selectionText: string) => void;
@@ -91,18 +93,46 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
     }
 
     const items: BlockMenuItemDescriptor[] = [];
-    const countSuffix = blockIDs.length > 1 ? ` ×${blockIDs.length}` : "";
+
+    // 多块框选（>= 2 块）：彻底去掉冗余且易出错的 ×N 批量菜单项，精简聚焦为直观合并动作
+    if (blockIDs.length >= 2) {
+        if (actions.makeSuperblockCard) {
+            items.push({
+                id: "make-superblock-card",
+                icon: "iconLvCards",
+                label: i18n.menuMakeSuperblockBatch ?? "小驴闪卡：合并为超级块闪卡",
+                click: () => actions.makeSuperblockCard?.(blockIDs[0], blockIDs),
+            });
+        }
+        if (actions.mergeAttrQaCard) {
+            items.push({
+                id: "merge-attr-qa-card",
+                icon: "iconEdit",
+                label: i18n.menuMergeAttrQaCard ?? "小驴闪卡：合并为属性问答闪卡",
+                click: () => actions.mergeAttrQaCard?.(blockIDs[0], blockIDs),
+            });
+        }
+        if (actions.makeCloze) {
+            items.push({
+                id: "make-cloze",
+                icon: "iconLvCards",
+                label: i18n.menuMakeClozeBatch ?? "小驴闪卡：合并为挖空闪卡",
+                click: () => actions.makeCloze?.(blockIDs[0], blockIDs),
+            });
+        }
+        return items;
+    }
 
     if (actions.openBlockActionCenter) {
         items.push({
             id: "open-block-action-center",
             icon: "iconSparkles",
-            label: (i18n.menuBlockActionCenter ?? "小驴块助手：展开块操作中心") + countSuffix,
+            label: i18n.menuBlockActionCenter ?? "小驴块助手：展开块操作中心",
             click: () => actions.openBlockActionCenter!(blockIDs),
         });
     }
 
-    if (blockIDs.length === 1 && actions.morphBlockType) {
+    if (actions.morphBlockType) {
         items.push({
             id: "morph-block-type",
             icon: "iconRefresh",
@@ -114,11 +144,11 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
     items.push({
         id: "add-to-deck",
         icon: "iconLvCards",
-        label: (i18n.menuAddToDeck ?? "小驴闪卡：添加到卡组") + countSuffix,
+        label: i18n.menuAddToDeck ?? "小驴闪卡：添加到卡组",
         click: () => actions.addToDeck(blockIDs),
     });
 
-    if (blockIDs.length >= 1 && actions.setCardQuestion) {
+    if (actions.setCardQuestion) {
         items.push({
             id: "set-card-question",
             icon: "iconEdit",
@@ -128,26 +158,24 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
     }
 
     // 文档温故入口（单块且提供回调时）
-    if (blockIDs.length === 1) {
-        if (isAlreadyDocReview && actions.removeDocReview) {
-            items.push({
-                id: "remove-doc-review",
-                icon: "iconLvCards",
-                label: i18n.menuRemoveDocReview ?? "小驴闪卡：移出文档温故排期",
-                click: () => actions.removeDocReview?.(blockIDs[0]),
-            });
-        } else if (!isAlreadyDocReview && actions.addDocReview) {
-            items.push({
-                id: "add-doc-review",
-                icon: "iconLvCards",
-                label: i18n.menuAddDocReview ?? "小驴闪卡：加入文档温故排期",
-                click: () => actions.addDocReview?.(blockIDs[0]),
-            });
-        }
+    if (isAlreadyDocReview && actions.removeDocReview) {
+        items.push({
+            id: "remove-doc-review",
+            icon: "iconLvCards",
+            label: i18n.menuRemoveDocReview ?? "小驴闪卡：移出文档温故排期",
+            click: () => actions.removeDocReview?.(blockIDs[0]),
+        });
+    } else if (!isAlreadyDocReview && actions.addDocReview) {
+        items.push({
+            id: "add-doc-review",
+            icon: "iconLvCards",
+            label: i18n.menuAddDocReview ?? "小驴闪卡：加入文档温故排期",
+            click: () => actions.addDocReview?.(blockIDs[0]),
+        });
     }
 
     // R59 选中文本一键带起草稿：选区非空且单块时，用选中文本预填快速制卡题面
-    if (blockIDs.length === 1 && actions.makeFromSelection && selectionText && selectionText.length >= 2) {
+    if (actions.makeFromSelection && selectionText && selectionText.length >= 2) {
         items.push({
             id: "make-from-selection",
             icon: "iconLvCards",
@@ -160,35 +188,33 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
         items.push({
             id: "add-to-inbox",
             icon: "iconLvCards",
-            label: (i18n.menuAddToInbox ?? "小驴闪卡：加入材料收件箱") + countSuffix,
+            label: i18n.menuAddToInbox ?? "小驴闪卡：加入材料收件箱",
             click: () => actions.addToInbox?.(blockIDs),
         });
     }
 
-    if (blockIDs.length === 1) {
-        if (actions.makeCloze) {
-            items.push({
-                id: "make-cloze",
-                icon: "iconLvCards",
-                label: i18n.menuMakeCloze ?? "小驴闪卡：挖空并制卡",
-                click: () => actions.makeCloze?.(blockIDs[0]),
-            });
-        }
-        if (actions.makeOcclusion) {
-            items.push({
-                id: "make-occlusion",
-                icon: "iconLvCards",
-                label: i18n.menuMakeOcclusion ?? "小驴闪卡：制作遮挡卡",
-                click: () => actions.makeOcclusion?.(blockIDs[0]),
-            });
-        }
+    if (actions.makeCloze) {
+        items.push({
+            id: "make-cloze",
+            icon: "iconLvCards",
+            label: i18n.menuMakeCloze ?? "小驴闪卡：挖空并制卡",
+            click: () => actions.makeCloze?.(blockIDs[0]),
+        });
+    }
+    if (actions.makeOcclusion) {
+        items.push({
+            id: "make-occlusion",
+            icon: "iconLvCards",
+            label: i18n.menuMakeOcclusion ?? "小驴闪卡：制作遮挡卡",
+            click: () => actions.makeOcclusion?.(blockIDs[0]),
+        });
     }
 
-    if (blockIDs.length >= 1 && actions.makeSuperblockCard) {
+    if (actions.makeSuperblockCard) {
         items.push({
             id: "make-superblock-card",
             icon: "iconLvCards",
-            label: (blockIDs.length > 1 ? (i18n.menuMakeSuperblockBatch ?? "小驴闪卡：合并为超级块闪卡") : (i18n.menuMakeSuperblock ?? "小驴闪卡：超级块制卡")) + countSuffix,
+            label: i18n.menuMakeSuperblock ?? "小驴闪卡：超级块制卡",
             click: () => actions.makeSuperblockCard?.(blockIDs[0], blockIDs),
         });
     }

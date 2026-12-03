@@ -163,7 +163,7 @@
             page = 1;
             resetScrollPosition();
             filterDirty = false;
-            void load();
+            void load(false);
         }, 200);
         return () => { if (filterTimer) { clearTimeout(filterTimer); } };
     });
@@ -173,6 +173,9 @@
     let statusFilter = $state<"all" | "new" | "review" | "due" | "suspended">("all");
     let cardTypeFilter = $state<"all" | "outline-cloze" | "superblock" | "attr-qa" | "sequence" | "doc-review">("all");
     let tagFilter = $state("");
+    let catalogTags = $state<string[]>([]);
+    let tagCatalogScopeKey = "";
+    let tagCatalogSeq = 0;
     let dueSet = $state(new Set<string>());
     let loadSeq = 0;  // AR-6：分页/刷新请求序号
     let dueSeq = 0;   // AR-6：到期清单请求序号
@@ -356,13 +359,87 @@
     }
 
     const availableTags = $derived.by(() => {
-        const set = new Set<string>();
+        const set = new Set<string>(catalogTags);
         for (const b of blocks) {
             for (const tag of getBlockTags(b)) set.add(tag);
         }
         if (tagFilter && !set.has(tagFilter)) set.add(tagFilter);
         return Array.from(set).sort((a, b) => a.localeCompare(b));
     });
+
+    async function refreshTagCatalog(isV2: boolean, v2State: FlashcardV2State | null, deckID: string, force = false): Promise<void> {
+        const scopeKey = `${isV2 ? "v2" : "v1"}:${deckID}`;
+        if (!force && tagCatalogScopeKey === scopeKey) return;
+        const seq = ++tagCatalogSeq;
+        const collected = new Set<string>();
+        const sqlFn = getSqlQueryFn();
+        if (typeof sqlFn === "function") {
+            try {
+                const deckClause = deckID
+                    ? ` AND ial LIKE '%${deckID.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_")}%'`
+                    : "";
+                const distinctTagRows = await sqlFn(
+                    `SELECT DISTINCT tag FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND tag != ''`,
+                );
+                if (disposed || seq !== tagCatalogSeq) return;
+                if (Array.isArray(distinctTagRows)) {
+                    for (const row of distinctTagRows) {
+                        if (typeof row?.tag === "string") parseTagText(row.tag, collected);
+                    }
+                }
+                const ialPageSize = 1000;
+                const maxIalBatches = 500;
+                let lastBatchSig = "";
+                for (let batch = 0; batch < maxIalBatches; batch++) {
+                    const offset = batch * ialPageSize;
+                    const ialRows = await sqlFn(
+                        `SELECT DISTINCT ial FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND (ial LIKE '%custom-card-tags=%' OR ial LIKE '%custom-riff-tags=%' OR ial LIKE '%tags=%' OR ial LIKE '%tag=%') LIMIT ${ialPageSize} OFFSET ${offset}`,
+                    );
+                    if (disposed || seq !== tagCatalogSeq) return;
+                    if (!Array.isArray(ialRows) || ialRows.length === 0) break;
+                    const sig = `${ialRows.length}:${String(ialRows[0]?.ial ?? "")}:${String(ialRows[ialRows.length - 1]?.ial ?? "")}`;
+                    if (batch > 0 && sig === lastBatchSig) break;
+                    lastBatchSig = sig;
+                    for (const row of ialRows) {
+                        if (typeof row?.tag === "string") parseTagText(row.tag, collected);
+                        if (typeof row?.ial === "string") {
+                            for (const attrKey of ["custom-card-tags", "custom-riff-tags", "tags", "tag"]) {
+                                const m = row.ial.match(new RegExp(`${attrKey}=["']([^"']+)["']`));
+                                if (m?.[1]) parseTagText(m[1], collected);
+                            }
+                        }
+                    }
+                    if (ialRows.length < ialPageSize) break;
+                }
+            } catch { /* keep collected tags */ }
+        }
+        if (isV2) {
+            try {
+                const maxSafePages = 2000;
+                const batchSize = 100;
+                const v2Blocks: SearchBlock[] = [];
+                for (let p = 1; p <= maxSafePages; p++) {
+                    const res = await queryCardsDualTrack({ v2State: v2State!, deckID, page: p, pageSize: batchSize });
+                    if (disposed || seq !== tagCatalogSeq) return;
+                    for (const b of res?.blocks ?? []) {
+                        v2Blocks.push(b);
+                        for (const tag of getBlockTags(b)) collected.add(tag);
+                    }
+                    if (!res || p >= Math.max(1, res.pageCount ?? 1) || (res.blocks?.length ?? 0) === 0) break;
+                }
+                if (v2Blocks.length > 0) {
+                    await enrichBlocksWithSqlTags(v2Blocks);
+                    if (disposed || seq !== tagCatalogSeq) return;
+                    for (const b of v2Blocks) {
+                        for (const tag of getBlockTags(b)) collected.add(tag);
+                    }
+                }
+            } catch { /* keep collected tags */ }
+        }
+        if (disposed || seq !== tagCatalogSeq) return;
+        tagCatalogScopeKey = scopeKey;
+        catalogTags = Array.from(collected).sort((a, b) => a.localeCompare(b));
+    }
 
     const hasActiveFilters = $derived(
         Boolean(filterText.trim() || statusFilter !== "all" || cardTypeFilter !== "all" || tagFilter || leechOnly || starredOnly || sortMode !== "default" || pickedSaved)
@@ -383,13 +460,21 @@
     );
 
     function applyFilterAndSort(source: SearchBlock[], lowerFilter: string): SearchBlock[] {
+        const cleanTagKw = lowerFilter.replace(/^#+|#+$/g, "").trim();
         let arr = source.filter(b => {
             if (!lowerFilter) return true;
             const plain = getPlainText(b.id, b.content).toLowerCase();
             const hpath = String(b.hPath ?? "").toLowerCase();
             const qaQ = getAttrQaQuestion(b).toLowerCase();
             const qaA = getAttrQaAnswer(b).toLowerCase();
-            return plain.includes(lowerFilter) || hpath.includes(lowerFilter) || qaQ.includes(lowerFilter) || qaA.includes(lowerFilter);
+            if (plain.includes(lowerFilter) || hpath.includes(lowerFilter) || qaQ.includes(lowerFilter) || qaA.includes(lowerFilter)) {
+                return true;
+            }
+            const tags = getBlockTags(b);
+            return tags.some(tag => {
+                const tl = tag.toLowerCase();
+                return tl.includes(lowerFilter) || (cleanTagKw.length > 0 && tl.includes(cleanTagKw));
+            });
         });
         if (leechOnly && leechBlockIDSet) {
             arr = arr.filter(b => leechBlockIDSet.has(b.id));
@@ -439,43 +524,99 @@
             : applyFilterAndSort(blocks, deferredFilter ? deferredFilter.toLowerCase() : "")
     );
 
-    async function fetchAllV2CardsForLibrary(v2State: FlashcardV2State, deckID: string): Promise<SearchBlock[]> {
-        const out: SearchBlock[] = [];
-        const seen = new Set<string>();
-        const maxPages = 10;
-        const batchSize = 100;
-        for (let p = 1; p <= maxPages; p++) {
-            const res = await queryCardsDualTrack({
-                v2State,
-                deckID,
-                page: p,
-                pageSize: batchSize,
-                ...(statusFilter === "suspended" ? { suspended: true } : {}),
-                ...(tagFilter ? { tagID: tagFilter } : {}),
-            });
-            for (const b of res.blocks ?? []) {
-                if (!b.id || seen.has(b.id)) continue;
-                seen.add(b.id);
-                out.push(b);
-            }
-            if (p >= res.pageCount || (res.blocks?.length ?? 0) < batchSize) break;
+    async function enrichBlocksWithSqlTags(list: SearchBlock[]): Promise<void> {
+        const sqlFn = getSqlQueryFn();
+        if (typeof sqlFn !== "function" || list.length === 0) return;
+        const ids = Array.from(new Set(list.map(b => b.id).filter(id => /^[0-9a-zA-Z-]+$/.test(String(id)))));
+        if (ids.length === 0) return;
+        const byId = new Map<string, { tag?: string; ial?: string }>();
+        for (let i = 0; i < ids.length; i += 200) {
+            const chunk = ids.slice(i, i + 200);
+            const inList = chunk.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
+            try {
+                const rows = await sqlFn(
+                    `SELECT id, tag, ial FROM blocks WHERE id IN (${inList}) AND (tag != '' OR ial LIKE '%custom-card-tags=%' OR ial LIKE '%custom-riff-tags=%' OR ial LIKE '%tags=%' OR ial LIKE '%tag=%')`,
+                );
+                if (Array.isArray(rows)) {
+                    for (const r of rows) {
+                        if (r?.id) byId.set(String(r.id), { tag: typeof r.tag === "string" ? r.tag : undefined, ial: typeof r.ial === "string" ? r.ial : undefined });
+                    }
+                }
+            } catch { /* 旁路：SQL 不可用时不阻断 V2 列表 */ }
         }
+        if (byId.size === 0) return;
+        for (const b of list as any[]) {
+            const hit = byId.get(b.id);
+            if (!hit) continue;
+            if (hit.tag && !b.tag) b.tag = hit.tag;
+            if (hit.ial && !b.ial) b.ial = hit.ial;
+        }
+    }
+
+    async function fetchAllV2CardsForLibrary(v2State: FlashcardV2State, deckID: string): Promise<SearchBlock[]> {
+        const queryPages = async (useTagPredicate: boolean): Promise<SearchBlock[]> => {
+            const out: SearchBlock[] = [];
+            const seen = new Set<string>();
+            const maxSafePages = 2000;
+            const batchSize = 100;
+            for (let p = 1; p <= maxSafePages; p++) {
+                const res = await queryCardsDualTrack({
+                    v2State,
+                    deckID,
+                    page: p,
+                    pageSize: batchSize,
+                    ...(statusFilter === "suspended" ? { suspended: true } : {}),
+                    ...(useTagPredicate && tagFilter ? { tagID: tagFilter } : {}),
+                });
+                const prevSize = seen.size;
+                for (const b of res?.blocks ?? []) {
+                    if (!b.id || seen.has(b.id)) continue;
+                    seen.add(b.id);
+                    out.push(b);
+                }
+                if (!res || p >= Math.max(1, res.pageCount ?? 1) || (res.blocks?.length ?? 0) === 0) break;
+                if ((res.blocks?.length ?? 0) > 0 && seen.size === prevSize) break;
+            }
+            return out;
+        };
+        let out = await queryPages(Boolean(tagFilter));
+        if (tagFilter && out.length === 0) {
+            out = await queryPages(false);
+        }
+        await enrichBlocksWithSqlTags(out);
         return out;
     }
 
     async function fetchAllRiffCardsForLibrary(deckID: string): Promise<SearchBlock[]> {
         const kw = deferredFilter.trim();
+        const cleanSelectedTag = tagFilter.replace(/^#+|#+$/g, "").trim();
         const sqlFn = getSqlQueryFn();
-        if (kw && typeof sqlFn === "function") {
+        const escSqlLike = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_");
+        if ((kw || cleanSelectedTag) && typeof sqlFn === "function") {
             try {
-                const safeKw = kw.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_");
                 const deckClause = deckID
-                    ? ` AND ial LIKE '%${deckID.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_")}%'`
+                    ? ` AND ial LIKE '%${escSqlLike(deckID)}%' ESCAPE '\\'`
                     : "";
+                const clauses: string[] = [];
+                if (kw) {
+                    const safeKw = escSqlLike(kw);
+                    const cleanKw = kw.replace(/^#+|#+$/g, "").trim();
+                    const safeTagKw = escSqlLike(cleanKw || kw);
+                    clauses.push(
+                        `(content LIKE '%${safeKw}%' ESCAPE '\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\' OR hpath LIKE '%${safeKw}%' ESCAPE '\\' OR ial LIKE '%${safeTagKw}%' ESCAPE '\\' OR tag LIKE '%${safeTagKw}%' ESCAPE '\\')`,
+                    );
+                }
+                if (cleanSelectedTag) {
+                    const safeSelTag = escSqlLike(cleanSelectedTag);
+                    clauses.push(
+                        `(ial LIKE '%${safeSelTag}%' ESCAPE '\\' OR tag LIKE '%${safeSelTag}%' ESCAPE '\\')`,
+                    );
+                }
+                const sqlLimit = 2000;
                 const rows = await sqlFn(
-                    `SELECT id, root_id, box, content, markdown, hpath, ial, type, name, tag FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND (content LIKE '%${safeKw}%' ESCAPE '\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\' OR hpath LIKE '%${safeKw}%' ESCAPE '\\' OR ial LIKE '%${safeKw}%' ESCAPE '\\' OR tag LIKE '%${safeKw}%' ESCAPE '\\') ORDER BY updated DESC LIMIT 300`,
+                    `SELECT id, root_id, box, content, markdown, hpath, ial, type, name, tag FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND ${clauses.join(" AND ")} ORDER BY updated DESC LIMIT ${sqlLimit}`,
                 );
-                if (Array.isArray(rows) && rows.length > 0) {
+                if (Array.isArray(rows) && rows.length > 0 && rows.length < sqlLimit) {
                     const seen = new Set<string>();
                     const mapped: SearchBlock[] = [];
                     for (const r of rows) {
@@ -500,25 +641,28 @@
                 // 回落分页拉取
             }
         }
-        // 多页拉取兜底（支持未进 SQL 索引或跨页状态/标签筛选）
+        // 多页拉取兜底（支持未进 SQL 索引或跨页状态/标签筛选，按真实页数拉完不截 10 页）
         const out: SearchBlock[] = [];
         const seen = new Set<string>();
-        const maxPages = 10;
+        const maxSafePages = 2000;
         const batchSize = 100;
-        for (let p = 1; p <= maxPages; p++) {
+        for (let p = 1; p <= maxSafePages; p++) {
             const res = await getRiffCards(deckID, p, batchSize);
             if (!res || !Array.isArray(res.blocks)) break;
+            const prevSize = seen.size;
             for (const b of res.blocks) {
                 if (!b.id || seen.has(b.id)) continue;
                 seen.add(b.id);
                 out.push(b);
             }
             if (p >= Math.max(1, res.pageCount ?? 1) || res.blocks.length === 0) break;
+            if (res.blocks.length > 0 && seen.size === prevSize) break;
         }
         return out;
     }
 
-    async function load() {
+    async function load(refreshCatalog: boolean | unknown = true) {
+        const shouldForceCatalog = refreshCatalog !== false;
         // AR-6：快速分页/刷新并发时只接受最后一次响应
         const seq = ++loadSeq;
         loading = true;
@@ -572,7 +716,7 @@
                 const nextPageCount = Math.max(1, cards.pageCount);
                 if (page > nextPageCount) {
                     page = nextPageCount;
-                    void load();
+                    void load(false);
                     return;
                 }
                 // 同一块可同时属于内置卡组与自定义卡组（Svelte each 键不可重复）——按块 ID 去重，一行一内容
@@ -583,9 +727,16 @@
                     plainTextCache.set(b.id, stripHtml(b.content));
                     return true;
                 });
+                if (isV2 && blocks.length > 0) {
+                    await enrichBlocksWithSqlTags(blocks);
+                    if (seq !== loadSeq) return;
+                }
                 selected = [];
                 total = cards.total;
                 pageCount = nextPageCount;
+            }
+            if (seq === loadSeq) {
+                void refreshTagCatalog(isV2, v2State, deckScope?.id ?? "", shouldForceCatalog);
             }
         } catch (e: any) {
             if (disposed) return;
@@ -616,7 +767,7 @@
     function goto(p: number) {
         page = Math.min(Math.max(1, p), pageCount);
         resetScrollPosition();
-        void load();
+        void load(false);
     }
 
     function resetScrollPosition() {
@@ -707,7 +858,7 @@
         dueSet = new Set();
         if (statusFilter !== "due") {
             dueLoading = false;
-            void load();
+            void load(false);
             return;
         }
         dueLoading = true;
@@ -715,7 +866,7 @@
             const ids = await ctx.getDueBlockIDs();
             if (seq === dueSeq && statusFilter === "due") {
                 dueSet = new Set(ids);
-                await load();
+                await load(false);
             }
         } catch (e: any) {
             if (disposed) return;
@@ -746,7 +897,7 @@
         page = 1;
         selected = [];
         resetScrollPosition();
-        void load();
+        void load(false);
     }
 
     function applyCardTypeFilter(event: Event) {
@@ -760,7 +911,7 @@
         selected = [];
         page = 1;
         resetScrollPosition();
-        void load();
+        void load(false);
     }
 
     function toggleStarredFilter() {
@@ -768,7 +919,7 @@
         selected = [];
         page = 1;
         resetScrollPosition();
-        void load();
+        void load(false);
     }
 
     function clearFilters() {

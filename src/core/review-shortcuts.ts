@@ -18,6 +18,7 @@ export type ReviewKeyAction =
     | "toggle-reschedule"
     | "suspend"
     | "toggle-memo"
+    | "toggle-context"
     | "undo"
     | "dismiss"
     | "open-editor"
@@ -46,6 +47,7 @@ export interface ReviewKeyEventLike {
     code?: string;
     ctrlKey?: boolean;
     metaKey?: boolean;
+    altKey?: boolean;
     shiftKey?: boolean;
     target?: EventTarget | null;
     preventDefault?: () => void;
@@ -173,6 +175,13 @@ export function resolveReviewKeyAction(
         if (ctx.hasCurrent) {
             e.preventDefault?.();
             return "toggle-memo";
+        }
+        return null;
+    }
+    if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (ctx.hasCurrent) {
+            e.preventDefault?.();
+            return "toggle-context";
         }
         return null;
     }
