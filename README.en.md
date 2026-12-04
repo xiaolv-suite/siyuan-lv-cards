@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.6** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.7** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.6-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.7-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,11 +38,11 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.12.6 (2026-12-03 Ecosystem Release)
+## 🆕 What's New In v2026.12.7 (2026-12-05 Maintenance Release)
 
-- **SiYuan `3.9.0-beta.2` Flashcard V2 Queue Mapping & Full Protocol Alignment**: Fixed V2 `sourceID` UUID false-positive quality quarantine via short-deadline bounded-concurrency `queryCards` enrichment, field-level deep merge, `getRenderModel` block resolution, and HTML-escaped standalone V2 card fallback, plus `data-flashcard-source="false"` & 8px native flashcard icon clearance, with 100% `3.8.x` backward compatibility;
-- **`revlog-shards` Monthly Sharding & Block Assistant Superblock Cards**: Sharded `revlog` history by month (`revlog-shards`) to eliminate write amplification; `Alt+B` Block Assistant supports 1-click in-place `make-superblock-card`, with `.lv-ai-thinking` cancelable AI wait UX;
-- **Shared `lv-kit` Ecosystem Upgrade**: Integrated **Lv Compass & Quick Action Dock** (20 built-in actions / 3 scene presets / short-alias direct trigger / no-code Custom Action Workshop), minimalist `lvNotify` center (with diagnostic separation), `lvAiGate` privacy guard, per-device cross-machine Vault (`/data/storage/petal/xiaolv-suite/vault/devices/<deviceId>/`), and 390px overflow fixes while keeping `disabledInPublish: true` and zero `:has(`.
+- **V2 sourceID Compatibility & Deck Management (topic#41)**: Fixed V2 sourceID UUID resolution and completed legacyDeckID migration filtering and deck matching;
+- **Dashboard Deck Badge Narrow Layout (topic#54)**: Added narrow-screen rules with targeted regression tests;
+- **Shared `lv-kit` Notice Mobile Avoidance (topic#50)**: Cleared desktop inline right/bottom offsets and avoidance markers on narrow screens while keeping the desktop avoidance branch intact.
 
 ![Live Demo](assets/demo-siyuan-lv-cards.webp)
 
