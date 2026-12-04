@@ -47,6 +47,7 @@ export interface RiffDeck {
     size: number;
     created: string;
     updated: string;
+    legacyDeckID?: string;
 }
 
 /** 复习状态（内核 riff 模块）：0 新卡 / 1 学习中 / 2 复习 */

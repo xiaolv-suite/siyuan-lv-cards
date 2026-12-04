@@ -310,7 +310,7 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
                     code: 0,
                     data: {
                         entities: [
-                            { entityID: "rs-manual", entityType: "reviewSet", payload: { name: "手动集" } },
+                            { entityID: "rs-manual", entityType: "reviewSet", payload: { name: "手动集", legacyDeckID: " legacy-old-id " } },
                             { entityID: "rs-dyn", entityType: "reviewSet", payload: { name: "动态集", queryAST: { version: 1, root: { operator: "matchAll" } } } },
                         ],
                     },
@@ -366,6 +366,8 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
         expect(statsCall!.payload.dashboard).toBe(true);
 
         const decks = await listDecksDualTrack("Active");
+        expect(decks.find(d => d.id === "rs-manual")?.legacyDeckID).toBe("legacy-old-id");
+        expect(decks.find(d => d.id === "rs-dyn")?.legacyDeckID).toBeUndefined();
         expect((decks.find(d => d.id === "rs-dyn") as any)?.isDynamic).toBe(true);
         expect((decks.find(d => d.id === "rs-manual") as any)?.isDynamic).toBeUndefined();
 

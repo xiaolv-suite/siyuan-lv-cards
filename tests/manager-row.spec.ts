@@ -52,7 +52,7 @@ describe("闪卡管理器行语义", () => {
     });
 
     it("搜索、状态与遗忘卡筛选变更回到第 1 页并重新加载", () => {
-        expect(manager).toMatch(/deferredFilter = nextFilter;[\s\S]*?page = 1;[\s\S]*?filterDirty = false;\s*void load\(\);/);
+        expect(manager).toMatch(/deferredFilter = nextFilter;[\s\S]*?page = 1;[\s\S]*?filterDirty = false;\s*void load\(false\);/);
         expect(manager).toContain("oninput={() => { selected = []; filterDirty = true; }}");
         expect(manager).toMatch(/function applyStatusFilter\(event: Event\)[\s\S]*?page = 1;[\s\S]*?selected = \[\];\s*void onStatusChange\(\);/);
         expect(manager).toMatch(/function toggleLeechFilter\(\)[\s\S]*?leechOnly = !leechOnly;[\s\S]*?page = 1;[\s\S]*?void load\(\);/);

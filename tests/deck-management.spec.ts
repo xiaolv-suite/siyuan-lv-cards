@@ -81,6 +81,21 @@ describe("deck-management 卡包管理与存量/第三方插件卡包同步引�
         expect(orphan?.blockIDs).toEqual(["b5"]);
     });
 
+    it("V2 reviewSet 的 legacyDeckID 阻止已迁移内置卡组误发现，未迁移引用仍可发现", () => {
+        const migrated: RiffDeck[] = [
+            { id: "v2-builtin", name: "Built-in Deck", legacyDeckID: "20230218211946-2kw8jgx", size: 0, created: "", updated: "" },
+        ];
+        const blocks: RawScannedBlock[] = [
+            { id: "migrated-card", markdown: "普通段落旧卡", ial: '{: custom-riff-decks="20230218211946-2kw8jgx"}' },
+            { id: "unmigrated-card", markdown: "普通段落旧卡", ial: '{: custom-riff-decks="legacy-not-migrated"}' },
+        ];
+        expect(discoverLegacyDecks(blocks, migrated)).toEqual([
+            expect.objectContaining({ name: "legacy-not-migrated", blockIDs: ["unmigrated-card"] }),
+        ]);
+        expect(discoverLegacyDecks([blocks[0]], [{ ...migrated[0], legacyDeckID: undefined }]))
+            .toEqual([expect.objectContaining({ name: "思源默认内置卡组", blockIDs: ["migrated-card"] })]);
+    });
+
     it("syncDiscoveredDeckToRiff 将发现的卡包接入或创建为原生 RiffDeck", async () => {
         const getRiffDecks = vi.fn().mockResolvedValue([
             { id: "deck-exist", name: "已存在同名卡包", size: 5, created: "", updated: "" },
@@ -96,6 +111,16 @@ describe("deck-management 卡包管理与存量/第三方插件卡包同步引�
         expect(res1).toEqual({ deckID: "deck-exist", deckName: "已存在同名卡包", addedCount: 2 });
         expect(createRiffDeck).not.toHaveBeenCalled();
         expect(addRiffCards).toHaveBeenCalledWith("deck-exist", ["b1", "b2"]);
+
+        const migratedTarget: RiffDeck = { id: "v2-existing", name: "新名称", legacyDeckID: "legacy-ref", size: 0, created: "", updated: "" };
+        getRiffDecks.mockResolvedValueOnce([migratedTarget]);
+        const resLegacy = await syncDiscoveredDeckToRiff(
+            { name: "legacy-ref", category: "third-party", blockIDs: ["b-legacy"] },
+            { getRiffDecks, createRiffDeck, addRiffCards },
+        );
+        expect(resLegacy.deckID).toBe("v2-existing");
+        expect(createRiffDeck).not.toHaveBeenCalled();
+        expect(addRiffCards).toHaveBeenCalledWith("v2-existing", ["b-legacy"]);
 
         // 2. 创建新卡包并同步
         const res2 = await syncDiscoveredDeckToRiff(

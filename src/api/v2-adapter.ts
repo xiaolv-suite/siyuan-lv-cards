@@ -634,12 +634,14 @@ export async function listDecksDualTrack(v2State?: FlashcardV2State | null): Pro
         return entities.map(e => {
             const id = String(e.entityID || e.payload?.id || "");
             const sum = summaries[id];
+            const legacyDeckID = typeof e.payload?.legacyDeckID === "string" ? e.payload.legacyDeckID.trim() : "";
             return {
                 id,
                 name: String(e.payload?.name ?? id),
                 size: Number(sum?.cards ?? 0),
                 created: String(e.payload?.createdAt ?? e.updatedAt ?? ""),
                 updated: String(e.updatedAt ?? ""),
+                ...(legacyDeckID ? { legacyDeckID } : {}),
                 ...(e.payload?.queryAST ? { isDynamic: true } : {}),
             };
         });

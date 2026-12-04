@@ -1532,6 +1532,11 @@
                 box-shadow: var(--lv-focus-ring);
                 border-radius: var(--lv-r-m);
             }
+            // T-2054：生态徽章固定完整展示，窄屏只让标题省略，避免徽章被压成逐字竖排
+            .lv-tag {
+                flex: 0 0 auto;
+                white-space: nowrap;
+            }
         }
         .lv-today-deck-name {
             min-width: 0;

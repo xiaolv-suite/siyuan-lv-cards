@@ -53,8 +53,10 @@ describe("V3 Wave 1 · manager.svelte 全库检索 + 标签/暂停筛选 + 批�
             total: 100,
             pageCount: 5,
         });
-        mocks.sqlQuery.mockResolvedValue([
-            {
+        // 内核 SQL 会按检索词/标签过滤，mock 必须同样按语句返回对应行，
+        // 否则「无条件返回单行」会让全库检索拿到与筛选条件无关的卡片。
+        const sqlRows = {
+            keyword: {
                 id: "b-page5-hit",
                 root_id: "doc-5",
                 content: "隐藏在第5页的傅里叶变换卡片",
@@ -63,7 +65,31 @@ describe("V3 Wave 1 · manager.svelte 全库检索 + 标签/暂停筛选 + 批�
                 ial: '{: id="b-page5-hit" custom-riff-decks="d1" custom-card-tags="高数"}',
                 type: "p",
             },
-        ]);
+            tag: {
+                id: "b-tagged",
+                root_id: "doc-bio",
+                content: "细胞有氧呼吸的主要场所",
+                markdown: "细胞有氧呼吸的主要场所 ==线粒体==",
+                hpath: "/生物/线粒体",
+                ial: '{: id="b-tagged" custom-riff-decks="d1"}',
+                type: "p",
+                tag: "#高频考点# #生物#",
+            },
+        };
+        mocks.sqlQuery.mockImplementation((stmt: unknown) => {
+            const sql = String(stmt ?? "");
+            // 标签补全旁路（id IN ...）：本用例卡片已在列表结果里自带 tag/ial
+            if (/FROM blocks WHERE id IN \(/i.test(sql)) return Promise.resolve([]);
+            // 标签目录：返回内核里 DISTINCT tag / ial 的真实形态
+            if (/SELECT DISTINCT tag FROM blocks/i.test(sql)) {
+                return Promise.resolve([{ tag: "#高频考点# #生物#" }, { tag: "#物理#" }]);
+            }
+            if (/SELECT DISTINCT ial FROM blocks/i.test(sql)) return Promise.resolve([]);
+            // 全库检索：按语句中的关键词/标签返回各自命中的行
+            if (sql.includes("生物")) return Promise.resolve([sqlRows.tag]);
+            if (sql.includes("傅里叶")) return Promise.resolve([sqlRows.keyword]);
+            return Promise.resolve([]);
+        });
         mocks.setBlockAttrs.mockResolvedValue(undefined);
         mocks.getBlockAttrs.mockResolvedValue({ "custom-riff-decks": "d1" });
         mocks.enrollCardsDualTrack.mockResolvedValue({});

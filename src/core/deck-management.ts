@@ -114,7 +114,7 @@ export function discoverLegacyDecks(
     blocks: RawScannedBlock[],
     activeRiffDecks: RiffDeck[],
 ): DiscoveredLegacyDeck[] {
-    const activeDeckIdSet = new Set(activeRiffDecks.map(d => d.id.trim()));
+    const activeDeckIdSet = new Set(activeRiffDecks.flatMap(d => [d.id.trim(), d.legacyDeckID?.trim() ?? ""].filter(Boolean)));
     const activeDeckNameSet = new Set(activeRiffDecks.map(d => d.name.trim().toLowerCase()));
 
     // 辅助检查某卡包标识（ID 或名称）是否已被原生 Riff 卡包收录
@@ -251,7 +251,12 @@ export async function syncDiscoveredDeckToRiff(
     helpers: DeckSyncHelpers,
 ): Promise<{ deckID: string; deckName: string; addedCount: number }> {
     const existingDecks = await helpers.getRiffDecks();
-    let target = existingDecks.find(d => d.name === discovered.name || d.id === discovered.name);
+    const discoveredRef = discovered.name.trim();
+    let target = existingDecks.find(d =>
+        d.name.trim().toLowerCase() === discoveredRef.toLowerCase()
+        || d.id.trim() === discoveredRef
+        || d.legacyDeckID?.trim() === discoveredRef
+    );
 
     if (!target) {
         target = await helpers.createRiffDeck(discovered.name);
