@@ -10,7 +10,7 @@
  */
 
 import type { MarketplaceCategory, MarketplaceItem, MarketplaceQuestion } from "./marketplace";
-import { questionToLvPackageCard } from "./marketplace";
+import { questionToLvPackageCard, resolveMarketplaceContent } from "./marketplace";
 import {
   type LvCardsPackage,
   type LvPackageCard,
@@ -34,6 +34,7 @@ export interface MarketplaceCartItem {
   difficulty?: number;
   kp?: string;
   tags?: string[];
+  packageCard?: LvPackageCard;
 }
 
 export interface TypeDistributionItem {
@@ -68,48 +69,40 @@ export function extractCartItemsFromMarketplaceItem(
 ): MarketplaceCartItem[] {
   if (!item) return [];
 
-  if (item.embeddedQuestions && item.embeddedQuestions.length > 0) {
-    return item.embeddedQuestions.map((q) => ({
-      id: q.id,
-      sourceItemId: item.id,
-      sourceTitle: item.title,
-      sourceCategory: item.category,
-      stem: q.stem,
-      type: (q.type as QuestionType) || "short",
-      options: [...(q.options || [])],
-      answer: q.answer || "",
-      analysis: q.analysis,
-      expansion: q.expansion,
-      difficulty: q.difficulty ?? 3,
-      kp: q.kp || (item.tags[0] ? `${item.title}/${item.tags[0]}` : item.title),
-      tags: q.tags && q.tags.length > 0 ? [...q.tags] : [...item.tags],
+  const content = resolveMarketplaceContent(item);
+  const base = (index: number) => ({
+    id: JSON.stringify([item.id, index]),
+    sourceItemId: item.id,
+    sourceTitle: item.title,
+    sourceCategory: item.category,
+    kp: item.tags[0] ? `${item.title}/${item.tags[0]}` : item.title,
+  });
+  if (content.kind === "cards") {
+    return content.cards.map((card, index) => ({
+      ...base(index),
+      stem: card.question?.trim() || "原生闪卡",
+      type: card.kind === "cloze" ? "fill" : "short",
+      options: [],
+      answer: card.answer?.trim() || card.markdown,
+      analysis: card.memo,
+      difficulty: typeof card.fsrsParams?.difficulty === "number" ? Math.ceil(card.fsrsParams.difficulty / 2) : undefined,
+      tags: card.tags,
+      packageCard: card,
     }));
   }
-
-  // 若无完整内嵌题，由预览微题生成规范卡片项目
-  if (item.previewItems && item.previewItems.length > 0) {
-    return item.previewItems.map((prev, idx) => {
-      const isJudge = !prev.options?.length && (prev.answer === "对" || prev.answer === "错" || prev.answer === "正确" || prev.answer === "错误");
-      const hasOptions = Array.isArray(prev.options) && prev.options.length > 0;
-      const type: QuestionType = isJudge ? "judge" : hasOptions ? "single" : "short";
-      return {
-        id: `${item.id}-prev-${idx + 1}`,
-        sourceItemId: item.id,
-        sourceTitle: item.title,
-        sourceCategory: item.category,
-        stem: prev.stem,
-        type,
-        options: prev.options ? [...prev.options] : [],
-        answer: prev.answer || "见解析",
-        analysis: prev.analysis,
-        difficulty: 3,
-        kp: item.tags[0] ? `${item.title}/${item.tags[0]}` : item.title,
-        tags: [...item.tags],
-      };
-    });
-  }
-
-  return [];
+  return content.questions.map((q, index) => ({
+    ...base(index),
+    stem: q.stem,
+    type: q.type || "short",
+    options: [...(q.options || [])],
+    answer: q.answer || "",
+    analysis: q.analysis,
+    expansion: q.expansion,
+    difficulty: q.difficulty,
+    kp: q.kp || base(index).kp,
+    tags: q.tags,
+    packageCard: questionToLvPackageCard(q),
+  }));
 }
 
 /**
@@ -177,6 +170,7 @@ export function cartItemsToLvPackageCards(
   cart: readonly MarketplaceCartItem[],
 ): LvPackageCard[] {
   return cart.map((item) => {
+    if (item.packageCard) return item.packageCard;
     const q: MarketplaceQuestion = {
       id: item.id,
       type: item.type,
@@ -237,8 +231,8 @@ export function cartItemsToLvCardsPackage(
  */
 export function calculateItemQualityMetrics(
   item: MarketplaceItem,
+  questions: readonly MarketplaceCartItem[] = extractCartItemsFromMarketplaceItem(item),
 ): MarketplaceQualityMetrics {
-  const questions = extractCartItemsFromMarketplaceItem(item);
   const total = questions.length;
 
   if (total === 0) {
@@ -252,7 +246,7 @@ export function calculateItemQualityMetrics(
   }
 
   // 1. 题型/卡型分布
-  const typeMap: Record<string, number> = {};
+  const typeMap: Record<string, number> = Object.create(null);
   for (const q of questions) {
     typeMap[q.type] = (typeMap[q.type] || 0) + 1;
   }
@@ -267,7 +261,7 @@ export function calculateItemQualityMetrics(
 
   const typeDistribution: TypeDistributionItem[] = Object.keys(typeMap).map((k) => {
     const count = typeMap[k] || 0;
-    const cfg = typeConfig[k] || { label: "问答", color: "var(--lv-color-brand)" };
+    const cfg = Object.prototype.hasOwnProperty.call(typeConfig, k) ? typeConfig[k] : { label: "问答", color: "var(--lv-color-brand)" };
     return {
       type: k as QuestionType,
       label: cfg.label,
@@ -282,7 +276,7 @@ export function calculateItemQualityMetrics(
   let medium = 0;
   let hard = 0;
   let withExpansion = 0;
-  const kpCountMap: Record<string, number> = {};
+  const kpCountMap: Record<string, number> = Object.create(null);
 
   for (const q of questions) {
     const diff = q.difficulty ?? 3;

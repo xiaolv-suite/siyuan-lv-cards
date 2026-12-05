@@ -468,6 +468,9 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
             expect(memCalls[0].payload).toMatchObject({ reviewSetID: "rs-dyn", cardIDs: ["real-card-id-1"], mode: "include" });
             expect(memCalls[1].payload).toMatchObject({ reviewSetID: "rs-manual", cardIDs: ["real-card-id-1"], mode: "automatic" });
         });
+        // 等待批量移动真正收口（关弹窗 + 列表刷新）后再做下一次选择；
+        // 仅等待请求被捕获会在写请求 resolve 前提前进入下一步，导致 selected 被清空。
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
         await waitFor(() => {
             const rowBtn = screen.getByRole("button", { name: /测试卡一/ }) as HTMLButtonElement;

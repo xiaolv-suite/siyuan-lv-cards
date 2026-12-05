@@ -4,6 +4,8 @@
  * 绝不把当前考核组之外的答案遮蔽、也不在正面泄题；严格脱离 .protyle-wysiwyg 运行。
  */
 
+import { sanitizeReviewCardDomHtml } from "./card-face";
+
 export interface V2FacePlan {
     sourceType: string;
     frontRefIDs: string[];
@@ -240,4 +242,44 @@ export function applyV2ClozeMaskToHtml(html: string, activeOcclusionIDs: string[
             return `${openTag}<span class="lv-v2-cloze-blank" aria-label="挖空遮蔽">[…]</span>${closeTag}`;
         },
     );
+}
+
+/** Preserve paragraph layout; a stale V2 group falls back to native cloze marks. */
+export function buildV2SuperblockClozeFaces(html: string, activeOcclusionIDs: string[]) {
+    if (!activeOcclusionIDs.length || typeof document === "undefined") return null;
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const root = template.content.querySelector("[data-type='NodeSuperBlock'], .sb");
+    if (!root) return null;
+    const active = new Set(activeOcclusionIDs);
+    const selector = "[data-occlusion-id]";
+    const decorations = ".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill";
+    const targets = Array.from(root.querySelectorAll(selector)).filter(el =>
+        !el.closest(decorations) && active.has(el.getAttribute("data-occlusion-id") ?? ""));
+    if (!targets.length) return null;
+    targets.forEach(el => el.classList.add("lv-v2-cloze-revealed"));
+    const answerHtml = template.innerHTML;
+    targets.forEach((el, index) => {
+        if (!root.contains(el)) return; // An enclosing occlusion already hid this target.
+        const slot = document.createElement("span");
+        slot.setAttribute("data-type", "mark");
+        slot.setAttribute("data-cloze-idx", String(index + 1));
+        const isMedia = el.matches("img, svg, canvas, audio, video, [data-type='inline-math'], [data-type='math'], .katex");
+        const isBlock = el.hasAttribute("data-node-id") && !isMedia;
+        const richHtml = isBlock || el.matches("mark, span[data-type='mark']") ? el.innerHTML : el.outerHTML;
+        const answer = (el.textContent ?? "").trim() || el.getAttribute("data-content")?.trim() || el.getAttribute("alt")?.trim() || "";
+        slot.setAttribute("data-real-answer", answer);
+        if (richHtml.includes("<")) {
+            const safeHtml = sanitizeReviewCardDomHtml(richHtml);
+            if (safeHtml) slot.setAttribute("data-real-html", safeHtml);
+        }
+        slot.setAttribute("aria-hidden", "true");
+        slot.className = "lv-v2-cloze-blank";
+        slot.textContent = "[…]";
+        el.classList.remove("lv-v2-cloze-revealed");
+        // Preserve actual block nodes, but remove inline targets themselves (e.g. an image with src).
+        if (isBlock) el.replaceChildren(slot);
+        else el.replaceWith(slot);
+    });
+    return { frontHtml: template.innerHTML, answerHtml };
 }

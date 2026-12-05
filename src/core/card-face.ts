@@ -8,9 +8,9 @@
  */
 
 import { parseDelimitedQa, maskDelimitedQaInHtml } from "./delimited-qa";
-import { extractCardQuestionAttr, type AttrQaSubtype } from "./block-attributes";
+import { ATTR_LV_CARD_TYPE, extractCardQuestionAttr, extractCardAnswerAttr, type AttrQaSubtype } from "./block-attributes";
 import { extractValidCardAnswerAttr, isMeaningfulCardAnswerAttr, isPlaceholderCardAnswer } from "./flashcard-quality";
-import { MARK_SELECTOR } from "./card-selectors";
+import { MARK_SELECTOR, isSequenceCard } from "./card-selectors";
 import {
     isSuperBlockHtml,
     maskSuperBlockForQuestion,
@@ -174,9 +174,10 @@ export function isAttrQaCard(
     html: string | undefined | null,
     customQuestion?: string | null,
     customAnswer?: string | null,
+    attrs?: Record<string, string> | null,
 ): boolean {
-    let q = String(customQuestion ?? "").trim();
-    let a = String(customAnswer ?? "").trim();
+    let q = String(customQuestion || extractCardQuestionAttr(attrs)).trim();
+    let a = String(customAnswer || extractCardAnswerAttr(attrs, isMeaningfulCardAnswerAttr)).trim();
     if (a && !isMeaningfulCardAnswerAttr(a)) a = "";
     const raw = String(html ?? "");
     if (!q && raw) {
@@ -199,18 +200,46 @@ export function isAttrQaCard(
     }
     if (!q && !a) return false;
     // 图片遮挡卡需保留原图供遮罩图层定位，不转为文本型属性问答卡
-    if (/(?:custom-lv-occlusion|lv-occlusion|custom-riff-occlusion)=/i.test(raw)) {
-        return false;
-    }
-    // 存在挖空标记（mark 或 span[data-type=mark] 或 ==）时为挖空卡
-    if (/(?:data-type=["']mark["']|<mark\b|(?<!=)==(?!=))/i.test(raw)) {
-        return false;
-    }
-    const explicitSub = String(extractContainerAttrFromRawHtml(raw, "custom-lv-attr-subtype") || "").trim();
-    if (explicitSub === "direct") {
-        return Boolean(a);
-    }
-    return true;
+    if (attrs?.["custom-lv-occlusion"] || attrs?.["lv-occlusion"] || attrs?.["custom-riff-occlusion"] ||
+        /(?:custom-lv-occlusion|lv-occlusion|custom-riff-occlusion)=/i.test(raw)) return false;
+    const explicitSub = attrs?.["custom-lv-attr-subtype"] || extractContainerAttrFromRawHtml(raw, "custom-lv-attr-subtype");
+    const explicitType = attrs?.[ATTR_LV_CARD_TYPE] || extractContainerAttrFromRawHtml(raw, ATTR_LV_CARD_TYPE);
+    if (explicitType === "cloze" || explicitType === "superblock") return false;
+    if (explicitSub === "direct") return Boolean(a);
+    if (explicitType === "qa" || explicitSub === "recite" || explicitSub === "dual") return true;
+    // 仅有旧标题/答案属性时，沿用原先的挖空优先规则。
+    return !/(?:data-type=["']mark["']|<mark\b|(?<!=)==(?!=))/i.test(raw);
+}
+
+export type ReviewFaceKind = "sequence" | "attr-qa" | "superblock" | "superblock-cloze" | "native";
+
+export function resolveReviewFaceKind(
+    html: string | undefined | null,
+    attrs?: Record<string, string> | null,
+    customQuestion?: string | null,
+    customAnswer?: string | null,
+    activeOcclusionIDs: readonly string[] = [],
+): ReviewFaceKind {
+    const raw = String(html ?? "");
+    if (isSequenceCard(raw, attrs)) return "sequence";
+    if (isAttrQaCard(raw, customQuestion, customAnswer, attrs)) return "attr-qa";
+    if (!isSuperBlockHtml(raw)) return "native";
+    const explicitType = attrs?.[ATTR_LV_CARD_TYPE] || extractContainerAttrFromRawHtml(raw, ATTR_LV_CARD_TYPE);
+    if (explicitType === "superblock") return "superblock";
+    if (explicitType === "cloze") return "superblock-cloze";
+    if (typeof document === "undefined") return "superblock";
+    const template = document.createElement("template");
+    template.innerHTML = raw;
+    const root = template.content.querySelector("[data-type='NodeSuperBlock'], .sb");
+    if (!root) return "superblock";
+    stripEditorDecorationsFromReviewFragment(root);
+    const active = new Set(activeOcclusionIDs);
+    const hasActiveOcclusion = active.size > 0 && Array.from(root.querySelectorAll("[data-occlusion-id]"))
+        .some(el => active.has(el.getAttribute("data-occlusion-id") ?? ""));
+    // 旧卡没有记录创建入口：思源原生、非空挖空标记是兼容信号，通用 HTML <mark> 不是。
+    const hasNativeCloze = Array.from(root.querySelectorAll("span[data-type='mark']"))
+        .some(el => Boolean(el.textContent?.trim() || el.querySelector("img, svg, canvas, [data-type='inline-math']")));
+    return hasActiveOcclusion || hasNativeCloze ? "superblock-cloze" : "superblock";
 }
 
 /**
@@ -525,17 +554,21 @@ function maskNestedListsForQuestion(root: ParentNode): boolean {
  * 
  * 扩展支持：若传入 customQuestion / customAnswer 且正文无挖空，则按属性问答子型呈现问题态。
  */
-export function maskMarkedAnswersForQuestion(html: string, customQuestion?: string, customAnswer?: string): string {
+export function maskMarkedAnswersForQuestion(
+    html: string, customQuestion?: string, customAnswer?: string,
+    attrs?: Record<string, string> | null,
+    faceKind = resolveReviewFaceKind(html, attrs, customQuestion, customAnswer),
+): string {
     if (typeof document === "undefined") return String(html ?? "");
 
     // 若未显式传入 customQuestion / customAnswer，尝试从 block 容器 HTML 中自适应提取
-    let q = String(customQuestion ?? "").trim();
+    let q = String(customQuestion || extractCardQuestionAttr(attrs)).trim();
     if (!q && html) {
         q = extractContainerAttrFromRawHtml(html, "custom-riff-title")
             || extractContainerAttrFromRawHtml(html, "custom-lv-question")
             || extractContainerAttrFromRawHtml(html, "custom-card-title");
     }
-    let a = String(customAnswer ?? "").trim();
+    let a = String(customAnswer || extractCardAnswerAttr(attrs, isMeaningfulCardAnswerAttr)).trim();
     if (a && !isMeaningfulCardAnswerAttr(a)) a = "";
     if (!a && html) {
         const sub = String(extractContainerAttrFromRawHtml(html, "custom-lv-attr-subtype") || "").trim();
@@ -552,8 +585,8 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
     }
 
     // 0. 优先检测免侵入零标记属性问答卡（包括带属性提问/自定义答案的超级块：正面展示属性问题，背面整块作答案）
-    if (isAttrQaCard(html, q, a)) {
-        const subtype = resolveAttrQaSubtype(null, html, q, a) ?? (q ? "recite" : "direct");
+    if (faceKind === "attr-qa") {
+        const subtype = resolveAttrQaSubtype(attrs, html, q, a) ?? (q ? "recite" : "direct");
         if (subtype === "direct" || (!q && a)) {
             return renderAttrQaQuestionFace(sanitizeBlockBodyHtmlForFace(html), { subtype: "direct", questionIsHtml: true });
         }
@@ -562,7 +595,7 @@ export function maskMarkedAnswersForQuestion(html: string, customQuestion?: stri
 
     // 0.5 普通思源超级块闪卡（SuperBlock，无显式属性问答）：首子块为问题，后续所有子块为答案！
     // 彻底解决在问题态把背面所有答案块当成题面提前剧透曝光的问题
-    if (isSuperBlockHtml(html)) {
+    if (faceKind === "superblock") {
         const sbMasked = maskSuperBlockForQuestion(html);
         if (sbMasked !== html) return sanitizeReviewCardDomHtml(sbMasked);
     }

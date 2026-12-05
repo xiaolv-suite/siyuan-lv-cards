@@ -3,6 +3,17 @@
     import { openTab } from "siyuan";
     import * as siyuanApi from "@/api/siyuan";
     import { extractDecksFromIal } from "@/core/deck-management";
+    import {
+        buildDeckTree,
+        buildDeckTreeCardCounts,
+        getDeckSubtreeIDs,
+        normalizeDeckParentMap,
+        setDeckParent,
+        type DeckCardMembership,
+        type DeckParentMap,
+    } from "@/core/deck-tree";
+    import DeckTreePanel from "./deck-tree-panel.svelte";
+    import { DeckTreeEpochCache } from "./deck-tree-cache";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { showMessage } from "@/libs/notice";
     import { getRiffCards, getRiffCardsByBlockIDs, getRiffDecks, createRiffDeck, removeRiffCards, resetRiffCards, type SearchBlock, type RiffDeck } from "@/api/riff";
@@ -23,6 +34,14 @@
     const getSetBlockAttrsFn = () => (Object.prototype.hasOwnProperty.call(siyuanApi, "setBlockAttrs") ? (siyuanApi as any).setBlockAttrs : undefined) as ((id: string, attrs: Record<string, string>) => Promise<void>) | undefined;
     const getAddRiffCardsFn = () => (Object.prototype.hasOwnProperty.call(dueSharedApi, "addRiffCards") ? (dueSharedApi as any).addRiffCards : undefined) as ((deckID: string, blockIDs: string[]) => Promise<unknown>) | undefined;
     const getEnrollDualTrackFn = () => (Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack") ? (dueSharedApi as any).enrollCardsDualTrack : undefined) as ((opts: any) => Promise<unknown>) | undefined;
+    // V2 queryCards 是全局 latest-wins：主列表、标签目录、卡组计数并发会互相取消。
+    // 管理器内统一串行，既保持既有“主列表先于标签目录”的约束，也让树计数稳定。
+    let v2QueryQueue: Promise<unknown> = Promise.resolve();
+    function runV2Query<T>(task: () => Promise<T>): Promise<T> {
+        const next = v2QueryQueue.then(task, task);
+        v2QueryQueue = next.then(() => undefined, () => undefined);
+        return next;
+    }
     import { friendlyError } from "@/api/errors";
     import { confirmDialog } from "@/libs/dialog";
     import { trapFocus } from "@/libs/focus-trap";
@@ -108,6 +127,10 @@
         onCardContentSaved?: (blockID: string) => void | Promise<void>;
         deckScope?: { id: string; name: string } | null;
         clearDeckScope?: () => void;
+        /** 卡组树父子映射（deckID → parentDeckID）；未提供时只在本页生效。 */
+        deckParentMap?: DeckParentMap;
+        /** 持久化卡组树父子映射；失败时应抛错，由本页回滚。 */
+        saveDeckParentMap?: (map: DeckParentMap) => void | Promise<void>;
         openDecksTab?: () => void;
         openReviewScope?: (scope: string, cram?: boolean) => void;
         /** 维护页定点打开的卡片；只读导航参数，不改变筛选或调度。 */
@@ -197,6 +220,39 @@
     let storesChangedTimer: ReturnType<typeof setTimeout> | null = null;
     // svelte-ignore state_referenced_locally -- Hub creates a fresh Manager for each deck route.
     let deckScope = $state(ctx.deckScope ?? null);
+
+    // 卡组树 Phase 1：父子映射只做插件侧元数据，所有计数/列表按 blockID 去重。
+    let availableDecks = $state<RiffDeck[]>([]);
+    // svelte-ignore state_referenced_locally -- ctx 是宿主的稳定配置入口，仅取初值。
+    let deckParentMap = $state<DeckParentMap>(normalizeDeckParentMap(ctx.deckParentMap));
+    const deckTree = $derived(buildDeckTree(availableDecks, deckParentMap));
+    let treeExpandedIDs = $state<Set<string>>(new Set());
+    let treeRootsExpanded = false;
+    let treeDrawerOpen = $state(false);
+    let deckMemberships = $state<DeckCardMembership[]>([]);
+    let deckCountsLoaded = $state(false);
+    let deckCountsLoading = $state(false);
+    let deckCountsError = $state("");
+    let deckCountsSeq = 0;
+    let treeMoveDeckID = $state("");
+    let treeMoveParentID = $state("");
+    let treeMoveBusy = $state(false);
+    let treeMoveError = $state("");
+    const subtreeCache = new DeckTreeEpochCache<string, SearchBlock[]>();
+    const deckBlocksCache = new DeckTreeEpochCache<string, SearchBlock[]>();
+    const deckCounts = $derived(
+        deckCountsLoaded ? buildDeckTreeCardCounts(deckTree, deckMemberships) : null,
+    );
+    const deckMembershipMap = $derived.by(() => {
+        const out = new Map<string, string[]>();
+        for (const item of deckMemberships) {
+            const list = out.get(item.blockID) ?? [];
+            if (!list.includes(item.deckID)) list.push(item.deckID);
+            out.set(item.blockID, list);
+        }
+        return out;
+    });
+    const deckNameByID = $derived(new Map(availableDecks.map(d => [d.id, d.name])));
 
     function stripHtml(html: string): string {
         if (!html) return "";
@@ -367,16 +423,17 @@
         return Array.from(set).sort((a, b) => a.localeCompare(b));
     });
 
-    async function refreshTagCatalog(isV2: boolean, v2State: FlashcardV2State | null, deckID: string, force = false): Promise<void> {
-        const scopeKey = `${isV2 ? "v2" : "v1"}:${deckID}`;
+    async function refreshTagCatalog(isV2: boolean, v2State: FlashcardV2State | null, deckIDs: string[], force = false): Promise<void> {
+        const scopeKey = `${isV2 ? "v2" : "v1"}:${deckIDs.join(",")}`;
         if (!force && tagCatalogScopeKey === scopeKey) return;
         const seq = ++tagCatalogSeq;
         const collected = new Set<string>();
         const sqlFn = getSqlQueryFn();
         if (typeof sqlFn === "function") {
             try {
-                const deckClause = deckID
-                    ? ` AND ial LIKE '%${deckID.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_")}%'`
+                const escDeck = (id: string) => id.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_");
+                const deckClause = deckIDs.length > 0
+                    ? ` AND (${deckIDs.map(id => `ial LIKE '%${escDeck(id)}%'`).join(" OR ")})`
                     : "";
                 const distinctTagRows = await sqlFn(
                     `SELECT DISTINCT tag FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND tag != ''`,
@@ -418,14 +475,20 @@
                 const maxSafePages = 2000;
                 const batchSize = 100;
                 const v2Blocks: SearchBlock[] = [];
-                for (let p = 1; p <= maxSafePages; p++) {
-                    const res = await queryCardsDualTrack({ v2State: v2State!, deckID, page: p, pageSize: batchSize });
-                    if (disposed || seq !== tagCatalogSeq) return;
-                    for (const b of res?.blocks ?? []) {
-                        v2Blocks.push(b);
-                        for (const tag of getBlockTags(b)) collected.add(tag);
+                const seenV2 = new Set<string>();
+                const v2DeckIDs = deckIDs.length > 0 ? deckIDs : [""];
+                for (const v2DeckID of v2DeckIDs) {
+                    for (let p = 1; p <= maxSafePages; p++) {
+                        const res = await runV2Query(() => queryCardsDualTrack({ v2State: v2State!, deckID: v2DeckID, page: p, pageSize: batchSize }));
+                        if (disposed || seq !== tagCatalogSeq) return;
+                        for (const b of res?.blocks ?? []) {
+                            if (b.id && seenV2.has(b.id)) continue;
+                            if (b.id) seenV2.add(b.id);
+                            v2Blocks.push(b);
+                            for (const tag of getBlockTags(b)) collected.add(tag);
+                        }
+                        if (!res || p >= Math.max(1, res.pageCount ?? 1) || (res.blocks?.length ?? 0) === 0) break;
                     }
-                    if (!res || p >= Math.max(1, res.pageCount ?? 1) || (res.blocks?.length ?? 0) === 0) break;
                 }
                 if (v2Blocks.length > 0) {
                     await enrichBlocksWithSqlTags(v2Blocks);
@@ -560,14 +623,14 @@
             const maxSafePages = 2000;
             const batchSize = 100;
             for (let p = 1; p <= maxSafePages; p++) {
-                const res = await queryCardsDualTrack({
+                const res = await runV2Query(() => queryCardsDualTrack({
                     v2State,
                     deckID,
                     page: p,
                     pageSize: batchSize,
                     ...(statusFilter === "suspended" ? { suspended: true } : {}),
                     ...(useTagPredicate && tagFilter ? { tagID: tagFilter } : {}),
-                });
+                }));
                 const prevSize = seen.size;
                 for (const b of res?.blocks ?? []) {
                     if (!b.id || seen.has(b.id)) continue;
@@ -661,6 +724,255 @@
         return out;
     }
 
+    const DECK_COUNT_PAGE_SIZE = 100;
+    const DECK_COUNT_CONCURRENCY = 4;
+
+    async function fetchAllBlocksForDeck(
+        deckID: string,
+        isV2: boolean,
+        v2State: FlashcardV2State | null,
+    ): Promise<SearchBlock[]> {
+        const cacheKey = `${isV2 ? "v2" : "v1"}:${deckID}`;
+        return deckBlocksCache.get(cacheKey, async () => {
+            const out: SearchBlock[] = [];
+            const seen = new Set<string>();
+            const maxSafePages = 2000;
+            for (let p = 1; p <= maxSafePages; p++) {
+                const res = isV2
+                    ? await runV2Query(() => queryCardsDualTrack({ v2State: v2State!, deckID, page: p, pageSize: DECK_COUNT_PAGE_SIZE }))
+                    : await getRiffCards(deckID, p, DECK_COUNT_PAGE_SIZE);
+                const rows = res?.blocks ?? [];
+                const prevSize = seen.size;
+                for (const b of rows) {
+                    if (!b.id || seen.has(b.id)) continue;
+                    seen.add(b.id);
+                    out.push(b);
+                }
+                if (!res || p >= Math.max(1, res.pageCount ?? 1) || rows.length === 0) break;
+                if (rows.length > 0 && seen.size === prevSize) break;
+            }
+            return out;
+        });
+    }
+
+    async function loadDeckTreeCounts(force = false): Promise<void> {
+        if (!force && (deckCountsLoading || deckCountsLoaded)) return;
+        if (availableDecks.length === 0) {
+            deckMemberships = [];
+            deckCountsLoaded = true;
+            deckCountsLoading = false;
+            deckCountsError = "";
+            return;
+        }
+        const seq = ++deckCountsSeq;
+        deckCountsLoading = true;
+        deckCountsError = "";
+        try {
+            const v2State = ctx.getV2State?.() ?? null;
+            const isV2 = v2State === "Active" && hasV2TransportAvailable();
+            const decks = availableDecks.slice();
+            const memberships: DeckCardMembership[] = [];
+            for (let i = 0; i < decks.length; i += DECK_COUNT_CONCURRENCY) {
+                const chunk = decks.slice(i, i + DECK_COUNT_CONCURRENCY);
+                const results = await Promise.all(
+                    chunk.map(d => fetchAllBlocksForDeck(d.id, isV2, v2State)),
+                );
+                if (disposed || seq !== deckCountsSeq) return;
+                for (let j = 0; j < chunk.length; j++) {
+                    for (const b of results[j]) {
+                        if (b.id) memberships.push({ deckID: chunk[j].id, blockID: b.id });
+                    }
+                }
+            }
+            if (disposed || seq !== deckCountsSeq) return;
+            deckMemberships = memberships;
+            deckCountsLoaded = true;
+        } catch (e: any) {
+            if (seq === deckCountsSeq) deckCountsError = friendlyError(e, t) || "卡组计数加载失败";
+        } finally {
+            if (seq === deckCountsSeq) deckCountsLoading = false;
+        }
+    }
+
+    function subtreeScopeKey(deckIDs: string[]): string {
+        const v2State = ctx.getV2State?.() ?? null;
+        const isV2 = v2State === "Active" && hasV2TransportAvailable();
+        return `${isV2 ? "v2" : "v1"}:${deckIDs.join(",")}`;
+    }
+
+    function invalidateSubtreePools(): void {
+        subtreeCache.invalidate();
+        deckBlocksCache.invalidate();
+    }
+
+    function fetchSubtreeBlocks(deckIDs: string[]): Promise<SearchBlock[]> {
+        if (deckIDs.length === 0) return Promise.resolve([]);
+        const key = subtreeScopeKey(deckIDs);
+        const v2State = ctx.getV2State?.() ?? null;
+        const isV2 = v2State === "Active" && hasV2TransportAvailable();
+        return subtreeCache.get(key, async () => {
+            const chunks = await Promise.all(deckIDs.map(id => fetchAllBlocksForDeck(id, isV2, v2State)));
+            const seen = new Set<string>();
+            const out: SearchBlock[] = [];
+            for (const rows of chunks) {
+                for (const b of rows) {
+                    if (!b.id || seen.has(b.id)) continue;
+                    seen.add(b.id);
+                    out.push(b);
+                }
+            }
+            if (isV2) await enrichBlocksWithSqlTags(out);
+            return out;
+        });
+    }
+
+    function scopeDeckIDs(): string[] {
+        return deckScope ? getDeckSubtreeIDs(deckTree, deckScope.id) : [];
+    }
+
+    function selectDeckFromTree(deckID: string | null): void {
+        if (!deckID) {
+            if (deckScope === null) return;
+            deckScope = null;
+            page = 1;
+            selected = [];
+            resetScrollPosition();
+            ctx.clearDeckScope?.();
+            // Hub 的 {#key managerDeckScope?.id} 在“本地树选择”时 key 未变，
+            // 清 Host scope 不保证 remount，因此这里必须自己重新取全部卡片。
+            void load();
+            return;
+        }
+        const node = deckTree.byID.get(deckID);
+        if (!node) return;
+        deckScope = { id: node.id, name: node.deck.name };
+        page = 1;
+        selected = [];
+        treeDrawerOpen = false;
+        expandDeckPath(node.id);
+        resetScrollPosition();
+        void load();
+    }
+
+    function toggleTreeExpanded(deckID: string): void {
+        const next = new Set(treeExpandedIDs);
+        if (next.has(deckID)) next.delete(deckID);
+        else next.add(deckID);
+        treeExpandedIDs = next;
+    }
+
+    function expandDeckPath(deckID: string): void {
+        const node = deckTree.byID.get(deckID);
+        if (!node) return;
+        const next = new Set(treeExpandedIDs);
+        let changed = false;
+        for (const id of node.path) {
+            if (id === deckID || next.has(id)) continue;
+            next.add(id);
+            changed = true;
+        }
+        if (changed) treeExpandedIDs = next;
+    }
+
+    function openMoveDeck(deckID: string): void {
+        if (!deckTree.byID.has(deckID)) return;
+        treeMoveDeckID = deckID;
+        treeMoveParentID = deckParentMap[deckID] ?? "";
+        treeMoveError = "";
+        treeDrawerOpen = false;
+    }
+
+    const moveDeckCandidates = $derived.by(() => {
+        if (!treeMoveDeckID) return [] as { id: string; name: string; depth: number }[];
+        const blocked = new Set(getDeckSubtreeIDs(deckTree, treeMoveDeckID));
+        return deckTree.order
+            .filter(node => !blocked.has(node.id))
+            .map(node => ({ id: node.id, name: node.deck.name, depth: node.depth }));
+    });
+
+    const treeMoveDeckName = $derived(
+        treeMoveDeckID ? (deckTree.byID.get(treeMoveDeckID)?.deck.name ?? "") : "",
+    );
+
+    async function submitMoveDeck(): Promise<void> {
+        if (!treeMoveDeckID || treeMoveBusy) return;
+        const movedID = treeMoveDeckID;
+        const result = setDeckParent(deckParentMap, movedID, treeMoveParentID || null);
+        if (result.ok) {
+            const previous = deckParentMap;
+            treeMoveBusy = true;
+            try {
+                deckParentMap = result.parentMap;
+                await ctx.saveDeckParentMap?.(result.parentMap);
+            } catch (e: any) {
+                deckParentMap = previous;
+                treeMoveError = friendlyError(e, t) || "保存卡组分组失败";
+                return;
+            } finally {
+                treeMoveBusy = false;
+            }
+            expandDeckPath(movedID);
+            treeMoveDeckID = "";
+            treeMoveParentID = "";
+            treeMoveError = "";
+            showMessage(t.manager.treeMoved ?? "卡组分组已更新", 1800, "info");
+            await refreshAfterMutation();
+        } else {
+            treeMoveError = "message" in result ? result.message : "无法设置卡组分组。";
+        }
+    }
+
+    function getCardDeckNames(blockID: string): string[] {
+        const ids = deckMembershipMap.get(blockID);
+        if (!ids || ids.length === 0) return [];
+        const names: string[] = [];
+        for (const id of ids) {
+            const name = deckNameByID.get(id);
+            if (name && !names.includes(name)) names.push(name);
+        }
+        return names;
+    }
+
+    function refreshManagerData(): void {
+        invalidateSubtreePools();
+        void loadDeckTreeCounts(true);
+        void load();
+    }
+
+    /** 卡片/卡组成员变化后统一收口：失效子树缓存、重算树计数、重取当前列表。 */
+    async function refreshAfterMutation(): Promise<void> {
+        invalidateSubtreePools();
+        const list = load();
+        const counts = loadDeckTreeCounts(true);
+        await Promise.all([list, counts]);
+    }
+
+    $effect(() => {
+        const tree = deckTree;
+        if (tree.byID.size === 0) return;
+        const next = new Set(treeExpandedIDs);
+        let changed = false;
+        if (!treeRootsExpanded) {
+            for (const root of tree.roots) {
+                if (root.children.length > 0 && !next.has(root.id)) {
+                    next.add(root.id);
+                    changed = true;
+                }
+            }
+            treeRootsExpanded = true;
+        }
+        if (deckScope?.id) {
+            const node = tree.byID.get(deckScope.id);
+            for (const id of node?.path ?? []) {
+                if (id !== deckScope.id && !next.has(id)) {
+                    next.add(id);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) treeExpandedIDs = next;
+    });
+
     async function load(refreshCatalog: boolean | unknown = true) {
         const shouldForceCatalog = refreshCatalog !== false;
         // AR-6：快速分页/刷新并发时只接受最后一次响应
@@ -678,6 +990,8 @@
                     availableDecks = dl ?? [];
                 } catch { /* 旁路 */ }
             }
+            const activeDeckIDs = scopeDeckIDs();
+            const isSubtreeScope = Boolean(deckScope && activeDeckIDs.length > 1);
             const sqlFn = getSqlQueryFn();
             const needsFullLibrarySearch = Boolean(
                 deferredFilter.trim()
@@ -685,7 +999,25 @@
                 || statusFilter === "suspended"
                 || (typeof sqlFn === "function" && (statusFilter !== "all" || cardTypeFilter !== "all" || leechOnly || starredOnly || sortMode === "lapses")),
             );
-            if (needsFullLibrarySearch && (isV2 || typeof sqlFn === "function" || tagFilter || statusFilter === "suspended")) {
+            if (isSubtreeScope) {
+                // 父组作用域：先取整棵子树的 blockID 并集，再在内存里筛选/分页。
+                // 同一张卡属于多个子组时只保留一行（blockID 去重）。
+                const pool = await fetchSubtreeBlocks(activeDeckIDs);
+                if (seq !== loadSeq) return;
+                for (const b of pool) {
+                    plainTextCache.set(b.id, stripHtml(b.content));
+                }
+                const matched = applyFilterAndSort(pool, deferredFilter.trim().toLowerCase());
+                const nextTotal = matched.length;
+                const nextPageCount = Math.max(1, Math.ceil(nextTotal / PAGE_SIZE));
+                if (page > nextPageCount) page = nextPageCount;
+                const start = (page - 1) * PAGE_SIZE;
+                libraryQueryActive = true;
+                blocks = matched.slice(start, start + PAGE_SIZE);
+                selected = [];
+                total = nextTotal;
+                pageCount = nextPageCount;
+            } else if (needsFullLibrarySearch && (isV2 || typeof sqlFn === "function" || tagFilter || statusFilter === "suspended")) {
                 const pool = isV2
                     ? await fetchAllV2CardsForLibrary(v2State!, deckScope?.id ?? "")
                     : await fetchAllRiffCardsForLibrary(deckScope?.id ?? "");
@@ -708,7 +1040,7 @@
             } else {
                 libraryQueryActive = false;
                 const cards = isV2
-                    ? await queryCardsDualTrack({ v2State, deckID: deckScope?.id ?? "", page, pageSize: PAGE_SIZE })
+                    ? await runV2Query(() => queryCardsDualTrack({ v2State, deckID: deckScope?.id ?? "", page, pageSize: PAGE_SIZE }))
                     : await getRiffCards(deckScope?.id ?? "", page, PAGE_SIZE);
                 if (seq !== loadSeq) {
                     return; // 旧页响应不覆盖筛选、页码与选择
@@ -736,7 +1068,12 @@
                 pageCount = nextPageCount;
             }
             if (seq === loadSeq) {
-                void refreshTagCatalog(isV2, v2State, deckScope?.id ?? "", shouldForceCatalog);
+                void refreshTagCatalog(isV2, v2State, activeDeckIDs, shouldForceCatalog).then(() => {
+                    if (!disposed && seq === loadSeq && availableDecks.length > 0
+                        && !deckCountsLoaded && !deckCountsLoading) {
+                        void loadDeckTreeCounts();
+                    }
+                });
             }
         } catch (e: any) {
             if (disposed) return;
@@ -831,6 +1168,7 @@
                 deckScope = { id: found.id, name: found.name };
                 page = 1;
                 selected = [];
+                expandDeckPath(found.id);
                 resetScrollPosition();
                 void load();
             }
@@ -1064,7 +1402,7 @@
                     invalidateDueCache(); // AT-4：删卡改变到期数
                     selected = [];
                     showMessage(t.manager.batchDone.replace("${n}", String(count)), 2000, "info");
-                    await load();
+                    await refreshAfterMutation();
                 } catch (e: any) {
                     batchError = friendlyError(e, t);
                     showMessage(batchError, 3500, "error");
@@ -1163,7 +1501,6 @@
 
     let showDeckModal = $state(false);
     let modalMode = $state<"add" | "move">("add");
-    let availableDecks = $state<RiffDeck[]>([]);
     let selectedDeckId = $state("");
     let newDeckNameInput = $state("");
     let deckActionBusy = $state(false);
@@ -1251,7 +1588,7 @@
             showMessage(doneMsg, 2500, "info");
             selected = [];
             showDeckModal = false;
-            await load();
+            await refreshAfterMutation();
         } catch (e: any) {
             batchError = friendlyError(e, t);
             showMessage(batchError, 3500, "error");
@@ -1305,10 +1642,10 @@
                     }
                     invalidateDueCache();
                     showMessage(t.manager.deleteDone, 2000, "info");
-                    await load();
+                    await refreshAfterMutation();
                     if (page > pageCount) {
                         page = pageCount;
-                        await load();
+                        await load(false);
                     }
                     await tick();
                     focusRowAt(Math.min(rowIndex, filteredBlocks.length - 1));
@@ -1500,6 +1837,8 @@
             if (storesChangedTimer) clearTimeout(storesChangedTimer);
             storesChangedTimer = setTimeout(() => {
                 storesChangedTimer = null;
+                invalidateSubtreePools();
+                void loadDeckTreeCounts(true);
                 void load();
                 if (statusFilter === "due") void onStatusChange();
             }, 180);
@@ -1509,6 +1848,8 @@
             if (storesChangedTimer) clearTimeout(storesChangedTimer);
             storesChangedTimer = setTimeout(() => {
                 storesChangedTimer = null;
+                invalidateSubtreePools();
+                void loadDeckTreeCounts(true);
                 void load();
                 if (statusFilter === "due") void onStatusChange();
             }, 180);
@@ -1582,7 +1923,7 @@
         } else if (e.key === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
             if (!loading && batchBusy === null) {
                 e.preventDefault();
-                void load();
+                refreshManagerData();
             }
         }
     }
@@ -1640,10 +1981,22 @@
             disabled={loading || batchBusy !== null}
             title={`${loading ? t.dashboard.loading : t.dashboard.refresh} (r)`}
             aria-keyshortcuts="r"
-            onclick={load}
+            onclick={refreshManagerData}
         >
             <LvIcon name="refresh" size={13} />
             <span class="lv-mgr-refresh-label">{loading ? t.dashboard.loading : t.dashboard.refresh}</span>
+        </button>
+        <button
+            type="button"
+            class="b3-button b3-button--small b3-button--outline lv-btn-tool lv-mgr-tree-toggle"
+            aria-haspopup="dialog"
+            aria-expanded={treeDrawerOpen}
+            aria-controls="lv-mgr-tree-drawer"
+            aria-label={t.deckTree?.open ?? "卡组目录"}
+            onclick={() => (treeDrawerOpen = true)}
+        >
+            <LvIcon name="cards" size={13} />
+            <span>{t.deckTree?.open ?? "卡组"}</span>
         </button>
     {/snippet}
 
@@ -1751,6 +2104,25 @@
             {/if}
         </div>
     </div>
+    <div class="lv-mgr-split">
+        <aside class="lv-mgr-tree-pane" aria-label="卡组目录">
+            <DeckTreePanel
+                i18n={t}
+                tree={deckTree}
+                counts={deckCounts}
+                selectedID={deckScope?.id ?? null}
+                expandedIDs={treeExpandedIDs}
+                loading={deckCountsLoading}
+                error={deckCountsError}
+                onSelect={selectDeckFromTree}
+                onToggle={toggleTreeExpanded}
+                onMove={openMoveDeck}
+                onRetry={refreshManagerData}
+                onOpenDecks={ctx.openDecksTab}
+                onEscape={() => (treeDrawerOpen = false)}
+            />
+        </aside>
+        <section class="lv-mgr-cards-pane" aria-label="卡片列表">
     {#if deckScope}
         <div class="lv-mgr-deck-scope" role="region" aria-label="当前卡组管理">
             <div class="lv-deck-scope-left">
@@ -1984,6 +2356,16 @@
                                 {#if (lapsesMap[b.id] ?? 0) >= 4}
                                     <span class="lv-chip2 lv-chip2--warn" title={`已遗忘 ${lapsesMap[b.id]} 次`}><LvIcon name="warning" size={14} /> {lapsesMap[b.id]}</span>
                                 {/if}
+                                {#if getCardDeckNames(b.id).length > 0}
+                                    <span class="lv-card-deck-chips" title={getCardDeckNames(b.id).join(" · ")}>
+                                        {#each getCardDeckNames(b.id).slice(0, 2) as deckName (deckName)}
+                                            <span class="lv-card-deck-chip">{deckName}</span>
+                                        {/each}
+                                        {#if getCardDeckNames(b.id).length > 2}
+                                            <span class="lv-card-deck-chip">+{getCardDeckNames(b.id).length - 2}</span>
+                                        {/if}
+                                    </span>
+                                {/if}
                                 <span>{safeDocTitleFromHPath(b, b.hPath ?? "")} {b.name ? "· " + b.name : ""}</span>
                             </span>
                         </span>
@@ -2057,7 +2439,104 @@
             </div>
         {/if}
     {/if}
+        </section>
+    </div>
 </LvPage>
+
+{#if treeDrawerOpen}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+        class="lv-mgr-tree-drawer-backdrop"
+        role="presentation"
+        onclick={() => (treeDrawerOpen = false)}
+    ></div>
+    <div
+        id="lv-mgr-tree-drawer"
+        class="lv-mgr-tree-drawer lv-card2"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.deckTree?.treeLabel ?? "卡组树"}
+        use:trapFocus={{ onEscape: () => { treeDrawerOpen = false; }, surfaceId: "lv-manager-tree-drawer" }}
+    >
+        <div class="lv-mgr-tree-drawer-head">
+            <strong>{t.deckTree?.title ?? "卡组"}</strong>
+            <button
+                type="button"
+                class="b3-button b3-button--small b3-button--outline lv-btn-tool lv-mgr-tree-drawer-close"
+                aria-label={t.common?.close ?? "关闭"}
+                onclick={() => (treeDrawerOpen = false)}
+            ><LvIcon name="close" size={13} /></button>
+        </div>
+        <DeckTreePanel
+            i18n={t}
+            tree={deckTree}
+            counts={deckCounts}
+            selectedID={deckScope?.id ?? null}
+            expandedIDs={treeExpandedIDs}
+            loading={deckCountsLoading}
+            error={deckCountsError}
+            onSelect={selectDeckFromTree}
+            onToggle={toggleTreeExpanded}
+            onMove={openMoveDeck}
+            onRetry={refreshManagerData}
+            onOpenDecks={ctx.openDecksTab}
+            onEscape={() => (treeDrawerOpen = false)}
+        />
+    </div>
+{/if}
+
+{#if treeMoveDeckID}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+        class="lv-modal-backdrop"
+        role="presentation"
+        onclick={(event) => {
+            if (event.target === event.currentTarget && !treeMoveBusy) treeMoveDeckID = "";
+        }}
+    >
+        <div
+            class="lv-deck-modal lv-card2 b3-typography"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lv-mgr-move-deck-title"
+            use:trapFocus={{ onEscape: () => { if (!treeMoveBusy) treeMoveDeckID = ""; }, surfaceId: "lv-manager-tree-move" }}
+        >
+            <div class="lv-deck-modal-head">
+                <span id="lv-mgr-move-deck-title" style="font-weight: var(--lv-fw-bold); font-size: var(--lv-type-label-size)">
+                    {t.deckTree?.moveTitle ?? "移动到分组"}
+                </span>
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                    disabled={treeMoveBusy}
+                    aria-label={t.common?.close ?? "关闭"}
+                    onclick={() => { if (!treeMoveBusy) treeMoveDeckID = ""; }}
+                ><LvIcon name="close" size={13} /></button>
+            </div>
+            <p class="ft__smaller ft__on-surface" style="margin: var(--lv-sp-2) 0">
+                {(t.deckTree?.movePrompt ?? "选择「{name}」的父组。只调整卡组树的层级，不改卡片内容、卡组归属或复习记录。")
+                    .replace("{name}", treeMoveDeckName)}
+            </p>
+            <select class="b3-select fn__block" bind:value={treeMoveParentID} disabled={treeMoveBusy}>
+                <option value="">{t.deckTree?.rootLevel ?? "根层（不分组）"}</option>
+                {#each moveDeckCandidates as candidate (candidate.id)}
+                    <option value={candidate.id}>{`${"— ".repeat(candidate.depth)}${candidate.name}`}</option>
+                {/each}
+            </select>
+            {#if treeMoveError}
+                <p class="lv-batch-error" role="alert" style="margin: var(--lv-sp-2) 0 0">{treeMoveError}</p>
+            {/if}
+            <div class="fn__flex" style="justify-content: flex-end; gap: var(--lv-sp-2); margin-top: var(--lv-sp-3)">
+                <button class="b3-button b3-button--cancel" disabled={treeMoveBusy} onclick={() => (treeMoveDeckID = "")}>
+                    {window.siyuan?.languages?.cancel ?? "取消"}
+                </button>
+                <button class="b3-button lv-btn-primary" disabled={treeMoveBusy} onclick={submitMoveDeck}>
+                    {treeMoveBusy ? "…" : (window.siyuan?.languages?.confirm ?? "确认")}
+                </button>
+            </div>
+        </div>
+    </div>
+{/if}
 
 {#if detail}
     {#key detail.id}
@@ -2894,6 +3373,127 @@
             > .lv-btn-tool span,
             .lv-mgr-btn-text,
             .lv-mgr-opendoc-label { display: none !important; }
+        }
+    }
+
+    .lv-mgr-split {
+        display: grid;
+        grid-template-columns: minmax(220px, 248px) minmax(0, 1fr);
+        align-items: start;
+        gap: var(--lv-sp-3);
+        margin-top: var(--lv-sp-3);
+    }
+    .lv-mgr-tree-pane {
+        position: sticky;
+        top: 8px;
+        min-width: 0;
+        max-height: calc(100vh - 140px);
+        overflow: auto;
+    }
+    .lv-mgr-cards-pane {
+        min-width: 0;
+    }
+    .lv-mgr-tree-toggle {
+        display: none !important;
+    }
+    .lv-card-deck-chips {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        min-width: 0;
+        max-width: 210px;
+        overflow: hidden;
+    }
+    .lv-card-deck-chip {
+        display: inline-block;
+        max-width: 110px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        padding: 0 5px;
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-tag, 4px);
+        background: color-mix(in srgb, var(--lv-color-brand) 7%, transparent);
+        color: var(--lv-color-brand);
+        font-size: 10px;
+        line-height: 16px;
+    }
+    .lv-mgr-tree-drawer-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 900;
+        background: color-mix(in srgb, #000 42%, transparent);
+    }
+    .lv-mgr-tree-drawer {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 901;
+        display: flex;
+        flex-direction: column;
+        max-height: 72vh;
+        max-height: 72dvh;
+        padding: var(--lv-sp-3);
+        padding-bottom: calc(var(--lv-sp-3) + env(safe-area-inset-bottom, 0px));
+        border-radius: var(--lv-r-card, 12px) var(--lv-r-card, 12px) 0 0;
+        background: var(--lv-color-surface);
+        box-shadow: 0 -12px 40px color-mix(in srgb, #000 28%, transparent);
+    }
+    .lv-mgr-tree-drawer-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--lv-sp-2);
+        padding-bottom: var(--lv-sp-2);
+    }
+    .lv-mgr-tree-drawer-close {
+        min-width: 44px !important;
+        min-height: 44px !important;
+        width: 44px !important;
+        height: 44px !important;
+        padding: 0 !important;
+        justify-content: center;
+    }
+    .lv-mgr-tree-drawer :global(.lv-deck-tree-panel) {
+        flex: 1;
+        min-height: 0;
+        max-height: calc(72vh - 56px);
+        max-height: calc(72dvh - 56px);
+        border: 0;
+        border-radius: 0;
+    }
+    @container lv-hub (max-width: 900px) {
+        .lv-mgr-split {
+            grid-template-columns: minmax(188px, 216px) minmax(0, 1fr);
+        }
+    }
+    @container lv-hub (max-width: 768px) {
+        .lv-mgr-split {
+            display: block;
+            margin-top: var(--lv-sp-2);
+        }
+        .lv-mgr-tree-pane {
+            display: none;
+        }
+        .lv-mgr-tree-toggle {
+            display: inline-flex !important;
+            min-height: 44px !important;
+            height: 44px !important;
+        }
+    }
+    @media (max-width: 768px) {
+        .lv-mgr-split {
+            display: block;
+            margin-top: var(--lv-sp-2);
+        }
+        .lv-mgr-tree-pane {
+            display: none;
+        }
+        .lv-mgr-tree-toggle {
+            display: inline-flex !important;
+            min-height: 44px !important;
+            height: 44px !important;
         }
     }
 </style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, onMount } from "svelte";
+    import { onDestroy, onMount, tick } from "svelte";
     import { rafThrottle } from "@/libs/throttle";
     import { openTab } from "siyuan";
     import { showMessage, notifyInline, lvActivity, lvLaunchpad, lvNotify } from "@/libs/notice";
@@ -24,7 +24,7 @@
         hasV2TransportAvailable,
         type DualTrackDueCard,
     } from "@/api/v2-adapter";
-    import { buildV2FacePlan, applyV2ClozeMaskToHtml, resolveV2BlockID, buildV2FallbackFaceHtml, isSiyuanBlockId } from "@/core/v2-face-renderer";
+    import { buildV2FacePlan, applyV2ClozeMaskToHtml, buildV2SuperblockClozeFaces, resolveV2BlockID, buildV2FallbackFaceHtml, isSiyuanBlockId } from "@/core/v2-face-renderer";
     import { buildMemoryStatusSummary } from "@/core/memory-status";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { getNotebooks, getBlockAttrs, getBlockDOM, getBlockMarkdown, updateBlock, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
@@ -46,7 +46,7 @@
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
     import { ATTR_LV_STARRED, extractCardQuestionAttr, extractCardAnswerAttr } from "@/core/block-attributes";
-    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, isAttrQaCard, isSuperBlockHtml, isReversedRecallAllowed, isHeadingCardHtml, buildHeadingCardDomHtml } from "@/core/card-face";
+    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, resolveReviewFaceKind, isReversedRecallAllowed, isHeadingCardHtml, buildHeadingCardDomHtml } from "@/core/card-face";
     import {
         createRatingOpStream,
         beginPendingRateOp,
@@ -54,7 +54,6 @@
         appendRateUndoOp,
         classifyRatingWriteError,
     } from "@/core/rating-state-machine";
-    import { isSequenceCard } from "@/core/sequence-card";
     import { loadReliefChoices, toggleReliefChoice, type LoadChoice } from "@/core/load-relief";
     import { recoveryOptions, resolveRecoveryAction, createRecoverySnapshotFromCounters, type RecoveryOption, type RecoverySnapshot } from "@/core/session-recovery";
     import { deriveReturnBanner } from "@/core/return-triage";
@@ -99,6 +98,7 @@
     import ReviewReadyDashboard from "./review/ReviewReadyDashboard.svelte";
     import ReviewSessionBanners from "./review/ReviewSessionBanners.svelte";
     import ReviewCardBreadcrumbs from "./review/ReviewCardBreadcrumbs.svelte";
+    import ReviewSourcePreview from "./review/ReviewSourcePreview.svelte";
     import ReviewMemoCallout from "./review/ReviewMemoCallout.svelte";
     import ReviewOcclusionOverlay from "./review/ReviewOcclusionOverlay.svelte";
     import ReviewProgressHeader from "./review/ReviewProgressHeader.svelte";
@@ -304,6 +304,9 @@
     let v2StepRevealed = $state(0);
     let activeV2SessionID = "";
     const effectiveCardHtml = $derived(v2CustomAnswerHtml || cardHtml);
+    const reviewFaceKind = $derived(resolveReviewFaceKind(
+        cardHtml, currentCardAttrs, currentRiffTitle, currentRiffAnswer, v2ActiveOcclusionIDs,
+    ));
     let maskedCardHtml = $derived.by(() => {
         if (v2StepBackBlocks.length > 0 && !showAnswer) {
             const revealedParts = v2StepBackBlocks.slice(0, v2StepRevealed);
@@ -321,7 +324,7 @@
         if (v2ActiveOcclusionIDs.length > 0) {
             return applyV2ClozeMaskToHtml(cardHtml, v2ActiveOcclusionIDs, false);
         }
-        return maskMarkedAnswersForQuestion(cardHtml, currentRiffTitle, currentRiffAnswer);
+        return maskMarkedAnswersForQuestion(cardHtml, currentRiffTitle, currentRiffAnswer, currentCardAttrs, reviewFaceKind);
     });
     const memoryStatus = $derived(
         current
@@ -343,7 +346,7 @@
             reversedRecall = false;
         }
     });
-    const isCurrentSequence = $derived(isSequenceCard(cardHtml, currentCardAttrs));
+    const isCurrentSequence = $derived(reviewFaceKind === "sequence");
     /** AS-3：卡面加载失败占位（区别于队列级 errorMsg——队列保持可用，占位可重试） */
     let faceError = $state("");
     // 卡面尚未加载时不允许提前翻面，避免空卡面进入评分流程。
@@ -703,6 +706,13 @@
     let currentHPath = $state("");
     let currentBreadcrumbs = $state<ReviewBreadcrumbChain | null>(null);
     let hideBreadcrumbParentPath = $state(false);
+    // 来源文档临时预览（doc#73）：默认点击面包屑只预览，显式「在思源中打开」才导航。
+    let sourcePreviewOpen = $state(false);
+    let sourcePreviewBlockId = $state("");
+    let sourcePreviewTitle = $state("");
+    let sourcePreviewHPath = $state("");
+    let sourcePreviewIsolated = $state(false);
+    let sourcePreviewTriggerEl = $state<HTMLElement | null>(null);
     const breadcrumbCache = createBreadcrumbCache(256);
     // 汲取自渐进学习插件：给未来的自己留助记线索
     let cardMemo = $state("");
@@ -843,6 +853,39 @@
             showMessage(friendlyError(e, t), 2500, "error");
         }
     }
+    function sourcePreviewDocTitle(): string {
+        const docNode = currentBreadcrumbs?.nodes.find(node => node.type === "doc");
+        if (docNode?.fullTitle) return docNode.fullTitle;
+        return currentHPath.replace(/^\//, "").split("/").filter(Boolean).pop() ?? "";
+    }
+
+    /** 打开来源文档临时预览；targetId 为空时回退当前卡片块。 */
+    function openSourcePreview(targetId: string, trigger?: HTMLElement | null): void {
+        const resolved = resolveEditorNavigationBlockId(targetId, current?.blockID);
+        // hPath 回退面包屑可能给出 heading-1 这类展示 ID；预览必须落到可解析的真实块。
+        const id = resolved && isSiyuanBlockId(resolved) ? resolved : current?.blockID;
+        if (!id) {
+            showMessage(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除", 2500, "info");
+            return;
+        }
+        sourcePreviewBlockId = id;
+        sourcePreviewTitle = sourcePreviewDocTitle();
+        sourcePreviewHPath = currentHPath;
+        sourcePreviewTriggerEl = trigger
+            ?? (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+        sourcePreviewOpen = true;
+    }
+
+    function closeSourcePreview(): void {
+        sourcePreviewOpen = false;
+    }
+
+    /** 只有「在思源中打开」走显式导航；先关闭预览释放焦点陷阱，再执行原有跳转。 */
+    function openSourceInEditor(id: string): void {
+        sourcePreviewOpen = false;
+        void tick().then(() => openInEditor(id));
+    }
+
     let isCustomPluginAnswer = $state(false);
     // 选择题模式（M4·FR3，干扰项取自同队列后续卡）
     let answerCache = new Map<string, string>();
@@ -1062,9 +1105,20 @@
                         ...(rs.stateRevisionID ? { v2StateRevisionID: String(rs.stateRevisionID) } : {}),
                     } as any;
                 }
-                const isAttrOrSbDom = isSuperBlockHtml(dom) || isAttrQaCard(dom, extractCardQuestionAttr(attrs), extractCardAnswerAttr(attrs));
-                if (!usedV2FallbackFace && !isAttrOrSbDom) {
-                    const facePlan = buildV2FacePlan(renderModel, { optionOrder: (activeCard as any)?.v2OptionOrder });
+                const facePlan = buildV2FacePlan(renderModel, { optionOrder: (activeCard as any)?.v2OptionOrder });
+                const localFaceKind = resolveReviewFaceKind(
+                    dom, safeAttrs, extractCardQuestionAttr(safeAttrs), extractCardAnswerAttr(safeAttrs), facePlan.activeOcclusionIDs,
+                );
+                if (!usedV2FallbackFace && localFaceKind === "superblock-cloze") {
+                    // Preserve the whole paragraph group; only honor V2 IDs present in this DOM.
+                    // Quick/legacy cards without a matching V2 target fall back to native marks.
+                    const groupedFaces = buildV2SuperblockClozeFaces(dom, facePlan.activeOcclusionIDs);
+                    if (groupedFaces) {
+                        v2ActiveOcclusionIDs = facePlan.activeOcclusionIDs;
+                        v2CustomMaskedHtml = groupedFaces.frontHtml;
+                        v2CustomAnswerHtml = groupedFaces.answerHtml;
+                    }
+                } else if (!usedV2FallbackFace && localFaceKind === "native") {
                     v2ActiveOcclusionIDs = facePlan.activeOcclusionIDs;
                     const extraRefIDs = [...new Set([...facePlan.frontRefIDs, ...facePlan.backRefIDs])]
                         .filter(id => id && id !== effectiveBlockID)
@@ -1862,18 +1916,20 @@
             openZoomedImage(act.src, act.alt);
         } else if (act.type === "cloze-reveal") {
             stepRevealedCount = advanceClozeStep(stepRevealedCount, act.allRevealed, revealAnswer);
-            if (act.mark && mathTokensPresent(act.mark.textContent || "")) {
-                const mark = act.mark;
-                setTimeout(() => {
-                    try {
-                        if (typeof (window as any).siyuan?.initKaTeX === "function") {
-                            (window as any).siyuan.initKaTeX(mark);
-                        }
-                    } catch { /* ignore */ }
-                    void renderMathIn(mark);
-                }, 0);
-            }
+            renderRevealedClozeMath(act.mark);
         }
+    }
+
+    function renderRevealedClozeMath(mark: HTMLElement | null | undefined) {
+        // SiYuan returns empty inline-math shells; the token is in the restored markup, not textContent.
+        if (!mark || !mathTokensPresent(mark.innerHTML)) return;
+        setTimeout(() => {
+            if (!mark.isConnected) return; // Full reveal or a card switch already replaced this slot.
+            try {
+                (window as any).siyuan?.initKaTeX?.(mark);
+            } catch { /* The plugin fallback can still render the formula. */ }
+            void renderMathIn(mark);
+        }, 0);
     }
 
     function onCardContentDblClick(e: MouseEvent) {
@@ -1908,17 +1964,7 @@
         const res = stepNextCloze(cardEl, forceAll);
         if (res.revealed) {
             stepRevealedCount = advanceClozeStep(stepRevealedCount, res.allRevealed, revealAnswer);
-            if (res.nextElement && mathTokensPresent(res.nextElement.textContent || "")) {
-                const el = res.nextElement;
-                setTimeout(() => {
-                    try {
-                        if (typeof (window as any).siyuan?.initKaTeX === "function") {
-                            (window as any).siyuan.initKaTeX(el);
-                        }
-                    } catch { /* ignore */ }
-                    void renderMathIn(el);
-                }, 0);
-            }
+            renderRevealedClozeMath(res.nextElement);
             return true;
         }
         return false;
@@ -2063,6 +2109,8 @@
             customRiffAnswer: currentRiffAnswer,
             cardMemo,
             cardAttrs: currentCardAttrs,
+            quizTotal: sessionQuizTotal,
+            quizCorrect: sessionQuizCorrect,
             revlogAppended: opts?.revlogAppended ?? false,
             dismissedBlockID: opts?.dismissedBlockID,
             suspendedCardID: opts?.suspendedCardID,
@@ -2160,6 +2208,8 @@
         sessionReview = snap.counters.review;
         sessionForget = snap.counters.forget;
         sessionSkip = snap.counters.skip;
+        if (snap.quizTotal !== undefined) sessionQuizTotal = snap.quizTotal;
+        if (snap.quizCorrect !== undefined) sessionQuizCorrect = snap.quizCorrect;
         persistSession(); // 撤销后的计数同样落盘（AQ-2）
         restartTimeout();
         returnFocus();
@@ -2499,8 +2549,8 @@
         }
     }
 
-    function openInEditor() {
-        const id = resolveEditorNavigationBlockId(undefined, current?.blockID);
+    function openInEditor(targetId?: string) {
+        const id = resolveEditorNavigationBlockId(targetId, current?.blockID);
         if (!id) {
             showMessage(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除", 2500, "info");
             return;
@@ -2628,6 +2678,7 @@
      * 仅在真正点击过外部容器（或窗口失焦）且「离开面板 ≥15s 后重新点入」时刷新当前卡 */
     let lastPanelPointer = 0;
     function onPanelPointerDown(e: PointerEvent) {
+        if (sourcePreviewIsolated || sourcePreviewOpen) return;
         if (!isEventInsideContainer(rootEl, e.target)) {
             leftPanelSinceLastClick = true;
             return;
@@ -2721,6 +2772,7 @@
      * 焦点在面板内时事件会冒泡到 window 造成双触发（如 [ 开回看又立即关闭）。
      * 约定：容器通道处理焦点在面板内的按键；window 通道只处理面板外的。 */
     function onWindowKeydown(e: KeyboardEvent) {
+        if (sourcePreviewIsolated) return;
         if (!rootEl || !rootEl.isConnected || rootEl.offsetParent === null) {
             return;
         }
@@ -2748,6 +2800,7 @@
     }
 
     function onKeydown(e: KeyboardEvent) {
+        if (sourcePreviewIsolated) return;
         if (e.isComposing || e.keyCode === 229) return;
         if (sessionPaused) return;
         if (zoomedImage) {
@@ -2919,6 +2972,7 @@
     const SWIPE_COOLDOWN_MS = 180;
 
     function onTouchStart(e: TouchEvent) {
+        if (sourcePreviewIsolated) return;
         const coords = extractSingleTouchCoords(e);
         if (coords) {
             touchStartX = coords.x;
@@ -2960,6 +3014,7 @@
     }
 
     function onTouchEnd(e: TouchEvent) {
+        if (sourcePreviewIsolated) return;
         if (!current) return;
         const touchEnd = extractChangedTouchCoords(e);
         if (!touchEnd) return;
@@ -3319,8 +3374,9 @@
     }
 
     function onContainerClick(e: MouseEvent) {
+        if (sourcePreviewIsolated) return;
         if (shouldRevealOnContainerClick({
-            hasModalsOpen: Boolean(showPauseModal || showSessionOptionsModal || showMoreToolbar),
+            hasModalsOpen: Boolean(showPauseModal || showSessionOptionsModal || showMoreToolbar || sourcePreviewOpen),
             target: e.target,
             showAnswer,
             hasCurrent: Boolean(current),
@@ -3824,6 +3880,7 @@
                         customRiffTitle={currentRiffTitle}
                         customRiffAnswer={currentRiffAnswer}
                         cardAttrs={currentCardAttrs}
+                        faceKind={reviewFaceKind}
                         {interactiveQuiz}
                         leechThreshold={eff().leechThreshold ?? DEFAULT_LEECH_THRESHOLD}
                         isMarkedIssue={markedIssueCardIDs.has(current?.cardID ?? '')}
@@ -3949,6 +4006,7 @@
                             onToggleContext={toggleContext}
                             onOpenInEditor={openInEditor}
                             onLocateHeading={(hId) => openCanvasInEditor(hId)}
+                            onPreviewSource={(targetId, trigger) => openSourcePreview(targetId, trigger)}
                             onContextMenu={openCurrentDocContextMenu}
                         />
                         {#if stopwatchSuspendedAt > 0}
@@ -3973,6 +4031,7 @@
                             customRiffAnswer={currentRiffAnswer}
                             {reversedRecall}
                             cardAttrs={currentCardAttrs}
+                            faceKind={reviewFaceKind}
                             cardFontScale={eff().cardFontScale}
                             customCardCss={eff().customCardCss}
                             {faceHints}
@@ -3997,10 +4056,10 @@
                         {/if}
                         <ReviewMemoCallout
                             {showAnswer}
-                            cardMemo={isAttrQaCard(cardHtml, currentRiffTitle, currentRiffAnswer)
+                            cardMemo={reviewFaceKind === "attr-qa"
                                 ? String(currentCardAttrs?.memo || currentCardAttrs?.["custom-card-memo"] || currentCardAttrs?.["custom-memo"] || "").trim()
                                 : cardMemo}
-                            isCustomPluginAnswer={isAttrQaCard(cardHtml, currentRiffTitle, currentRiffAnswer) ? false : isCustomPluginAnswer}
+                            isCustomPluginAnswer={reviewFaceKind === "attr-qa" ? false : isCustomPluginAnswer}
                             {cardHtml}
                             {occl}
                             {faceError}
@@ -4175,6 +4234,20 @@
         onClose={() => (showCramModal = false)}
         onStart={startCramSession}
         onExitCram={exitCramSession}
+    />
+
+    <ReviewSourcePreview
+        open={sourcePreviewOpen}
+        blockId={sourcePreviewBlockId}
+        title={sourcePreviewTitle}
+        hPath={sourcePreviewHPath}
+        app={ctx.app}
+        {t}
+        isMobile={Boolean(ctx.isMobile)}
+        returnFocus={sourcePreviewTriggerEl}
+        onClose={closeSourcePreview}
+        onOpenInSource={openSourceInEditor}
+        onIsolationChange={(isolated) => (sourcePreviewIsolated = isolated)}
     />
 </div>
 

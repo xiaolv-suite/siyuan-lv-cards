@@ -745,59 +745,55 @@ export function questionToLvPackageCard(q: MarketplaceQuestion): LvPackageCard {
   };
 }
 
-/**
- * 将集市资源项 (MarketplaceItem) 转化为标准的 LvCardsPackage 闪卡分享包
- */
+type MarketplaceContent =
+  | { kind: "cards"; cards: LvPackageCard[] }
+  | { kind: "questions"; questions: MarketplaceQuestion[] };
+
+const emptyMarketplaceContent: MarketplaceContent = { kind: "questions", questions: [] };
+const optionalText = (value: unknown) => value == null || typeof value === "string";
+const optionalTextList = (value: unknown) => value == null ||
+  (Array.isArray(value) && value.every(text => typeof text === "string"));
+
+/** Choose the same payload for install, export, preview, cart and quality metrics. */
+export function resolveMarketplaceContent(item: MarketplaceItem): MarketplaceContent {
+  if (item.embeddedCards?.length) {
+    // Do not fall back to samples when the publisher provided a broken full payload.
+    return item.embeddedCards.every(card => card && typeof card.markdown === "string" && card.markdown.trim() &&
+      optionalText(card.question) && optionalText(card.answer) && optionalText(card.memo) && optionalTextList(card.tags))
+      ? { kind: "cards", cards: item.embeddedCards } : emptyMarketplaceContent;
+  }
+  if (item.embeddedQuestions?.length) {
+    return item.embeddedQuestions.every(q => q && typeof q.stem === "string" && q.stem.trim() &&
+      optionalText(q.answer) && optionalText(q.analysis) && optionalText(q.expansion) && optionalText(q.kp) &&
+      optionalTextList(q.options) && optionalTextList(q.tags))
+      ? { kind: "questions", questions: item.embeddedQuestions } : emptyMarketplaceContent;
+  }
+  const preview = item.previewItems ?? [];
+  if (!preview.every(p => p && typeof p.stem === "string" && p.stem.trim() &&
+      optionalText(p.answer) && optionalText(p.analysis) && optionalTextList(p.options))) return emptyMarketplaceContent;
+  return { kind: "questions", questions: preview.map((prev, idx) => ({
+    id: `${item.id}-prev-${idx + 1}`,
+    type: prev.options?.length ? "single"
+      : ["对", "错", "正确", "错误"].includes(prev.answer?.trim() ?? "") ? "judge" : "short",
+    stem: prev.stem,
+    options: prev.options || [],
+    answer: prev.answer?.trim() || "见解析",
+    analysis: prev.analysis,
+    score: 2,
+    tags: item.tags,
+  })) };
+}
+
+/** 将集市资源项转化为标准 LvCardsPackage。 */
 export function marketplaceItemToLvCardsPackage(
   item: MarketplaceItem,
   generator: string = `siyuan-lv-cards/v${PLUGIN_VERSION}`,
 ): LvCardsPackage {
-  // 1. 如果已自带原生 embeddedCards，优先使用
-  if (item.embeddedCards && item.embeddedCards.length > 0) {
-    const tagSet = new Set<string>();
-    for (const card of item.embeddedCards) {
-      if (card.tags) {
-        for (const t of card.tags) tagSet.add(t);
-      }
-    }
-    return {
-      format: "lvcards.v1",
-      version: 1,
-      createdAt: Date.now(),
-      generator,
-      deck: {
-        id: item.id.trim(),
-        name: item.title.trim(),
-        description: `${item.subtitle ? item.subtitle + "。\n" : ""}${item.description}`.trim(),
-      },
-      cards: item.embeddedCards,
-      metadata: {
-        cardCount: item.embeddedCards.length,
-        tags: Array.from(tagSet),
-      },
-    };
-  }
-
-  // 2. 否则从 embeddedQuestions 转化
-  const questions: MarketplaceQuestion[] = item.embeddedQuestions && item.embeddedQuestions.length > 0
-    ? item.embeddedQuestions
-    : (item.previewItems || []).map((prev, idx) => ({
-        id: `${item.id}-prev-${idx + 1}`,
-        type: prev.options && prev.options.length > 0 ? "single" : "short",
-        stem: prev.stem,
-        options: prev.options || [],
-        answer: prev.answer || "见解析",
-        analysis: prev.analysis,
-        score: 2,
-        tags: item.tags,
-      }));
-
-  const cards = questions.map((q) => questionToLvPackageCard(q));
+  const content = resolveMarketplaceContent(item);
+  const cards = content.kind === "cards" ? content.cards : content.questions.map(questionToLvPackageCard);
   const tagSet = new Set<string>();
   for (const card of cards) {
-    if (card.tags) {
-      for (const t of card.tags) tagSet.add(t);
-    }
+    for (const tag of card.tags ?? []) tagSet.add(tag);
   }
 
   return {
@@ -811,9 +807,6 @@ export function marketplaceItemToLvCardsPackage(
       description: `${item.subtitle ? item.subtitle + "。\n" : ""}${item.description}`.trim(),
     },
     cards,
-    metadata: {
-      cardCount: cards.length,
-      tags: Array.from(tagSet),
-    },
+    metadata: { cardCount: cards.length, tags: Array.from(tagSet) },
   };
 }

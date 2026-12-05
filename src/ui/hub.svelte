@@ -589,6 +589,8 @@
                         getRevlog={dashboardBase.getRevlog}
                         openQuickCard={dctx.openQuickCard}
                         getV2State={dashboardBase.getV2State}
+                        deckParentMap={managerCtx.deckParentMap}
+                        saveDeckParentMap={managerCtx.saveDeckParentMap}
                     />
                 {:else if active === "marketplace"}
                     <MarketplaceStudio

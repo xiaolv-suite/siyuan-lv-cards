@@ -33,16 +33,7 @@ export interface SequenceCardModel {
 /**
  * 识别当前 HTML 或属性是否应当按阶梯列表卡呈现
  */
-export function isSequenceCard(html: string | undefined | null, attrs?: Record<string, string> | null): boolean {
-    if (attrs && attrs["custom-lv-card-type"] === "sequence") {
-        return true;
-    }
-    const raw = String(html ?? "");
-    if (/data-lv-card-type=["']sequence["']/i.test(raw) || /custom-lv-card-type=["']sequence["']/i.test(raw)) {
-        return true;
-    }
-    return false;
-}
+export { isSequenceCard } from "./card-selectors";
 
 /**
  * Node 单测/离线环境下的纯正则降级切分器

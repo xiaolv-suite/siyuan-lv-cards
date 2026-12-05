@@ -11,6 +11,8 @@
         onToggleParentPath?: () => void;
         onOpenInEditor?: () => void;
         onLocateHeading?: (headingId: string) => void;
+        /** 打开来源文档临时预览（targetId 为空时由宿主回退当前卡片块）；trigger 用于关闭后回焦 */
+        onPreviewSource?: (targetId: string, trigger: HTMLElement) => void;
         onContextMenu?: (e: MouseEvent) => void;
     }
 
@@ -23,6 +25,7 @@
         onToggleParentPath = () => {},
         onOpenInEditor = () => {},
         onLocateHeading,
+        onPreviewSource,
         onContextMenu,
     }: Props = $props();
 
@@ -32,11 +35,30 @@
         onToggleParentPath();
     }
 
-    function handleNodeClick(e: MouseEvent, targetId: string) {
+    function handleNodeClick(e: Event, targetId: string) {
         if (!targetId) return;
         e.stopPropagation();
-        if (onLocateHeading) {
+        const trigger = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+        if (onPreviewSource && trigger) {
+            onPreviewSource(targetId, trigger);
+        } else if (onLocateHeading) {
             onLocateHeading(targetId);
+        } else {
+            onOpenInEditor();
+        }
+    }
+
+    function handleNodeKeydown(e: KeyboardEvent, targetId: string) {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        handleNodeClick(e, targetId);
+    }
+
+    function handleOpenInEditor(e: MouseEvent) {
+        e.stopPropagation();
+        const trigger = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+        if (onPreviewSource && trigger) {
+            onPreviewSource("", trigger);
         } else {
             onOpenInEditor();
         }
@@ -64,8 +86,11 @@
                     {#if node.targetId}
                         <span
                             class="lv-breadcrumb-node is-clickable"
+                            role="button"
+                            tabindex="0"
                             title="{node.fullTitle} · {t.locateHeading ?? '定位到该大纲小节'}"
                             onclick={(e) => handleNodeClick(e, node.targetId)}
+                            onkeydown={(e) => handleNodeKeydown(e, node.targetId)}
                         >{node.displayTitle}</span>
                     {:else}
                         <span class="lv-breadcrumb-node" title={node.fullTitle}>{node.displayTitle}</span>
@@ -89,7 +114,7 @@
             class="lv-breadcrumb-locate-btn"
             title={(t.review?.locateInSiYuan ?? "在思源中定位原块") + "（右键呼出原生菜单）"}
             aria-label={t.review?.locateInSiYuan ?? "在思源中定位原块"}
-            onclick={(e) => { e.stopPropagation(); onOpenInEditor(); }}
+            onclick={handleOpenInEditor}
             oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu?.(e); }}
             data-testid="review-locate-source-btn"
         >
@@ -118,7 +143,7 @@
             class="lv-breadcrumb-locate-btn"
             title={(t.review?.locateInSiYuan ?? "在思源中定位原块") + "（右键呼出原生菜单）"}
             aria-label={t.review?.locateInSiYuan ?? "在思源中定位原块"}
-            onclick={(e) => { e.stopPropagation(); onOpenInEditor(); }}
+            onclick={handleOpenInEditor}
             oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu?.(e); }}
             data-testid="review-locate-source-btn"
         >
@@ -227,6 +252,11 @@
                     background: color-mix(in srgb, var(--lv-color-brand) 12%, transparent);
                     text-decoration: underline;
                     text-underline-offset: 2px;
+                }
+
+                &:focus-visible {
+                    outline: none;
+                    box-shadow: var(--lv-focus-ring);
                 }
             }
         }

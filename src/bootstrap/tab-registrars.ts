@@ -27,6 +27,7 @@ import { sourceHealthHistories } from "@/core/source-health-store";
 import { isSuspended } from "@/core/suspend-today";
 import { isContextFresh, removeContext, type EntryKind } from "@/core/entry-context";
 import { normalizeSettings, hasSiyuanAiApiKey } from "@/core/settings";
+import { normalizeDeckParentMap } from "@/core/deck-tree";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 import { normalizeSessionState, type SessionState } from "@/core/session-state";
 import { isGoalActive, daysUntilDeadline, type LearningGoal } from "@/core/learning-goal";
@@ -264,6 +265,19 @@ export function buildHubMountProps(
             openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
             openOnboarding: () => plugin.openOnboarding(),
             uiMode: plugin.settings.uiMode,
+            get deckParentMap() {
+                return plugin.settings.deckParentMap;
+            },
+            saveDeckParentMap: async (map) => {
+                const previous = normalizeSettings(cloneStore(plugin.settings));
+                plugin.settings.deckParentMap = normalizeDeckParentMap(map);
+                try {
+                    await plugin.saveSettingsNow();
+                } catch (e) {
+                    plugin.settings = previous;
+                    throw e;
+                }
+            },
             onReviewed: (cb: () => void) => {
                 const handler = () => cb();
                 (plugin.eventBus as any).on(LV_EVENTS.reviewed, handler);

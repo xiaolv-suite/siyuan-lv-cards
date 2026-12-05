@@ -1,10 +1,10 @@
 <script lang="ts">
     import LvIcon from "../kit/LvIcon.svelte";
-    import { isSuperBlockHtml, isAttrQaCard, resolveAttrQaSubtype, sanitizeBlockBodyHtmlForFace, sanitizeReviewCardDomHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
+    import { resolveReviewFaceKind, type ReviewFaceKind, resolveAttrQaSubtype, sanitizeBlockBodyHtmlForFace, sanitizeReviewCardDomHtml, renderSuperBlockAnswerFace, scopeCustomCardCss, renderAttrQaQuestionFace, renderAttrQaAnswerFace, formatMarkdownToSafeHtml } from "@/core/card-face";
     import { isMeaningfulCardAnswerAttr } from "@/core/flashcard-quality";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
-    import { isSequenceCard, parseSequenceCard, advanceSequenceStep, revealAllSequence, resetSequenceProgress, type SequenceCardModel } from "@/core/sequence-card";
+    import { parseSequenceCard, advanceSequenceStep, revealAllSequence, resetSequenceProgress, type SequenceCardModel } from "@/core/sequence-card";
     import ReviewInteractiveQuiz from "./ReviewInteractiveQuiz.svelte";
     import ReviewSequenceCard from "./ReviewSequenceCard.svelte";
 
@@ -27,6 +27,7 @@
         /** 翻转问答自测开关（R 键激活） */
         reversedRecall?: boolean;
         cardAttrs?: Record<string, string> | null;
+        faceKind?: ReviewFaceKind;
         faceHints?: string[];
         faceHintText?: (key: string) => string;
         t: any;
@@ -59,6 +60,7 @@
         customRiffAnswer = "",
         reversedRecall = false,
         cardAttrs = null,
+        faceKind,
         faceHints = [],
         faceHintText = (k: string) => k,
         t,
@@ -81,7 +83,8 @@
     });
 
     /** 判断当前卡片是否为 RemNote 风格列表阶梯展开卡 */
-    const isSeq = $derived(isSequenceCard(cardHtml, cardAttrs));
+    const kind = $derived(faceKind ?? resolveReviewFaceKind(cardHtml, cardAttrs, customRiffTitle, customRiffAnswer));
+    const isSeq = $derived(kind === "sequence");
     let seqModel = $state<SequenceCardModel | null>(null);
 
     $effect(() => {
@@ -121,10 +124,7 @@
     const effectiveShowAnswer = $derived(showAnswer || isPeeking);
 
     /** 判断当前卡片是否为属性问答卡（涵盖直接问答 / 背诵自测 / 双面对照 3 子型；遮挡卡须保留原图不走纯文本替换） */
-    const hasOcclusionAttr = $derived(Boolean(
-        cardAttrs?.["custom-lv-occlusion"] || cardAttrs?.["lv-occlusion"] || cardAttrs?.["custom-riff-occlusion"],
-    ));
-    const isQaCard = $derived(!hasOcclusionAttr && isAttrQaCard(cardHtml, customRiffTitle, customRiffAnswer));
+    const isQaCard = $derived(kind === "attr-qa");
     const attrQaSubtype = $derived(
         isQaCard ? (resolveAttrQaSubtype(cardAttrs, cardHtml, customRiffTitle, customRiffAnswer) ?? "recite") : null
     );
@@ -212,34 +212,12 @@
 
     const canClickCloze = $derived(!interactiveQuiz || interactiveQuiz.kind === "free-recall");
 
-    let rawDisplayHtml = $derived(
-        interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2
-            ? cleanChoiceHtml(
-                  effectiveShowAnswer
-                      ? isQaCard
-                          ? attrQaAnswerHtml
-                          : isSuperBlockHtml(cardHtml)
-                          ? renderSuperBlockAnswerFace(cardHtml)
-                          : cardHtml
-                      : isQaCard
-                      ? attrQaQuestionHtml
-                      : isSuperBlockHtml(cardHtml)
-                      ? maskedCardHtml
-                      : maskedCardHtml,
-                  interactiveQuiz.options
-              )
-            : effectiveShowAnswer
-            ? isQaCard
-                ? attrQaAnswerHtml
-                : isSuperBlockHtml(cardHtml)
-                ? renderSuperBlockAnswerFace(cardHtml)
-                : cardHtml
-            : isQaCard
-            ? attrQaQuestionHtml
-            : isSuperBlockHtml(cardHtml)
-            ? maskedCardHtml
-            : maskedCardHtml
-    );
+    const faceHtml = $derived(effectiveShowAnswer
+        ? isQaCard ? attrQaAnswerHtml : kind === "superblock" ? renderSuperBlockAnswerFace(cardHtml) : cardHtml
+        : isQaCard ? attrQaQuestionHtml : maskedCardHtml);
+    const rawDisplayHtml = $derived(interactiveQuiz?.kind === "choice" && interactiveQuiz.options.length >= 2
+        ? cleanChoiceHtml(faceHtml, interactiveQuiz.options)
+        : faceHtml);
     let displayHtml = $derived(sanitizeReviewCardDomHtml(rawDisplayHtml));
 
     let contentEl = $state<HTMLDivElement | null>(null);

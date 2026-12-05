@@ -352,6 +352,7 @@ describe("topic#41 / doc#68 多块框选右键菜单精简与多块制卡重塑 
                 expect.objectContaining({
                     "custom-riff-title": null,
                     "custom-lv-attr-subtype": null,
+                    "custom-lv-card-type": "superblock",
                 }),
             );
             expect(mocks.deleteBlock).toHaveBeenCalledWith("top-2");
@@ -804,6 +805,7 @@ describe("topic#41 / doc#68 多块框选右键菜单精简与多块制卡重塑 
                 "clz-1",
             );
             expect(mocks.updateBlock.mock.calls[0][1]).toMatch(/^\{\{\{row\n/);
+            expect(mocks.setBlockAttrs).toHaveBeenCalledWith("clz-1", { "custom-lv-card-type": "cloze" });
             expect(mocks.addRiffCards).toHaveBeenCalledWith("d-clz", ["clz-1"]);
             expect(mocks.deleteBlock).toHaveBeenCalledWith("clz-2");
         });

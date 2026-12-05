@@ -24,6 +24,7 @@ import {
 } from "@/api/siyuan";
 import { getRiffDecks, createRiffDeck, getRiffCardsByBlockIDs, type RiffDeck } from "@/api/riff";
 import {
+    ATTR_LV_CARD_TYPE,
     extractCardQuestionAttr,
     extractCardAnswerAttr,
     extractAttrQaSubtype,
@@ -1112,10 +1113,10 @@ export async function makePluginClozeCard(
             const STALE_CLEAR_KEYS = [
                 "custom-riff-title", "custom-lv-question", "custom-card-title",
                 "custom-riff-answer", "custom-lv-answer", "custom-card-answer",
-                "custom-lv-attr-subtype", "custom-lv-hint", "custom-lv-bidi", "custom-lv-card-type",
+                "custom-lv-attr-subtype", "custom-lv-hint", "custom-lv-bidi",
             ];
             const stalePatch: Record<string, null> = {};
-            const restorePatch: Record<string, string | null> = {};
+            const restorePatch: Record<string, string | null> = { [ATTR_LV_CARD_TYPE]: originalFirstAttrs[ATTR_LV_CARD_TYPE] || null };
             for (const k of STALE_CLEAR_KEYS) {
                 if (originalFirstAttrs[k] !== undefined && originalFirstAttrs[k] !== "") {
                     stalePatch[k] = null;
@@ -1125,9 +1126,7 @@ export async function makePluginClozeCard(
 
             try {
                 await updateBlock("markdown", sbMarkdown, firstId);
-                if (Object.keys(stalePatch).length > 0) {
-                    await setBlockAttrs(firstId, stalePatch);
-                }
+                await setBlockAttrs(firstId, { ...stalePatch, [ATTR_LV_CARD_TYPE]: "cloze" });
                 await flushTransaction().catch(() => {});
             } catch (writeErr: any) {
                 try {
@@ -1675,10 +1674,9 @@ export async function makePluginSuperblockCard(
             "custom-lv-attr-subtype",
             "custom-lv-hint",
             "custom-lv-bidi",
-            "custom-lv-card-type",
         ];
         const stalePatch: Record<string, null> = {};
-        const restorePatch: Record<string, string | null> = {};
+        const restorePatch: Record<string, string | null> = { [ATTR_LV_CARD_TYPE]: originalFirstAttrs[ATTR_LV_CARD_TYPE] || null };
         for (const k of STALE_SUPERBLOCK_CLEAR_KEYS) {
             if (originalFirstAttrs[k] !== undefined && originalFirstAttrs[k] !== "") {
                 stalePatch[k] = null;
@@ -1689,9 +1687,7 @@ export async function makePluginSuperblockCard(
         return runWithPickedDeck(async (deck) => {
             try {
                 await updateBlock("markdown", sbMarkdown, firstId);
-                if (Object.keys(stalePatch).length > 0) {
-                    await setBlockAttrs(firstId, stalePatch);
-                }
+                await setBlockAttrs(firstId, { ...stalePatch, [ATTR_LV_CARD_TYPE]: "superblock" });
                 await flushTransaction().catch(() => {});
             } catch (writeErr: any) {
                 try {

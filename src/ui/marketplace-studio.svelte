@@ -122,12 +122,25 @@
         filterMarketplaceItems(catalog.items, searchQuery, selectedCategory),
     );
 
+    // 卡篮条目均由入库转换器共享的内容选择规则生成，不使用目录声明数。
+    const catalogCandidates = $derived.by(() => {
+        const candidates = new Map<MarketplaceItem, MarketplaceCartItem[]>();
+        for (const item of catalog.items) {
+            try {
+                candidates.set(item, extractCartItemsFromMarketplaceItem(item));
+            } catch {
+                // 目录中的单个异常条目不能阻断其他卡包。
+                candidates.set(item, []);
+            }
+        }
+        return candidates;
+    });
     const totalCardCount = $derived(
-        catalog.items.reduce((sum, item) => sum + (item.itemCount || 0), 0),
+        Array.from(catalogCandidates.values()).reduce((sum, cards) => sum + cards.length, 0),
     );
 
     async function handleInstall(item: MarketplaceItem) {
-        if (installingId) return;
+        if (installingId || !catalogCandidates.get(item)?.length) return;
         installingId = item.id;
         try {
             const res = await installMarketplaceItemToDeck(item);
@@ -147,6 +160,7 @@
     }
 
     function handleExportLvCards(item: MarketplaceItem) {
+        if (!catalogCandidates.get(item)?.length) return;
         try {
             const pkg = marketplaceItemToLvCardsPackage(item);
             const jsonStr = serializeLvCardsPackage(pkg.deck, pkg.cards);
@@ -226,9 +240,11 @@
     }
 
     function handleAddDeckToCart(item: MarketplaceItem) {
-        const items = extractCartItemsFromMarketplaceItem(item);
+        const items = catalogCandidates.get(item) ?? [];
+        if (!items.length) return;
+        const before = cart.length;
         cart = addManyToCart(cart, items);
-        showMessage(text("studio.addedToCart", "已将《{title}》的 {n} 张卡片加入闪卡篮 ✓", {title: item.title, n: items.length}), 2000, "info");
+        showMessage(text("studio.addedToCart", "已将《{title}》的 {n} 张卡片加入闪卡篮 ✓", {title: item.title, n: cart.length - before}), 2000, "info");
     }
 
     function handleAddCustomSource() {
@@ -374,8 +390,8 @@
             <div class="lv-market-stat-item">
                 <span class="lv-stat-emoji">🗂️</span>
                 <div>
-                    <div class="lv-stat-label">{text("studio.statCards", "卡片覆盖总量")}</div>
-                    <div class="lv-stat-value success">{text("studio.statCardsValue", "{n}+ 深度记忆卡", {n: totalCardCount})}</div>
+                    <div class="lv-stat-label">{text("studio.statImportableCards", "可入库总数")}</div>
+                    <div class="lv-stat-value success">{text("studio.statImportableCardsValue", "{n} 张卡", {n: totalCardCount})}</div>
                 </div>
             </div>
             <div class="lv-stat-divider"></div>
@@ -480,8 +496,10 @@
         <div class="lv-market-grid">
             {#each filteredItems as item (item.id)}
                 {@const installed = installedDeckIds[item.id]}
+                {@const cartCandidates = catalogCandidates.get(item) ?? []}
+                {@const importableCount = cartCandidates.length}
                 {@const isInstalling = installingId === item.id}
-                {@const metrics = calculateItemQualityMetrics(item)}
+                {@const metrics = calculateItemQualityMetrics(item, cartCandidates)}
                 {@const isQualityOpen = qualityOpenId === item.id}
 
                 <div
@@ -499,7 +517,9 @@
                                         {text("studio.verified", "✓ 公版认证")}
                                     </span>
                                 {/if}
-                                <span class="lv-deck-count num">{text("studio.cardCount", "{n} 张卡", {n: item.itemCount})}</span>
+                                <span class="lv-deck-count num">{importableCount > 0
+                                    ? text("studio.importableCardCount", "可入库 {n} 张", {n: importableCount})
+                                    : text("studio.noImportableCards", "暂无卡片内容")}</span>
                             </div>
                         </div>
 
@@ -516,68 +536,70 @@
                         </div>
 
                         <!-- 品质画像展开控制 -->
-                        <div class="lv-quality-bar-toggle">
-                            <button
-                                type="button"
-                                class="lv-btn sm lv-btn--ghost"
-                                style="font-size: 11px; padding: 2px 6px;"
-                                onclick={() => (qualityOpenId = isQualityOpen ? null : item.id)}
-                            >
-                                <LvIcon name="target" size={12} />
-                                <span>{isQualityOpen ? text("studio.qualityCollapse", "收起品质画像") : text("studio.qualityOpen", "📊 查看品质画像 (难度/卡型)")}</span>
-                            </button>
-                            <span class="lv-muted" style="font-size: 11px;">
-                                {text("studio.expansionRatio", "💡 便签覆盖率 {n}%", {n: metrics.expansionRatio})}
-                            </span>
-                        </div>
-
-                        <!-- 品质画像看板面板 -->
-                        {#if isQualityOpen}
-                            <div class="lv-quality-dashboard">
-                                <!-- 卡型分布 -->
-                                <div class="lv-quality-section">
-                                    <div class="lv-quality-label">{text("studio.typeComposition", "题卡类型构成：")}</div>
-                                    <div class="lv-metrics-bar">
-                                        {#each metrics.typeDistribution as td}
-                                            <div
-                                                class="lv-metrics-bar-segment"
-                                                style="width: {td.pct}%; background: {td.color};"
-                                                title="{td.label}: {td.count}张 ({td.pct}%)"
-                                            ></div>
-                                        {/each}
-                                    </div>
-                                    <div class="lv-metrics-legend">
-                                        {#each metrics.typeDistribution as td}
-                                            <span style="display: inline-flex; align-items: center; gap: 3px;">
-                                                <span class="lv-dot" style="background: {td.color};"></span>
-                                                <span>{td.label} {td.pct}%</span>
-                                            </span>
-                                        {/each}
-                                    </div>
-                                </div>
-
-                                <!-- FSRS 难度梯队 -->
-                                <div class="lv-quality-section">
-                                    <div class="lv-quality-label">{text("studio.difficultyLadder", "推荐难度阶梯：")}</div>
-                                    <div class="lv-metrics-bar">
-                                        {#each metrics.difficultyDistribution as dd}
-                                            <div
-                                                class="lv-metrics-bar-segment"
-                                                style="width: {dd.pct}%; background: {dd.color};"
-                                                title="{dd.label}: {dd.count}张 ({dd.pct}%)"
-                                            ></div>
-                                        {/each}
-                                    </div>
-                                    <div class="lv-metrics-legend">
-                                        {#each metrics.difficultyDistribution as dd}
-                                            <span style="display: inline-flex; align-items: center; gap: 3px;">
-                                                <span class="lv-dot" style="background: {dd.color};"></span>
-                                                <span>{dd.label} {dd.pct}%</span>
-                                            </span>
-                                        {/each}
-                                    </div>
-                                </div>
+                        {#if importableCount > 0}
+                            <div class="lv-quality-bar-toggle">
+                                <button
+                                    type="button"
+                                    class="lv-btn sm lv-btn--ghost"
+                                    style="font-size: 11px; padding: 2px 6px;"
+                                    onclick={() => (qualityOpenId = isQualityOpen ? null : item.id)}
+                                >
+                                    <LvIcon name="target" size={12} />
+                                    <span>{isQualityOpen ? text("studio.qualityCollapse", "收起品质画像") : text("studio.qualityOpen", "📊 查看品质画像 (难度/卡型)")}</span>
+                                </button>
+                                <span class="lv-muted" style="font-size: 11px;">
+                                    {text("studio.expansionRatio", "💡 便签覆盖率 {n}%", {n: metrics.expansionRatio})}
+                                </span>
                             </div>
+
+                            <!-- 品质画像看板面板 -->
+                            {#if isQualityOpen}
+                                <div class="lv-quality-dashboard">
+                                    <!-- 卡型分布 -->
+                                    <div class="lv-quality-section">
+                                        <div class="lv-quality-label">{text("studio.typeComposition", "题卡类型构成：")}</div>
+                                        <div class="lv-metrics-bar">
+                                            {#each metrics.typeDistribution as td}
+                                                <div
+                                                    class="lv-metrics-bar-segment"
+                                                    style="width: {td.pct}%; background: {td.color};"
+                                                    title="{td.label}: {td.count}张 ({td.pct}%)"
+                                                ></div>
+                                            {/each}
+                                        </div>
+                                        <div class="lv-metrics-legend">
+                                            {#each metrics.typeDistribution as td}
+                                                <span style="display: inline-flex; align-items: center; gap: 3px;">
+                                                    <span class="lv-dot" style="background: {td.color};"></span>
+                                                    <span>{td.label} {td.pct}%</span>
+                                                </span>
+                                            {/each}
+                                        </div>
+                                    </div>
+
+                                    <!-- FSRS 难度梯队 -->
+                                    <div class="lv-quality-section">
+                                        <div class="lv-quality-label">{text("studio.difficultyLadder", "推荐难度阶梯：")}</div>
+                                        <div class="lv-metrics-bar">
+                                            {#each metrics.difficultyDistribution as dd}
+                                                <div
+                                                    class="lv-metrics-bar-segment"
+                                                    style="width: {dd.pct}%; background: {dd.color};"
+                                                    title="{dd.label}: {dd.count}张 ({dd.pct}%)"
+                                                ></div>
+                                            {/each}
+                                        </div>
+                                        <div class="lv-metrics-legend">
+                                            {#each metrics.difficultyDistribution as dd}
+                                                <span style="display: inline-flex; align-items: center; gap: 3px;">
+                                                    <span class="lv-dot" style="background: {dd.color};"></span>
+                                                    <span>{dd.label} {dd.pct}%</span>
+                                                </span>
+                                            {/each}
+                                        </div>
+                                    </div>
+                                </div>
+                            {/if}
                         {/if}
                     </div>
 
@@ -588,8 +610,7 @@
                         </div>
 
                         <!-- 试看抽屉/手风琴 -->
-                        {#if item.previewItems && item.previewItems.length > 0}
-                            {@const cartCandidates = extractCartItemsFromMarketplaceItem(item)}
+                        {#if importableCount > 0}
                             <div class="lv-deck-preview-section">
                                 <div class="lv-row" style="margin: 0 0 6px; justify-content: space-between; align-items: center;">
                                     <button
@@ -598,7 +619,7 @@
                                         onclick={() => (previewItemId = previewItemId === item.id ? null : item.id)}
                                     >
                                         <LvIcon name="eye" size={13} />
-                                        <span>{previewItemId === item.id ? text("studio.previewCollapse", "收起试看卡片") : text("studio.previewOpen", "👁️ 试看闪卡形态（前 2 张）")}</span>
+                                        <span>{previewItemId === item.id ? text("studio.previewCollapse", "收起试看卡片") : text("studio.previewOpen", "👁️ 试看闪卡形态")}</span>
                                     </button>
                                     <button
                                         type="button"
@@ -618,10 +639,9 @@
                                             <span class="lv-muted" style="font-size: 11px;">{text("studio.fsrsDifficulty", "推荐难度")}</span>
                                         </div>
 
-                                        {#each item.previewItems.slice(0, 2) as prev, pi}
+                                        {#each cartCandidates.slice(0, 2) as prev, pi}
                                             {@const flipKey = `${item.id}-${pi}`}
                                             {@const isFlipped = Boolean(previewFlipped[flipKey])}
-                                            {@const candidate = cartCandidates[pi]}
                                             <div class="lv-interactive-preview-card-wrap">
                                                 <div
                                                     class="lv-interactive-preview-card"
@@ -648,7 +668,7 @@
                                                                 <span class="lv-flip-tip">{text("studio.flipBack", "点击翻回 ↻")}</span>
                                                             </div>
                                                             <div class="lv-face-answer">
-                                                                <strong>{text("studio.answerLabel", "答案：")}</strong>{prev.answer}
+                                                                <strong>{prev.type === "judge" ? text("studio.judgeResultLabel", "判断结果：") : text("studio.answerLabel", "答案：")}</strong>{prev.answer}
                                                             </div>
                                                             {#if prev.analysis}
                                                                 <div class="lv-face-memo">
@@ -659,18 +679,16 @@
                                                     {/if}
                                                 </div>
 
-                                                {#if candidate}
-                                                    <div class="lv-card-stash-bar">
-                                                        <button
-                                                            type="button"
-                                                            class="lv-chip sm"
-                                                            class:active={isInCart(cart, candidate.id)}
-                                                            onclick={() => handleToggleCart(candidate)}
-                                                        >
-                                                            {isInCart(cart, candidate.id) ? text("studio.inCart", "✓ 已在闪卡篮") : text("studio.putInCart", "+ 放入闪卡篮")}
-                                                        </button>
-                                                    </div>
-                                                {/if}
+                                                <div class="lv-card-stash-bar">
+                                                    <button
+                                                        type="button"
+                                                        class="lv-chip sm"
+                                                        class:active={isInCart(cart, prev.id)}
+                                                        onclick={() => handleToggleCart(prev)}
+                                                    >
+                                                        {isInCart(cart, prev.id) ? text("studio.inCart", "✓ 已在闪卡篮") : text("studio.putInCart", "+ 放入闪卡篮")}
+                                                    </button>
+                                                </div>
                                             </div>
                                         {/each}
                                     </div>
@@ -680,15 +698,17 @@
 
                         <!-- 卡片操作区 -->
                         <div class="lv-deck-actions">
-                            <button
-                                type="button"
-                                class="lv-btn sm lv-btn--ghost"
-                                onclick={() => handleExportLvCards(item)}
-                                title={text("studio.exportSingleTitle", "导出为 .lvcards 单文件分享包")}
-                            >
-                                <LvIcon name="cards" size={13} />
-                                <span>{text("studio.exportPack", "导出包")}</span>
-                            </button>
+                            {#if importableCount > 0}
+                                <button
+                                    type="button"
+                                    class="lv-btn sm lv-btn--ghost"
+                                    onclick={() => handleExportLvCards(item)}
+                                    title={text("studio.exportSingleTitle", "导出为 .lvcards 单文件分享包")}
+                                >
+                                    <LvIcon name="cards" size={13} />
+                                    <span>{text("studio.exportPack", "导出包")}</span>
+                                </button>
+                            {/if}
 
                             {#if installed}
                                 <button
@@ -699,7 +719,7 @@
                                     <LvIcon name="check" size={13} />
                                     <span>{text("studio.installed", "已入库")}</span>
                                 </button>
-                            {:else}
+                            {:else if importableCount > 0}
                                 <button
                                     type="button"
                                     class="lv-btn sm lv-btn--primary"

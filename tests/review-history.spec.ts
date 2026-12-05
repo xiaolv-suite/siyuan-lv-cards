@@ -100,4 +100,15 @@ describe("review-history 复习历史栈管理", () => {
         expect(snap.customRiffAnswer).toBe("函数与其词法环境的组合");
         expect(snap.cardAttrs).toEqual({ "custom-exam-type": "single", "custom-exam-answer": "A" });
     });
+
+    it("保存并恢复选择题计数 sessionQuizTotal/sessionQuizCorrect（撤销不丢统计）", () => {
+        const snap = createReviewHistorySnapshot({
+            ...mockSnapshotInput,
+            quizTotal: 5,
+            quizCorrect: 3,
+        });
+
+        expect(snap.quizTotal).toBe(5);
+        expect(snap.quizCorrect).toBe(3);
+    });
 });

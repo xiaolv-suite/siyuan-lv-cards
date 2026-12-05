@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { openTab } from "siyuan";
+import { fetchKernelBlockBreadcrumbs } from "@/api/siyuan";
 
 const mocks = vi.hoisted(() => ({
     fetchSyncPost: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock("@/api/siyuan", () => ({
     fetchKernelBlockBreadcrumbs: vi.fn().mockResolvedValue([]),
     canOpenMobileFile: () => false,
     openMobileFile: vi.fn(),
+    createSiYuanProtyle: vi.fn(() => null),
 }));
 vi.mock("@/api/due-shared", () => ({
     dueCache: { get: vi.fn().mockResolvedValue({ unreviewedCount: 1 }) },
@@ -413,4 +416,133 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
         const reviewCalls = calls.filter(c => c.url === "/api/flashcard/reviewCard");
         expect(reviewCalls.map(c => c.data.cardID)).toEqual(["card-b2-1", "card-b2-2"]);
     });
+
+    it.each(["click", "space"])("V2 多行挖空逐空揭晓公式时立即调用 KaTeX (%s)", async (method) => {
+        const id = "20261205153000-abcdefg";
+        const card = { id: "cloze-card", sourceID: id, variantData: { groupID: "current" } };
+        mocks.getBlockDOM.mockResolvedValue(`<div data-node-id="${id}" data-type="NodeSuperBlock" class="sb" data-sb-layout="row">
+            <div data-node-id="p1" data-type="NodeParagraph">第一段上下文</div>
+            <div data-node-id="p2" data-type="NodeParagraph">第二段上下文</div>
+            <div data-node-id="p3" data-type="NodeParagraph">第三段 <span data-occlusion-id="formula" data-type="inline-math" data-content="x^2"></span> 和 <span data-occlusion-id="text">尚未显示的答案</span></div>
+        </div>`);
+        mocks.sqlQuery.mockImplementation(async (sql: string) => sql.includes("markdown FROM blocks")
+            ? [{ id, markdown: "{{{row\n第一段\n\n第二段\n\n第三段 ==公式== 和 ==答案==\n}}}" }] : []);
+        mocks.fetchSyncPost.mockImplementation(async (url: string, data: any) => {
+            switch (url) {
+                case "/api/flashcard/listEntities": return { code: 0, data: { entities: [{ entityID: "rs", payload: { name: "卡组" } }] } };
+                case "/api/flashcard/startSession": return { code: 0, data: { session: { id: data.sessionID } } };
+                case "/api/flashcard/getSessionQueue": return { code: 0, data: { cards: [{
+                    card, reviewState: { cardID: card.id, state: "new", reps: 0, lapses: 0 },
+                    sessionCard: { id: "sc", cardID: card.id, sessionID: data.sessionID, status: "queued" },
+                }] } };
+                case "/api/flashcard/getRenderModel": return { code: 0, data: {
+                    card, source: { sourceType: "cloze", primaryRefID: id, generationConfig: { occlusions: [
+                        { id: "formula", groupIDs: ["current"] }, { id: "text", groupIDs: ["current"] },
+                    ] } }, references: [{ entityID: id, entityType: "block", role: "content" }],
+                } };
+                default: return { code: 0, data: {} };
+            }
+        });
+        const katexRender = vi.fn((source: string, node: HTMLElement) => { node.textContent = `rendered:${source}`; });
+        const initKaTeX = vi.fn();
+        vi.stubGlobal("siyuan", { ...(window as any).siyuan, initKaTeX });
+        vi.stubGlobal("katex", { render: katexRender });
+        try {
+            render(Review, { ctx: {
+                app: {}, i18n: zh, getV2State: () => "Active", isSuspendedToday: () => false,
+                settings: () => ({ timeoutMode: "off", choiceEnabled: false, typingEnabled: false, sfxEnabled: false, randomOrder: false }),
+                getRevlog: () => ({ version: 1, entries: [], days: {} }), getSessionState: () => null,
+                saveSessionState: vi.fn(), onScopePersist: vi.fn(), openDashboard: vi.fn(),
+            } as any });
+            const face = await screen.findByTestId("review-card-content");
+            expect(face.querySelector("[data-type='inline-math']")).toBeNull();
+            // Drain the initial card render before revealing; it must not mask a missing reveal hook.
+            await waitFor(() => expect(initKaTeX).toHaveBeenCalledWith(face));
+            expect(katexRender).not.toHaveBeenCalled();
+            const blanks = face.querySelectorAll<HTMLElement>("[data-cloze-idx]");
+            expect(blanks).toHaveLength(2);
+            if (method === "click") await fireEvent.click(blanks[0]);
+            else await fireEvent.keyDown(face, { key: " ", code: "Space" });
+            await waitFor(() => expect(katexRender).toHaveBeenCalledWith("x^2", expect.any(HTMLElement), expect.any(Object)));
+            expect(face.textContent).toContain("rendered:x^2");
+            expect(face.textContent).not.toContain("尚未显示的答案");
+        } finally {
+            cleanup();
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("来源面包屑默认开临时预览并隔离评分/触摸，Esc 回焦，只有显式打开才导航", async () => {
+        const docId = "20261205160000-docview";
+        const headingId = "20261205160000-heading";
+        const card = { id: "preview-card", sourceID: docId, variantData: { groupID: "current" } };
+        vi.mocked(fetchKernelBlockBreadcrumbs).mockResolvedValueOnce([
+            { id: docId, title: "来源文档", type: "d", level: 0, sort: 0 },
+            { id: headingId, title: "第三段", type: "h", level: 3, sort: 1 },
+        ] as any);
+        mocks.getBlockDOM.mockResolvedValue(`<div data-node-id="${docId}" data-type="NodeSuperBlock" class="sb" data-sb-layout="row">
+            <div data-node-id="p1" data-type="NodeParagraph">第一段上下文</div>
+            <div data-node-id="p2" data-type="NodeParagraph">第二段上下文</div>
+            <div data-node-id="p3" data-type="NodeParagraph">第三段 <span data-type="mark">隐藏答案</span></div>
+        </div>`);
+        mocks.sqlQuery.mockImplementation(async (stmt: string) => stmt.includes("hpath") ? [{ hpath: "/学习/来源文档" }] : []);
+        mocks.fetchSyncPost.mockImplementation(async (url: string, data: any) => {
+            switch (url) {
+                case "/api/flashcard/listEntities": return { code: 0, data: { entities: [{ entityID: "rs-preview", payload: { name: "卡组" } }] } };
+                case "/api/flashcard/startSession": return { code: 0, data: { session: { id: "session-preview" } } };
+                case "/api/flashcard/getSessionQueue": return { code: 0, data: { cards: [{
+                    card,
+                    reviewState: { cardID: card.id, state: "new", reps: 0, lapses: 0 },
+                    sessionCard: { id: "sc-preview", cardID: card.id, sessionID: "session-preview", status: "queued" },
+                }] } };
+                case "/api/flashcard/getRenderModel": return { code: 0, data: {
+                    card,
+                    source: { sourceType: "cloze", primaryRefID: docId, generationConfig: { occlusions: [] } },
+                    references: [{ entityID: docId, entityType: "block", role: "content" }],
+                } };
+                default: return { code: 0, data: {} };
+            }
+        });
+        const appendRevlog = vi.fn();
+        const ctx: any = {
+            app: {}, i18n: zh, getV2State: () => "Active", isSuspendedToday: () => false,
+            settings: () => ({ timeoutMode: "off", choiceEnabled: false, typingEnabled: false, sfxEnabled: false, randomOrder: false }),
+            getRevlog: () => ({ version: 1, entries: [], days: {} }), getSessionState: () => null,
+            saveSessionState: vi.fn(), onScopePersist: vi.fn(), openDashboard: vi.fn(), appendRevlog,
+        };
+        vi.mocked(openTab).mockClear();
+        render(Review, { ctx });
+
+        const face = await screen.findByTestId("review-card-content");
+        const breadcrumb = await screen.findByTestId("review-breadcrumbs-btn");
+        const heading = await within(breadcrumb).findByText("第三段");
+
+        await fireEvent.click(heading);
+        const panel = await screen.findByTestId("review-source-preview-panel");
+        expect(panel.textContent).toContain("来源文档");
+        expect(openTab).not.toHaveBeenCalled();
+        expect(face.textContent).not.toContain("隐藏答案");
+
+        // 预览打开时，复习的评分键、点击与触摸不得穿透。
+        await fireEvent.keyDown(window, { key: "1" });
+        await fireEvent.click(panel);
+        await fireEvent.touchEnd(panel, { changedTouches: [{ clientX: 0, clientY: 0 }] });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(appendRevlog).not.toHaveBeenCalled();
+        expect(face.textContent).not.toContain("隐藏答案");
+
+        // Esc 只关预览并回焦来源面包屑。
+        await fireEvent.keyDown(panel, { key: "Escape" });
+        await waitFor(() => expect(screen.queryByTestId("review-source-preview-panel")).toBeNull());
+        await waitFor(() => expect(document.activeElement).toBe(heading));
+
+        // 只有显式「在思源中打开」才导航。
+        await fireEvent.click(heading);
+        await screen.findByTestId("review-source-preview-panel");
+        await fireEvent.click(screen.getByTestId("review-source-preview-open"));
+        await waitFor(() => expect(openTab).toHaveBeenCalledWith(expect.objectContaining({
+            doc: expect.objectContaining({ id: headingId, action: ["cb-get-hl"] }),
+        })));
+    });
+
 });

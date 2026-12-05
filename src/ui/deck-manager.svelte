@@ -40,6 +40,15 @@
         type RawScannedBlock,
     } from "@/core/deck-management";
     import { buildDeckDashboard, type DeckDashboardRow, type DeckDashDue } from "@/core/deck-dashboard";
+    import {
+        buildDeckTree,
+        getDeckBreadcrumb,
+        getDeckSubtreeIDs,
+        normalizeDeckParentMap,
+        pruneDeckParentMap,
+        setDeckParent,
+        type DeckParentMap,
+    } from "@/core/deck-tree";
     import { exportLvCardsDeckPackage, LvCardsExportError } from "@/core/lvcards-export";
     import { downloadFile } from "@/core/data-transfer";
     import { localDate } from "@/core/revlog";
@@ -54,6 +63,10 @@
         getRevlog?: () => any;
         openQuickCard?: () => void;
         getV2State?: () => FlashcardV2State | null;
+        /** 卡组树父子映射；未提供时本页只做临时分组。 */
+        deckParentMap?: DeckParentMap;
+        /** 持久化父子映射；失败时应抛错。 */
+        saveDeckParentMap?: (map: DeckParentMap) => void | Promise<void>;
     }
 
     let {
@@ -63,6 +76,8 @@
         getRevlog,
         openQuickCard,
         getV2State,
+        deckParentMap,
+        saveDeckParentMap,
     }: Props = $props();
 
     const t = $derived(i18n);
@@ -77,6 +92,70 @@
     let decks = $state<RiffDeck[]>([]);
     let discoveredLegacy = $state<DiscoveredLegacyDeck[]>([]);
     let dashboardRows = $state<Map<string, DeckDashboardRow>>(new Map());
+    // svelte-ignore state_referenced_locally -- 宿主 prop 只取初值，后续由本页 setDeckParent 更新。
+    let parentMap = $state<DeckParentMap>(normalizeDeckParentMap(deckParentMap));
+    const deckTree = $derived(buildDeckTree(decks, parentMap));
+    let movingDeckId = $state("");
+    let targetParentId = $state("");
+    let moveError = $state("");
+
+    const moveCandidates = $derived.by(() => {
+        if (!movingDeckId) return [] as { id: string; name: string; depth: number }[];
+        const blocked = new Set(getDeckSubtreeIDs(deckTree, movingDeckId));
+        return deckTree.order
+            .filter(node => !blocked.has(node.id))
+            .map(node => ({ id: node.id, name: node.deck.name, depth: node.depth }));
+    });
+
+    function deckParentPath(deckID: string): string {
+        return getDeckBreadcrumb(deckTree, deckID)
+            .slice(0, -1)
+            .map(node => node.deck.name)
+            .join(" / ");
+    }
+
+    function openMoveDeck(deckID: string): void {
+        if (!deckTree.byID.has(deckID)) return;
+        movingDeckId = deckID;
+        targetParentId = parentMap[deckID] ?? "";
+        moveError = "";
+        moreMenuDeckId = null;
+    }
+
+    async function submitMoveDeck(): Promise<void> {
+        if (!movingDeckId || busy) return;
+        const result = setDeckParent(parentMap, movingDeckId, targetParentId || null);
+        if (result.ok) {
+            const previous = parentMap;
+            busy = true;
+            try {
+                parentMap = result.parentMap;
+                await saveDeckParentMap?.(result.parentMap);
+                movingDeckId = "";
+                targetParentId = "";
+                moveError = "";
+                showMessage("卡组分组已更新", 1800, "info");
+            } catch (e: any) {
+                parentMap = previous;
+                moveError = e?.message ?? "保存卡组分组失败";
+            } finally {
+                busy = false;
+            }
+        } else {
+            moveError = "message" in result ? result.message : "无法设置卡组分组。";
+        }
+    }
+
+    async function syncParentMapToDecks(): Promise<void> {
+        const next = pruneDeckParentMap(parentMap, decks.map(d => d.id));
+        if (JSON.stringify(next) === JSON.stringify(parentMap)) return;
+        parentMap = next;
+        try {
+            await saveDeckParentMap?.(next);
+        } catch {
+            // 清理失败不回滚树；下次保存会重试。
+        }
+    }
 
     let filterMode = $state<"all" | "active" | "empty" | "legacy">("all");
     let searchText = $state("");
@@ -477,6 +556,7 @@
             }
             showMessage(`卡组「${deck.name}」已解散（原笔记完整保留）`, 2000, "info");
             await loadDecks();
+            await syncParentMapToDecks();
         } catch (e: any) {
             errorMsg = `解散卡组失败：${e?.message ?? String(e)}`;
         } finally {
@@ -505,6 +585,7 @@
             mergingDeckId = "";
             targetMergeDeckId = "";
             await loadDecks();
+            await syncParentMapToDecks();
         } catch (e: any) {
             errorMsg = `合并卡组失败：${e?.message ?? String(e)}`;
         } finally {
@@ -540,6 +621,7 @@
             }
             showMessage(`已清理 ${emptyDecks.length} 个空卡组`, 2500, "info");
             await loadDecks();
+            await syncParentMapToDecks();
         } catch (e: any) {
             errorMsg = `清理空卡组失败：${e?.message ?? String(e)}`;
         } finally {
@@ -833,6 +915,11 @@
 	                                {#if pinnedDeckIds.includes(deck.id)}
 	                                    <span class="lv-dm-pinned-chip" title="置顶卡组"><LvIcon name="star" size={11} /> 置顶</span>
 	                                {/if}
+	                                {#if deckParentPath(deck.id)}
+	                                    <span class="lv-dm-parent-chip" title={`父组：${deckParentPath(deck.id)}`}>
+	                                        <LvIcon name="list" size={11} /> {deckParentPath(deck.id)}
+	                                    </span>
+	                                {/if}
 	                                {#if ecoBadge}
 	                                    <span class="lv-dm-origin-chip lv-dm-origin-chip--{ecoBadge.origin}">
                                         <LvIcon name={ecoBadge.icon} size={11} /> {ecoBadge.label}
@@ -889,6 +976,38 @@
                                     class="b3-button b3-button--small b3-button--cancel"
                                     onclick={() => { mergingDeckId = ""; targetMergeDeckId = ""; }}
                                 >取消</button>
+                            </div>
+                        {/if}
+
+                        {#if movingDeckId === deck.id}
+                            <div class="lv-dm-move-box">
+                                <span class="ft__smaller ft__on-surface">移动到父组：</span>
+                                <select
+                                    class="b3-select fn__flex-1"
+                                    aria-label="选择父卡组"
+                                    bind:value={targetParentId}
+                                    disabled={busy}
+                                >
+                                    <option value="">根层（不分组）</option>
+                                    {#each moveCandidates as candidate (candidate.id)}
+                                        <option value={candidate.id}>{`${"— ".repeat(candidate.depth)}${candidate.name}`}</option>
+                                    {/each}
+                                </select>
+                                <button
+                                    type="button"
+                                    class="b3-button b3-button--small lv-btn-primary"
+                                    disabled={busy}
+                                    onclick={submitMoveDeck}
+                                >确认</button>
+                                <button
+                                    type="button"
+                                    class="b3-button b3-button--small b3-button--cancel"
+                                    disabled={busy}
+                                    onclick={() => { movingDeckId = ""; targetParentId = ""; moveError = ""; }}
+                                >取消</button>
+                                {#if moveError}
+                                    <span class="lv-dm-move-error" role="alert">{moveError}</span>
+                                {/if}
                             </div>
                         {/if}
 
@@ -962,6 +1081,15 @@
                                         >
                                             <LvIcon name="edit" size={13} />
                                             <span>{t.deckManagerRename ?? "重命名"}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            class="lv-dm-more-item"
+                                            onclick={() => openMoveDeck(deck.id)}
+                                        >
+                                            <LvIcon name="list" size={13} />
+                                            <span>移动到分组</span>
                                         </button>
                                         <button
                                             type="button"
@@ -1251,6 +1379,21 @@
         white-space: nowrap;
         flex-shrink: 0;
     }
+    .lv-dm-parent-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        max-width: 180px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 10px;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--lv-color-brand) 9%, transparent);
+        color: var(--lv-color-brand);
+        flex-shrink: 0;
+    }
     .lv-btn-pinned {
         color: var(--lv-color-warning) !important;
     }
@@ -1297,6 +1440,7 @@
         color: var(--lv-color-text);
     }
     .lv-dm-merge-box,
+    .lv-dm-move-box,
     .lv-dm-rename-box {
         display: flex;
         align-items: center;
@@ -1305,6 +1449,11 @@
         padding: 6px;
         background: var(--lv-primary-soft);
         border-radius: var(--lv-r-s);
+    }
+    .lv-dm-move-error {
+        flex: 1 1 100%;
+        color: var(--lv-color-error, #b42318);
+        font-size: 11px;
     }
     .lv-dm-merge-opt {
         display: inline-flex;
