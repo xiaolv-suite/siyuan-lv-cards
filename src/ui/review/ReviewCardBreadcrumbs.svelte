@@ -9,7 +9,7 @@
         t: any;
         onToggleContext?: () => void;
         onToggleParentPath?: () => void;
-        onOpenInEditor?: () => void;
+        onOpenInEditor?: (targetId?: string) => void;
         onLocateHeading?: (headingId: string) => void;
         /** 打开来源文档临时预览（targetId 为空时由宿主回退当前卡片块）；trigger 用于关闭后回焦 */
         onPreviewSource?: (targetId: string, trigger: HTMLElement) => void;
@@ -39,12 +39,18 @@
         if (!targetId) return;
         e.stopPropagation();
         const trigger = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
-        if (onPreviewSource && trigger) {
+        const modifier = e instanceof MouseEvent || e instanceof KeyboardEvent
+            ? e.altKey || e.metaKey || e.ctrlKey
+            : false;
+        // topic#89：默认打开整篇文档并定位；块预览降为 Alt/Cmd/Ctrl+点击
+        if (modifier && onPreviewSource && trigger) {
             onPreviewSource(targetId, trigger);
+        } else if (onOpenInEditor) {
+            onOpenInEditor(targetId);
         } else if (onLocateHeading) {
             onLocateHeading(targetId);
-        } else {
-            onOpenInEditor();
+        } else if (onPreviewSource && trigger) {
+            onPreviewSource(targetId, trigger);
         }
     }
 
@@ -57,11 +63,23 @@
     function handleOpenInEditor(e: MouseEvent) {
         e.stopPropagation();
         const trigger = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
-        if (onPreviewSource && trigger) {
+        const modifier = e.altKey || e.metaKey || e.ctrlKey;
+        // 定位按钮默认整篇打开；Alt/Cmd/Ctrl+点击才打开块预览
+        if (modifier && onPreviewSource && trigger) {
             onPreviewSource("", trigger);
-        } else {
+        } else if (onOpenInEditor) {
             onOpenInEditor();
+        } else if (onPreviewSource && trigger) {
+            onPreviewSource("", trigger);
         }
+    }
+
+    /** 眼睛按钮：只读预览入口（与 Alt/Cmd+点击等价） */
+    function handlePreview(e: MouseEvent) {
+        e.stopPropagation();
+        const trigger = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+        if (!onPreviewSource || !trigger) return;
+        onPreviewSource("", trigger);
     }
 </script>
 
@@ -88,7 +106,7 @@
                             class="lv-breadcrumb-node is-clickable"
                             role="button"
                             tabindex="0"
-                            title="{node.fullTitle} · {t.locateHeading ?? '定位到该大纲小节'}"
+                            title="{node.fullTitle} · {t.review?.openSourceHint ?? '点击打开整篇 · Alt+点击预览'}"
                             onclick={(e) => handleNodeClick(e, node.targetId)}
                             onkeydown={(e) => handleNodeKeydown(e, node.targetId)}
                         >{node.displayTitle}</span>
@@ -109,10 +127,22 @@
                 <LvIcon name={hideParentPath ? "chevron-right" : "chevron-left"} size={11} />
             </button>
         {/if}
+        {#if onPreviewSource}
+            <button
+                type="button"
+                class="lv-breadcrumb-locate-btn"
+                title={t.review?.previewHint ?? "只读预览 · 上下文"}
+                aria-label={t.review?.previewHint ?? "只读预览 · 上下文"}
+                onclick={handlePreview}
+                data-testid="review-preview-source-btn"
+            >
+                <LvIcon name="eye" size={12} />
+            </button>
+        {/if}
         <button
             type="button"
             class="lv-breadcrumb-locate-btn"
-            title={(t.review?.locateInSiYuan ?? "在思源中定位原块") + "（右键呼出原生菜单）"}
+            title={(t.review?.locateInSiYuan ?? "在思源中定位原块") + "（" + (t.review?.previewHint ?? "Alt/Cmd+点击预览") + "）"}
             aria-label={t.review?.locateInSiYuan ?? "在思源中定位原块"}
             onclick={handleOpenInEditor}
             oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu?.(e); }}
@@ -138,10 +168,22 @@
             <span class="lv-breadcrumb-icon"><LvIcon name="book" size={14} /></span>
             <span class="lv-breadcrumb-text">{hpath}</span>
         </div>
+        {#if onPreviewSource}
+            <button
+                type="button"
+                class="lv-breadcrumb-locate-btn"
+                title={t.review?.previewHint ?? "只读预览 · 上下文"}
+                aria-label={t.review?.previewHint ?? "只读预览 · 上下文"}
+                onclick={handlePreview}
+                data-testid="review-preview-source-btn"
+            >
+                <LvIcon name="eye" size={12} />
+            </button>
+        {/if}
         <button
             type="button"
             class="lv-breadcrumb-locate-btn"
-            title={(t.review?.locateInSiYuan ?? "在思源中定位原块") + "（右键呼出原生菜单）"}
+            title={(t.review?.locateInSiYuan ?? "在思源中定位原块") + "（" + (t.review?.previewHint ?? "Alt/Cmd+点击预览") + "）"}
             aria-label={t.review?.locateInSiYuan ?? "在思源中定位原块"}
             onclick={handleOpenInEditor}
             oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu?.(e); }}
@@ -333,13 +375,13 @@
     }
     @media (max-width: 680px), (pointer: coarse) {
         .lv-card-source-breadcrumb :is(.lv-breadcrumb-btn, .lv-breadcrumb-toggle, .lv-breadcrumb-locate-btn) {
-            min-width: 36px !important;
-            min-height: 36px !important;
+            min-width: 44px !important;
+            min-height: 44px !important;
         }
     }
     :global(.lv-mobile) .lv-card-source-breadcrumb :is(.lv-breadcrumb-toggle, .lv-breadcrumb-locate-btn),
     :global([data-mobile="true"]) .lv-card-source-breadcrumb :is(.lv-breadcrumb-toggle, .lv-breadcrumb-locate-btn) {
-        min-width: 36px !important;
-        min-height: 36px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
     }
 </style>

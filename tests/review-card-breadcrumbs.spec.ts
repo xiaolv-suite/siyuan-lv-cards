@@ -82,4 +82,65 @@ describe("ReviewCardBreadcrumbs 卡面来源文档层级面包屑组件", () => 
         await fireEvent.click(btn);
         expect(onToggleContext).toHaveBeenCalledTimes(1);
     });
+
+    it("点击节点默认打开整篇文档并定位；Alt/Ctrl/Cmd+点击才走块预览", async () => {
+        const onOpenInEditor = vi.fn();
+        const onPreviewSource = vi.fn();
+        const { getByText } = render(ReviewCardBreadcrumbs, {
+            props: {
+                breadcrumbs: mockBreadcrumbs,
+                hideParentPath: false,
+                t: mockT,
+                onOpenInEditor,
+                onPreviewSource,
+            },
+        });
+
+        await fireEvent.click(getByText("章节"));
+        expect(onOpenInEditor).toHaveBeenCalledWith("doc-1");
+        expect(onPreviewSource).not.toHaveBeenCalled();
+
+        await fireEvent.click(getByText("章节"), { altKey: true });
+        expect(onPreviewSource).toHaveBeenCalledTimes(1);
+        expect(onOpenInEditor).toHaveBeenCalledTimes(1);
+    });
+
+    it("眼睛按钮直接打开只读预览，不触发整篇导航", async () => {
+        const onOpenInEditor = vi.fn();
+        const onPreviewSource = vi.fn();
+        const { getAllByTestId } = render(ReviewCardBreadcrumbs, {
+            props: {
+                breadcrumbs: mockBreadcrumbs,
+                hideParentPath: false,
+                t: mockT,
+                onOpenInEditor,
+                onPreviewSource,
+            },
+        });
+        await fireEvent.click(getAllByTestId("review-preview-source-btn")[0]);
+        expect(onPreviewSource).toHaveBeenCalledTimes(1);
+        expect(onOpenInEditor).not.toHaveBeenCalled();
+    });
+
+    it("定位按钮默认整篇打开；Alt/Ctrl/Cmd+点击才预览", async () => {
+        const onOpenInEditor = vi.fn();
+        const onPreviewSource = vi.fn();
+        const { getAllByTestId } = render(ReviewCardBreadcrumbs, {
+            props: {
+                breadcrumbs: mockBreadcrumbs,
+                hideParentPath: false,
+                t: mockT,
+                onOpenInEditor,
+                onPreviewSource,
+            },
+        });
+        const locate = getAllByTestId("review-locate-source-btn")[0];
+
+        await fireEvent.click(locate);
+        expect(onOpenInEditor).toHaveBeenCalledTimes(1);
+        expect(onPreviewSource).not.toHaveBeenCalled();
+
+        await fireEvent.click(locate, { metaKey: true });
+        expect(onPreviewSource).toHaveBeenCalledTimes(1);
+    });
 });

@@ -14,6 +14,19 @@
     } from "@/core/deck-tree";
     import DeckTreePanel from "./deck-tree-panel.svelte";
     import { DeckTreeEpochCache } from "./deck-tree-cache";
+    import {
+        CARD_DRAG_MIME,
+        DECK_DRAG_MIME,
+        buildCardDragPayload,
+        buildCardDropUndo,
+        dragGhostLabel,
+        encodeDragPayload,
+        executeCardDrop,
+        executeCardDropUndo,
+        parseCardDragPayload,
+        parseDeckDragPayload,
+        planCardDrop,
+    } from "@/core/card-drag";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { showMessage } from "@/libs/notice";
     import { getRiffCards, getRiffCardsByBlockIDs, getRiffDecks, createRiffDeck, removeRiffCards, resetRiffCards, type SearchBlock, type RiffDeck } from "@/api/riff";
@@ -922,6 +935,217 @@
         }
     }
 
+    // ---------- 拖拽入组 / 卡组节点拖拽（topic#89） ----------
+    let cardDropBusy = $state(false);
+    let deckDropBusy = $state(false);
+    let undoState = $state<{ message: string; busy: boolean; run: () => Promise<void> } | null>(null);
+    let undoTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function setUndoNotice(message: string, run: () => Promise<void>): void {
+        if (undoTimer) clearTimeout(undoTimer);
+        undoState = { message, busy: false, run };
+        undoTimer = setTimeout(() => {
+            undoState = null;
+            undoTimer = null;
+        }, 8000);
+    }
+
+    async function runUndo(): Promise<void> {
+        if (!undoState || undoState.busy) return;
+        const state = undoState;
+        state.busy = true;
+        try {
+            await state.run();
+            undoState = null;
+            if (undoTimer) clearTimeout(undoTimer);
+            undoTimer = null;
+            showMessage("已撤销", 1600, "info");
+        } catch (e) {
+            state.busy = false;
+            showMessage(friendlyError(e), 3200, "error");
+        }
+    }
+
+    function v2RemoveModeForDeck(deckID: string): "automatic" | "exclude" {
+        const deck = availableDecks.find(d => d.id === deckID) as any;
+        return deck?.isDynamic ? "exclude" : "automatic";
+    }
+
+    async function addCardsToDeck(deckID: string, blockIDs: string[]): Promise<void> {
+        const v2State = ctx.getV2State?.() ?? null;
+        if (v2State === "Active" && hasV2TransportAvailable()) {
+            await setV2ReviewSetMembershipsSafe(deckID, resolveSelectedV2CardIDs(blockIDs), "include");
+            return;
+        }
+        const enrollFn = getEnrollDualTrackFn();
+        const addFn = getAddRiffCardsFn();
+        if (typeof enrollFn === "function") {
+            await enrollFn({ v2State, deckID, blockIDs, legacyAddFn: addFn });
+        } else if (typeof addFn === "function") {
+            await addFn(deckID, blockIDs);
+        }
+    }
+
+    async function removeCardsFromDeck(deckID: string, blockIDs: string[]): Promise<void> {
+        const v2State = ctx.getV2State?.() ?? null;
+        if (v2State === "Active" && hasV2TransportAvailable()) {
+            await setV2ReviewSetMembershipsSafe(deckID, resolveSelectedV2CardIDs(blockIDs), v2RemoveModeForDeck(deckID));
+            return;
+        }
+        await removeRiffCards(deckID, blockIDs);
+    }
+
+    function onCardDragStart(event: DragEvent, b: SearchBlock): void {
+        if (batchBusy !== null || cardDropBusy || !event.dataTransfer) {
+            event.preventDefault();
+            return;
+        }
+        const blockIDs = selected.includes(b.id) ? [...selected] : [b.id];
+        const payload = buildCardDragPayload(blockIDs, deckScope?.id ?? "");
+        event.dataTransfer.setData(CARD_DRAG_MIME, encodeDragPayload(payload));
+        event.dataTransfer.effectAllowed = "copyMove";
+        // 批量拖拽 ghost 显示数量，避免用户误以为只拖了 1 张（msg#10809 P1-6）
+        try {
+            const ghost = document.createElement("div");
+            ghost.className = "lv-drag-ghost";
+            ghost.textContent = dragGhostLabel(blockIDs, stripHtml(b.content));
+            Object.assign(ghost.style, {
+                position: "fixed",
+                top: "-1000px",
+                left: "-1000px",
+                maxWidth: "220px",
+                padding: "6px 10px",
+                border: "1px solid var(--lv-border, rgba(0,0,0,.12))",
+                borderRadius: "8px",
+                background: "var(--lv-color-surface, #fff)",
+                color: "var(--lv-color-text, #222)",
+                boxShadow: "0 4px 12px rgba(0,0,0,.16)",
+                fontSize: "13px",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                zIndex: "9999",
+                pointerEvents: "none",
+            });
+            document.body.appendChild(ghost);
+            event.dataTransfer.setDragImage(ghost, 12, 12);
+            setTimeout(() => ghost.remove(), 0);
+        } catch {
+            /* 自定义 ghost 失败时回退浏览器默认拖拽图 */
+        }
+    }
+
+    async function handleCardDrop(targetDeckID: string, event: DragEvent): Promise<void> {
+        if (cardDropBusy) return;
+        const payload = parseCardDragPayload(event.dataTransfer?.getData(CARD_DRAG_MIME) ?? "");
+        if (!payload) return;
+        const plan = planCardDrop({
+            payload,
+            targetDeckID,
+            addOnly: Boolean(event.ctrlKey || event.metaKey),
+        });
+        if (plan.mode === "noop") {
+            if (plan.note === "same-deck") showMessage("该卡片已在此卡组", 1800, "info");
+            return;
+        }
+        cardDropBusy = true;
+        try {
+            const alreadyInTarget = new Set(
+                plan.blockIDs.filter(id => (deckMembershipMap.get(id) ?? []).includes(plan.targetDeckID)),
+            );
+            const result = await executeCardDrop(plan, { add: addCardsToDeck, remove: removeCardsFromDeck });
+            if (!result.ok) {
+                showMessage(friendlyError(result.error ?? "加入卡组失败"), 3200, "error");
+                return;
+            }
+            const targetName = deckNameByID.get(plan.targetDeckID) ?? plan.targetDeckID;
+            const sourceName = plan.removeDeckIDs[0]
+                ? (deckNameByID.get(plan.removeDeckIDs[0]) ?? plan.removeDeckIDs[0])
+                : "";
+            const count = plan.blockIDs.length;
+            let message: string;
+            if (result.removed) {
+                message = count === 1
+                    ? `已从「${sourceName}」移到「${targetName}」`
+                    : `${count} 张卡片已从「${sourceName}」移到「${targetName}」`;
+            } else if (plan.note === "no-source") {
+                message = count === 1
+                    ? `已加入「${targetName}」，未从其他组移除`
+                    : `${count} 张卡片已加入「${targetName}」，未从其他组移除`;
+            } else {
+                message = count === 1 ? `已加入「${targetName}」` : `${count} 张卡片已加入「${targetName}」`;
+            }
+            if (result.error && !result.removed) {
+                message = plan.removeDeckIDs.length
+                    ? `已加入「${targetName}」，但未能从「${sourceName}」移除：${result.error}`
+                    : `已加入「${targetName}」，但处理失败：${result.error}`;
+            }
+            invalidateDueCache();
+            await refreshAfterMutation();
+            const addedBlockIDs = plan.blockIDs.filter(id => !alreadyInTarget.has(id));
+            // 计数/归属尚未加载时无法判断“原本是否已在目标组”，宁可不提供撤销，也不误删既有归属
+            const undo = deckCountsLoaded ? buildCardDropUndo(plan, result, addedBlockIDs) : null;
+            if (undo) {
+                // 只保留带撤销的底部条，避免双 toast（msg#10809 P1-4）
+                setUndoNotice(message, async () => {
+                    const undone = await executeCardDropUndo(undo, { add: addCardsToDeck, remove: removeCardsFromDeck });
+                    if (!undone.ok) throw new Error(undone.error || "撤销失败");
+                    invalidateDueCache();
+                    await refreshAfterMutation();
+                });
+            } else if (!deckCountsLoaded) {
+                showMessage(`${message}（暂不可撤销）`, 3600, result.error ? "error" : "info");
+            } else {
+                showMessage(message, result.error ? 4200 : 2200, result.error ? "error" : "info");
+            }
+        } catch (e) {
+            showMessage(friendlyError(e), 3200, "error");
+        } finally {
+            cardDropBusy = false;
+        }
+    }
+
+    async function handleDeckDrop(targetDeckID: string | null, event: DragEvent): Promise<void> {
+        if (deckDropBusy) return;
+        const payload = parseDeckDragPayload(event.dataTransfer?.getData(DECK_DRAG_MIME) ?? "");
+        if (!payload) return;
+        const movedID = payload.deckID;
+        if (targetDeckID === movedID) return;
+        if (targetDeckID && getDeckSubtreeIDs(deckTree, movedID).includes(targetDeckID)) {
+            showMessage("不能把卡组拖进自己的子组", 2500, "error");
+            return;
+        }
+        const result = setDeckParent(deckParentMap, movedID, targetDeckID);
+        if (!result.ok) {
+            showMessage("message" in result ? result.message : "无法设置卡组分组。", 2500, "error");
+            return;
+        }
+        if (JSON.stringify(result.parentMap) === JSON.stringify(deckParentMap)) return;
+        const previous = deckParentMap;
+        const movedName = deckNameByID.get(movedID) ?? movedID;
+        const targetName = targetDeckID ? (deckNameByID.get(targetDeckID) ?? targetDeckID) : "全部卡组";
+        deckDropBusy = true;
+        try {
+            deckParentMap = result.parentMap;
+            await ctx.saveDeckParentMap?.(result.parentMap);
+            expandDeckPath(movedID);
+            const message = targetDeckID
+                ? `已移动「${movedName}」到「${targetName}」下`
+                : `已移动「${movedName}」到根层`;
+            await refreshAfterMutation();
+            setUndoNotice(message, async () => {
+                deckParentMap = previous;
+                await ctx.saveDeckParentMap?.(previous);
+                await refreshAfterMutation();
+            });
+        } catch (e) {
+            deckParentMap = previous;
+            showMessage(friendlyError(e), 3200, "error");
+        } finally {
+            deckDropBusy = false;
+        }
+    }
+
     function getCardDeckNames(blockID: string): string[] {
         const ids = deckMembershipMap.get(blockID);
         if (!ids || ids.length === 0) return [];
@@ -1572,17 +1796,14 @@
                 } else if (typeof addFn === "function") {
                     await addFn(targetDeckId, blockIDs);
                 }
-                if (modalMode === "move") {
-                    const deckToIds = await resolveSelectedDeckMappings(blockIDs);
-                    for (const [dId, ids] of deckToIds.entries()) {
-                        if (dId !== targetDeckId) {
-                            await removeRiffCards(dId, ids);
-                        }
-                    }
+                if (modalMode === "move" && deckScope?.id && deckScope.id !== targetDeckId) {
+                    // topic#89：移动统一为「只移出当前卡组，保留其他卡组」，与 V2/拖拽语义对齐
+                    await removeRiffCards(deckScope.id, blockIDs);
                 }
             }
             invalidateDueCache();
-            const doneMsg = modalMode === "move"
+            const effectiveMove = modalMode === "move" && Boolean(deckScope?.id);
+            const doneMsg = effectiveMove
                 ? (t.manager.batchMoveDone ?? "已将 ${n} 张卡片移动至卡组「${deck}」").replace("${n}", String(blockIDs.length)).replace("${deck}", targetDeckName)
                 : (t.manager.batchAddDone ?? "已将 ${n} 张卡片加入卡组「${deck}」").replace("${n}", String(blockIDs.length)).replace("${deck}", targetDeckName);
             showMessage(doneMsg, 2500, "info");
@@ -2117,6 +2338,8 @@
                 onSelect={selectDeckFromTree}
                 onToggle={toggleTreeExpanded}
                 onMove={openMoveDeck}
+                onCardDrop={(deckID, event) => void handleCardDrop(deckID, event)}
+                onDeckDrop={(targetID, event) => void handleDeckDrop(targetID, event)}
                 onRetry={refreshManagerData}
                 onOpenDecks={ctx.openDecksTab}
                 onEscape={() => (treeDrawerOpen = false)}
@@ -2302,6 +2525,8 @@
                     class="lv-row"
                     class:lv-row--selected={selected.includes(b.id)}
                     role="listitem"
+                    draggable={batchBusy === null && cardDropBusy === false ? "true" : undefined}
+                    ondragstart={(event) => onCardDragStart(event, b)}
                 >
                     <input
                         type="checkbox"
@@ -2443,6 +2668,18 @@
     </div>
 </LvPage>
 
+{#if undoState}
+    <div class="lv-undo-toast" role="status" aria-live="polite">
+        <span class="lv-undo-toast-msg">{undoState.message}</span>
+        <button
+            type="button"
+            class="b3-button b3-button--small lv-undo-toast-btn"
+            disabled={undoState.busy}
+            onclick={() => void runUndo()}
+        >{undoState.busy ? "撤销中…" : "撤销"}</button>
+    </div>
+{/if}
+
 {#if treeDrawerOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div
@@ -2478,6 +2715,8 @@
             onSelect={selectDeckFromTree}
             onToggle={toggleTreeExpanded}
             onMove={openMoveDeck}
+            onCardDrop={(deckID, event) => void handleCardDrop(deckID, event)}
+            onDeckDrop={(targetID, event) => void handleDeckDrop(targetID, event)}
             onRetry={refreshManagerData}
             onOpenDecks={ctx.openDecksTab}
             onEscape={() => (treeDrawerOpen = false)}
@@ -2790,6 +3029,35 @@
             -webkit-backdrop-filter: blur(10px) saturate(1.15);
         }
     }
+    .lv-undo-toast {
+        position: fixed;
+        left: 50%;
+        bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%);
+        z-index: 1000;
+        display: flex;
+        align-items: center;
+        gap: var(--lv-sp-3);
+        max-width: min(92vw, 520px);
+        padding: calc(var(--lv-space-unit) * 3) var(--lv-sp-4);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-pill);
+        background: var(--lv-color-surface);
+        color: var(--lv-color-text);
+        box-shadow: var(--lv-shadow-2);
+        font-size: var(--lv-type-body-size, 13px);
+    }
+    .lv-undo-toast-msg {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .lv-undo-toast-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
     .lv-batch-error {
         color: var(--lv-color-danger);
         font-size: var(--lv-type-control-size);
@@ -2938,6 +3206,9 @@
                 background-color var(--lv-dur-2) var(--lv-ease),
                 box-shadow var(--lv-dur-2) var(--lv-ease);
             position: relative;
+
+            &[draggable="true"] { cursor: grab; }
+            &[draggable="true"]:active { cursor: grabbing; }
 
             &::before {
                 content: "";

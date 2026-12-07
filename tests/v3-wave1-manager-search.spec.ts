@@ -150,7 +150,7 @@ describe("V3 Wave 1 · manager.svelte 全库检索 + 标签/暂停筛选 + 批�
             expect(rowBtn.disabled).toBe(false);
         });
 
-        // 全库视图（无 deckScope）下也显示「移动到卡组」，并能跨组搬迁到牌组二
+        // 全库视图（无 deckScope）下也显示「移动到卡组」；按 topic#89 统一语义，移动只移出“当前卡组”，全库视图等同加入
         await fireEvent.click(screen.getByRole("checkbox", { name: /b-page5-hit/ }));
         const moveBtn = await screen.findByRole("button", { name: /移动到卡组/ });
         await fireEvent.click(moveBtn);
@@ -164,7 +164,8 @@ describe("V3 Wave 1 · manager.svelte 全库检索 + 标签/暂停筛选 + 批�
             deckID: "d2",
             blockIDs: ["b-page5-hit"],
         })));
-        expect(mocks.removeRiffCards).toHaveBeenCalledWith("d1", ["b-page5-hit"]);
+        // 全库视图没有“当前卡组”，不误删卡片原有的 d1 归属
+        expect(mocks.removeRiffCards).not.toHaveBeenCalled();
     });
 
     it("P2-1 回归: 解析 getRiffCards 原生 b.tag (#标签1# #标签2#) 露出标签筛选下拉，且已暂停卡优先显示已暂停徽章而非新卡", async () => {

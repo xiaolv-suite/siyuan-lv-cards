@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import DeckTreePanel from "../src/ui/deck-tree-panel.svelte";
 import { buildDeckTree, buildDeckTreeCardCounts, type DeckTreeDeck } from "../src/core/deck-tree";
+import { CARD_DRAG_MIME, DECK_DRAG_MIME } from "../src/core/card-drag";
 
 const deck = (id: string, name = id, size = 0): DeckTreeDeck => ({ id, name, size });
 
@@ -207,3 +208,76 @@ describe("deck-tree-panel", () => {
     });
 });
 
+
+describe("deck-tree-panel 拖拽（topic#89）", () => {
+    function makeTransfer(mime: string, payload: unknown): DataTransfer {
+        // happy-dom 的 DataTransfer 是空壳（setData/getData/types 不可用），用最小可用的 mock 覆盖拖拽契约
+        const store = new Map<string, string>([[mime, JSON.stringify(payload)]]);
+        return {
+            types: [...store.keys()],
+            setData: (type: string, value: string) => { store.set(type, value); },
+            getData: (type: string) => store.get(type) ?? "",
+            effectAllowed: "all",
+            dropEffect: "none",
+        } as unknown as DataTransfer;
+    }
+
+    function fireDrag(el: HTMLElement, type: string, dataTransfer: DataTransfer, init: Record<string, unknown> = {}): void {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+        for (const [key, value] of Object.entries(init)) {
+            Object.defineProperty(event, key, { value });
+        }
+        el.dispatchEvent(event);
+    }
+
+    afterEach(() => cleanup());
+
+    it("卡片拖到真实卡组：高亮并回调 onCardDrop", async () => {
+        const onCardDrop = vi.fn();
+        renderPanel({ onCardDrop });
+        const row = treeItemByText("细胞生物学");
+        const dt = makeTransfer(CARD_DRAG_MIME, { kind: "cards", blockIDs: ["b1"], sourceDeckID: "b" });
+
+        fireDrag(row, "dragover", dt);
+        await waitFor(() => expect(row.classList.contains("is-drag-over")).toBe(true));
+        fireDrag(row, "drop", dt);
+        expect(onCardDrop).toHaveBeenCalledWith("a", expect.anything());
+        await waitFor(() => expect(row.classList.contains("is-drag-over")).toBe(false));
+    });
+
+    it("卡片不能落到「全部卡组」；卡组节点拖到「全部卡组」回根层", async () => {
+        const onCardDrop = vi.fn();
+        const onDeckDrop = vi.fn();
+        renderPanel({ onCardDrop, onDeckDrop });
+        const root = treeItemByText("全部卡组");
+
+        fireDrag(root, "drop", makeTransfer(CARD_DRAG_MIME, { kind: "cards", blockIDs: ["b1"], sourceDeckID: "a" }));
+        expect(onCardDrop).not.toHaveBeenCalled();
+
+        fireDrag(root, "drop", makeTransfer(DECK_DRAG_MIME, { kind: "deck", deckID: "a" }));
+        expect(onDeckDrop).toHaveBeenCalledWith(null, expect.anything());
+    });
+
+    it("卡组拖到自身子树时不高亮（禁止目标）", async () => {
+        const onDeckDrop = vi.fn();
+        renderPanel({ onDeckDrop });
+        const source = treeItemByText("语言学习");
+        const target = treeItemByText("四六级词汇");
+        const dt = makeTransfer(DECK_DRAG_MIME, { kind: "deck", deckID: "b" });
+        fireDrag(source, "dragstart", dt);
+        fireDrag(target, "dragover", dt);
+        await waitFor(() => expect(target.classList.contains("is-drag-over")).toBe(false));
+        await waitFor(() => expect(target.classList.contains("is-drag-forbidden")).toBe(true));
+        expect(within(target).getByText("禁止")).toBeTruthy();
+    });
+
+    it("卡组行 draggable，dragstart 写入 deck payload", () => {
+        renderPanel();
+        const row = treeItemByText("细胞生物学");
+        expect(row.getAttribute("draggable")).toBe("true");
+        const dt = makeTransfer("application/x-empty", "");
+        fireDrag(row, "dragstart", dt);
+        expect(dt.getData(DECK_DRAG_MIME)).toContain('"deckID":"a"');
+    });
+});

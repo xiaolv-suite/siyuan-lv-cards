@@ -518,6 +518,15 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
         const heading = await within(breadcrumb).findByText("第三段");
 
         await fireEvent.click(heading);
+        await waitFor(() => expect(openTab).toHaveBeenCalledWith(expect.objectContaining({
+            doc: expect.objectContaining({ id: headingId, action: ["cb-get-hl"] }),
+        })));
+        expect(screen.queryByTestId("review-source-preview-panel")).toBeNull();
+        expect(face.textContent).not.toContain("隐藏答案");
+
+        // topic#89：块预览降为 Alt/Cmd/Ctrl+点击，默认点击打开整篇文档
+        vi.mocked(openTab).mockClear();
+        await fireEvent.click(heading, { altKey: true });
         const panel = await screen.findByTestId("review-source-preview-panel");
         expect(panel.textContent).toContain("来源文档");
         expect(openTab).not.toHaveBeenCalled();
@@ -537,7 +546,7 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
         await waitFor(() => expect(document.activeElement).toBe(heading));
 
         // 只有显式「在思源中打开」才导航。
-        await fireEvent.click(heading);
+        await fireEvent.click(heading, { altKey: true });
         await screen.findByTestId("review-source-preview-panel");
         await fireEvent.click(screen.getByTestId("review-source-preview-open"));
         await waitFor(() => expect(openTab).toHaveBeenCalledWith(expect.objectContaining({

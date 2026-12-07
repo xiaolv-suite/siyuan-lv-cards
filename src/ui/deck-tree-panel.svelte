@@ -1,6 +1,13 @@
 <script lang="ts">
     import { tick } from "svelte";
     import type { DeckTree, DeckTreeCardCountResult, DeckTreeDeck, DeckTreeNode } from "@/core/deck-tree";
+    import { getDeckSubtreeIDs } from "@/core/deck-tree";
+    import {
+        CARD_DRAG_MIME,
+        DECK_DRAG_MIME,
+        buildDeckDragPayload,
+        encodeDragPayload,
+    } from "@/core/card-drag";
     import LvIcon from "./kit/LvIcon.svelte";
 
     interface Props {
@@ -14,6 +21,10 @@
         onSelect: (deckID: string | null) => void;
         onToggle: (deckID: string) => void;
         onMove: (deckID: string) => void;
+        /** 拖拽卡片到真实卡组；event 由宿主解析 payload 与 Ctrl/Cmd */
+        onCardDrop?: (deckID: string, event: DragEvent) => void;
+        /** 拖拽卡组节点到目标卡组；null=根层（全部卡组/空白） */
+        onDeckDrop?: (targetDeckID: string | null, event: DragEvent) => void;
         onRetry?: () => void;
         onOpenDecks?: () => void;
         onEscape?: () => void;
@@ -30,6 +41,8 @@
         onSelect,
         onToggle,
         onMove,
+        onCardDrop,
+        onDeckDrop,
         onRetry,
         onOpenDecks,
         onEscape,
@@ -44,6 +57,139 @@
     let treeEl = $state<HTMLElement | null>(null);
     let typeahead = "";
     let typeaheadTimer: ReturnType<typeof setTimeout> | null = null;
+    /** 拖拽悬停高亮：真实卡组行 id；根行用 dragOverRoot */
+    let dragOverID = $state<string | null>(null);
+    let dragOverRoot = $state(false);
+    let dragCopy = $state(false);
+    let dragForbiddenID = $state<string | null>(null);
+    /** 正在拖动的卡组（同组件内可知），用于禁止高亮自身/子树 */
+    let draggingDeckID = $state("");
+    let expandTimer: ReturnType<typeof setTimeout> | null = null;
+    let expandTargetID = "";
+
+    function dataTransferHas(event: DragEvent, mime: string): boolean {
+        const types = event.dataTransfer?.types;
+        return Boolean(types && Array.from(types).includes(mime));
+    }
+
+    function clearExpandTimer(): void {
+        if (expandTimer) clearTimeout(expandTimer);
+        expandTimer = null;
+        expandTargetID = "";
+    }
+
+    function scheduleExpand(deckID: string): void {
+        if (expandTimer && expandTargetID === deckID) return;
+        clearExpandTimer();
+        expandTargetID = deckID;
+        expandTimer = setTimeout(() => {
+            expandTimer = null;
+            const id = expandTargetID;
+            expandTargetID = "";
+            if (id) onToggle(id);
+        }, 600);
+    }
+
+    function clearDragOver(): void {
+        dragOverID = null;
+        dragOverRoot = false;
+        dragCopy = false;
+        dragForbiddenID = null;
+        clearExpandTimer();
+    }
+
+    function endDrag(): void {
+        draggingDeckID = "";
+        clearDragOver();
+    }
+
+    function isForbiddenDeckTarget(targetID: string): boolean {
+        if (!draggingDeckID) return false;
+        if (targetID === draggingDeckID) return true;
+        return getDeckSubtreeIDs(tree, draggingDeckID).includes(targetID);
+    }
+
+    function onRowDragStart(event: DragEvent, row: Row): void {
+        if (!row.node || !event.dataTransfer) {
+            event.preventDefault();
+            return;
+        }
+        draggingDeckID = row.id;
+        event.dataTransfer.setData(DECK_DRAG_MIME, encodeDragPayload(buildDeckDragPayload(row.id)));
+        event.dataTransfer.effectAllowed = "move";
+    }
+
+    function onRowDragOver(event: DragEvent, row: Row): void {
+        // 「全部卡组」是汇总视图，只接受卡组节点（回根层），不接受卡片
+        if (!row.node) {
+            if (dataTransferHas(event, DECK_DRAG_MIME)) {
+                event.preventDefault();
+                dragOverRoot = true;
+                dragOverID = null;
+                dragCopy = false;
+                dragForbiddenID = null;
+                if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+            }
+            return;
+        }
+        if (dataTransferHas(event, CARD_DRAG_MIME)) {
+            event.preventDefault();
+            dragOverID = row.id;
+            dragOverRoot = false;
+            dragForbiddenID = null;
+            dragCopy = Boolean(event.ctrlKey || event.metaKey);
+            if (event.dataTransfer) event.dataTransfer.dropEffect = dragCopy ? "copy" : "move";
+            if (row.hasChildren && !row.expanded) scheduleExpand(row.id);
+            return;
+        }
+        if (dataTransferHas(event, DECK_DRAG_MIME)) {
+            if (isForbiddenDeckTarget(row.id)) {
+                // 允许 drop 触发「不能移动到自己的子组」toast；行内显示红色禁止态（msg#10809 P1-5）
+                event.preventDefault();
+                dragOverID = null;
+                dragOverRoot = false;
+                dragCopy = false;
+                dragForbiddenID = row.id;
+                clearExpandTimer();
+                if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+                return;
+            }
+            event.preventDefault();
+            dragOverID = row.id;
+            dragOverRoot = false;
+            dragCopy = false;
+            dragForbiddenID = null;
+            if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+            if (row.hasChildren && !row.expanded) scheduleExpand(row.id);
+        }
+    }
+
+    function onRowDragLeave(event: DragEvent, row: Row): void {
+        const related = event.relatedTarget as Node | null;
+        const current = event.currentTarget as HTMLElement | null;
+        // 行内子元素（图标/计数）之间移动也会触发 dragleave，仍在行内时不熄灭高亮
+        if (related && current?.contains(related)) return;
+        if (row.node ? dragOverID === row.id || dragForbiddenID === row.id : dragOverRoot) clearDragOver();
+    }
+
+    function onRowDrop(event: DragEvent, row: Row): void {
+        const transfer = event.dataTransfer;
+        if (!transfer) return;
+        const cardRaw = transfer.getData(CARD_DRAG_MIME);
+        const deckRaw = transfer.getData(DECK_DRAG_MIME);
+        clearDragOver();
+        draggingDeckID = "";
+        if (cardRaw) {
+            if (!row.node) return; // 卡片不能落到「全部卡组」
+            event.preventDefault();
+            onCardDrop?.(row.id, event);
+            return;
+        }
+        if (deckRaw) {
+            event.preventDefault();
+            onDeckDrop?.(row.node ? row.id : null, event);
+        }
+    }
 
     interface Row {
         id: string;
@@ -317,12 +463,16 @@
                     class="lv-deck-tree-row"
                     class:is-selected={isSelected(row)}
                     class:is-root={!row.node}
+                    class:is-drag-over={row.node ? dragOverID === row.id : dragOverRoot}
+                    class:is-copy={row.node ? dragOverID === row.id && dragCopy : false}
+                    class:is-drag-forbidden={row.node && dragForbiddenID === row.id}
                     role="treeitem"
                     aria-level={row.depth + 1}
                     aria-selected={isSelected(row)}
                     aria-expanded={row.hasChildren ? row.expanded : undefined}
                     tabindex={row.id === currentFocusID ? 0 : -1}
                     data-deck-tree-id={row.id}
+                    draggable={row.node ? "true" : undefined}
                     onclick={() => selectRow(row)}
                     onfocus={() => (focusedID = row.id)}
                     onkeydown={(event) => {
@@ -331,6 +481,11 @@
                             selectRow(row);
                         }
                     }}
+                    ondragstart={(event) => onRowDragStart(event, row)}
+                    ondragover={(event) => onRowDragOver(event, row)}
+                    ondragleave={(event) => onRowDragLeave(event, row)}
+                    ondrop={(event) => onRowDrop(event, row)}
+                    ondragend={endDrag}
                     style={`--lv-tree-indent:${row.depth * 14}px`}
                 >
                     <span class="lv-deck-tree-indent" aria-hidden="true"></span>
@@ -356,6 +511,13 @@
                     {/if}
                     <LvIcon name={row.node ? "book" : "cards"} size={14} />
                     <span class="lv-deck-tree-name" title={row.label}>{row.label}</span>
+                    {#if row.node && dragOverID === row.id}
+                        <span class="lv-deck-tree-drop-mode" class:is-copy={dragCopy}>{draggingDeckID ? "放入" : (dragCopy ? "加入" : "移动")}</span>
+                    {:else if row.node && dragForbiddenID === row.id}
+                        <span class="lv-deck-tree-drop-mode is-forbidden">禁止</span>
+                    {:else if !row.node && dragOverRoot}
+                        <span class="lv-deck-tree-drop-mode">根层</span>
+                    {/if}
                     <span class:is-pending={row.count === null} class="lv-deck-tree-count">{formatCount(row.count)}</span>
                 </div>
             {/each}
@@ -494,6 +656,46 @@
     }
     .lv-deck-tree-row.is-root {
         font-weight: var(--lv-fw-heading, 600);
+    }
+    .lv-deck-tree-row.is-drag-over {
+        background: color-mix(in srgb, var(--lv-color-brand) 14%, transparent);
+        box-shadow: inset 0 0 0 2px var(--lv-color-brand);
+    }
+    .lv-deck-tree-row.is-drag-over.is-copy {
+        background: color-mix(in srgb, var(--lv-color-brand) 20%, transparent);
+        box-shadow: inset 0 0 0 2px var(--lv-color-brand);
+    }
+    .lv-deck-tree-row.is-drag-forbidden {
+        background: color-mix(in srgb, var(--lv-color-danger) 12%, transparent);
+        box-shadow: inset 0 0 0 2px var(--lv-color-danger);
+        cursor: not-allowed;
+    }
+    .lv-deck-tree-row[draggable="true"] {
+        cursor: grab;
+    }
+    .lv-deck-tree-row[draggable="true"]:active {
+        cursor: grabbing;
+    }
+    .lv-deck-tree-drop-mode {
+        flex: 0 0 auto;
+        padding: 0 6px;
+        height: 18px;
+        border: 1px solid color-mix(in srgb, var(--lv-color-brand) 45%, transparent);
+        border-radius: var(--lv-r-pill);
+        background: color-mix(in srgb, var(--lv-color-brand) 12%, transparent);
+        color: var(--lv-color-brand);
+        font-size: 11px;
+        line-height: 16px;
+        white-space: nowrap;
+    }
+    .lv-deck-tree-drop-mode.is-copy {
+        background: color-mix(in srgb, var(--lv-color-brand) 22%, transparent);
+        font-weight: var(--lv-fw-heading, 600);
+    }
+    .lv-deck-tree-drop-mode.is-forbidden {
+        border-color: color-mix(in srgb, var(--lv-color-danger) 50%, transparent);
+        background: color-mix(in srgb, var(--lv-color-danger) 12%, transparent);
+        color: var(--lv-color-danger);
     }
     .lv-deck-tree-indent {
         display: inline-block;

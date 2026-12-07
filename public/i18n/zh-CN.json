@@ -396,6 +396,8 @@
     "nativeRecallDesc": "该卡为原生笔记闪卡；原笔记未做任何修改。请对照上方内容，在下方直接自评打分。",
     "breadcrumbHint": "点击查阅来源文档上下文",
     "locateInSiYuan": "在思源中定位原块",
+    "openSourceHint": "点击打开整篇 · Alt+点击预览",
+    "previewHint": "只读预览 · 上下文",
     "leechTitle": "水蛭卡预警",
     "leechWarning": "已遗忘 ${n} 次，建议精简问题或添加助记提示",
     "doneQuizAccuracy": "实战命中率 ${rate}% (${correct}/${total})",
