@@ -423,6 +423,94 @@ export const sqlQuery = async (stmt: string): Promise<Record<string, unknown>[]>
     return (await kernelRead<Record<string, unknown>[]>("/api/query/sql", { stmt })) ?? [];
 };
 
+export interface DocSearchHit {
+    /** 文档块 ID */
+    id: string;
+    /** 文档标题（标题为空时回退到路径末段，再回退到 ID） */
+    title: string;
+    /** 人类可读路径，如 /学习/细胞生物学 */
+    hPath: string;
+    /** 所属笔记本；内核文档检索接口不返回时为空 */
+    notebookID?: string;
+}
+
+export const DOC_SEARCH_DEFAULT_LIMIT = 20;
+const DOC_SEARCH_MAX_LIMIT = 50;
+
+function normalizeDocSearchLimit(limit: unknown): number {
+    const n = Number(limit);
+    if (!Number.isFinite(n)) return DOC_SEARCH_DEFAULT_LIMIT;
+    return Math.min(DOC_SEARCH_MAX_LIMIT, Math.max(1, Math.trunc(n)));
+}
+
+function docTitleFromPath(hPath: string, fallbackID: string): string {
+    const leaf = String(hPath ?? "").split("/").filter(Boolean).pop() ?? "";
+    return leaf.replace(/\.sy$/i, "").trim() || fallbackID;
+}
+
+function mapDocHitsFromRows(rows: Record<string, unknown>[], limit: number): DocSearchHit[] {
+    const out: DocSearchHit[] = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+        const id = String(row.id ?? "").trim();
+        if (!isValidSiyuanBlockId(id) || seen.has(id)) continue;
+        const hPath = String(row.hpath ?? row.hPath ?? "").trim();
+        const title = String(row.content ?? "").split("\n")[0].trim() || docTitleFromPath(hPath, id);
+        const notebookID = String(row.box ?? "").trim();
+        out.push(notebookID ? { id, title, hPath, notebookID } : { id, title, hPath });
+        seen.add(id);
+        if (out.length >= limit) break;
+    }
+    return out;
+}
+
+/**
+ * 检索文档（快速制卡「来源笔记」选择器）。
+ * 有关键词时优先走内核文档检索，结果为空或接口不可用时回退 SQL（同时匹配标题与路径/正文）；
+ * 关键词为空时直接按最近更新返回文档，避免把整库文档树拉进弹窗。
+ */
+export const searchDocs = async (keyword: string, limit?: number): Promise<DocSearchHit[]> => {
+    const max = normalizeDocSearchLimit(limit);
+    const raw = String(keyword ?? "").trim();
+    if (raw) {
+        try {
+            const items = await kernelRead<Array<{ path?: string; hPath?: string }> | null>(
+                "/api/filetree/searchDocs",
+                { k: raw },
+            );
+            const hits: DocSearchHit[] = [];
+            const seen = new Set<string>();
+            for (const item of items ?? []) {
+                const path = String(item?.path ?? "").trim();
+                const id = path.split("/").filter(Boolean).pop()?.replace(/\.sy$/i, "") ?? "";
+                if (!isValidSiyuanBlockId(id) || seen.has(id)) continue;
+                const hPath = String(item?.hPath ?? "").trim();
+                hits.push({ id, title: docTitleFromPath(hPath, id), hPath });
+                seen.add(id);
+                if (hits.length >= max) break;
+            }
+            if (hits.length > 0) return hits;
+        } catch (error) {
+            console.warn("[siyuan-lv-cards] 文档检索接口不可用，回退 SQL", error);
+        }
+    }
+
+    // LIKE 通配符与外层引号统一处理：用户输入按字面量匹配，避免 %/_ 扩大范围或 SQL 语法错误。
+    const safe = raw.replace(/'/g, "''").replace(/[%_\\]/g, "").replace(/[\u0000-\u001f]/g, " ");
+    const where = safe
+        ? `WHERE type = 'd' AND (content LIKE '%${safe}%' OR hpath LIKE '%${safe}%')`
+        : "WHERE type = 'd'";
+    try {
+        const rows = await sqlQuery(
+            `SELECT id, content, hpath, box FROM blocks ${where} ORDER BY updated DESC LIMIT ${max}`,
+        );
+        return mapDocHitsFromRows(rows, max);
+    } catch (error) {
+        console.warn("[siyuan-lv-cards] 文档检索 SQL 回退失败", error);
+        return [];
+    }
+};
+
 export interface AssetProbeResult {
     /** 明确由宿主确认存在的本地资源。 */
     present: string[];

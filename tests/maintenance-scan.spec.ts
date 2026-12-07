@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { scanAllMaintenanceCardIds } from "../src/core/maintenance-scan";
+import { scanAllMaintenanceCardIds, resolveMaintenanceMarkdown } from "../src/core/maintenance-scan";
+import { detectDebts } from "../src/core/maintenance-queue";
 
 describe("maintenance scan pagination", () => {
     it("scans every reported page beyond the former 500-card limit", async () => {
@@ -70,5 +71,22 @@ describe("maintenance scan pagination", () => {
         expect(result.ids).toEqual(["card-0", "card-1"]);
         expect(result.issue).toEqual({ kind: "repeated-page", page: 2 });
         expect(fetchPage).toHaveBeenCalledTimes(2);
+    });
+
+    it("superblocks use raw kramdown (not SQL-stripped markdown) and fall back on failure", async () => {
+        const sql = "细胞呼吸分哪三个阶段？\n\n糖酵解、柠檬酸循环、氧化磷酸化。";
+        const raw = "{{{col\n细胞呼吸分哪三个阶段？\n\n糖酵解、柠檬酸循环、氧化磷酸化。\n}}}";
+        const getRaw = vi.fn(async () => raw);
+        await expect(resolveMaintenanceMarkdown("sb", "s", sql, getRaw)).resolves.toBe(raw);
+        expect(getRaw).toHaveBeenCalledWith("sb");
+        expect(detectDebts([{ blockID: "sb", md: raw }]).filter(x => x.kind === "invalidCard")).toEqual([]);
+        expect(detectDebts([{ blockID: "sb", md: sql }]).filter(x => x.kind === "invalidCard").map(x => x.detail)).toEqual(["missing-answer"]);
+
+        const getRawFail = vi.fn(async () => { throw new Error("kernel"); });
+        await expect(resolveMaintenanceMarkdown("sb", "s", sql, getRawFail)).resolves.toBe(sql);
+
+        const getRawUnused = vi.fn(async () => raw);
+        await expect(resolveMaintenanceMarkdown("p", "p", sql, getRawUnused)).resolves.toBe(sql);
+        expect(getRawUnused).not.toHaveBeenCalled();
     });
 });

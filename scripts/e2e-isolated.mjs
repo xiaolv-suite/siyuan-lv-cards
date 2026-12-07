@@ -132,6 +132,18 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         markBrowserCloseError = null,
         registerBrowserPid = null,
     } = walkthroughOpts;
+    // V2 Active 时 openReviewScope 的 deck id 必须是 reviewSet entityID；
+    // legacy deck id 通过 legacyDeckID 映射解析，找不到时原样回退（Legacy 环境）。
+    const resolveReviewDeckId = async (legacyDeckId) => {
+        if (!legacyDeckId) return legacyDeckId;
+        try {
+            const list = await api("/api/flashcard/listEntities", { entityType: "reviewSet", options: { limit: 500, offset: 0 } });
+            const entity = (list?.data?.entities || []).find((e) => e?.payload?.legacyDeckID === legacyDeckId && !e?.deleted);
+            return String(entity?.entityID || entity?.payload?.id || legacyDeckId);
+        } catch {
+            return legacyDeckId;
+        }
+    };
     console.log("\n🌐 [Playwright] 加载 Playwright 并启动受管 Chrome...");
     const pwCandidates = [
         "D:/思源插件/小驴打卡/node_modules/playwright/index.mjs",
@@ -329,6 +341,13 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             return Boolean(qc && dock);
         });
         check("快速制卡对话框专属组件挂载呈现 (Chunk 2: dialogs.js/css，独立 .lv-quickcard 容器)", quickCardValid);
+        await sleep(400);
+        await page.evaluate(() => {
+            const qc = document.querySelector(".lv-quickcard");
+            const scroller = qc?.closest(".b3-dialog__body") || qc?.parentElement;
+            if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        });
+        await sleep(200);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, "02-quickcard-dialog.png") });
 
         // 关闭快速制卡对话框
@@ -363,8 +382,43 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
 
             // 选择测试卡组
             const deckSelect = embeddedQc.locator("select.b3-select").first();
-            await deckSelect.waitFor({ state: "visible", timeout: 10000 });
-            await deckSelect.selectOption(scratchDeckId);
+            await deckSelect.waitFor({ state: "attached", timeout: 10000 });
+            const refreshDecks = embeddedQc.locator(".lv-qc-deck-refresh").first();
+            if (await refreshDecks.count()) {
+                await refreshDecks.click().catch(() => {});
+                await sleep(400);
+            }
+            const deckChip = embeddedQc.locator(".lv-qc-deck-chip").filter({ hasText: SCRATCH_NB }).first();
+            // V2 Active 时卡组是 reviewSet，选择值/option value 是 V2 entityID，与内核 legacy deck id 不同，
+            // 因此按名称（而非 id）定位目标卡组。
+            const optionByName = deckSelect.locator("option").filter({ hasText: SCRATCH_NB }).first();
+            const chipCount = await deckChip.count();
+            const optionCount = await optionByName.count();
+            const selectVisible = await deckSelect.isVisible();
+            if (selectVisible && optionCount > 0) {
+                const targetValue = await optionByName.getAttribute("value");
+                await deckSelect.selectOption(targetValue ?? { label: SCRATCH_NB });
+            } else if (chipCount > 0) {
+                await deckChip.scrollIntoViewIfNeeded().catch(() => {});
+                await deckChip.click();
+                check("Step 1.2 选卡组胶囊命中 scratch deck", (await deckChip.getAttribute("aria-selected")) === "true");
+            } else if (optionCount > 0) {
+                const targetValue = await optionByName.getAttribute("value");
+                await deckSelect.selectOption(targetValue ?? { label: SCRATCH_NB });
+            } else {
+                const chipLabels = await embeddedQc.locator(".lv-qc-deck-chip").allTextContents();
+                const optionValues = await deckSelect.locator("option").evaluateAll((options) => options.map((option) => ({ value: option.value, text: option.textContent })));
+                const riffDecksRaw = await api("/api/riff/getRiffDecks", {});
+                const v2ListRaw = await api("/api/flashcard/listEntities", { entityType: "reviewSet", options: { limit: 500, offset: 0 } });
+                const v2StateInPage = await page.evaluate(() => {
+                    const plugin = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
+                    return {
+                        pluginState: plugin?.flashcardV2?.state ?? null,
+                        globalState: window.__lvCardsPlugin?.flashcardV2?.state ?? null,
+                    };
+                });
+                throw new Error(`快速制卡卡组列表找不到 scratch deck ${scratchDeckId}; chips=${JSON.stringify(chipLabels)}; options=${JSON.stringify(optionValues)}; v2State=${JSON.stringify(v2StateInPage)}; riffDecks=${JSON.stringify(riffDecksRaw?.data)}; v2ReviewSets=${JSON.stringify(v2ListRaw?.data)}`);
+            }
 
             const dueBefore = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });
             const baseCardCount = dueBefore?.data?.cards?.length ?? 0;
@@ -563,10 +617,11 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             }
 
             // 验证零标记属性问答 3 子型在复习端精准呈现（正面遮蔽 + 提示展开 + 双向切换）
+            const scratchReviewDeckId = await resolveReviewDeckId(scratchDeckId);
             await page.evaluate((did) => {
                 const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
                 p?.openReviewScope?.("deck", did);
-            }, scratchDeckId);
+            }, scratchReviewDeckId);
             await page.locator(".lv-review .lv-card-content, .lv-review [data-testid='sequence-card-container']").first().waitFor({ state: "visible", timeout: 15000 });
             await sleep(500);
 
@@ -687,13 +742,29 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         }
 
         if (clozeVerifyDeckId) {
+            const clozeVerifyReviewDeckId = await resolveReviewDeckId(clozeVerifyDeckId);
             await page.evaluate((did) => {
                 const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
                 p?.openReviewScope?.("deck", did);
-            }, clozeVerifyDeckId);
+            }, clozeVerifyReviewDeckId);
 
             // 验证 Card 1（普通挖空卡）：0 块助手胶囊 / 0 .protyle-attr / 带 lv-cloze-clickable，点击 💭点击揭晓 直接揭晓且不触发块助手/MorphPicker
-            await page.locator('.lv-review .lv-card-content.lv-masked.lv-cloze-clickable span[data-type="mark"]').first().waitFor({ state: "attached", timeout: 15000 });
+            try {
+                await page.locator('.lv-review .lv-card-content.lv-masked.lv-cloze-clickable span[data-type="mark"]').first().waitFor({ state: "attached", timeout: 15000 });
+            } catch (e) {
+                const dump = await page.evaluate(() => {
+                    const r = document.querySelector(".lv-review");
+                    return {
+                        text: (r?.innerText || "").slice(0, 800),
+                        html: (r?.innerHTML || "").slice(0, 1500),
+                        cards: r?.querySelectorAll(".lv-card-content").length ?? -1,
+                        masked: r?.querySelectorAll(".lv-masked").length ?? -1,
+                        clozeClickable: r?.querySelectorAll(".lv-cloze-clickable").length ?? -1,
+                    };
+                });
+                console.log("[diag] cloze review DOM:", JSON.stringify(dump));
+                throw e;
+            }
             await sleep(250);
             const preCloze = await page.evaluate(() => {
                 window.__r9MorphCalls = 0;
@@ -744,10 +815,11 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
 
             // 评 Card 1 完成后，切入 Card 2（交互式单选+mark，allowClozeReveal = false）
             if (clozeLockedDeckId) {
+                const clozeLockedReviewDeckId = await resolveReviewDeckId(clozeLockedDeckId);
                 await page.evaluate((did) => {
                     const p = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-lv-cards");
                     p?.openReviewScope?.("deck", did);
-                }, clozeLockedDeckId);
+                }, clozeLockedReviewDeckId);
                 await page.locator('.lv-review .lv-card-content.lv-masked:not(.lv-cloze-clickable) span[data-type="mark"]').first().waitFor({ state: "attached", timeout: 15000 });
                 await sleep(250);
             }
@@ -868,6 +940,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
         // Step 1.5: 双插件同装同屏（小驴闪卡 + 小驴考试）连答多题防闪烁与样式隔离断言
         // -------------------------------------------------------------
         if (hasExamPlugin && examDeckId) {
+            const examReviewDeckId = await resolveReviewDeckId(examDeckId);
             console.log("🔬 [Step 1.5] 双插件同屏：小驴考试 + 小驴闪卡复习连答多题，监测 head 样式风暴与跨插件尺寸/颜色...");
             await page.evaluate(async (did) => {
                 const exam = window.siyuan?.ws?.app?.plugins?.find(x => x.name === "siyuan-exam");
@@ -897,7 +970,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                 } else {
                     cards?.openReviewScope?.("deck", did);
                 }
-            }, examDeckId);
+            }, examReviewDeckId);
 
             await page.locator(".lv-exam-tab").first().waitFor({ state: "visible", timeout: 15000 });
             await page.locator(".lv-review .lv-card-content").first().waitFor({ state: "visible", timeout: 15000 });
@@ -1421,6 +1494,39 @@ async function main() {
         if (!token) fail("[e2e] 未取得 token，中止：" + ws);
 
         const api = makeApi(base, token);
+        const e2eOpId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+
+        // V2 Active 环境下，legacy /api/riff/addRiffCards 不会自动镜像到 reviewSet；
+        // 为 E2E 自建的 legacy 卡组补建 V2 source 并写入对应 reviewSet，走真实 V2 链路。
+        const enrollV2ForLegacyDeck = async (legacyDeckId, blockIDs) => {
+            if (!legacyDeckId || !Array.isArray(blockIDs) || blockIDs.length === 0) return [];
+            let reviewSetID = "";
+            for (let retry = 0; retry < 8 && !reviewSetID; retry++) {
+                const list = await api("/api/flashcard/listEntities", { entityType: "reviewSet", options: { limit: 500, offset: 0 } });
+                const entity = (list?.data?.entities || []).find((e) => e?.payload?.legacyDeckID === legacyDeckId && !e?.deleted);
+                reviewSetID = String(entity?.entityID || entity?.payload?.id || "");
+                if (!reviewSetID) await sleep(350);
+            }
+            if (!reviewSetID) {
+                console.log(`[diag] enrollV2 ${legacyDeckId}: 未找到 reviewSet legacyDeckID`);
+                return [];
+            }
+            const created = await api("/api/flashcard/createQuickSources", {
+                operationID: e2eOpId(),
+                blockIDs,
+                createdAt: Date.now(),
+            });
+            const cardIDs = Array.isArray(created?.data?.cardIDs) ? created.data.cardIDs.filter(Boolean) : [];
+            if (cardIDs.length === 0) return [];
+            await api("/api/flashcard/setReviewSetMemberships", {
+                operationID: e2eOpId(),
+                reviewSetID,
+                cardIDs,
+                mode: "include",
+                changedAt: Date.now(),
+            });
+            return cardIDs;
+        };
 
         // 靶场防呆与残留清扫：严格先 guardScratch 再 sweepOrphans（绝不先清扫再防呆）
         try {
@@ -1580,6 +1686,7 @@ async function main() {
                         examDeckId = eDeck.data?.id ?? eDeck.data?.deck?.id ?? "";
                         if (examDeckId && cardBlockIDs.length > 0) {
                             await api("/api/riff/addRiffCards", { deckID: examDeckId, blockIDs: cardBlockIDs });
+                            await enrollV2ForLegacyDeck(examDeckId, cardBlockIDs);
                         }
                     }
                 }
@@ -1612,6 +1719,7 @@ async function main() {
                             if (r.code === 0) break;
                             await sleep(500);
                         }
+                        await enrollV2ForLegacyDeck(clozeVerifyDeckId, [cBlocks[0]]);
                     }
                     const cDeck2 = await api("/api/riff/createRiffDeck", { name: `R9禁点挖空验证-${Date.now()}` });
                     clozeLockedDeckId = cDeck2.data?.id ?? cDeck2.data?.deck?.id ?? "";
@@ -1621,12 +1729,21 @@ async function main() {
                             if (r.code === 0) break;
                             await sleep(500);
                         }
+                        await enrollV2ForLegacyDeck(clozeLockedDeckId, [cBlocks[1]]);
                     }
                 }
             }
         }
 
         // 运行真实 Playwright 浏览器走查
+        // 诊断：scratch 卡组是否进入内核卡组列表（区分产品漏组与 UI 口径）
+        {
+            const deckList = await api("/api/riff/getRiffDecks", {});
+            const names = (deckList?.data || []).map((d) => `${d.id}:${d.name}`);
+            console.log(`[diag] 浏览器前 getRiffDecks(${names.length}): ${JSON.stringify(names)}`);
+            console.log(`[diag] scratchDeckId=${scratchDeckId} present=${(deckList?.data || []).some((d) => d.id === scratchDeckId)}`);
+        }
+
         if (!NO_BROWSER) {
             const targetUrl = `${base}/stage/build/desktop/`;
             await runBrowserWalkthrough(targetUrl, api, base, {

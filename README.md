@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.7** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.8** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.7-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.8-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,11 +26,9 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.7 · 2026-12-05 V2 适配与卡组徽标版）
+## 🚀 本次更新要点（v2026.12.8 · 2026-12-07 V2 适配与卡组徽标版）
 
-- **V2 sourceID 适配与卡组管理（topic#41）**：修正 V2 sourceID UUID 解析，补齐 legacyDeckID 迁移过滤与卡组匹配；
-- **仪表盘卡组徽标窄屏布局（topic#54）**：补齐窄屏规则与针对性回归测试；
-- **全生态 `lv-kit` 通知卡片移动端避让（topic#50）**：窄屏下清理桌面端偏移与避让标记，桌面分支保持原避让行为。
+- **手机端尺度统一（topic#75）**：390×844 下卡组、卡片、按钮与触控热区统一收敛，触控目标 ≥44px，深浅主题自适应。
 
 ![实机演示](assets/demo-siyuan-lv-cards.webp)
 

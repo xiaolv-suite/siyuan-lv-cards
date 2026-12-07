@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { resolveChunkCacheVersion } from "../src/libs/chunk-loader";
 
 // AT-17：chunk 加载器（script 标签 + window.__lvChunks 注册表）。
 // happy-dom 会真实尝试加载 script src 并同步触发 onerror（"JavaScript file loading
@@ -70,6 +71,8 @@ describe("chunk-loader（AT-17）", () => {
         const css = document.getElementById("lv-chunk-css-review") as HTMLLinkElement;
         expect(css).toBeTruthy();
         expect(css.href).toContain("/plugins/siyuan-lv-cards/chunks/review.css?v=");
+        // 单测环境未定义 __LV_BUILD_ID__ 时回退 __LV_VERSION__（vitest define=0.0.0-test）。
+        expect(css.href).toContain("?v=0.0.0-test");
         expect(css.href).toMatch(/\/plugins\//); // 根绝对：不得落在页面路径（/stage/…）下
         expect(css.href).not.toContain("/stage/build/app/plugins/");
         expect(css.rel).toBe("stylesheet");
@@ -141,5 +144,12 @@ describe("chunk-loader（AT-17）", () => {
         preinject("hub");
         expect(await loadChunk("hub")).toBe(repaired);
         expect(document.querySelectorAll("#lv-chunk-css-hub")).toHaveLength(1);
+    });
+
+    it("构建指纹优先于版本号，缺失时回退版本或 1.0.0", () => {
+        expect(resolveChunkCacheVersion("2026.12.7-build123", "2026.12.7")).toBe("2026.12.7-build123");
+        expect(resolveChunkCacheVersion("", "2026.12.7")).toBe("2026.12.7");
+        expect(resolveChunkCacheVersion(undefined, "0.0.0-test")).toBe("0.0.0-test");
+        expect(resolveChunkCacheVersion(null, null)).toBe("1.0.0");
     });
 });

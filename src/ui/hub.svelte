@@ -1264,7 +1264,7 @@
         }
         .lv-hub-mobile-btn {
             display: flex;
-            min-height: 46px;
+            min-height: 44px;
             align-items: center;
             justify-content: center;
             flex-direction: column;

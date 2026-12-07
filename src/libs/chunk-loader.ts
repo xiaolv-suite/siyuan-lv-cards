@@ -43,6 +43,14 @@ declare global {
     }
 }
 
+/** 同版本号热更也必须命中新构建：构建指纹优先，缺失时回退插件版本或 1.0.0。 */
+export function resolveChunkCacheVersion(buildId?: string | null, pluginVersion?: string | null): string {
+    const fingerprint = String(buildId ?? "").trim();
+    if (fingerprint) return fingerprint;
+    const version = String(pluginVersion ?? "").trim();
+    return version || "1.0.0";
+}
+
 const pending: Partial<Record<ChunkName, Promise<any>>> = {};
 
 /** Drop an incompatible cached module so the next user action can fetch a repaired deployment. */
@@ -123,7 +131,10 @@ function injectScript(name: ChunkName, version: string): Promise<void> {
 /** 加载 chunk 并返回其注册表模块（幂等：同 chunk 只注入一次；形态由调用方按 chunk 约定解构） */
 export function loadChunk<T extends ChunkName>(name: T): Promise<ChunkModuleMap[T]> {
     return (pending[name] ??= (async () => {
-        const version = typeof __LV_VERSION__ !== "undefined" ? __LV_VERSION__ : "1.0.0";
+        const version = resolveChunkCacheVersion(
+            typeof __LV_BUILD_ID__ !== "undefined" ? __LV_BUILD_ID__ : undefined,
+            typeof __LV_VERSION__ !== "undefined" ? __LV_VERSION__ : undefined,
+        );
         await injectScript(name, version);
         injectCss(name, version);
         const reg = typeof window !== "undefined" ? window.__lvChunks : undefined;
@@ -143,3 +154,4 @@ export function loadChunk<T extends ChunkName>(name: T): Promise<ChunkModuleMap[
 
 // vite define 注入（dev 模式亦有 define，无需运行时兜底）
 declare const __LV_VERSION__: string;
+declare const __LV_BUILD_ID__: string;

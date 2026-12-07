@@ -214,6 +214,8 @@ export interface QuickCardFlowInput {
     sourceDocID?: string;
     sourceBlockID?: string;
     sourceTitle?: string;
+    /** 是否在卡片正文追加可见的来源反链（默认 true，兼容既有调用；取消关联时传 false） */
+    backlink?: boolean;
     /** 是否就地存入原文档（直接在原文档追加） */
     inPlaceDocID?: string;
     /** R59 题型属性（选择题/判断题/填空）：写入 custom-exam-* 块属性供复习端交互组件识别 */
@@ -242,8 +244,8 @@ export async function executeQuickCardCreation(
         throw new Error("quickCardFail");
     }
 
-    // 若指定了来源文档且不是就地追加原文档，且卡片尚未包含反链，则自动附带思源原生反链引用
-    const cardMarkdown = (input.sourceDocID && !input.inPlaceDocID)
+    // 若指定了来源文档且不是就地追加原文档，且反链未取消、卡片尚未包含反链，则自动附带思源原生反链引用
+    const cardMarkdown = (input.sourceDocID && !input.inPlaceDocID && input.backlink !== false)
         ? attachCardSourceBacklink(input.markdown, input.sourceBlockID || input.sourceDocID, input.sourceTitle)
         : input.markdown;
 

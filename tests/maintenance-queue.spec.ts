@@ -110,6 +110,30 @@ describe("maintenance-queue（BI-25）", () => {
         ]);
     });
 
+    it("维护扫描传入 IAL attrs 后，属性问答/表格/概念卡不再误报 missing-answer", () => {
+        const attrs = {"custom-riff-title": "题面"};
+        const cards: ScanCard[] = [
+            { blockID: "attr-qa", md: "闭包是函数及其词法环境的组合。", attrs },
+            { blockID: "table", md: "| 变量 | 含义 |\n| --- | --- |\n| D | 难度 |\n| S | 稳定性 |", attrs },
+            { blockID: "concept", md: "闭包是函数及其词法环境的组合。", attrs },
+        ];
+        expect(detectDebts(cards).filter(x => x.kind === "invalidCard")).toEqual([]);
+        expect(detectDebts(cards.map(c => ({ ...c, attrs: undefined }))).filter(x => x.kind === "invalidCard").map(x => [x.blockID, x.detail])).toEqual([
+            ["attr-qa", "missing-answer"],
+            ["table", "missing-answer"],
+            ["concept", "missing-answer"],
+        ]);
+    });
+
+    it("维护扫描保留超级块原始 kramdown 时不再误报，SQL 剥离后仍应报 missing-answer", () => {
+        const raw: ScanCard = { blockID: "sb-raw", md: "{{{col\n细胞呼吸分哪三个阶段？\n\n糖酵解、柠檬酸循环、氧化磷酸化。\n}}}" };
+        const stripped: ScanCard = { blockID: "sb-sql", md: "细胞呼吸分哪三个阶段？\n\n糖酵解、柠檬酸循环、氧化磷酸化。" };
+        expect(detectDebts([raw]).filter(x => x.kind === "invalidCard")).toEqual([]);
+        expect(detectDebts([stripped]).filter(x => x.kind === "invalidCard").map(x => [x.blockID, x.detail])).toEqual([
+            ["sb-sql", "missing-answer"],
+        ]);
+    });
+
     it("媒体健康：只报告宿主明确确认缺失的引用", () => {
         const out = detectDebts([
             { ...card("broken-media", "看图 ==答案=="), mediaBroken: ["assets/missing.png"] },

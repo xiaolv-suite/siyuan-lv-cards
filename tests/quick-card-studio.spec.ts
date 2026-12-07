@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import QuickCard from "../src/ui/quick-card.svelte";
 import StudioWorkbench from "../src/ui/studio-workbench.svelte";
@@ -283,7 +285,7 @@ describe("R54 manual card workspace", () => {
         await fireEvent.input(await screen.findByRole("textbox", { name: "问题" }), { target: { value: "Apple" } });
         await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "苹果" } });
 
-        const bidiCheckbox = screen.getByRole("checkbox");
+        const bidiCheckbox = screen.getByRole("checkbox", { name: /双向/ });
         expect(bidiCheckbox).toBeTruthy();
         await fireEvent.click(bidiCheckbox);
 
@@ -358,7 +360,9 @@ describe("R54 manual card workspace", () => {
             activeDoc: { name: "/生物/细胞生物学", docId: "20261031-doc-cell" },
         });
 
-        expect(await screen.findByText(/当前笔记：生物\/细胞生物学/)).toBeTruthy();
+        expect((await screen.findByTestId("qc-source-title")).textContent?.trim()).toBe("细胞生物学");
+        expect(screen.getByTestId("qc-source-path").textContent?.trim()).toBe("生物 / 细胞生物学");
+        expect(screen.getByTestId("qc-source-badge").textContent).toBe("正在编辑");
         expect(screen.getByText("关联笔记反链")).toBeTruthy();
         expect(screen.getByText("就地追加到本文档")).toBeTruthy();
 
@@ -376,7 +380,8 @@ describe("R54 manual card workspace", () => {
             undefined,
             {
                 sourceDocID: "20261031-doc-cell",
-                sourceTitle: "/生物/细胞生物学",
+                sourceTitle: "细胞生物学",
+                backlink: true,
                 inPlace: false,
                 examAttrs: { "custom-riff-title": "线粒体的功能？", "custom-lv-card-type": "qa" },
             },
@@ -685,5 +690,23 @@ describe("R58 卡组选择与制卡页强化", () => {
             undefined,
             { examAttrs: { "custom-exam-type": "single", "custom-exam-answer": "A" } },
         ));
+    });
+});
+
+describe("quick-card sticky action bar", () => {
+    it("制卡底栏自带不透明背景与顶分隔线，滚动时不穿透预览", () => {
+        const source = readFileSync(resolve(import.meta.dirname, "../src/ui/quick-card.svelte"), "utf8");
+        const match = source.match(/\.lv-quickcard \.lv-qc-actions \{[\s\S]*?\n    \}/);
+        expect(match).toBeTruthy();
+        const rule = match![0];
+        expect(rule).toContain("background: var(--lv-color-surface");
+        expect(rule).toContain("border-top: 1px solid var(--lv-border");
+        expect(rule).toContain("padding-top: var(--lv-sp-2)");
+        expect(rule).toContain("padding-bottom:");
+    });
+
+    it("lv-cards-dialog 作用域内以 !important 恢复 quick-card sticky 底栏不透明底", () => {
+        const scss = readFileSync(resolve(import.meta.dirname, "../src/index.scss"), "utf8");
+        expect(scss).toMatch(/\.b3-dialog__action\.lv-qc-actions\s*\{[^}]*background:\s*var\(--lv-color-surface,\s*var\(--b3-theme-surface\)\)\s*!important;/);
     });
 });

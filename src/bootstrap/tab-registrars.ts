@@ -7,8 +7,8 @@
  */
 
 import { showMessage } from "@/libs/notice";
-import { getBlockDOM, sqlQuery, probeAssetRefs, getBlockDocMap, getDocTitles, setBlockAttrs } from "@/api/siyuan";
-import { buildLeechAttrs } from "@/core/block-attributes";
+import { getBlockDOM, sqlQuery, probeAssetRefs, getBlockDocMap, getDocTitles, setBlockAttrs, getBlockKramdown } from "@/api/siyuan";
+import { buildLeechAttrs, parseIalAttrs } from "@/core/block-attributes";
 import { getRiffCards, getRiffCardsByBlockIDs } from "@/api/riff";
 import { leechCards, localDate, docCoverage } from "@/core/revlog";
 import { daysLeft, type ExamPlan } from "@/core/exam";
@@ -20,7 +20,7 @@ import { errorReasonStats, type ErrorReason } from "@/core/error-reasons";
 import { ensureLifecycle, transition, lifecycleStats, type ContentState } from "@/core/content-lifecycle";
 import { appendVersion, versionsOf } from "@/core/content-versions";
 import { bulkSetStatus, undoSelection, removeInboxItem, addInboxItem, type InboxStatus } from "@/core/inbox";
-import { scanAllMaintenanceCardIds } from "@/core/maintenance-scan";
+import { scanAllMaintenanceCardIds, resolveMaintenanceMarkdown } from "@/core/maintenance-scan";
 import { hasImageContent } from "@/core/flashcard-quality";
 import { extractMediaRefs } from "@/core/media-refs";
 import { sourceHealthHistories } from "@/core/source-health-store";
@@ -530,7 +530,7 @@ export function buildHubMountProps(
             scan: async () => {
                 const hubSvc = deps.loadHubServices ? await deps.loadHubServices() : null;
                 const findDups = hubSvc?.findApproximateDuplicateCandidates ?? (() => []);
-                const out: { blockID: string; md: string; baselineMarkdown?: string; memo?: string; state?: string; rootID?: string; occlusion?: boolean; exists?: boolean; mediaRefs?: string[]; mediaBroken?: string[]; mediaUnknown?: string[]; sourceHealthIssues?: { kind: string; detail: string }[] }[] = [];
+                const out: { blockID: string; md: string; baselineMarkdown?: string; memo?: string; attrs?: Record<string, string>; state?: string; rootID?: string; occlusion?: boolean; exists?: boolean; mediaRefs?: string[]; mediaBroken?: string[]; mediaUnknown?: string[]; sourceHealthIssues?: { kind: string; detail: string }[] }[] = [];
                 let error = "";
                 try {
                     const scan = await scanAllMaintenanceCardIds((page, pageSize) => getRiffCards("", page, pageSize));
@@ -539,17 +539,27 @@ export function buildHubMountProps(
                         ? ((plugin.i18n as any).maintenance[scan.issue.kind === "empty-page" ? "scanEmptyPage" : "scanRepeatedPage"] as string)
                             .replace("${page}", String(scan.issue.page))
                         : "");
-                    const info = new Map<string, { md: string; root: string; ial: string; memo: string }>();
+                    const info = new Map<string, { md: string; type: string; root: string; ial: string | Record<string, string>; memo: string }>();
                     for (let i = 0; i < ids.length; i += 50) {
                         const chunk = ids.slice(i, i + 50);
-                        const rows = await sqlQuery(`SELECT id, markdown, root_id, ial, memo FROM blocks WHERE id IN (${chunk.map(id => `'${id.replace(/'/g, "''")}'`).join(",")})`);
+                        const rows = await sqlQuery(`SELECT id, type, markdown, root_id, ial, memo FROM blocks WHERE id IN (${chunk.map(id => `'${id.replace(/'/g, "''")}'`).join(",")})`);
                         for (const r of rows) {
-                            const rIal = typeof r.ial === "string" ? r.ial : (r.ial && typeof r.ial === "object" ? JSON.stringify(r.ial) : String(r.ial ?? ""));
-                            info.set(String(r.id), { md: String(r.markdown ?? ""), root: String(r.root_id ?? ""), ial: rIal, memo: String(r.memo ?? "") });
+                            const rIal = r.ial && typeof r.ial === "object" ? r.ial as Record<string, string> : String(r.ial ?? "");
+                            info.set(String(r.id), { md: String(r.markdown ?? ""), type: String(r.type ?? ""), root: String(r.root_id ?? ""), ial: rIal, memo: String(r.memo ?? "") });
                         }
                     }
+                    /* SQL markdown strips the outer {{{row/col}}} fences from superblocks;
+                       fetch raw kramdown for type='s' so parseSuperBlockMarkdown can see answers. */
+                    await Promise.all([...info.entries()].filter(([, meta]) => meta.type === "s").map(async ([id, meta]) => {
+                        meta.md = await resolveMaintenanceMarkdown(id, meta.type, meta.md, getBlockKramdown);
+                    }));
                     const occlusionIds = new Set<string>();
-                    const occlusionCandidates = [...info.entries()].filter(([, meta]) => meta.ial.includes("lv-occlusion") && hasImageContent(meta.md));
+                    const occlusionCandidates = [...info.entries()].filter(([, meta]) => {
+                        const hasOcclusion = typeof meta.ial === "string"
+                            ? meta.ial.includes("lv-occlusion")
+                            : Object.keys(meta.ial ?? {}).some((key) => key.includes("lv-occlusion"));
+                        return hasOcclusion && hasImageContent(meta.md);
+                    });
                     await Promise.all(occlusionCandidates.map(async ([id, meta]) => {
                         if (await plugin.hasValidOcclusionCard(id, meta.md)) occlusionIds.add(id);
                     }));
@@ -561,6 +571,7 @@ export function buildHubMountProps(
                             blockID: id,
                             md,
                             memo: meta?.memo,
+                            attrs: parseIalAttrs(meta?.ial),
                             rootID: meta?.root ?? "",
                             state: states.get(id),
                             occlusion: occlusionIds.has(id),

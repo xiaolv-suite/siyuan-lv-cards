@@ -469,7 +469,7 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
         flex-direction: column;
         gap: var(--lv-sp-2);
 
-        .lv-pagehead-title { font-size: var(--lv-type-page-size); }
+        .lv-pagehead-title { font-size: 18px; }
         .lv-pagehead-actions {
             width: 100%;
             padding-top: 0;
@@ -3216,6 +3216,11 @@ pre,
     .b3-dialog__action {
         background: transparent !important;
         border-top: 1px solid var(--b3-border-color, var(--lv-border)) !important;
+    }
+
+    /* 快速制卡底部操作栏是 sticky，必须恢复不透明底，否则滚动内容会穿透叠盖。 */
+    .b3-dialog__action.lv-qc-actions {
+        background: var(--lv-color-surface, var(--b3-theme-surface)) !important;
     }
 
     .b3-dialog__scrim {

@@ -21,6 +21,8 @@ const chunkTarget = ["hub", "review", "dialogs"].includes(env.VITE_CHUNK ?? "") 
 
 const outputDir = isDev ? "dev" : "dist";
 const pluginManifest = JSON.parse(readFileSync(resolve(import.meta.dirname, "plugin.json"), "utf8"));
+// 同版本号热更也必须换 chunk 缓存键：构建指纹在版本号后追加本次构建时间戳。
+const buildFingerprint = `${pluginManifest.version}-${Date.now().toString(36)}`;
 const packageImageTargets = [
     ["icon", "icon.png"],
     ["preview", "preview.png"],
@@ -138,6 +140,7 @@ export default defineConfig(buildTarget === "kernel" ? {
         "process.env.DEV_MODE": JSON.stringify(isDev),
         "process.env.NODE_ENV": JSON.stringify(env.NODE_ENV),
         "__LV_VERSION__": JSON.stringify(pluginManifest.version),
+        "__LV_BUILD_ID__": JSON.stringify(buildFingerprint),
     },
     build: {
         outDir: outputDir,
@@ -197,6 +200,7 @@ export default defineConfig(buildTarget === "kernel" ? {
         "process.env.DEV_MODE": JSON.stringify(isDev),
         "process.env.NODE_ENV": JSON.stringify(env.NODE_ENV),
         "__LV_VERSION__": JSON.stringify(pluginManifest.version),
+        "__LV_BUILD_ID__": JSON.stringify(buildFingerprint),
     },
 
     build: {

@@ -207,6 +207,30 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
             });
         });
 
+        it("取消关联反链时只记录来源文档属性，不向卡片正文追加来源引用", async () => {
+            createDocWithMd.mockResolvedValueOnce("doc-quick-1");
+            appendBlock.mockResolvedValueOnce(["block-created-unlinked"]);
+            addRiffCards.mockResolvedValueOnce(undefined);
+
+            await executeQuickCardCreation({
+                nbId: "nb-1",
+                markdown: "细胞核的作用是 ==遗传信息库==",
+                deckID: "d1",
+                sourceDocID: "20261031-doc-cell",
+                sourceTitle: "细胞生物学",
+                backlink: false,
+            });
+
+            expect(appendBlock).toHaveBeenCalledWith(
+                "markdown",
+                "细胞核的作用是 ==遗传信息库==",
+                "doc-quick-1",
+            );
+            expect(setBlockAttrs).toHaveBeenCalledWith("block-created-unlinked", {
+                "custom-lv-source-doc": "20261031-doc-cell",
+            });
+        });
+
         it("支持直接在原笔记文档就地追加制卡", async () => {
             appendBlock.mockResolvedValueOnce(["block-created-inplace"]);
             addRiffCards.mockResolvedValueOnce(undefined);

@@ -14,6 +14,7 @@ import {
     getDocTitles,
     probeAssetRefs,
     kernelVersion,
+    searchDocs,
     SQL_QUERY_CHUNK_SIZE,
     SQL_QUERY_CONCURRENCY,
 } from "../src/api/siyuan";
@@ -171,6 +172,74 @@ describe("siyuan.ts: 通用思源 API 契约与大库韧性测试", () => {
             });
 
             await expect(getBlockDocMap(["b1"])).rejects.toThrow("database locked");
+        });
+    });
+
+    describe("searchDocs: 来源笔记选择器检索", () => {
+        it("有关键词时优先使用内核文档检索，按路径末段还原 ID 并去重/过滤无效项", async () => {
+            mocks.fetchSyncPost.mockImplementation(async (url: string, payload: { k?: string }) => {
+                expect(url).toBe("/api/filetree/searchDocs");
+                expect(payload.k).toBe("细胞");
+                return {
+                    code: 0,
+                    data: [
+                        { path: "/学习/20240101000000-cell001.sy", hPath: "/学习/细胞生物学" },
+                        { path: "/学习/20240101000000-cell001.sy", hPath: "/学习/细胞生物学" },
+                        { path: "/学习/20240101000000-cell002.sy", hPath: "/学习/分子生物学" },
+                        { path: "/学习/坏文件.sy" },
+                        { path: "/学习/无效.sy" },
+                    ],
+                };
+            });
+
+            const hits = await searchDocs("细胞", 2);
+
+            expect(hits).toEqual([
+                { id: "20240101000000-cell001", title: "细胞生物学", hPath: "/学习/细胞生物学" },
+                { id: "20240101000000-cell002", title: "分子生物学", hPath: "/学习/分子生物学" },
+            ]);
+        });
+
+        it("内核检索为空时回退 SQL，转义引号并按字面量处理 %/_ 通配符", async () => {
+            mocks.fetchSyncPost.mockImplementation(async (url: string, payload: { k?: string; stmt?: string }) => {
+                if (url === "/api/filetree/searchDocs") return { code: 0, data: [] };
+                if (url === "/api/query/sql") {
+                    expect(payload.stmt).toContain("细胞''");
+                    expect(payload.stmt).not.toContain("细胞''_%");
+                    return {
+                        code: 0,
+                        data: [
+                            { id: "20240101000000-cell001", content: "细胞生物学\n正文", hpath: "/学习/细胞生物学", box: "nb-1" },
+                            { id: "not-a-block-id", content: "无效行", hpath: "/x", box: "nb-1" },
+                        ],
+                    };
+                }
+                throw new Error("unexpected call");
+            });
+
+            const hits = await searchDocs("细胞'_%", 10);
+
+            expect(hits).toEqual([
+                { id: "20240101000000-cell001", title: "细胞生物学", hPath: "/学习/细胞生物学", notebookID: "nb-1" },
+            ]);
+        });
+
+        it("空关键词直接按最近更新取文档，不调用内核文档检索", async () => {
+            mocks.fetchSyncPost.mockImplementation(async (url: string, payload: { stmt?: string }) => {
+                expect(url).toBe("/api/query/sql");
+                expect(payload.stmt).toContain("ORDER BY updated DESC LIMIT 5");
+                expect(payload.stmt).not.toContain("LIKE");
+                return {
+                    code: 0,
+                    data: [{ id: "20240101000000-cell001", content: "", hpath: "/学习/细胞生物学", box: "nb-1" }],
+                };
+            });
+
+            const hits = await searchDocs("   ", 5);
+
+            expect(hits).toEqual([
+                { id: "20240101000000-cell001", title: "细胞生物学", hPath: "/学习/细胞生物学", notebookID: "nb-1" },
+            ]);
         });
     });
 

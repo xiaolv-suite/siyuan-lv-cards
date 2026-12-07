@@ -17,6 +17,7 @@ import {
     exportMdContent,
     appendBlock,
     setBlockAttrs,
+    getBlockDocMap,
 } from "@/api/siyuan";
 import { getAllEditor } from "siyuan";
 import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError, invalidateDueCache } from "@/api/due-shared";
@@ -227,7 +228,7 @@ export async function createQuickCard(
     q?: string,
     a?: string,
     docID?: string,
-    options?: { sourceDocID?: string; sourceBlockID?: string; sourceTitle?: string; inPlace?: boolean; examAttrs?: Record<string, string> },
+    options?: { sourceDocID?: string; sourceBlockID?: string; sourceTitle?: string; backlink?: boolean; inPlace?: boolean; examAttrs?: Record<string, string> },
 ) {
     const nb = await plugin.targetNotebook();
     if (!nb) throw new Error(plugin.i18n.onboardingNoNotebook);
@@ -242,6 +243,7 @@ export async function createQuickCard(
         sourceDocID: options?.sourceDocID,
         sourceBlockID: options?.sourceBlockID,
         sourceTitle: options?.sourceTitle,
+        backlink: options?.backlink,
         inPlaceDocID: options?.inPlace && options.sourceDocID ? options.sourceDocID : undefined,
         examAttrs: options?.examAttrs,
         v2State: plugin?.flashcardV2?.state ?? null,
@@ -304,10 +306,28 @@ export async function openPluginQuickCard(plugin: any, prefillQ = ""): Promise<v
     }
 }
 
+/**
+ * 选区制卡只有在「最终来源文档就是选区所在原文」且「反链未取消」时，才把选区块 ID 作为来源块传出。
+ * 用户改选了其它笔记作为来源时，旧的选区块不属于该笔记，传递它会把反链指向错误文档。
+ */
+export function resolveSelectionSourceBlockID(
+    selectionBlockID: string,
+    selectionDocID: string,
+    options?: { sourceDocID?: string; backlink?: boolean },
+): string | undefined {
+    if (!selectionBlockID || !selectionDocID) return undefined;
+    if (!options?.sourceDocID || options.sourceDocID !== selectionDocID) return undefined;
+    if (options.backlink === false) return undefined;
+    return selectionBlockID;
+}
+
 export async function openPluginQuickCardFromSelection(plugin: any, blockID: string, selectionText: string): Promise<void> {
     try {
         const mobile = plugin.isMobileHost();
-        const view = await createQuickCardView(plugin, false, selectionText);
+        const [view, selectionDocID] = await Promise.all([
+            createQuickCardView(plugin, false, selectionText),
+            getBlockDocMap([blockID]).then(map => map.get(blockID)?.rootID ?? "").catch(() => ""),
+        ]);
         let unbindVv: (() => void) | null = null;
         const { dialog } = svelteDialog({
             title: plugin.i18n.quickCardTitle,
@@ -320,7 +340,7 @@ export async function openPluginQuickCardFromSelection(plugin: any, blockID: str
                 onCreate: (markdown: string, deckID: string, deckName: string, q?: string, a?: string, docID?: string, options?: any) =>
                     createQuickCard(plugin, markdown, deckID, deckName, q, a, docID, {
                         ...options,
-                        sourceBlockID: blockID,
+                        sourceBlockID: resolveSelectionSourceBlockID(blockID, selectionDocID, options),
                         sourceDocID: options?.sourceDocID,
                     }),
             },

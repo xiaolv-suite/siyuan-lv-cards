@@ -4,6 +4,22 @@ export interface MaintenanceScanPage {
     pageCount?: number;
 }
 
+/** 超级块的 SQL markdown 会丢掉外层 {{{row/col}}}；type='s' 时优先取原始 kramdown。 */
+export async function resolveMaintenanceMarkdown(
+    blockID: string,
+    type: string | undefined,
+    sqlMarkdown: string,
+    getKramdown: (id: string) => Promise<string>,
+): Promise<string> {
+    if (String(type ?? "") !== "s") return sqlMarkdown;
+    try {
+        const raw = await getKramdown(blockID);
+        return typeof raw === "string" && raw.trim() ? raw : sqlMarkdown;
+    } catch {
+        return sqlMarkdown;
+    }
+}
+
 export interface MaintenanceScanResult {
     ids: string[];
     error?: string;

@@ -32,6 +32,21 @@ export const ATTR_DATA_FLASHCARD_SOURCE = "data-flashcard-source";
  * 判断块是否被显式标记为非闪卡来源（SiYuan v3.9 `data-flashcard-source="false"`）。
  * 支持传入 DOM Element、属性字典或原始 IAL 字符串。
  */
+/** 解析思源 IAL 字符串或属性对象为属性字典（custom-* 等）。 */
+export function parseIalAttrs(ial?: string | Record<string, string> | null): Record<string, string> {
+    if (!ial) return {};
+    if (typeof ial === "object") {
+        const attrs: Record<string, string> = {};
+        for (const [key, value] of Object.entries(ial)) attrs[key] = String(value ?? "");
+        return attrs;
+    }
+    const attrs: Record<string, string> = {};
+    for (const m of String(ial).matchAll(/([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'([^']*)'|([^\s>}]+))/g)) {
+        attrs[m[1]] = m[2] ?? m[3] ?? m[4] ?? "";
+    }
+    return attrs;
+}
+
 export function isBlockFlashcardExcluded(
     source?: { getAttribute?: (name: string) => string | null } | Record<string, string> | string | null,
 ): boolean {

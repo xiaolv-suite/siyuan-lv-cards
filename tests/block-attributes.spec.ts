@@ -18,6 +18,7 @@ import {
     hasCardSourceBacklink,
     extractCardQuestionAttr,
     buildCardQuestionAttrs,
+    parseIalAttrs,
 } from "../src/core/block-attributes";
 
 describe("block-attributes 思源块属性与来源反链规约", () => {
@@ -94,5 +95,19 @@ describe("block-attributes 思源块属性与来源反链规约", () => {
         expect(extractCardQuestionAttr({ [ATTR_RIFF_TITLE]: "问题 A", [ATTR_LV_QUESTION]: "问题 B" })).toBe("问题 A");
         expect(extractCardQuestionAttr(null)).toBe("");
         expect(extractCardQuestionAttr({})).toBe("");
+    });
+
+    it("解析 IAL 为属性字典（双引号/单引号/无引号）", () => {
+        expect(parseIalAttrs('{: custom-riff-title="什么是闭包？" custom-lv-answer=\'函数及其词法环境\' custom-lv-card-type=qa}')).toEqual({
+            "custom-riff-title": "什么是闭包？",
+            "custom-lv-answer": "函数及其词法环境",
+            "custom-lv-card-type": "qa",
+        });
+        expect(parseIalAttrs("")).toEqual({});
+        expect(parseIalAttrs(undefined)).toEqual({});
+        expect(parseIalAttrs({ "custom-riff-title": "对象形态", "custom-lv-card-type": "qa" })).toEqual({
+            "custom-riff-title": "对象形态",
+            "custom-lv-card-type": "qa",
+        });
     });
 });

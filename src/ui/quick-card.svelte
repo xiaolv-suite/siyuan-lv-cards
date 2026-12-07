@@ -1,6 +1,7 @@
 <script lang="ts">
-    import { onDestroy, onMount } from "svelte";
+    import { onDestroy, onMount, tick } from "svelte";
     import { type RiffDeck } from "@/api/riff";
+    import { searchDocs, type DocSearchHit } from "@/api/siyuan";
     import { createReviewSetOrRiffDeck, listDecksDualTrack } from "@/api/v2-adapter";
     import * as dueSharedApi from "@/api/due-shared";
     import type { FlashcardV2State } from "@/api/v2-contract";
@@ -26,7 +27,7 @@
             q?: string,
             a?: string,
             docID?: string,
-            options?: { sourceDocID?: string; sourceTitle?: string; inPlace?: boolean; examAttrs?: Record<string, string> },
+            options?: { sourceDocID?: string; sourceTitle?: string; backlink?: boolean; inPlace?: boolean; examAttrs?: Record<string, string> },
         ) => Promise<{ docID: string; blockID: string } | void>;
         onClose: () => void;
         embedded?: boolean;
@@ -48,9 +49,54 @@
         return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
     }
 
+    function docTitleFromHPath(hPath: string, fallbackID: string): string {
+        const leaf = String(hPath ?? "").split("/").filter(Boolean).pop() ?? "";
+        return leaf.replace(/\.sy$/i, "").trim() || fallbackID;
+    }
+
+    function displayHPath(hPath: string): string {
+        return String(hPath ?? "").replace(/^\//, "").split("/").filter(Boolean).join(" / ");
+    }
+
+    // svelte-ignore state_referenced_locally -- 制卡弹窗打开时快照当前编辑文档
+    const currentDocId = activeDoc?.docId ?? "";
+    // svelte-ignore state_referenced_locally -- 制卡弹窗打开时快照当前编辑文档
+    const currentDocName = activeDoc?.name ?? "";
+
     // svelte-ignore state_referenced_locally -- 来源文档在快速制卡打开时固化初值
-    let linkSourceDoc = $state(Boolean(activeDoc?.docId));
+    let sourceDocID = $state(currentDocId);
+    // svelte-ignore state_referenced_locally -- 来源标题/路径为打开时快照
+    let sourceTitle = $state(currentDocId ? docTitleFromHPath(currentDocName, currentDocId) : "");
+    // svelte-ignore state_referenced_locally -- 来源标题/路径为打开时快照
+    let sourceHPath = $state(currentDocName);
+    // 反链开关与来源选择相互独立：清除来源时一并关闭。
+    let linkSourceDoc = $state(Boolean(currentDocId));
     let insertInPlace = $state(false);
+
+    let sourcePickerOpen = $state(false);
+    let sourceQuery = $state("");
+    let sourceResults = $state<DocSearchHit[]>([]);
+    let sourceSearchBusy = $state(false);
+    let sourceSearchSeq = 0;
+    let sourceActiveIndex = $state(0);
+    let sourceSearchTimer: ReturnType<typeof setTimeout> | null = null;
+    let sourceSearchInputEl = $state<HTMLInputElement | null>(null);
+    let sourceListEl = $state<HTMLElement | null>(null);
+    let sourceReplaceBtnEl = $state<HTMLButtonElement | null>(null);
+
+    const sourceIsCurrentDoc = $derived(Boolean(sourceDocID && sourceDocID === currentDocId));
+    const sourceDisplayPath = $derived(sourceHPath ? displayHPath(sourceHPath) : "");
+    const currentDocHit = $derived<DocSearchHit | null>(currentDocId ? {
+        id: currentDocId,
+        title: docTitleFromHPath(currentDocName, currentDocId),
+        hPath: currentDocName,
+    } : null);
+    const sourceBadgeText = $derived(sourceIsCurrentDoc
+        ? (t.quickCardSourceCurrent ?? "正在编辑")
+        : (t.quickCardSourceSelected ?? "已选择"));
+    const sourceActiveDescendant = $derived(
+        sourceResults[sourceActiveIndex] ? `lv-qc-source-opt-${sourceResults[sourceActiveIndex].id}` : undefined,
+    );
 
     // svelte-ignore state_referenced_locally -- 选区预填为打开时一次性快照
     let q = $state(initialQ.trim());
@@ -110,6 +156,122 @@
             }
             showMessage("已成功从编辑器拖拽置入卡片内容", 1800, "info");
         }
+    }
+
+    function mergeCurrentDocHit(hits: DocSearchHit[]): DocSearchHit[] {
+        if (!currentDocHit) return hits;
+        const rest = hits.filter(hit => hit.id !== currentDocHit.id);
+        return [currentDocHit, ...rest];
+    }
+
+    async function runSourceSearch(query: string): Promise<void> {
+        const seq = ++sourceSearchSeq;
+        sourceSearchBusy = true;
+        try {
+            const hits = await searchDocs(query, 20);
+            if (seq !== sourceSearchSeq) return;
+            sourceResults = mergeCurrentDocHit(hits);
+            sourceActiveIndex = 0;
+        } catch {
+            if (seq !== sourceSearchSeq) return;
+            sourceResults = mergeCurrentDocHit([]);
+            sourceActiveIndex = 0;
+        } finally {
+            if (seq === sourceSearchSeq) sourceSearchBusy = false;
+        }
+    }
+
+    function scheduleSourceSearch(): void {
+        if (sourceSearchTimer) clearTimeout(sourceSearchTimer);
+        sourceSearchTimer = setTimeout(() => {
+            sourceSearchTimer = null;
+            void runSourceSearch(sourceQuery);
+        }, 180);
+    }
+
+    function openSourcePicker(): void {
+        if (busy) return;
+        sourcePickerOpen = true;
+        sourceQuery = "";
+        void runSourceSearch("");
+        void tick().then(() => sourceSearchInputEl?.focus());
+    }
+
+    function closeSourcePicker(restoreFocus = true): void {
+        sourcePickerOpen = false;
+        if (sourceSearchTimer) {
+            clearTimeout(sourceSearchTimer);
+            sourceSearchTimer = null;
+        }
+        sourceSearchSeq++;
+        sourceSearchBusy = false;
+        if (restoreFocus) {
+            void tick().then(() => sourceReplaceBtnEl?.focus());
+        }
+    }
+
+    function chooseSource(hit: DocSearchHit): void {
+        if (!hit?.id) return;
+        sourceDocID = hit.id;
+        sourceTitle = hit.title || docTitleFromHPath(hit.hPath, hit.id);
+        sourceHPath = hit.hPath || "";
+        if (hit.id !== currentDocId) insertInPlace = false;
+        closeSourcePicker();
+    }
+
+    function clearSource(): void {
+        sourceDocID = "";
+        sourceTitle = "";
+        sourceHPath = "";
+        linkSourceDoc = false;
+        insertInPlace = false;
+        closeSourcePicker(false);
+        void tick().then(() => sourceReplaceBtnEl?.focus());
+    }
+
+    function moveSourceActive(delta: number): void {
+        if (sourceResults.length === 0) return;
+        sourceActiveIndex = (sourceActiveIndex + delta + sourceResults.length) % sourceResults.length;
+        const id = sourceResults[sourceActiveIndex]?.id;
+        if (id) {
+            const row = sourceListEl?.querySelector<HTMLElement>(`#lv-qc-source-opt-${id}`);
+            row?.scrollIntoView?.({ block: "nearest" });
+        }
+    }
+
+    function onSourceSearchKeydown(e: KeyboardEvent): void {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === "ArrowDown") {
+            e.preventDefault();
+            moveSourceActive(1);
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            moveSourceActive(-1);
+        } else if (e.key === "Enter") {
+            e.preventDefault();
+            const hit = sourceResults[sourceActiveIndex];
+            if (hit) chooseSource(hit);
+        } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            closeSourcePicker();
+        }
+    }
+
+    /** 统一生成来源保存选项：无来源时返回空对象，反链关闭时显式传 backlink:false。 */
+    function sourceSaveOptions(): Record<string, unknown> {
+        if (!sourceDocID) return {};
+        return {
+            sourceDocID,
+            sourceTitle: sourceTitle || sourceDocID,
+            backlink: linkSourceDoc,
+            inPlace: insertInPlace && sourceIsCurrentDoc,
+        };
+    }
+
+    /** 就地追加目标：只有来源仍是当前编辑文档时才允许写入当前文档。 */
+    function sourceTargetDocID(): string | undefined {
+        return insertInPlace && sourceIsCurrentDoc && currentDocId ? currentDocId : undefined;
     }
 
     // 智能拆单与符号快捷工具条状态 (CF-06 / CF-07)
@@ -249,7 +411,10 @@
     let imageProcessing = $state(false);
     let disposed = false;
     let deckAutoFocused = false;
-    onDestroy(() => { disposed = true; });
+    onDestroy(() => {
+        disposed = true;
+        if (sourceSearchTimer) clearTimeout(sourceSearchTimer);
+    });
 
     async function handleImageUpload(e: Event) {
         const input = e.currentTarget as HTMLInputElement;
@@ -492,17 +657,12 @@
                 return;
             }
             const drafts = overloadNotice.splitDrafts;
-            const docOpts = (linkSourceDoc && activeDoc?.docId) ? {
-                sourceDocID: activeDoc.docId,
-                sourceTitle: activeDoc.name,
-                inPlace: insertInPlace,
-            } : undefined;
-            let sharedDocID: string | undefined = insertInPlace ? activeDoc?.docId : undefined;
+            const sourceOpts = sourceSaveOptions();
+            let sharedDocID: string | undefined = sourceTargetDocID();
             for (const draft of drafts) {
                 const draftOpts = {
-                    ...(docOpts ?? {}),
+                    ...sourceOpts,
                     examAttrs: {
-                        ...((docOpts as any)?.examAttrs ?? {}),
                         ...(template === "qa" || template === "attr-qa" ? { "custom-riff-title": draft.q.trim(), "custom-lv-card-type": "qa" } : {}),
                     },
                 };
@@ -684,17 +844,13 @@
                 errorMsg = t.quickCardNeedDeck;
                 return;
             }
-            const docOpts = (linkSourceDoc && activeDoc?.docId) ? {
-                sourceDocID: activeDoc.docId,
-                sourceTitle: activeDoc.name,
-                inPlace: insertInPlace,
-            } : undefined;
-            const targetDocID = insertInPlace ? activeDoc?.docId : undefined;
+            const sourceOpts = sourceSaveOptions();
+            const targetDocID = sourceTargetDocID();
 
             // R59 选择/判断题分支：序列化题型块 + 经 examAttrs 写入 custom-exam-* 属性
             if (template === "choice") {
                 const { markdown, examAttrs, qText, aText } = serializeChoiceCard();
-                const opts = { ...(docOpts ?? {}), examAttrs };
+                const opts = { ...sourceOpts, examAttrs };
                 const callArgs: any[] = [markdown, deckID, deckName, qText, aText];
                 if (targetDocID || Object.keys(opts).length > 0) {
                     callArgs.push(targetDocID);
@@ -750,11 +906,8 @@
                         "custom-lv-card-type": "qa",
                     };
                 const opts = {
-                    ...(docOpts ?? {}),
-                    examAttrs: {
-                        ...((docOpts as any)?.examAttrs ?? {}),
-                        ...baseAttrs,
-                    },
+                    ...sourceOpts,
+                    examAttrs: baseAttrs,
                 };
                 if (isBidirectional) {
                     // 双向卡片：生成正向与反向两张免侵入问答卡（正文零涂黄）
@@ -778,21 +931,15 @@
                         };
                     if (first && first.docID) {
                         const secondOpts = {
-                            ...(docOpts ?? {}),
-                            examAttrs: {
-                                ...((docOpts as any)?.examAttrs ?? {}),
-                                ...reverseAttrs,
-                            },
+                            ...sourceOpts,
+                            examAttrs: reverseAttrs,
                         };
                         const secondArgs: any[] = [question, deckID, deckName, answer, question, first.docID, secondOpts];
                         await (onCreate as any)(...secondArgs);
                     } else {
                         const altOpts = {
-                            ...(docOpts ?? {}),
-                            examAttrs: {
-                                ...((docOpts as any)?.examAttrs ?? {}),
-                                ...reverseAttrs,
-                            },
+                            ...sourceOpts,
+                            examAttrs: reverseAttrs,
                         };
                         const altArgs: any[] = [question, deckID, deckName, answer, question, undefined, altOpts];
                         await (onCreate as any)(...altArgs);
@@ -838,7 +985,7 @@
                 // 复习端拿到的块里没有任何列表项，阶梯卡退化为空壳。
                 const markdown = items.map(it => `* ${it}`).join("\n");
                 const opts = {
-                    ...(docOpts ?? {}),
+                    ...sourceOpts,
                     examAttrs: {
                         "custom-lv-card-type": "sequence",
                         "custom-riff-title": question,
@@ -874,9 +1021,9 @@
                         `{{{col\n${singleBlockQ}\n\n${answer}\n}}}`
                     : `${singleBlockQ}\n==${cleanFormulaCloze(answer)}==`;
                 const callArgs: any[] = [markdown, deckID, deckName, question, answer];
-                if (targetDocID || docOpts) {
+                if (targetDocID || Object.keys(sourceOpts).length > 0) {
                     callArgs.push(targetDocID);
-                    if (docOpts) callArgs.push(docOpts);
+                    callArgs.push(sourceOpts);
                 }
                 await (onCreate as any)(...callArgs);
                 if (disposed) return;
@@ -1077,25 +1224,151 @@
             </div>
         </div>
     {/if}
-    {#if activeDoc && activeDoc.docId}
-        <div class="lv-qc-doc-banner" role="group" aria-label={t.quickCardDocLink ?? "来源文档联动"}>
-            <div class="lv-qc-doc-info">
-                <LvIcon name="target" size={13} />
-                <span class="lv-qc-doc-title" title={activeDoc.name}>{t.quickCardDocCurrent ?? "当前笔记"}：{activeDoc.name.replace(/^\//, "") || activeDoc.docId.slice(0, 8)}</span>
-            </div>
-            <div class="lv-qc-doc-controls">
-                <label class="lv-qc-doc-checkbox" title={t.quickCardDocLinkTip ?? "制卡时自动附带指向当前笔记的反向链接"}>
-                    <input type="checkbox" class="lv-check" bind:checked={linkSourceDoc} disabled={busy} />
-                    <span>{t.quickCardDocLink ?? "关联笔记反链"}</span>
-                </label>
-                {#if linkSourceDoc}
-                    <label class="lv-qc-doc-checkbox" title={t.quickCardDocInPlaceTip ?? "直接在当前笔记末尾追加卡片块，卡片与笔记正文融为一体"}>
-                        <input type="checkbox" class="lv-check" bind:checked={insertInPlace} disabled={busy} />
-                        <span>{t.quickCardDocInPlace ?? "就地追加到本文档"}</span>
-                    </label>
-                {/if}
+    <div class="lv-qc-source" data-testid="qc-source-bar" role="group" aria-label={t.quickCardSourceLabel ?? "来源笔记"}>
+        <div class="lv-qc-source-main">
+            <span class="lv-qc-source-icon" aria-hidden="true"><LvIcon name="book" size={14} /></span>
+            <div class="lv-qc-source-text">
+                <div class="lv-qc-source-topline">
+                    <span class="lv-qc-source-label">{t.quickCardSourceLabel ?? "来源笔记"}</span>
+                    {#if sourceDocID}
+                        <span class="lv-qc-source-badge" class:is-current={sourceIsCurrentDoc} data-testid="qc-source-badge">{sourceBadgeText}</span>
+                    {/if}
+                </div>
+                <div class="lv-qc-source-title" title={sourceTitle || (t.quickCardSourceUnlinked ?? "未关联笔记")} data-testid="qc-source-title">
+                    {sourceDocID ? sourceTitle : (t.quickCardSourceUnlinked ?? "未关联笔记")}
+                </div>
+                <div class="lv-qc-source-path" title={sourceHPath} data-testid="qc-source-path" data-hpath={sourceHPath}>
+                    {#if sourceDocID}
+                        {sourceDisplayPath || sourceDocID}
+                    {:else}
+                        {t.quickCardSourceUnlinkedPath ?? "卡片将作为独立卡片保存"}
+                    {/if}
+                </div>
             </div>
         </div>
+        <div class="lv-qc-source-actions">
+            <button
+                type="button"
+                class="b3-button b3-button--small b3-button--outline lv-qc-source-btn"
+                bind:this={sourceReplaceBtnEl}
+                aria-haspopup="listbox"
+                aria-expanded={sourcePickerOpen}
+                aria-controls="lv-qc-source-picker"
+                onclick={() => sourcePickerOpen ? closeSourcePicker() : openSourcePicker()}
+                disabled={busy}
+                data-testid="qc-source-replace"
+            >
+                <LvIcon name="search" size={12} /> <span>{t.quickCardSourceReplace ?? "更换"}</span>
+            </button>
+            {#if sourceDocID}
+                <button
+                    type="button"
+                    class="lv-qc-source-clear"
+                    aria-label={t.quickCardSourceClear ?? "清除来源笔记"}
+                    title={t.quickCardSourceClear ?? "清除来源笔记"}
+                    onclick={clearSource}
+                    disabled={busy}
+                    data-testid="qc-source-clear"
+                >
+                    <LvIcon name="close" size={12} />
+                </button>
+            {/if}
+        </div>
+    </div>
+    {#if sourcePickerOpen}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- 仅用于把 Esc 关闭冒泡限制在选择器内 -->
+        <div
+            class="lv-qc-source-picker"
+            id="lv-qc-source-picker"
+            role="group"
+            aria-label={t.quickCardSourcePickerTitle ?? "选择来源笔记"}
+            onkeydown={(e) => {
+                if (e.key === "Escape" && !e.defaultPrevented) {
+                    e.stopPropagation();
+                    closeSourcePicker();
+                }
+            }}
+        >
+            <div class="lv-qc-source-search">
+                <LvIcon name="search" size={13} />
+                <input
+                    class="b3-text-field lv-qc-source-search-input"
+                    bind:this={sourceSearchInputEl}
+                    bind:value={sourceQuery}
+                    oninput={scheduleSourceSearch}
+                    onkeydown={onSourceSearchKeydown}
+                    placeholder={t.quickCardSourceSearchPlaceholder ?? "搜索标题或路径"}
+                    aria-label={t.quickCardSourceSearchPlaceholder ?? "搜索标题或路径"}
+                    role="combobox"
+                    aria-expanded="true"
+                    aria-controls="lv-qc-source-list"
+                    aria-autocomplete="list"
+                    aria-activedescendant={sourceActiveDescendant}
+                    disabled={busy}
+                />
+                <button type="button" class="lv-qc-source-search-close" aria-label={t.quickCardSourceClosePicker ?? "关闭笔记选择"} title={t.quickCardSourceClosePicker ?? "关闭笔记选择"} onclick={() => closeSourcePicker()}>
+                    <LvIcon name="close" size={12} />
+                </button>
+            </div>
+            <div class="lv-qc-source-list" id="lv-qc-source-list" role="listbox" aria-label={t.quickCardSourcePickerTitle ?? "选择来源笔记"} bind:this={sourceListEl}>
+                {#if sourceSearchBusy}
+                    <div class="lv-qc-source-empty" role="status">{t.quickCardSourceSearching ?? "正在搜索…"}</div>
+                {:else if sourceResults.length === 0}
+                    <div class="lv-qc-source-empty">
+                        <b>{t.quickCardSourceSearchEmpty ?? "没有找到相关笔记"}</b>
+                        <span>{t.quickCardSourceSearchHint ?? "试试标题、路径或学科关键词。"}</span>
+                    </div>
+                {:else}
+                    {#each sourceResults as hit, idx (hit.id)}
+                        <button
+                            type="button"
+                            id={`lv-qc-source-opt-${hit.id}`}
+                            class="lv-qc-source-row"
+                            class:is-active={idx === sourceActiveIndex}
+                            class:is-current={hit.id === currentDocId}
+                            role="option"
+                            aria-selected={idx === sourceActiveIndex}
+                            onclick={() => chooseSource(hit)}
+                            onmouseenter={() => (sourceActiveIndex = idx)}
+                        >
+                            <LvIcon name="book" size={13} />
+                            <span class="lv-qc-source-row-main">
+                                <span class="lv-qc-source-row-title">{hit.title || hit.id}</span>
+                                <span class="lv-qc-source-row-path">{displayHPath(hit.hPath) || hit.id}</span>
+                            </span>
+                            {#if hit.id === currentDocId}
+                                <span class="lv-qc-source-row-badge">{t.quickCardSourceCurrentBadge ?? "当前文档"}</span>
+                            {/if}
+                        </button>
+                    {/each}
+                {/if}
+            </div>
+            <div class="lv-qc-source-foot">
+                <span class="lv-qc-source-kbd-hint">{t.quickCardSourceKeyboard ?? "↑↓ 选择 · Enter 确认 · Esc 关闭"}</span>
+                <button type="button" class="lv-qc-source-clear-link" onclick={clearSource}>{t.quickCardSourceClearAction ?? "清除来源"}</button>
+            </div>
+        </div>
+    {/if}
+    {#if sourceDocID}
+        <div class="lv-qc-doc-options" role="group" aria-label={t.quickCardSourceOptionsLabel ?? "来源笔记选项"}>
+            <label class="lv-qc-doc-checkbox" title={t.quickCardDocLinkTip ?? "在来源笔记中显示卡片入口"}>
+                <input type="checkbox" class="lv-check" bind:checked={linkSourceDoc} disabled={busy} />
+                <span>{t.quickCardDocLink ?? "关联笔记反链"}</span>
+            </label>
+            <label class="lv-qc-doc-checkbox" class:is-disabled={!sourceIsCurrentDoc} title={t.quickCardDocInPlaceTip ?? "仅当来源是正在编辑的文档时可用"}>
+                <input type="checkbox" class="lv-check" bind:checked={insertInPlace} disabled={!sourceIsCurrentDoc || busy} />
+                <span>{t.quickCardDocInPlace ?? "就地追加到本文档"}</span>
+            </label>
+            <span class="lv-qc-source-hint">
+                {#if !sourceIsCurrentDoc}
+                    {t.quickCardSourceInPlaceUnavailable ?? "已选其他笔记，就地追加不可用；不会写入当前文档"}
+                {:else}
+                    {t.quickCardSourceInPlaceHint ?? "仅当来源是正在编辑的文档"}
+                {/if}
+            </span>
+        </div>
+    {:else}
+        <div class="lv-qc-source-hint lv-qc-source-hint--standalone">{t.quickCardSourceUnlinkedHint ?? "未关联笔记，反链与就地追加不可用"}</div>
     {/if}
     <div class="lv-qc-content">
         <section class="lv-qc-editor" aria-label={t.quickCardEditorLabel}>
@@ -1639,34 +1912,259 @@
         overflow-x: hidden;
         padding: var(--lv-sp-3) var(--lv-sp-3) 0;
     }
-    .lv-qc-doc-banner {
+    .lv-qc-source {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        flex-wrap: wrap;
         gap: var(--lv-sp-2);
-        padding: calc(var(--lv-space-unit) * 3) calc(var(--lv-space-unit) * 6);
-        margin-bottom: var(--lv-sp-3);
+        padding: calc(var(--lv-space-unit) * 3) calc(var(--lv-space-unit) * 5);
+        margin-bottom: var(--lv-sp-2);
         border-radius: var(--lv-r-m);
-        background: color-mix(in srgb, var(--lv-primary-soft) 40%, var(--lv-color-surface));
+        background: color-mix(in srgb, var(--lv-primary-soft) 38%, var(--lv-color-surface));
         border: 1px solid var(--lv-primary-border);
         font-size: var(--lv-type-meta-size);
+        min-width: 0;
     }
-    .lv-qc-doc-info {
+    .lv-qc-source-main {
+        display: flex;
+        align-items: flex-start;
+        gap: calc(var(--lv-space-unit) * 3);
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+    .lv-qc-source-icon {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        justify-content: center;
         color: var(--lv-color-brand);
-        font-weight: var(--lv-fw-medium);
+        flex-shrink: 0;
+        margin-top: 2px;
+    }
+    .lv-qc-source-text {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+    .lv-qc-source-topline {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+    }
+    .lv-qc-source-label {
+        font-size: 11px;
+        color: var(--lv-color-text-muted);
+        flex-shrink: 0;
+    }
+    .lv-qc-source-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: var(--lv-r-pill);
+        border: 1px solid var(--lv-primary-border);
+        background: var(--lv-primary-soft);
+        color: var(--lv-color-brand);
+        font-size: 10px;
+        font-weight: var(--lv-fw-semibold);
+        white-space: nowrap;
+
+        &.is-current {
+            color: var(--lv-color-success);
+            border-color: color-mix(in srgb, var(--lv-color-success) 35%, transparent);
+            background: color-mix(in srgb, var(--lv-color-success) 12%, transparent);
+        }
+    }
+    .lv-qc-source-title {
+        font-size: var(--lv-type-body-size);
+        font-weight: var(--lv-fw-semibold);
+        color: var(--lv-color-text);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        max-width: 60%;
+        min-width: 0;
     }
-    .lv-qc-doc-controls {
+    .lv-qc-source-path {
+        font-size: 11px;
+        color: var(--lv-color-text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+    }
+    .lv-qc-source-actions {
         display: inline-flex;
         align-items: center;
-        gap: calc(var(--lv-space-unit) * 4);
+        gap: 4px;
+        flex-shrink: 0;
+    }
+    .lv-qc-source-btn {
+        white-space: nowrap;
+    }
+    .lv-qc-source-clear,
+    .lv-qc-source-search-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border-radius: var(--lv-r-circle);
+        border: 1px solid var(--lv-border);
+        background: transparent;
+        color: var(--lv-color-text-muted);
+        cursor: pointer;
+        touch-action: manipulation;
+
+        &:hover:not(:disabled) {
+            color: var(--lv-color-danger);
+            border-color: color-mix(in srgb, var(--lv-color-danger) 40%, transparent);
+        }
+        &:focus-visible {
+            outline: none;
+            box-shadow: var(--lv-focus-ring);
+        }
+    }
+    .lv-qc-source-picker {
+        margin: -4px 0 var(--lv-sp-2);
+        padding: calc(var(--lv-space-unit) * 4) calc(var(--lv-space-unit) * 5);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-m);
+        background: var(--lv-color-surface);
+        box-shadow: var(--lv-shadow-2);
+    }
+    .lv-qc-source-search {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--lv-color-text-muted);
+    }
+    .lv-qc-source-search-input {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 32px;
+    }
+    .lv-qc-source-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-height: 224px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        margin-top: 6px;
+        padding-right: 2px;
+    }
+    .lv-qc-source-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-width: 0;
+        min-height: 40px;
+        padding: 6px 8px;
+        border: 1px solid transparent;
+        border-radius: var(--lv-r-s);
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        touch-action: manipulation;
+
+        &:hover,
+        &.is-active {
+            background: var(--lv-primary-soft);
+            border-color: var(--lv-primary-border);
+        }
+        &:focus-visible {
+            outline: none;
+            box-shadow: var(--lv-focus-ring);
+        }
+    }
+    .lv-qc-source-row-main {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+    .lv-qc-source-row-title {
+        font-size: var(--lv-type-control-size);
+        font-weight: var(--lv-fw-semibold);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .lv-qc-source-row-path {
+        font-size: 11px;
+        color: var(--lv-color-text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .lv-qc-source-row-badge {
+        flex-shrink: 0;
+        padding: 1px 6px;
+        border-radius: var(--lv-r-pill);
+        background: var(--lv-primary-soft);
+        color: var(--lv-color-brand);
+        font-size: 10px;
+        font-weight: var(--lv-fw-semibold);
+        white-space: nowrap;
+    }
+    .lv-qc-source-empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: 16px 10px;
+        color: var(--lv-color-text-muted);
+        font-size: var(--lv-type-meta-size);
+        text-align: center;
+    }
+    .lv-qc-source-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--lv-sp-2);
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed color-mix(in srgb, var(--lv-color-text) 12%, transparent);
+        color: var(--lv-color-text-muted);
+        font-size: 11px;
+    }
+    .lv-qc-source-kbd-hint {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .lv-qc-source-clear-link {
+        flex-shrink: 0;
+        padding: 2px;
+        border: none;
+        background: transparent;
+        color: var(--lv-color-brand);
+        font-size: 11px;
+        cursor: pointer;
+        touch-action: manipulation;
+
+        &:hover {
+            text-decoration: underline;
+        }
+        &:focus-visible {
+            outline: none;
+            box-shadow: var(--lv-focus-ring);
+            border-radius: 4px;
+        }
+    }
+    .lv-qc-doc-options {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px var(--lv-sp-3);
+        margin: -2px 0 var(--lv-sp-3);
+        font-size: var(--lv-type-meta-size);
     }
     .lv-qc-doc-checkbox {
         display: inline-flex;
@@ -1674,6 +2172,19 @@
         gap: 4px;
         cursor: pointer;
         user-select: none;
+
+        &.is-disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+    }
+    .lv-qc-source-hint {
+        flex: 1 1 100%;
+        font-size: 11px;
+        color: var(--lv-color-text-muted);
+    }
+    .lv-qc-source-hint--standalone {
+        margin: -2px 0 var(--lv-sp-3);
     }
     .lv-qc-overload-tip {
         margin: var(--lv-sp-2) 0;
@@ -2124,10 +2635,31 @@
             color: var(--lv-color-brand);
             font-weight: var(--lv-fw-semibold);
         }
-        .lv-qc-doc-banner {
-            padding: 6px 10px;
+        .lv-qc-source {
+            padding: 6px 8px;
             margin-bottom: 6px;
+            align-items: flex-start;
+            gap: 4px;
+        }
+        .lv-qc-source-title {
             font-size: 12px;
+        }
+        .lv-qc-source-path {
+            font-size: 10.5px;
+        }
+        .lv-qc-source-picker {
+            padding: 6px;
+        }
+        .lv-qc-source-list {
+            max-height: 180px;
+        }
+        .lv-qc-source-row {
+            min-height: 44px;
+        }
+        .lv-qc-source-search-close,
+        .lv-qc-source-clear {
+            width: 32px;
+            height: 32px;
         }
         .lv-qc-symbol-dock {
             padding: 2px 6px;
@@ -2255,10 +2787,31 @@
             color: var(--lv-color-brand);
             font-weight: var(--lv-fw-semibold);
         }
-        .lv-qc-doc-banner {
-            padding: 6px 10px;
+        .lv-qc-source {
+            padding: 6px 8px;
             margin-bottom: 6px;
+            align-items: flex-start;
+            gap: 4px;
+        }
+        .lv-qc-source-title {
             font-size: 12px;
+        }
+        .lv-qc-source-path {
+            font-size: 10.5px;
+        }
+        .lv-qc-source-picker {
+            padding: 6px;
+        }
+        .lv-qc-source-list {
+            max-height: 180px;
+        }
+        .lv-qc-source-row {
+            min-height: 44px;
+        }
+        .lv-qc-source-search-close,
+        .lv-qc-source-clear {
+            width: 32px;
+            height: 32px;
         }
         .lv-qc-symbol-dock {
             padding: 2px 6px;
@@ -2349,6 +2902,11 @@
         flex-wrap: wrap;
         justify-content: flex-end;
         gap: var(--lv-sp-2);
+        /* sticky 底栏必须自带不透明底层与分隔线，否则滚动时预览内容会穿透。 */
+        background: var(--lv-color-surface, var(--b3-theme-surface));
+        border-top: 1px solid var(--lv-border, var(--b3-border-color));
+        padding-top: var(--lv-sp-2);
+        padding-bottom: max(var(--lv-sp-2), env(safe-area-inset-bottom));
     }
     .lv-qc-ready-hint {
         margin-right: auto;

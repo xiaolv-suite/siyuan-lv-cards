@@ -2,7 +2,7 @@ import { validateCardEntry, type CardEntryIssue } from "./card-entry-gate";
 import { mapChunksOrdered } from "./query-chunks";
 import { hasQuestionMediaContent, validateFlashcardMarkdown } from "./flashcard-quality";
 import { ATTR_LV_DISMISSED, ATTR_LV_CARD_TYPE, filterDismissedFromQueue, isDismissedCard } from "./incremental-learning";
-import { isBlockFlashcardExcluded } from "./block-attributes";
+import { isBlockFlashcardExcluded, parseIalAttrs } from "./block-attributes";
 
 export interface ReviewQualityCard {
     blockID: string;
@@ -63,15 +63,6 @@ export interface ReviewQualityResult<T extends ReviewQualityCard> {
     valid: T[];
     invalid: Array<{ blockID: string; cardID: string; issue: CardEntryIssue }>;
     dismissedBlockIDs?: string[];
-}
-
-function parseIalAttrs(ial?: string): Record<string, string> {
-    if (!ial) return {};
-    const attrs: Record<string, string> = {};
-    for (const m of ial.matchAll(/([a-zA-Z0-9_-]+)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
-        attrs[m[1]] = m[2] ?? m[3] ?? m[4] ?? "";
-    }
-    return attrs;
 }
 
 export function isRowDismissed(row?: { ial?: string; attrs?: Record<string, string> } | null): boolean {
