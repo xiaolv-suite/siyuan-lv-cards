@@ -256,7 +256,27 @@ describe("deck-tree-panel 拖拽（topic#89）", () => {
         expect(onCardDrop).not.toHaveBeenCalled();
 
         fireDrag(root, "drop", makeTransfer(DECK_DRAG_MIME, { kind: "deck", deckID: "a" }));
-        expect(onDeckDrop).toHaveBeenCalledWith(null, expect.anything());
+        expect(onDeckDrop).toHaveBeenCalledWith(null, "inside", expect.anything());
+    });
+
+    it("卡组拖到目标行底部 1/3：显示「下方」插入线，drop 回调 zone=after", async () => {
+        const onDeckDrop = vi.fn();
+        renderPanel({ onDeckDrop });
+        const source = treeItemByText("细胞生物学");
+        const target = treeItemByText("语言学习");
+        vi.spyOn(target, "getBoundingClientRect").mockReturnValue({
+            top: 0, height: 90, bottom: 90, left: 0, right: 200, width: 200, x: 0, y: 0,
+            toJSON: () => ({}),
+        } as DOMRect);
+
+        const dt = makeTransfer(DECK_DRAG_MIME, { kind: "deck", deckID: "a" });
+        fireDrag(source, "dragstart", dt);
+        fireDrag(target, "dragover", dt, { clientY: 80 });
+        await waitFor(() => expect(target.classList.contains("is-drag-after")).toBe(true));
+        expect(within(target).getByText("下方")).toBeTruthy();
+
+        fireDrag(target, "drop", dt, { clientY: 80 });
+        expect(onDeckDrop).toHaveBeenCalledWith("b", "after", expect.anything());
     });
 
     it("卡组拖到自身子树时不高亮（禁止目标）", async () => {

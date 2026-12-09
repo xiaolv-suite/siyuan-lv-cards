@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import * as siyuanMod from "siyuan";
 import { resolveV2Track } from "../src/api/v2-contract";
-import { detectFlashcardV2, isV2EndpointMissing, resetV2DetectCache } from "../src/api/v2-detect";
+import { detectFlashcardV2, detectFlashcardV2Result, isV2EndpointMissing, resetV2DetectCache } from "../src/api/v2-detect";
+import { RequestError } from "../src/libs/request";
 import {
     loadDueQueueDualTrack,
     reviewCardDualTrack,
@@ -68,6 +69,24 @@ describe("第三版 Wave 1 · 小驴闪卡核心强化与 v3.9 三轨兼容专�
             postSpy.mockResolvedValueOnce({ code: 0, data: { state: "Active" } } as any);
             const forced = await detectFlashcardV2({ force: true });
             expect(forced?.state).toBe("Active");
+            expect(isV2EndpointMissing()).toBe(false);
+        });
+
+        it("rc.1 后台加载超时标记 transient，不熔断、不误判 Legacy，可继续重试", async () => {
+            const postSpy = vi.spyOn(siyuanMod, "fetchSyncPost")
+                .mockRejectedValue(new RequestError("kernel timeout", "timeout"));
+
+            const first = await detectFlashcardV2Result({ startup: true, attempts: 2, timeoutMs: 50 });
+            expect(first.transient).toBe(true);
+            expect(first.reason).toBe("timeout");
+            expect(first.status).toBeNull();
+            expect(isV2EndpointMissing()).toBe(false);
+            expect(postSpy).toHaveBeenCalledTimes(2);
+
+            postSpy.mockResolvedValueOnce({ code: 0, data: { state: "Active" } } as any);
+            const retry = await detectFlashcardV2Result({ attempts: 1, timeoutMs: 50 });
+            expect(retry.transient).toBe(false);
+            expect(retry.status?.state).toBe("Active");
             expect(isV2EndpointMissing()).toBe(false);
         });
 

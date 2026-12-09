@@ -27,7 +27,15 @@ export interface DeckTreeDeck {
 /** deckID -> parentDeckID。空对象表示全部平铺。 */
 export type DeckParentMap = Record<string, string>;
 
+/**
+ * 同级排序：父 key（根层用空串 ""）-> 有序子 deckID 列表。
+ * 只影响插件内卡组树的展示顺序，不改思源原生卡组、卡片或复习记录。
+ */
+export type DeckOrderMap = Record<string, string[]>;
+
 export const DECK_PARENT_MAP_MAX_ENTRIES = 2000;
+export const DECK_ORDER_MAP_MAX_ENTRIES = 500;
+export const DECK_ORDER_LIST_MAX_LENGTH = 500;
 export const DECK_ID_MAX_LENGTH = 128;
 
 const FORBIDDEN_MAP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -66,6 +74,33 @@ function readParentMapEntries(raw: unknown, dropSelf: boolean): DeckParentMap {
     return out;
 }
 
+/**
+ * 同级排序归一化：只清洗形状（父 key 合法、数组、ID 去重/限长/限数量）。
+ * 根层 key 固定为空串；未知卡组/未知父 key 保留，由建树时按活跃卡组过滤。
+ */
+export function normalizeDeckOrderMap(raw: unknown): DeckOrderMap {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out: DeckOrderMap = {};
+    let count = 0;
+    for (const [rawKey, rawList] of Object.entries(raw as Record<string, unknown>)) {
+        if (count >= DECK_ORDER_MAP_MAX_ENTRIES) break;
+        const parentKey = rawKey.trim();
+        if (parentKey !== "" && !isSafeId(parentKey)) continue;
+        if (!Array.isArray(rawList)) continue;
+        const ids: string[] = [];
+        for (const rawID of rawList) {
+            if (ids.length >= DECK_ORDER_LIST_MAX_LENGTH) break;
+            const id = typeof rawID === "string" ? rawID.trim() : String(rawID ?? "").trim();
+            if (!isSafeId(id) || ids.includes(id)) continue;
+            ids.push(id);
+        }
+        if (ids.length === 0) continue;
+        out[parentKey] = ids;
+        count++;
+    }
+    return out;
+}
+
 export type DeckTreeWarningKind = "invalid-deck" | "duplicate-deck" | "self-parent" | "orphan-parent" | "cycle";
 
 export interface DeckTreeWarning {
@@ -99,14 +134,16 @@ export interface DeckTree<D extends DeckTreeDeck = DeckTreeDeck> {
 }
 
 /**
- * 用活跃卡组 + 父子映射建树。
+ * 用活跃卡组 + 父子映射 + 同级排序建树。
  * - 重复 deckID 只保留第一条并告警。
  * - 父卡组不存在、父卡组是自身、父子成环：该边退回根层并告警，不丢节点。
- * - 兄弟顺序严格保持 `decks` 输入顺序，保证不同设备/两次加载结果稳定。
+ * - 兄弟顺序优先按 `orderMap`（父 key：根层 "" / 父 deckID），未列入的按 `decks` 输入顺序，
+ *   保证不同设备/两次加载结果稳定；不传 orderMap 时行为与旧版一致。
  */
 export function buildDeckTree<D extends DeckTreeDeck>(
     decks: readonly D[],
     parentMap?: Readonly<DeckParentMap> | null,
+    orderMap?: Readonly<DeckOrderMap> | null,
 ): DeckTree<D> {
     const byID = new Map<string, DeckTreeNode<D>>();
     const inputIndex = new Map<string, number>();
@@ -217,6 +254,29 @@ export function buildDeckTree<D extends DeckTreeDeck>(
         }
     }
 
+    // 同级排序：先按用户设置的 orderMap，未命中的按输入顺序，保证稳定。
+    const normalizedOrderMap = normalizeDeckOrderMap(orderMap ?? {});
+    const sortSiblings = (siblings: DeckTreeNode<D>[], parentKey: string): void => {
+        const ids = normalizedOrderMap[parentKey];
+        if (!ids || ids.length === 0 || siblings.length < 2) return;
+        const rank = new Map<string, number>();
+        ids.forEach((id, index) => rank.set(id, index));
+        siblings.sort((left, right) => {
+            const leftRank = rank.get(left.id);
+            const rightRank = rank.get(right.id);
+            if (leftRank !== undefined && rightRank !== undefined && leftRank !== rightRank) {
+                return leftRank - rightRank;
+            }
+            if (leftRank !== undefined) return -1;
+            if (rightRank !== undefined) return 1;
+            return (inputIndex.get(left.id) ?? 0) - (inputIndex.get(right.id) ?? 0);
+        });
+    };
+    sortSiblings(roots, "");
+    for (const node of byID.values()) {
+        if (node.children.length > 1) sortSiblings(node.children, node.id);
+    }
+
     const order: DeckTreeNode<D>[] = [];
     const visited = new Set<string>();
     const visitFrom = (root: DeckTreeNode<D>): void => {
@@ -301,6 +361,33 @@ export function getDeckBreadcrumb<D extends DeckTreeDeck>(
     return out;
 }
 
+/** 原生 select / 轻量列表用的树形选项：按先序展开，用 em dash 表示层级。 */
+export interface DeckOption {
+    id: string;
+    name: string;
+    depth: number;
+    size?: number;
+    label: string;
+}
+
+/**
+ * 把卡组树压成可直接渲染 `<option>` 的列表。
+ * 层级只影响展示顺序与缩进，不改变卡组归属或卡片数据。
+ */
+export function buildDeckOptionList<D extends DeckTreeDeck>(
+    decks: readonly D[],
+    parentMap?: Readonly<DeckParentMap> | null,
+    orderMap?: Readonly<DeckOrderMap> | null,
+): DeckOption[] {
+    return buildDeckTree(decks, parentMap, orderMap).order.map(node => ({
+        id: node.id,
+        name: node.deck.name,
+        depth: node.depth,
+        size: node.deck.size,
+        label: `${"— ".repeat(node.depth)}${node.deck.name}`,
+    }));
+}
+
 export type DeckParentMutationFailure = "invalid" | "self" | "cycle";
 
 export type DeckParentMutationResult =
@@ -375,6 +462,133 @@ export function pruneDeckParentMap(
         out[child] = parent;
     }
     return out;
+}
+
+/** 拖拽落点分区：行中部/上半「放入」，底部 1/3「移到该分组之后」。 */
+export type DeckDropZone = "inside" | "after";
+
+/**
+ * 依据指针 Y 与行矩形判定落点分区。拿不到有效矩形/坐标时退回 inside（旧行为），
+ * 避免在测试/无布局环境里把普通放入误判成排序。
+ */
+export function resolveDeckDropZone(
+    clientY: number,
+    rect: { top: number; height: number } | null | undefined,
+): DeckDropZone {
+    if (!rect || !Number.isFinite(clientY) || !Number.isFinite(rect.height) || rect.height <= 0) return "inside";
+    return clientY >= rect.top + rect.height * (2 / 3) ? "after" : "inside";
+}
+
+export type DeckMoveFailure = "invalid" | "self" | "cycle";
+
+export type DeckMoveResult =
+    | { ok: true; parentMap: DeckParentMap; orderMap: DeckOrderMap }
+    | { ok: false; parentMap: DeckParentMap; orderMap: DeckOrderMap; reason: DeckMoveFailure; message: string };
+
+/**
+ * 规划一次卡组拖拽：
+ * - zone=inside → 放进 target 的子级末尾（target 为 null 表示根层）；
+ * - zone=after  → 放到 target 的**同级之后**（与 target 同父级）。
+ * 同时维护 parentMap 与 orderMap；失败时返回原映射副本，不写坏 settings。
+ */
+export function moveDeckInTree(input: {
+    parentMap: unknown;
+    orderMap: unknown;
+    movedID: string;
+    /** null = 根容器 */
+    targetID: string | null;
+    zone: DeckDropZone;
+    /** 目标父级的当前同级顺序（来自当前树）；orderMap 尚无该父级记录时用它做插入基准。 */
+    siblingIDs?: readonly string[];
+}): DeckMoveResult {
+    const currentParentMap = normalizeDeckParentMap(input.parentMap);
+    const currentOrderMap = normalizeDeckOrderMap(input.orderMap);
+    const movedID = String(input.movedID ?? "").trim();
+    const targetID = input.targetID === null ? null : String(input.targetID ?? "").trim();
+
+    if (!isSafeId(movedID)) {
+        return { ok: false, parentMap: currentParentMap, orderMap: currentOrderMap, reason: "invalid", message: "卡组 ID 无效。" };
+    }
+    if (targetID !== null && !isSafeId(targetID)) {
+        return { ok: false, parentMap: currentParentMap, orderMap: currentOrderMap, reason: "invalid", message: "目标卡组 ID 无效。" };
+    }
+    if (targetID === movedID && input.zone === "after") {
+        // 拖到自己下方：顺序不变，视为 no-op。
+        return { ok: true, parentMap: currentParentMap, orderMap: currentOrderMap };
+    }
+
+    const parentID = targetID === null
+        ? null
+        : (input.zone === "after" ? (currentParentMap[targetID] ?? null) : targetID);
+    const parentResult = setDeckParent(currentParentMap, movedID, parentID);
+    if (parentResult.ok === false) {
+        return {
+            ok: false,
+            parentMap: currentParentMap,
+            orderMap: currentOrderMap,
+            reason: parentResult.reason,
+            message: parentResult.message,
+        };
+    }
+
+    const orderMap: DeckOrderMap = {};
+    for (const [key, list] of Object.entries(currentOrderMap)) {
+        const nextList = list.filter(id => id !== movedID);
+        if (nextList.length > 0) orderMap[key] = nextList;
+    }
+    const key = parentID ?? "";
+    const stored = orderMap[key] ?? [];
+    // 以调用方传入的当前可见顺序为准（它包含新建/未列入 orderMap 的兄弟）；
+    // 仅在没有 siblingIDs 时才回退到持久化列表，避免目标不在 stored 时被 push 到最前。
+    const visibleSiblings = (input.siblingIDs ?? [])
+        .map(id => String(id ?? "").trim())
+        .filter(id => id && id !== movedID);
+    const storedSiblings = stored
+        .map(id => String(id ?? "").trim())
+        .filter(id => id && id !== movedID);
+    const base = visibleSiblings.length > 0 ? visibleSiblings : storedSiblings;
+    if (input.zone === "after" && targetID) {
+        const at = base.indexOf(targetID);
+        if (at >= 0) base.splice(at + 1, 0, movedID);
+        else base.push(movedID);
+    } else {
+        base.push(movedID);
+    }
+    orderMap[key] = base.slice(0, DECK_ORDER_LIST_MAX_LENGTH);
+
+    return { ok: true, parentMap: parentResult.parentMap, orderMap };
+}
+
+/**
+ * 跨窗口保存前重放一次移动：以宿主最新层级为基线，叠加本次 movedID 的目标位置。
+ * 这样窗口 A 不会用挂载时的旧快照覆盖窗口 B 刚建立的父子边。
+ */
+export function replayDeckMoveOnLatest<D extends DeckTreeDeck>(input: {
+    latestParentMap: Readonly<DeckParentMap>;
+    latestOrderMap: Readonly<DeckOrderMap>;
+    decks: readonly D[];
+    movedID: string;
+    targetID: string | null;
+    zone: DeckDropZone;
+}): DeckMoveResult {
+    const latestParentMap = normalizeDeckParentMap(input.latestParentMap);
+    const latestOrderMap = normalizeDeckOrderMap(input.latestOrderMap);
+    const tree = buildDeckTree(input.decks, latestParentMap, latestOrderMap);
+    const targetParentID = input.targetID
+        ? (latestParentMap[input.targetID] ?? null)
+        : null;
+    const siblingParentID = input.zone === "after" ? targetParentID : input.targetID;
+    const siblingIDs = siblingParentID === null
+        ? tree.roots.map(node => node.id)
+        : tree.byID.get(siblingParentID)?.children.map(node => node.id) ?? [];
+    return moveDeckInTree({
+        parentMap: latestParentMap,
+        orderMap: latestOrderMap,
+        movedID: input.movedID,
+        targetID: input.targetID,
+        zone: input.zone,
+        siblingIDs,
+    });
 }
 
 export interface DeckCardMembership {

@@ -23,8 +23,9 @@ describe("manager 拖拽入组接线（topic#89）", () => {
 
     it("卡组节点拖拽设父/回根层，禁止拖进自身子树", () => {
         expect(manager).toContain("async function handleDeckDrop");
-        expect(manager).toContain("getDeckSubtreeIDs(deckTree, movedID).includes(targetDeckID)");
-        expect(manager).toContain("setDeckParent(deckParentMap, movedID, targetDeckID)");
+        expect(manager).toContain("getDeckSubtreeIDs(latestTree, movedID).includes(targetDeckID)");
+        expect(manager).toContain("replayDeckMoveOnLatest({");
+        expect(manager).toContain("zone,");
         expect(manager).toContain("ctx.saveDeckParentMap?.(result.parentMap)");
     });
 
@@ -43,9 +44,10 @@ describe("manager 拖拽入组接线（topic#89）", () => {
     it("桌面与移动抽屉两处卡组树都接上拖拽回调", () => {
         const occurrences = manager.match(/onCardDrop=\{\(deckID, event\) => void handleCardDrop\(deckID, event\)\}/g) ?? [];
         expect(occurrences.length).toBeGreaterThanOrEqual(2);
-        expect(manager).toContain("onDeckDrop={(targetID, event) => void handleDeckDrop(targetID, event)}");
+        expect(manager).toContain("onDeckDrop={(targetID, zone, event) => void handleDeckDrop(targetID, zone, event)}");
         expect(panel).toContain("onCardDrop?: (deckID: string, event: DragEvent) => void");
-        expect(panel).toContain("onDeckDrop?: (targetDeckID: string | null, event: DragEvent) => void");
+        expect(panel).toContain("onDeckDrop?: (targetDeckID: string | null, zone: DeckDropZone, event: DragEvent) => void");
         expect(panel).toContain("is-drag-over");
+        expect(panel).toContain("is-drag-after");
     });
 });

@@ -45,10 +45,12 @@
         buildDeckTreeCardCounts,
         getDeckBreadcrumb,
         getDeckSubtreeIDs,
+        normalizeDeckOrderMap,
         normalizeDeckParentMap,
         pruneDeckParentMap,
-        setDeckParent,
+        replayDeckMoveOnLatest,
         type DeckCardMembership,
+        type DeckOrderMap,
         type DeckParentMap,
     } from "@/core/deck-tree";
     import { exportLvCardsDeckPackage, LvCardsExportError } from "@/core/lvcards-export";
@@ -67,8 +69,18 @@
         getV2State?: () => FlashcardV2State | null;
         /** 卡组树父子映射；未提供时本页只做临时分组。 */
         deckParentMap?: DeckParentMap;
+        /** 卡组树同级排序；未提供时按卡组列表顺序。 */
+        deckOrderMap?: DeckOrderMap;
+        /** 保存前读取宿主最新层级，避免跨窗口用挂载快照覆盖。 */
+        getDeckTreeLayout?: () => { parentMap: DeckParentMap; orderMap: DeckOrderMap };
+        /** 保存前读取磁盘最新层级；失败时回退到 getDeckTreeLayout。 */
+        readLatestDeckTreeLayout?: () => Promise<{ parentMap: DeckParentMap; orderMap: DeckOrderMap }>;
         /** 持久化父子映射；失败时应抛错。 */
         saveDeckParentMap?: (map: DeckParentMap) => void | Promise<void>;
+        /** 持久化同级排序；失败时应抛错。 */
+        saveDeckOrderMap?: (map: DeckOrderMap) => void | Promise<void>;
+        /** 原子持久化父子映射 + 同级排序。 */
+        saveDeckTreeLayout?: (layout: { parentMap: DeckParentMap; orderMap: DeckOrderMap }) => void | Promise<void>;
     }
 
     let {
@@ -79,7 +91,12 @@
         openQuickCard,
         getV2State,
         deckParentMap,
+        deckOrderMap,
+        getDeckTreeLayout,
+        readLatestDeckTreeLayout,
         saveDeckParentMap,
+        saveDeckOrderMap,
+        saveDeckTreeLayout,
     }: Props = $props();
 
     const t = $derived(i18n);
@@ -96,7 +113,9 @@
     let dashboardRows = $state<Map<string, DeckDashboardRow>>(new Map());
     // svelte-ignore state_referenced_locally -- 宿主 prop 只取初值，后续由本页 setDeckParent 更新。
     let parentMap = $state<DeckParentMap>(normalizeDeckParentMap(deckParentMap));
-    const deckTree = $derived(buildDeckTree(decks, parentMap));
+    // svelte-ignore state_referenced_locally -- 同上，仅取初值。
+    let orderMap = $state<DeckOrderMap>(normalizeDeckOrderMap(deckOrderMap));
+    const deckTree = $derived(buildDeckTree(decks, parentMap, orderMap));
     let viewMode = $state<"tree" | "grid">("tree");
     let expandedDeckIds = $state<Set<string>>(new Set());
     let treeExpandedInitialized = false;
@@ -135,32 +154,74 @@
         moreMenuDeckId = null;
     }
 
+    async function latestDeckLayout(): Promise<{ parentMap: DeckParentMap; orderMap: DeckOrderMap }> {
+        try {
+            const latest = await readLatestDeckTreeLayout?.();
+            if (latest) {
+                return {
+                    parentMap: normalizeDeckParentMap(latest.parentMap),
+                    orderMap: normalizeDeckOrderMap(latest.orderMap),
+                };
+            }
+        } catch {
+            // 磁盘读取失败时回退到内存 getter。
+        }
+        const latest = getDeckTreeLayout?.() ?? { parentMap, orderMap };
+        return {
+            parentMap: normalizeDeckParentMap(latest.parentMap),
+            orderMap: normalizeDeckOrderMap(latest.orderMap),
+        };
+    }
+
+    async function persistDeckLayout(nextParent: DeckParentMap, nextOrder: DeckOrderMap): Promise<void> {
+        if (saveDeckTreeLayout) {
+            await saveDeckTreeLayout({ parentMap: nextParent, orderMap: nextOrder });
+            return;
+        }
+        await saveDeckParentMap?.(nextParent);
+        await saveDeckOrderMap?.(nextOrder);
+    }
+
     async function submitMoveDeck(): Promise<void> {
         if (!movingDeckId || busy) return;
-        const result = setDeckParent(parentMap, movingDeckId, targetParentId || null);
-        if (result.ok) {
-            const previous = parentMap;
-            busy = true;
-            try {
-                parentMap = result.parentMap;
-                await saveDeckParentMap?.(result.parentMap);
-                movingDeckId = "";
-                targetParentId = "";
-                moveError = "";
-                showMessage("卡组分组已更新", 1800, "info");
-            } catch (e: any) {
-                parentMap = previous;
-                moveError = e?.message ?? "保存卡组分组失败";
-            } finally {
-                busy = false;
+        const previousParent = parentMap;
+        const previousOrder = orderMap;
+        busy = true;
+        try {
+            const latest = await latestDeckLayout();
+            const result = replayDeckMoveOnLatest({
+                latestParentMap: latest.parentMap,
+                latestOrderMap: latest.orderMap,
+                decks,
+                movedID: movingDeckId,
+                targetID: targetParentId || null,
+                zone: "inside",
+            });
+            if (result.ok === false) {
+                moveError = result.message || "无法设置卡组分组。";
+                return;
             }
-        } else {
-            moveError = "message" in result ? result.message : "无法设置卡组分组。";
+            parentMap = result.parentMap;
+            orderMap = result.orderMap;
+            await persistDeckLayout(result.parentMap, result.orderMap);
+            movingDeckId = "";
+            targetParentId = "";
+            moveError = "";
+            showMessage("卡组分组已更新", 1800, "info");
+        } catch (e: any) {
+            parentMap = previousParent;
+            orderMap = previousOrder;
+            moveError = e?.message ?? "保存卡组分组失败";
+        } finally {
+            busy = false;
         }
     }
 
     async function syncParentMapToDecks(): Promise<void> {
-        const next = pruneDeckParentMap(parentMap, decks.map(d => d.id));
+        // 先合并宿主最新层级，再按当前卡组列表清理；避免清理时把其它窗口刚建的边覆盖掉。
+        const latest = await latestDeckLayout();
+        const merged = { ...normalizeDeckParentMap(parentMap), ...latest.parentMap };
+        const next = pruneDeckParentMap(merged, decks.map(d => d.id));
         if (JSON.stringify(next) === JSON.stringify(parentMap)) return;
         parentMap = next;
         try {
@@ -315,11 +376,19 @@
                 : await createRiffDeck(name);
             createdID = created?.id ?? created?.deck?.id ?? "";
             if (!createdID) throw new Error("创建卡组返回空");
-            const result = setDeckParent(parentMap, createdID, parentID);
-            if (!result.ok) throw new Error("message" in result ? result.message : "无法设置父子关系");
-            const nextMap = result.parentMap;
-            await saveDeckParentMap?.(nextMap);
-            parentMap = nextMap;
+            const latest = await latestDeckLayout();
+            const result = replayDeckMoveOnLatest({
+                latestParentMap: latest.parentMap,
+                latestOrderMap: latest.orderMap,
+                decks,
+                movedID: createdID,
+                targetID: parentID,
+                zone: "inside",
+            });
+            if (result.ok === false) throw new Error(result.message || "无法设置父子关系");
+            await persistDeckLayout(result.parentMap, result.orderMap);
+            parentMap = result.parentMap;
+            orderMap = result.orderMap;
             newChildParentId = "";
             newChildName = "";
             searchText = "";
@@ -1319,8 +1388,8 @@
                                     onchange={(e) => { targetMergeDeckId = e.currentTarget.value; }}
                                 >
                                     <option value="">选择目标卡组…</option>
-                                    {#each decks.filter(d => d.id !== deck.id) as targetDeck (targetDeck.id)}
-                                        <option value={targetDeck.id}>{targetDeck.name}</option>
+                                    {#each deckTree.order.filter(node => node.id !== deck.id) as targetDeck (targetDeck.id)}
+                                        <option value={targetDeck.id}>{`${"— ".repeat(targetDeck.depth)}${targetDeck.deck.name}`}</option>
                                     {/each}
                                 </select>
                                 <label class="lv-dm-merge-opt">
@@ -1486,8 +1555,8 @@
                                     onchange={(e) => { targetMergeDeckId = e.currentTarget.value; }}
                                 >
                                     <option value="">选择目标卡组…</option>
-                                    {#each decks.filter(d => d.id !== deck.id) as targetDeck (targetDeck.id)}
-                                        <option value={targetDeck.id}>{targetDeck.name}</option>
+                                    {#each deckTree.order.filter(node => node.id !== deck.id) as targetDeck (targetDeck.id)}
+                                        <option value={targetDeck.id}>{`${"— ".repeat(targetDeck.depth)}${targetDeck.deck.name}`}</option>
                                     {/each}
                                 </select>
                                 <label class="lv-dm-merge-opt">

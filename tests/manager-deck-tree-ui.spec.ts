@@ -13,7 +13,7 @@ const tabRegistrars = read("src/bootstrap/tab-registrars.ts");
 describe("manager 卡组树 + 右侧列表 Phase 1 接入", () => {
     it("复用 deck-tree 模型并按父组子树取数", () => {
         expect(manager).toContain('import DeckTreePanel from "./deck-tree-panel.svelte"');
-        expect(manager).toContain("buildDeckTree(availableDecks, deckParentMap)");
+        expect(manager).toContain("buildDeckTree(availableDecks, deckParentMap, deckOrderMap)");
         expect(manager).toContain("getDeckSubtreeIDs(deckTree, deckScope.id)");
         expect(manager).toContain("buildDeckTreeCardCounts(deckTree, deckMemberships)");
         expect(manager).toContain('const isSubtreeScope = Boolean(deckScope && activeDeckIDs.length > 1)');
@@ -53,8 +53,10 @@ describe("manager 卡组树 + 右侧列表 Phase 1 接入", () => {
         expect(manager).toContain("onMove={openMoveDeck}");
         expect(manager).toContain("移动到分组");
         expect(manager).toContain("moveDeckCandidates");
-        expect(manager).toContain("setDeckParent(deckParentMap, movedID, treeMoveParentID || null)");
-        expect(manager).toContain("saveDeckParentMap?.(result.parentMap)");
+        expect(manager).toContain("replayDeckMoveOnLatest({");
+        expect(manager).toContain("ctx.deckParentMap");
+        expect(manager).toContain("targetID: treeMoveParentID || null");
+        expect(manager).toContain("ctx.saveDeckTreeLayout");
         expect(manager).toContain("getDeckSubtreeIDs(deckTree, treeMoveDeckID)");
     });
 
@@ -105,9 +107,11 @@ describe("manager 卡组树 + 右侧列表 Phase 1 接入", () => {
 
     it("deck-manager 也提供移动到分组并清理已删除卡组", () => {
         expect(deckManager).toContain("移动到分组");
-        expect(deckManager).toContain("setDeckParent(parentMap, movingDeckId, targetParentId || null)");
-        expect(deckManager).toContain("pruneDeckParentMap(parentMap, decks.map(d => d.id))");
-        expect(deckManager).toContain("saveDeckParentMap?.(result.parentMap)");
+        expect(deckManager).toContain("replayDeckMoveOnLatest({");
+        expect(deckManager).toContain("getDeckTreeLayout");
+        expect(deckManager).toContain("targetID: targetParentId || null");
+        expect(deckManager).toContain("pruneDeckParentMap(merged, decks.map(d => d.id))");
+        expect(deckManager).toContain("persistDeckLayout(result.parentMap, result.orderMap)");
         expect(deckManager).toContain("deckParentPath(deck.id)");
         expect(deckManager).toMatch(/await loadDecks\(\);\s*await syncParentMapToDecks\(\);/);
     });

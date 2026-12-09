@@ -26,7 +26,7 @@ import { type InboxData, emptyInbox, addInboxItem } from "@/core/inbox"; import 
 import { type EntryContextData, emptyEntryContexts, type EntryKind } from "@/core/entry-context"; import { type ContentLifecyclesData, emptyLifecycles } from "@/core/content-lifecycle";
 import { type SourceHealthData, emptySourceHealth } from "@/core/source-health-store"; import { type AIJobsData, emptyAIJobs } from "@/core/ai-jobs";
 import { type AIBatchesData } from "@/core/ai-batches"; import { type ContentVersionsData, emptyContentVersions, appendVersion } from "@/core/content-versions";
-import { type MaintenanceRepairJournal } from "@/core/maintenance-repair"; import { type MigrationStatus, detectFlashcardV2 } from "@/api/v2-detect";
+import { type MaintenanceRepairJournal } from "@/core/maintenance-repair"; import { type MigrationStatus, detectFlashcardV2Result, type V2DetectResult } from "@/api/v2-detect";
 import { invalidateDueCache, setDueV2StateProvider } from "@/api/due-shared";
 import { V2SourceIndex } from "@/core/v2-source-index";
 import { type SessionState } from "@/core/session-state"; import { type CostLedgerData, emptyCostLedger } from "@/core/ai-cost-ledger";
@@ -107,6 +107,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
 
     public settings: LvCardsSettings = defaultSettings(); public revlog: RevlogData = emptyRevlog();
     public saveRevlogTimer: ReturnType<typeof setTimeout> | null = null; public flashcardV2: MigrationStatus | null = null;
+    public v2DetectTimer: ReturnType<typeof setTimeout> | null = null; private v2StartupRetryRounds = 0;
     public readonly v2SourceIndex = new V2SourceIndex();
     public readonly blockQidCache = new Map<string, string>();
     public readonly wrongQuestionBlockMap = new Map<string, string>();
@@ -230,20 +231,53 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         safePerfMark("siyuan-lv-cards-layoutready-start");
         this.refreshDueBadge(); this.setupBadgeTimer();
         void this.refreshStarredCardIDsFromAttrs().catch(() => {});
-        detectFlashcardV2().then(s => {
-            const prevState = this.flashcardV2?.state ?? null;
-            this.flashcardV2 = s;
-            if ((s?.state ?? null) !== prevState) {
-                invalidateDueCache();
-                this.refreshDueBadge();
-            }
-            if (s?.state === "Active" && !this.isUnloading && !this.isUnloaded) {
-                void this.refreshV2SourceIndexSoon();
-            }
-        }).catch(() => {});
+        void this.refreshV2StateOnStartup();
         safePerfMark("siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-layoutready", "siyuan-lv-cards-layoutready-start", "siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-startup-total", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-layoutready-end");
+    }
+
+    /**
+     * rc.1 起闪卡改为后台加载，getMigrationStatus 会等待加载完成。
+     * 启动探测带重试；transient 时保留上一次已知状态，稍后再探，绝不把超时当成 Legacy。
+     */
+    private async refreshV2StateOnStartup(attempts?: number): Promise<void> {
+        if (this.isUnloading || this.isUnloaded) return;
+        const result = await detectFlashcardV2Result(
+            attempts === undefined ? { startup: true } : { attempts },
+        );
+        if (this.isUnloading || this.isUnloaded) return;
+        this.applyV2DetectResult(result);
+        if (result.transient && this.v2StartupRetryRounds < 3) {
+            this.v2StartupRetryRounds += 1;
+            const delay = this.v2StartupRetryRounds === 1 ? 10000
+                : this.v2StartupRetryRounds === 2 ? 30000 : 60000;
+            this.scheduleV2Redetect(delay);
+        } else if (!result.transient) {
+            this.v2StartupRetryRounds = 0;
+        }
+    }
+
+    private applyV2DetectResult(result: V2DetectResult): void {
+        if (result.transient) return;
+        const prevState = this.flashcardV2?.state ?? null;
+        this.flashcardV2 = result.status;
+        if ((result.status?.state ?? null) !== prevState) {
+            invalidateDueCache();
+            this.refreshDueBadge();
+        }
+        if (result.status?.state === "Active" && !this.isUnloading && !this.isUnloaded) {
+            void this.refreshV2SourceIndexSoon();
+        }
+    }
+
+    private scheduleV2Redetect(delayMs = 5000): void {
+        if (this.isUnloading || this.isUnloaded) return;
+        if (this.v2DetectTimer) clearTimeout(this.v2DetectTimer);
+        this.v2DetectTimer = setTimeout(() => {
+            this.v2DetectTimer = null;
+            void this.refreshV2StateOnStartup(2);
+        }, delayMs);
     }
 
     public async onunload(): Promise<void> {
@@ -252,6 +286,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         clearCardsBridgeCallerProof(this);
         this.storageCoordinator.incrementLoadGeneration();
         this.cancelTier2Schedule();
+        if (this.v2DetectTimer) { clearTimeout(this.v2DetectTimer); this.v2DetectTimer = null; }
         if (this.editorQaService) { this.editorQaService.dispose(); this.editorQaService = undefined; }
         this.isEditorQaServiceStarted = false;
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }

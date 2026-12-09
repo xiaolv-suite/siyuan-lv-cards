@@ -590,7 +590,15 @@
                         openQuickCard={dctx.openQuickCard}
                         getV2State={dashboardBase.getV2State}
                         deckParentMap={managerCtx.deckParentMap}
+                        deckOrderMap={managerCtx.deckOrderMap}
+                        getDeckTreeLayout={() => ({
+                            parentMap: managerCtx.deckParentMap,
+                            orderMap: managerCtx.deckOrderMap,
+                        })}
+                        readLatestDeckTreeLayout={managerCtx.readLatestDeckTreeLayout}
                         saveDeckParentMap={managerCtx.saveDeckParentMap}
+                        saveDeckOrderMap={managerCtx.saveDeckOrderMap}
+                        saveDeckTreeLayout={managerCtx.saveDeckTreeLayout}
                     />
                 {:else if active === "marketplace"}
                     <MarketplaceStudio

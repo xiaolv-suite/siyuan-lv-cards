@@ -138,6 +138,11 @@ export function restoreSessionProgress(
     if (!savedState || savedState.completed === true || !hasSessionProgress(savedState)) {
         return null;
     }
+    // 跨天恢复必须校验日期：昨天的已复习 ID/计数不能当成今天的进度，
+    // 否则会在今天的 session-state 里写进昨天的计数并虚高打卡。
+    if (savedState.date !== today) {
+        return null;
+    }
     return {
         reviewedIDs: [...savedState.reviewedIDs],
         skippedIDs: [...(savedState.skippedIDs ?? [])],

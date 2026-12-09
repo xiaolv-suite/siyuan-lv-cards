@@ -109,6 +109,7 @@
     import ReviewDocumentCanvas from "./review/ReviewDocumentCanvas.svelte";
     import CardEditor from "./card-editor.svelte";
     import { queryDocReviewRowsWithClosedFallback, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReviewItem } from "@/core/document-review";
+    import { consumeDocReviewIntent } from "@/core/doc-review-intent";
     import { filterCramCards, CRAM_LEECH_THRESHOLD, type CramScope } from "@/core/cram-mode";
     import { createOnboardingSampleCards } from "@/core/workspace-samples";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -878,6 +879,32 @@
 
     function closeSourcePreview(): void {
         sourcePreviewOpen = false;
+    }
+
+    /**
+     * msg#11097：默认点击来源时在**右侧分屏**打开整篇文档并高亮目标段，复习页签保持前台。
+     * 原生 openTab 支持 position=right + keepCursor=false；移动端/异常时回退插件内只读预览面板。
+     */
+    async function openSourceBeside(targetId?: string, trigger?: HTMLElement | null): Promise<void> {
+        const id = resolveEditorNavigationBlockId(targetId, current?.blockID);
+        if (!id) {
+            showMessage(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除", 2500, "info");
+            return;
+        }
+        if (ctx.isMobile) {
+            openSourcePreview(id, trigger);
+            return;
+        }
+        try {
+            await openTab({
+                app: ctx.app,
+                doc: { id, action: ["cb-get-hl"] },
+                position: "right",
+                keepCursor: false,
+            });
+        } catch {
+            openSourcePreview(id, trigger);
+        }
     }
 
     /** 只有「在思源中打开」走显式导航；先关闭预览释放焦点陷阱，再执行原有跳转。 */
@@ -2132,10 +2159,21 @@
         }
     }
 
+    let undoBusy = false;
+
     async function undoHistory() {
-        if (submitting || rescheduleBusy || dismissBusy) {
+        if (undoBusy || submitting || rescheduleBusy || dismissBusy) {
             return;
         }
+        undoBusy = true;
+        try {
+            await undoHistoryInner();
+        } finally {
+            undoBusy = false;
+        }
+    }
+
+    async function undoHistoryInner() {
         const snap = popReviewHistory(history);
         if (!snap) {
             showMessage(t.review.undoNone, 1800, "info");
@@ -3015,6 +3053,8 @@
 
     function onTouchEnd(e: TouchEvent) {
         if (sourcePreviewIsolated) return;
+        // 评分手势带自己有跳过/撤销处理；根容器不再重复消费同一次右滑。
+        if (e.target instanceof Element && e.target.closest(".lv-actions-dock-band")) return;
         if (!current) return;
         const touchEnd = extractChangedTouchCoords(e);
         if (!touchEnd) return;
@@ -3501,9 +3541,15 @@
 
         function onStartDocReviewEvent(e: Event) {
             const ce = e as CustomEvent<{ docId?: string }>;
-            void loadDocReviewQueue(ce.detail?.docId);
+            const intent = consumeDocReviewIntent();
+            void loadDocReviewQueue(ce.detail?.docId ?? intent?.docId);
         }
         window.addEventListener("lv-start-doc-review", onStartDocReviewEvent);
+        // 复习页懒加载：点击发生在监听器注册前时，事件已丢，靠待处理意图补一次。
+        const pendingDocReview = consumeDocReviewIntent();
+        if (pendingDocReview) {
+            void loadDocReviewQueue(pendingDocReview.docId);
+        }
 
         return () => {
             offSettings?.();
@@ -3768,6 +3814,17 @@
                 <LvError message={errorMsg} onretry={loadQueue} retryLabel={t.dashboard.refresh} />
             </div>
         </div>
+    {:else if isDocumentReview && currentDocReviewItem}
+        <div class="lv-review-nonstage-scroll">
+            <ReviewDocumentCanvas
+                docItem={currentDocReviewItem}
+                {t}
+                onRate={handleDocRate}
+                onSnooze={handleDocSnooze}
+                onRemove={handleDocRemove}
+                onClose={() => { isDocumentReview = false; }}
+            />
+        </div>
     {:else if requeueWaiting}
         <div class="lv-review-nonstage-scroll">
             <ReviewRequeueWaiting
@@ -3969,16 +4026,6 @@
 
             <!-- 阶段 2：卡片主体工作区 (flex: 1 1 auto, 居中自适应, 超长自适应滚动) -->
             <main class="lv-review-stage-center" data-testid="review-card-arena">
-                {#if isDocumentReview && currentDocReviewItem}
-                    <ReviewDocumentCanvas
-                        docItem={currentDocReviewItem}
-                        {t}
-                        onRate={handleDocRate}
-                        onSnooze={handleDocSnooze}
-                        onRemove={handleDocRemove}
-                        onClose={() => { isDocumentReview = false; }}
-                    />
-                {:else}
                     {#if inlineEditOpen && current}
                         <div class="lv-inline-edit-drawer" data-testid="review-inline-edit-drawer" data-prevent-swipe="true" style={`max-width:${eff().cardMaxWidth}px; width:100%; margin: 4px auto 8px auto;`}>
                             <CardEditor
@@ -4006,7 +4053,8 @@
                             onToggleContext={toggleContext}
                             onOpenInEditor={openInEditor}
                             onLocateHeading={(hId) => openCanvasInEditor(hId)}
-                            onPreviewSource={(targetId, trigger) => openSourcePreview(targetId, trigger)}
+                            onOpenBeside={(targetId, trigger) => void openSourceBeside(targetId, trigger)}
+                            onPreviewSource={(targetId, trigger) => openSourcePreview(targetId || current?.blockID || "", trigger)}
                             onContextMenu={openCurrentDocContextMenu}
                         />
                         {#if stopwatchSuspendedAt > 0}
@@ -4147,7 +4195,6 @@
                         onRest={pauseSessionAndReturn}
                         onContinue={() => (budgetMin = 0)}
                     />
-                {/if}
 
                 <!-- 阶段 3：行动与评分栏（流式紧随卡片 + 超视口自动吸底，彻底抹平空旷峡谷） -->
                 <footer class="lv-review-stage-bottom" data-testid="review-action-dock">

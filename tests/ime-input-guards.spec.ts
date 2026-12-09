@@ -16,8 +16,8 @@ describe('IME Input Guard Contracts (R18/R19)', () => {
     expect(count(read('src/ui/deck-manager.svelte'))).toBe(2);
   });
 
-  it('deck-picker: 挂载级 Enter 确认让路', () => {
-    expect(count(read('src/ui/deck-picker.svelte'))).toBe(1);
+  it('deck-picker: 挂载级 Enter 确认 + 树/搜索键盘让路 (3 处)', () => {
+    expect(count(read('src/ui/deck-picker.svelte'))).toBe(3);
   });
 
   it('goals-page: 编辑模式保存/取消让路', () => {

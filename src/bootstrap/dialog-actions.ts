@@ -34,7 +34,7 @@ import { normalizeRevlog, mergeRevlog, localDate } from "@/core/revlog";
 import { budgetState } from "@/core/ai-cost-ledger";
 import { normalizeObLedger, normalizeLedger } from "@/core/import-ledgers";
 import { disableTarget, enableTarget, revokeConsent, grantConsent } from "@/core/ai-kill-switch";
-import { detectFlashcardV2 } from "@/api/v2-detect";
+import { detectFlashcardV2Result } from "@/api/v2-detect";
 import { LV_EVENTS, gatewayChangedEvent } from "@/libs/events";
 import {
     buildRepairDrillDialogArgs,
@@ -149,6 +149,9 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
             loadingLabel: plugin.i18n.deckLoading,
             busyLabel: plugin.i18n.deckSaving,
             ...(opts.decks ? { decks: opts.decks } : {}),
+            deckParentMap: plugin.settings?.deckParentMap,
+            deckOrderMap: plugin.settings?.deckOrderMap,
+            i18n: plugin.i18n,
             getV2State: () => plugin.flashcardV2?.state ?? null,
             onBeforeConfirm: async () => {
                 if (opts.skipAdd) return;
@@ -267,6 +270,8 @@ export async function createQuickCardView(plugin: any, embedded = false, prefill
             activeDoc: activeDoc ? { name: activeDoc.name, docId: activeDoc.docId } : null,
             initialDeckID: plugin.settings.lastQuickCardDeck ?? "",
             initialQ: prefillQ,
+            deckParentMap: plugin.settings?.deckParentMap,
+            deckOrderMap: plugin.settings?.deckOrderMap,
             getV2State: () => plugin.flashcardV2?.state ?? null,
             onDeckUsed: (deckID: string) => {
                 if (!deckID || plugin.settings.lastQuickCardDeck === deckID) return;
@@ -580,8 +585,12 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         },
                     },
                     redetectV2: async () => {
+                        const result = await detectFlashcardV2Result({ force: true, attempts: 3 });
+                        if (result.transient) {
+                            throw new Error("宿主仍在后台加载闪卡，请稍后重试");
+                        }
                         const prevState = plugin.flashcardV2?.state ?? null;
-                        plugin.flashcardV2 = await detectFlashcardV2({ force: true });
+                        plugin.flashcardV2 = result.status;
                         const state = plugin.flashcardV2 ? plugin.flashcardV2.state : "N/A (<3.9.0)";
                         if ((plugin.flashcardV2?.state ?? null) !== prevState) {
                             invalidateDueCache();
@@ -784,6 +793,8 @@ export async function createAIWizardView(
             i18n: plugin.i18n,
             aiConfigured,
             getV2State: () => plugin.flashcardV2?.state ?? null,
+            deckParentMap: plugin.settings?.deckParentMap,
+            deckOrderMap: plugin.settings?.deckOrderMap,
             openSettings: () => { void plugin.openSettingsDialog(); },
             initialSource,
             initialSources,
@@ -939,7 +950,13 @@ export async function openPluginChallenge(plugin: any): Promise<void> {
 export async function openPluginPairing(plugin: any): Promise<void> {
     try {
         const PairingGame = await loadPairingGame();
-        svelteDialog(buildPairingDialogArgs(plugin.i18n, PairingGame, () => plugin.flashcardV2?.state ?? null));
+        svelteDialog(buildPairingDialogArgs(
+            plugin.i18n,
+            PairingGame,
+            () => plugin.flashcardV2?.state ?? null,
+            plugin.settings?.deckParentMap,
+            plugin.settings?.deckOrderMap,
+        ));
     } catch (e) {
         reportDialogOpenFailure(plugin, plugin.i18n.pairingTitle ?? "配对挑战", e);
     }

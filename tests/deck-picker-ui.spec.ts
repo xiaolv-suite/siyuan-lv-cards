@@ -127,4 +127,56 @@ describe("deck picker interaction states", () => {
         await fireEvent.keyDown(window, { key: "Escape" });
         expect(p2.onClose).toHaveBeenCalledOnce();
     });
+
+    it("按父子映射渲染树，展开后可选中子卡组", async () => {
+        const p = props({
+            decks: [
+                { id: "parent", name: "父组", size: 1, created: "", updated: "" },
+                { id: "child", name: "子组", size: 2, created: "", updated: "" },
+            ],
+            deckParentMap: { child: "parent" },
+            deckOrderMap: { "": ["parent"], parent: ["child"] },
+        });
+        render(DeckPicker, p);
+
+        const parent = await screen.findByRole("treeitem", { name: /父组/ });
+        expect(parent.getAttribute("aria-expanded")).toBe("false");
+        expect(screen.queryByRole("treeitem", { name: /子组/ })).toBeNull();
+
+        await fireEvent.click(screen.getByRole("button", { name: "展开" }));
+        const child = await screen.findByRole("treeitem", { name: /子组/ });
+        await fireEvent.click(child);
+        await fireEvent.click(screen.getByRole("button", { name: "OK ↵" }));
+
+        await waitFor(() => expect(p.onConfirm).toHaveBeenCalledWith("child", "子组"));
+    });
+
+    it("搜索时保留命中节点的祖先并可直接确认", async () => {
+        const p = props({
+            decks: [
+                { id: "parent", name: "父组", size: 1, created: "", updated: "" },
+                { id: "child", name: "子组", size: 2, created: "", updated: "" },
+                { id: "other", name: "其他", size: 3, created: "", updated: "" },
+            ],
+            deckParentMap: { child: "parent" },
+            deckOrderMap: { "": ["parent", "other"], parent: ["child"] },
+        });
+        render(DeckPicker, p);
+
+        const search = screen.getByRole("searchbox", { name: "筛选卡组" });
+        await fireEvent.input(search, { target: { value: "子组" } });
+
+        const child = await screen.findByRole("treeitem", { name: /子组/ });
+        expect(screen.getByRole("treeitem", { name: /父组/ })).toBeTruthy();
+        expect(screen.queryByRole("treeitem", { name: /其他/ })).toBeNull();
+
+        await fireEvent.click(child);
+        await fireEvent.click(screen.getByRole("button", { name: "清空筛选" }));
+
+        const childAfterClear = await screen.findByRole("treeitem", { name: /子组/ });
+        expect(childAfterClear.getAttribute("aria-selected")).toBe("true");
+
+        await fireEvent.click(screen.getByRole("button", { name: "OK ↵" }));
+        await waitFor(() => expect(p.onConfirm).toHaveBeenCalledWith("child", "子组"));
+    });
 });

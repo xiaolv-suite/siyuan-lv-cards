@@ -90,6 +90,25 @@ describe("ReviewRatingBar 底部评分操作条组件", () => {
         expect(onRate).toHaveBeenCalledWith(3);
     });
 
+    it("手势带右滑撤销只触发一次，并阻止冒泡到复习页根容器", async () => {
+        const onSwipeUndo = vi.fn();
+        const { container } = render(ReviewRatingBar, {
+            props: {
+                showAnswer: true,
+                canUndo: true,
+                t: mockT,
+                onRevealAnswer: vi.fn(),
+                onRate: vi.fn(),
+                onSwipeUndo,
+            },
+        });
+        const band = container.querySelector('[data-testid="review-gesture-rating-band"]') as HTMLElement;
+        await fireEvent.touchStart(band, { touches: [{ clientX: 100, clientY: 50 }] });
+        await fireEvent.touchEnd(band, { changedTouches: [{ clientX: 180, clientY: 50 }] });
+
+        expect(onSwipeUndo).toHaveBeenCalledTimes(1);
+    });
+
     it("答案态四档制下渲染「重来 / 困难 / 良好 / 简单」并高亮建议评分", async () => {
         const onRate = vi.fn();
         const { getByText, container } = render(ReviewRatingBar, {

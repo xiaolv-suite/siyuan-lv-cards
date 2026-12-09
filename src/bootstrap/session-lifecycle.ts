@@ -19,7 +19,7 @@ import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
 import { setBlockAttrs } from "@/api/siyuan";
 import { buildLeechAttrs } from "@/core/block-attributes";
 import { invalidateDueCache } from "@/api/due-shared";
-import { detectFlashcardV2 } from "@/api/v2-detect";
+import { detectFlashcardV2Result } from "@/api/v2-detect";
 import { dispatchCardReviewedEvent } from "@/api/external-bridge";
 import { syncReviewCheckinProgress } from "@/core/checkin-sync";
 import {
@@ -200,15 +200,17 @@ export class SessionLifecycleService {
                         invalidateDueCache();
                         this.plugin.refreshDueBadge();
                         if (cmd === "syncMergeResult") {
-                            void detectFlashcardV2().then((s) => {
+                            void detectFlashcardV2Result({ force: true, attempts: 2 }).then((result) => {
+                                // 同步合并后宿主可能仍在后台加载闪卡：transient 时保留旧状态，等下一轮事件/启动重探。
+                                if (result.transient) return;
                                 if (!this.plugin.isUnloading && !this.plugin.isUnloaded) {
                                     const prevState = this.plugin.flashcardV2?.state ?? null;
-                                    this.plugin.flashcardV2 = s;
-                                    if (s?.state !== prevState) {
+                                    this.plugin.flashcardV2 = result.status;
+                                    if ((result.status?.state ?? null) !== prevState) {
                                         invalidateDueCache();
                                         this.plugin.refreshDueBadge?.();
                                     }
-                                    if (s?.state === "Active") {
+                                    if (result.status?.state === "Active") {
                                         void this.plugin.refreshV2SourceIndexSoon?.();
                                     }
                                 }

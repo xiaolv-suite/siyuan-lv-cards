@@ -4,7 +4,7 @@
 import { MODULE_DEFS, MODULE_IDS, LEGACY_MODULE_IDS } from "./modules";
 import type { PersonaId } from "./personas";
 import { DEFAULT_LEECH_THRESHOLD } from "./revlog";
-import { normalizeDeckParentMap, type DeckParentMap } from "./deck-tree";
+import { normalizeDeckParentMap, normalizeDeckOrderMap, type DeckOrderMap, type DeckParentMap } from "./deck-tree";
 
 export interface LvCardsSettings {
     version: number;
@@ -108,6 +108,8 @@ export interface LvCardsSettings {
     savedFilters: { name: string; filter: string }[];
     /** 卡组树父子映射（deckID → parentDeckID）：空对象=全部平铺；仅插件侧元数据，不改思源原生卡组/卡片/复习记录 */
     deckParentMap: DeckParentMap;
+    /** 卡组树同级排序（父 key（根层 ""）→ 有序子 deckID）：仅插件侧展示顺序，不改原生卡组 */
+    deckOrderMap: DeckOrderMap;
     /** BI-14：界面模式（简单=隐藏高级入口；切换不删除配置，高级功能仍可经命令面板/设置访问） */
     uiMode: "simple" | "advanced";
     /** 顶栏图标点击直接进入复习（若有到期卡；默认 false，打开闪卡主页面） */
@@ -250,6 +252,7 @@ export function defaultSettings(): LvCardsSettings {
         checkinItemId: "",
         savedFilters: [],
         deckParentMap: {},
+        deckOrderMap: {},
         uiMode: "advanced",
         aiMode: "siyuan",
         aiEndpoint: "",
@@ -357,6 +360,7 @@ export function normalizeSettings(raw: unknown): LvCardsSettings {
         examDate: toDateStr(obj.examDate),
         savedFilters: toFilters(obj.savedFilters),
         deckParentMap: normalizeDeckParentMap(obj.deckParentMap),
+        deckOrderMap: normalizeDeckOrderMap(obj.deckOrderMap),
         ankiClientUrl: toStr(obj.ankiClientUrl, def.ankiClientUrl),
         blockActionPreferences: {
             disabledActionIds: Array.isArray(obj.blockActionPreferences?.disabledActionIds)

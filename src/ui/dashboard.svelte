@@ -6,6 +6,7 @@
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { dueCache } from "@/api/due-shared";
     import { isSessionLive, type EndReason } from "@/core/session-state";
+    import { requestDocReview } from "@/core/doc-review-intent";
     import { decideTodayAction } from "@/core/today-decision";
     import { sqlQuery } from "@/api/siyuan";
     import { buildDocReviewQuerySql, parseDocReviewItem } from "@/core/document-review";
@@ -813,8 +814,11 @@
                     class="lv-stat-clickable"
                     style="cursor: pointer;"
                     onclick={() => {
+                        // 先落待处理意图，再打开复习页；复习页懒加载时 onMount 会补消费，
+                        // 已挂载时由事件监听器立即消费，避免首次点击丢事件。
+                        requestDocReview();
                         ctx.openReview?.();
-                        setTimeout(() => window.dispatchEvent(new CustomEvent("lv-start-doc-review")), 120);
+                        window.dispatchEvent(new CustomEvent("lv-start-doc-review"));
                     }}
                     title="点击开启整篇文档间隔温故"
                 >

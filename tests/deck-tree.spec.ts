@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
     DECK_TREE_INTERACTION_CONTRACT,
+    buildDeckOptionList,
     buildDeckTree,
     buildDeckTreeCardCounts,
     collectDeckSubtreeCards,
     getDeckBreadcrumb,
     getDeckSubtreeIDs,
+    moveDeckInTree,
+    normalizeDeckOrderMap,
     normalizeDeckParentMap,
     pruneDeckParentMap,
     removeDeckParent,
+    replayDeckMoveOnLatest,
+    resolveDeckDropZone,
     setDeckParent,
     type DeckCardPageSource,
     type DeckTreeDeck,
@@ -142,6 +147,25 @@ describe("deck-tree 数据模型与查询契约", () => {
             const trees = buildDeckTree([deck("a")], { ghost: "a" });
             expect(nodeIDs(trees.roots)).toEqual(["a"]);
             expect(trees.warnings).toEqual([]);
+        });
+    });
+
+    describe("buildDeckOptionList", () => {
+        it("按树先序输出并带层级缩进", () => {
+            const options = buildDeckOptionList(
+                [deck("a", "父组"), deck("b", "子组"), deck("c", "孙组"), deck("d", "兄弟")],
+                { b: "a", c: "b" },
+                { "": ["a", "d"], a: ["b"], b: ["c"] },
+            );
+            expect(options.map(option => option.id)).toEqual(["a", "b", "c", "d"]);
+            expect(options.map(option => option.depth)).toEqual([0, 1, 2, 0]);
+            expect(options.map(option => option.label)).toEqual(["父组", "— 子组", "— — 孙组", "兄弟"]);
+        });
+
+        it("缺少/非法父子映射时退回平铺且不丢卡组", () => {
+            const options = buildDeckOptionList([deck("a", "甲"), deck("b", "乙")], { b: "missing" });
+            expect(options.map(option => option.id)).toEqual(["a", "b"]);
+            expect(options.map(option => option.depth)).toEqual([0, 0]);
         });
     });
 
@@ -407,5 +431,162 @@ describe("deck-tree 数据模型与查询契约", () => {
             expect(feedback.errorState).toMatch(/重试/);
             expect(DECK_TREE_INTERACTION_CONTRACT.reducedMotion).toMatch(/prefers-reduced-motion/);
         });
+    });
+});
+
+describe("deck-tree 同级排序与拖拽落点（topic#89 msg#11102）", () => {
+    const decks = [deck("a"), deck("b"), deck("c"), deck("d")];
+
+    it("normalizeDeckOrderMap：根层空 key、去重、丢弃非法值/非数组", () => {
+        expect(normalizeDeckOrderMap(undefined)).toEqual({});
+        expect(normalizeDeckOrderMap(null)).toEqual({});
+        expect(normalizeDeckOrderMap([])).toEqual({});
+        expect(normalizeDeckOrderMap({ "": [" b ", "a", "b", ""], a: ["c", "c"] })).toEqual({ "": ["b", "a"], a: ["c"] });
+        expect(normalizeDeckOrderMap({ constructor: ["x"], a: "x", b: [] })).toEqual({});
+    });
+
+    it("buildDeckTree 按 orderMap 排同级，未列入的保持输入顺序", () => {
+        const tree = buildDeckTree(decks, {}, { "": ["c", "a"] });
+        expect(nodeIDs(tree.roots)).toEqual(["c", "a", "b", "d"]);
+
+        const nested = buildDeckTree(decks, { b: "a", c: "a" }, { a: ["c", "b"] });
+        expect(nodeIDs(nested.byID.get("a")!.children)).toEqual(["c", "b"]);
+    });
+
+    it("resolveDeckDropZone：底部 1/3=after，其余=inside，无效矩形回退 inside", () => {
+        expect(resolveDeckDropZone(59, { top: 0, height: 90 })).toBe("inside");
+        expect(resolveDeckDropZone(60, { top: 0, height: 90 })).toBe("after");
+        expect(resolveDeckDropZone(10, { top: 0, height: 0 })).toBe("inside");
+        expect(resolveDeckDropZone(Number.NaN, { top: 0, height: 90 })).toBe("inside");
+    });
+
+    it("moveDeckInTree：放入=成为子级末尾；下方=同级插到目标之后", () => {
+        const inside = moveDeckInTree({ parentMap: {}, orderMap: {}, movedID: "c", targetID: "a", zone: "inside" });
+        expect(inside.ok).toBe(true);
+        if (inside.ok) {
+            expect(inside.parentMap).toEqual({ c: "a" });
+            expect(inside.orderMap).toEqual({ a: ["c"] });
+        }
+
+        const afterRoot = moveDeckInTree({
+            parentMap: {},
+            orderMap: { "": ["a", "b"] },
+            movedID: "c",
+            targetID: "a",
+            zone: "after",
+        });
+        expect(afterRoot.ok).toBe(true);
+        if (afterRoot.ok) expect(afterRoot.orderMap[""]).toEqual(["a", "c", "b"]);
+    });
+
+    it("moveDeckInTree：跨父级「下方」=改到目标同父并插在目标后，旧父列表移除", () => {
+        const result = moveDeckInTree({
+            parentMap: { b: "p", c: "q" },
+            orderMap: { p: ["b"], q: ["c"] },
+            movedID: "c",
+            targetID: "b",
+            zone: "after",
+        });
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+            expect(result.parentMap).toEqual({ b: "p", c: "p" });
+            expect(result.orderMap).toEqual({ p: ["b", "c"] });
+        }
+    });
+
+    it("moveDeckInTree：orderMap 部分缺失时，after 以当前可见顺序为准（目标未列入也不错位）", () => {
+        const result = moveDeckInTree({
+            parentMap: {},
+            orderMap: { "": ["a"] },
+            movedID: "d",
+            targetID: "c",
+            zone: "after",
+            siblingIDs: ["a", "b", "c"],
+        });
+        expect(result.ok).toBe(true);
+        if (result.ok) expect(result.orderMap[""]).toEqual(["a", "b", "c", "d"]);
+    });
+
+    it("moveDeckInTree：inside 时子级已有部分 order，也按当前可见顺序追加末尾", () => {
+        const result = moveDeckInTree({
+            parentMap: { x: "p", y: "p" },
+            orderMap: { p: ["x"] },
+            movedID: "d",
+            targetID: "p",
+            zone: "inside",
+            siblingIDs: ["x", "y"],
+        });
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+            expect(result.parentMap).toEqual({ x: "p", y: "p", d: "p" });
+            expect(result.orderMap).toEqual({ p: ["x", "y", "d"] });
+        }
+    });
+
+    it("moveDeckInTree：空组仅按同级插入；根层/自身/子树循环防护", () => {
+        const emptyGroup = moveDeckInTree({
+            parentMap: {},
+            orderMap: {},
+            movedID: "b",
+            targetID: "a",
+            zone: "after",
+            siblingIDs: ["a"],
+        });
+        expect(emptyGroup.ok).toBe(true);
+        if (emptyGroup.ok) expect(emptyGroup.orderMap[""]).toEqual(["a", "b"]);
+
+        const toRoot = moveDeckInTree({
+            parentMap: { b: "a", c: "b" },
+            orderMap: { a: ["b"], b: ["c"] },
+            movedID: "c",
+            targetID: null,
+            zone: "inside",
+        });
+        expect(toRoot.ok).toBe(true);
+        if (toRoot.ok) {
+            expect(toRoot.parentMap).toEqual({ b: "a" });
+            expect(toRoot.orderMap[""]).toEqual(["c"]);
+        }
+
+        const self = moveDeckInTree({ parentMap: {}, orderMap: {}, movedID: "a", targetID: "a", zone: "inside" });
+        expect(self.ok).toBe(false);
+
+        const cycle = moveDeckInTree({ parentMap: { b: "a", c: "b" }, orderMap: {}, movedID: "a", targetID: "c", zone: "inside" });
+        expect(cycle.ok).toBe(false);
+    });
+
+    it("replayDeckMoveOnLatest：以最新层级为基线重放，保留另一窗口刚建的父子边", () => {
+        const latestParent = { b: "a", c: "b" };
+        const latestOrder = { "": ["a", "d"], a: ["b"], b: ["c"] };
+        const result = replayDeckMoveOnLatest({
+            latestParentMap: latestParent,
+            latestOrderMap: latestOrder,
+            decks: [deck("a"), deck("b"), deck("c"), deck("d")],
+            movedID: "d",
+            targetID: "a",
+            zone: "inside",
+        });
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+            expect(result.parentMap).toEqual({ b: "a", c: "b", d: "a" });
+            expect(result.orderMap[""]).toEqual(["a"]);
+            expect(result.orderMap.a).toEqual(["b", "d"]);
+        }
+    });
+
+    it("replayDeckMoveOnLatest：after 目标保留目标父组的最新兄弟顺序", () => {
+        const result = replayDeckMoveOnLatest({
+            latestParentMap: { b: "a", c: "b" },
+            latestOrderMap: { "": ["a", "d"], a: ["b"], b: ["c"] },
+            decks: [deck("a"), deck("b"), deck("c"), deck("d")],
+            movedID: "d",
+            targetID: "b",
+            zone: "after",
+        });
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+            expect(result.parentMap).toEqual({ b: "a", c: "b", d: "a" });
+            expect(result.orderMap.a).toEqual(["b", "d"]);
+        }
     });
 });

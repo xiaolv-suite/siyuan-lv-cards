@@ -39,12 +39,20 @@ export function buildPairingDialogArgs(
     i18n: Record<string, any>,
     component: any,
     getV2State?: () => any,
+    deckParentMap?: Record<string, string>,
+    deckOrderMap?: Record<string, string[]>,
 ): DialogArgs {
     return {
         title: (i18n as any).pairing?.title ?? "概念配对",
         component,
         width: "min(720px, 94vw)",
-        props: { i18n, onExit: noop, ...(getV2State ? { getV2State } : {}) },
+        props: {
+            i18n,
+            onExit: noop,
+            ...(getV2State ? { getV2State } : {}),
+            ...(deckParentMap ? { deckParentMap } : {}),
+            ...(deckOrderMap ? { deckOrderMap } : {}),
+        },
     };
 }
 

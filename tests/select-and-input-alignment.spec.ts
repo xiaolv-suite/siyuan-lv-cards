@@ -9,6 +9,8 @@ describe("选择框与输入控件文字垂直/水平居中规范审查", () => 
         expect(scss).toMatch(/\.b3-select\s*\{[\s\S]*?min-height:\s*32px;/);
         expect(scss).toMatch(/\.b3-select\s*\{[\s\S]*?line-height:\s*var\(--lv-lh-control-lg\);/);
         expect(scss).toMatch(/\.b3-select\s*\{[\s\S]*?vertical-align:\s*middle;/);
+        // 恢复思源 3.9 宿主给下拉箭头预留的 26px 右内边距，避免长选项压到箭头
+        expect(scss).toMatch(/\.b3-select\s*\{[\s\S]*?padding-right:\s*calc\(var\(--lv-space-unit\)\s*\*\s*13\);/);
 
         // input.b3-text-field 单行文本框统一盒模型与垂直居中
         expect(scss).toMatch(/input\.b3-text-field\s*\{[\s\S]*?min-height:\s*32px;/);
@@ -25,6 +27,9 @@ describe("选择框与输入控件文字垂直/水平居中规范审查", () => 
         expect(svelte).toMatch(/\.lv-sort\s*\{[\s\S]*?line-height:\s*var\(--lv-lh-control-lg\);/);
         expect(svelte).toMatch(/\.lv-sort\s*\{[\s\S]*?text-align-last:\s*center;/);
         expect(svelte).toMatch(/\.lv-sort\s*\{[\s\S]*?vertical-align:\s*middle;/);
+        // 下拉箭头预留 + 禁止被 flex 压窄，长卡组名不再被裁切
+        expect(svelte).toMatch(/\.lv-sort\s*\{[\s\S]*?padding-right:\s*calc\(var\(--lv-space-unit\)\s*\*\s*13\);/);
+        expect(svelte).toMatch(/\.lv-sort\s*\{[\s\S]*?flex:\s*0 0 auto;/);
 
         // 搜索框 lv-filter 必须有匹配的高度与行高，保证单行文本垂直居中
         expect(svelte).toMatch(/\.lv-filter\s*\{[\s\S]*?height:\s*38px;/);

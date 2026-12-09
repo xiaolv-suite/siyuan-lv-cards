@@ -6,6 +6,7 @@ import en from "../public/i18n/en.json";
 
 const mocks = vi.hoisted(() => ({
     createSiYuanProtyle: vi.fn(),
+    sqlQuery: vi.fn(),
     instances: [] as Array<{ destroy: ReturnType<typeof vi.fn> }>,
 }));
 
@@ -14,6 +15,7 @@ vi.mock("@/api/siyuan", async () => {
     return {
         ...actual,
         createSiYuanProtyle: mocks.createSiYuanProtyle,
+        sqlQuery: mocks.sqlQuery,
     };
 });
 
@@ -43,6 +45,8 @@ function props(overrides: Record<string, unknown> = {}) {
 describe("ReviewSourcePreview 复习页来源文档临时预览", () => {
     beforeEach(() => {
         mocks.createSiYuanProtyle.mockReset();
+        mocks.sqlQuery.mockReset();
+        mocks.sqlQuery.mockResolvedValue([]);
         mocks.instances.length = 0;
         mocks.createSiYuanProtyle.mockImplementation((_app: unknown, host: HTMLElement) => {
             host.innerHTML = `
@@ -80,7 +84,7 @@ describe("ReviewSourcePreview 复习页来源文档临时预览", () => {
         expect(screen.getByText("学习 / 生物化学 / 第三章").getAttribute("data-hpath")).toBe("/学习/生物化学/第三章");
         expect(screen.getByText("只读预览 · 不会修改文档")).toBeTruthy();
 
-        expect(mocks.createSiYuanProtyle).toHaveBeenCalledWith(
+        await waitFor(() => expect(mocks.createSiYuanProtyle).toHaveBeenCalledWith(
             p.app,
             expect.any(HTMLElement),
             expect.objectContaining({
@@ -90,10 +94,44 @@ describe("ReviewSourcePreview 复习页来源文档临时预览", () => {
                 action: ["cb-get-hl"],
                 render: expect.objectContaining({ scroll: true, title: true, gutter: false }),
             }),
-        );
+        ));
         expect(p.onIsolationChange).toHaveBeenCalledWith(true);
         // 初始焦点落在关闭按钮，键盘用户 Tab 前即可看到焦点环。
         await waitFor(() => expect(document.activeElement?.getAttribute("data-testid")).toBe("review-source-preview-close"));
+    });
+
+    it("整篇预览：解析 root_id 后用文档根渲染，并定位/高亮目标块", async () => {
+        mocks.sqlQuery.mockResolvedValue([{ root_id: "20240101000000-docroot", type: "p" }]);
+        mocks.createSiYuanProtyle.mockImplementationOnce((_app: unknown, host: HTMLElement, options: any) => {
+            host.innerHTML = `
+                <article class="protyle-preview">
+                    <h1 data-node-id="20240101000000-docroot">整篇文档</h1>
+                    <p data-node-id="20240101000000-source1">目标段</p>
+                </article>
+            `;
+            const instance = { destroy: vi.fn() };
+            mocks.instances.push(instance);
+            expect(options.blockId).toBe("20240101000000-docroot");
+            return instance;
+        });
+
+        render(ReviewSourcePreview, props());
+        await screen.findByTestId("review-source-preview-panel");
+
+        await waitFor(() => expect(mocks.createSiYuanProtyle).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.any(HTMLElement),
+            expect.objectContaining({
+                blockId: "20240101000000-docroot",
+                mode: "preview",
+                action: [],
+                render: expect.objectContaining({ scroll: true, title: true, gutter: true, breadcrumb: true }),
+            }),
+        ));
+        await waitFor(() => {
+            const target = document.querySelector<HTMLElement>('[data-node-id="20240101000000-source1"]');
+            expect(target?.classList.contains("lv-source-preview-target")).toBe(true);
+        });
     });
 
     it("关闭按钮、遮罩与 Esc 都只调用 onClose，不向复习页冒泡；Esc 由焦点陷阱接管", async () => {
@@ -139,6 +177,7 @@ describe("ReviewSourcePreview 复习页来源文档临时预览", () => {
         const p = props();
         render(ReviewSourcePreview, p);
         await screen.findByTestId("review-source-preview-panel");
+        await waitFor(() => expect(document.getElementById("preview-link")).toBeTruthy());
 
         const link = document.getElementById("preview-link") as HTMLAnchorElement;
         const linkEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
@@ -165,6 +204,7 @@ describe("ReviewSourcePreview 复习页来源文档临时预览", () => {
         const p = props({ returnFocus: trigger });
         const view = render(ReviewSourcePreview, p);
         await screen.findByTestId("review-source-preview-panel");
+        await waitFor(() => expect(mocks.instances[0]).toBeTruthy());
         const instance = mocks.instances[0];
         expect(instance).toBeTruthy();
 
@@ -239,6 +279,7 @@ describe("ReviewSourcePreview 复习页来源文档临时预览", () => {
         const p = props();
         const view = render(ReviewSourcePreview, p);
         await screen.findByTestId("review-source-preview-panel");
+        await waitFor(() => expect(mocks.instances.length).toBe(1));
         const first = mocks.instances[0];
 
         await view.rerender({ ...p, blockId: "20240101000000-source2" });

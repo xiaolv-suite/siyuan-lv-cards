@@ -90,6 +90,32 @@ describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
         expect(onClose).toHaveBeenCalled();
     });
 
+    it("卡组树映射存在时按层级缩进原生选项", () => {
+        render(QuestionAttrDialog, {
+            blockID: "b-tree",
+            initialQuestion: "",
+            isAlreadyCard: false,
+            previewText: "树形卡组测试",
+            decks: [
+                { id: "parent", name: "父组", size: 1, created: "", updated: "" },
+                { id: "child", name: "子组", size: 2, created: "", updated: "" },
+            ],
+            deckParentMap: { child: "parent" },
+            deckOrderMap: { "": ["parent"], parent: ["child"] },
+            t: {},
+            aiSettings: {},
+            onSave: vi.fn(),
+            onClear: vi.fn(),
+            onClose: vi.fn(),
+        });
+
+        const select = screen.getByLabelText("选择同步加入或调整的卡组") as HTMLSelectElement;
+        expect(Array.from(select.options).map(option => option.textContent?.trim())).toEqual([
+            "父组 (1 张)",
+            "— 子组 (2 张)",
+        ]);
+    });
+
     it("答案留空时保存传回空串，并展示正文回退提示", async () => {
         const onSave = vi.fn().mockResolvedValue(undefined);
         const onClear = vi.fn();

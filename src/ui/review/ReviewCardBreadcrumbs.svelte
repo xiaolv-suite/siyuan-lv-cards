@@ -11,7 +11,9 @@
         onToggleParentPath?: () => void;
         onOpenInEditor?: (targetId?: string) => void;
         onLocateHeading?: (headingId: string) => void;
-        /** 打开来源文档临时预览（targetId 为空时由宿主回退当前卡片块）；trigger 用于关闭后回焦 */
+        /** 默认点击：在右侧分屏打开整篇并定位（生产入口）。缺省回退 onPreviewSource。 */
+        onOpenBeside?: (targetId: string, trigger: HTMLElement) => void;
+        /** 眼睛按钮：插件内只读预览面板（整篇 + 定位）；targetId 为空时由宿主回退当前卡片块 */
         onPreviewSource?: (targetId: string, trigger: HTMLElement) => void;
         onContextMenu?: (e: MouseEvent) => void;
     }
@@ -25,6 +27,7 @@
         onToggleParentPath = () => {},
         onOpenInEditor = () => {},
         onLocateHeading,
+        onOpenBeside,
         onPreviewSource,
         onContextMenu,
     }: Props = $props();
@@ -39,18 +42,15 @@
         if (!targetId) return;
         e.stopPropagation();
         const trigger = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
-        const modifier = e instanceof MouseEvent || e instanceof KeyboardEvent
-            ? e.altKey || e.metaKey || e.ctrlKey
-            : false;
-        // topic#89：默认打开整篇文档并定位；块预览降为 Alt/Cmd/Ctrl+点击
-        if (modifier && onPreviewSource && trigger) {
+        // msg#11097：默认点击在右侧分屏打开整篇并定位；只读预览由眼睛按钮进入。
+        if (onOpenBeside && trigger) {
+            onOpenBeside(targetId, trigger);
+        } else if (onPreviewSource && trigger) {
             onPreviewSource(targetId, trigger);
         } else if (onOpenInEditor) {
             onOpenInEditor(targetId);
         } else if (onLocateHeading) {
             onLocateHeading(targetId);
-        } else if (onPreviewSource && trigger) {
-            onPreviewSource(targetId, trigger);
         }
     }
 
@@ -106,7 +106,7 @@
                             class="lv-breadcrumb-node is-clickable"
                             role="button"
                             tabindex="0"
-                            title="{node.fullTitle} · {t.review?.openSourceHint ?? '点击打开整篇 · Alt+点击预览'}"
+                            title="{node.fullTitle} · {t.review?.openSourceHint ?? '点击在右侧打开整篇并定位该段'}"
                             onclick={(e) => handleNodeClick(e, node.targetId)}
                             onkeydown={(e) => handleNodeKeydown(e, node.targetId)}
                         >{node.displayTitle}</span>

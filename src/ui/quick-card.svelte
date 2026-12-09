@@ -10,15 +10,20 @@
     import { buildCreationMaskPreview } from "@/core/card-face";
     import { parsePastedQuestionText } from "@/core/question-splitter";
     import { extractDroppedBlockText } from "@/core/drag-drop";
+    import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import { compressImageFile } from "@/core/image-compress";
     import { showMessage, lvLaunchpad, lvSurfaceStack } from "@/libs/notice";
     import { safeNodeContains } from "@/libs/lv-notice-kit";
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
 
-    let { i18n, onCreate, onClose, embedded = false, activeDoc = null, initialDeckID = "", initialQ = "", onDeckUsed, getV2State }: {
+    let { i18n, onCreate, onClose, embedded = false, activeDoc = null, initialDeckID = "", initialQ = "", onDeckUsed, getV2State, deckParentMap, deckOrderMap }: {
         i18n: any;
         getV2State?: () => FlashcardV2State | null;
+        /** 卡组树父子映射；用于原生 select 的层级缩进。 */
+        deckParentMap?: DeckParentMap;
+        /** 卡组树同级排序；用于原生 select 的展示顺序。 */
+        deckOrderMap?: DeckOrderMap;
         /** markdown（问题 + ==答案== 挖空式单块）与目标卡组 */
         onCreate: (
             markdown: string,
@@ -102,6 +107,7 @@
     let q = $state(initialQ.trim());
     let a = $state("");
     let decks: RiffDeck[] = $state([]);
+    const deckOptions = $derived(buildDeckOptionList(decks, deckParentMap, deckOrderMap));
     // svelte-ignore state_referenced_locally -- 上次卡组为打开时快照
     let selected = $state(initialDeckID);
     let newName = $state("");
@@ -114,6 +120,23 @@
     let previewAnswer = $state(false);
     let maskPreviewEnabled = $state(false);
     let createdNotice = $state("");
+    // 失败重试幂等：记住已完成的拆分下标 / 双向卡第一张，避免重复制卡。
+    let splitCreationProgress = $state<{ fingerprint: string; created: number; sharedDocID?: string }>({
+        fingerprint: "",
+        created: 0,
+    });
+    let bidiCreationProgress = $state<{ fingerprint: string; firstDone: boolean; firstDocID?: string }>({
+        fingerprint: "",
+        firstDone: false,
+    });
+
+    function creationFingerprint(value: unknown): string {
+        try {
+            return JSON.stringify(value);
+        } catch {
+            return String(value);
+        }
+    }
 
     // R59/R60 卡面表达支持问答/属性问答（3子型）/挖空/阶梯列表/超级块/选择题/公式推导
     type TemplateKind = "qa" | "attr-qa" | "cloze" | "sequence" | "superblock" | "choice" | "formula";
@@ -658,8 +681,20 @@
             }
             const drafts = overloadNotice.splitDrafts;
             const sourceOpts = sourceSaveOptions();
-            let sharedDocID: string | undefined = sourceTargetDocID();
-            for (const draft of drafts) {
+            const initialDocID = sourceTargetDocID();
+            const fingerprint = creationFingerprint({
+                template,
+                deckID,
+                initialDocID,
+                sourceOpts,
+                drafts: drafts.map(draft => [draft.q.trim(), draft.a.trim()]),
+            });
+            if (splitCreationProgress.fingerprint !== fingerprint) {
+                splitCreationProgress = { fingerprint, created: 0, sharedDocID: initialDocID };
+            }
+            let sharedDocID = splitCreationProgress.sharedDocID;
+            for (let index = splitCreationProgress.created; index < drafts.length; index++) {
+                const draft = drafts[index];
                 const draftOpts = {
                     ...sourceOpts,
                     examAttrs: {
@@ -681,7 +716,9 @@
                 if (!sharedDocID && res && res.docID) {
                     sharedDocID = res.docID;
                 }
+                splitCreationProgress = { ...splitCreationProgress, created: index + 1, sharedDocID };
             }
+            splitCreationProgress = { fingerprint: "", created: 0 };
             if (disposed) return;
             showSplitPreview = false;
             rememberDeck(deckID, deckName);
@@ -910,13 +947,36 @@
                     examAttrs: baseAttrs,
                 };
                 if (isBidirectional) {
-                    // 双向卡片：生成正向与反向两张免侵入问答卡（正文零涂黄）
-                    const firstArgs: any[] = [markdown, deckID, deckName, question, answer];
-                    if (targetDocID || Object.keys(opts).length > 0) {
-                        firstArgs.push(targetDocID);
-                        firstArgs.push(opts);
+                    // 双向卡片：生成正向与反向两张免侵入问答卡（正文零涂黄）。
+                    // 失败重试时只补未完成的那一张，避免第一张重复。
+                    const bidiFingerprint = creationFingerprint({
+                        template,
+                        deckID,
+                        question,
+                        answer,
+                        isAttrDual,
+                        isBidirectional: true,
+                        targetDocID,
+                        sourceOpts,
+                    });
+                    if (bidiCreationProgress.fingerprint !== bidiFingerprint) {
+                        bidiCreationProgress = { fingerprint: bidiFingerprint, firstDone: false };
                     }
-                    const first = await (onCreate as any)(...firstArgs);
+                    let firstDocID = bidiCreationProgress.firstDocID;
+                    if (!bidiCreationProgress.firstDone) {
+                        const firstArgs: any[] = [markdown, deckID, deckName, question, answer];
+                        if (targetDocID || Object.keys(opts).length > 0) {
+                            firstArgs.push(targetDocID);
+                            firstArgs.push(opts);
+                        }
+                        const first = await (onCreate as any)(...firstArgs);
+                        firstDocID = first?.docID;
+                        bidiCreationProgress = {
+                            ...bidiCreationProgress,
+                            firstDone: true,
+                            firstDocID,
+                        };
+                    }
                     const reverseAttrs: Record<string, string> = isAttrDual
                         ? {
                             "custom-riff-title": answer,
@@ -929,21 +989,13 @@
                             "custom-riff-title": answer,
                             "custom-lv-card-type": "qa",
                         };
-                    if (first && first.docID) {
-                        const secondOpts = {
-                            ...sourceOpts,
-                            examAttrs: reverseAttrs,
-                        };
-                        const secondArgs: any[] = [question, deckID, deckName, answer, question, first.docID, secondOpts];
-                        await (onCreate as any)(...secondArgs);
-                    } else {
-                        const altOpts = {
-                            ...sourceOpts,
-                            examAttrs: reverseAttrs,
-                        };
-                        const altArgs: any[] = [question, deckID, deckName, answer, question, undefined, altOpts];
-                        await (onCreate as any)(...altArgs);
-                    }
+                    const secondOpts = {
+                        ...sourceOpts,
+                        examAttrs: reverseAttrs,
+                    };
+                    const secondArgs: any[] = [question, deckID, deckName, answer, question, firstDocID, secondOpts];
+                    await (onCreate as any)(...secondArgs);
+                    bidiCreationProgress = { fingerprint: "", firstDone: false };
                 } else {
                     const callArgs: any[] = [markdown, deckID, deckName, question, answer];
                     if (targetDocID || Object.keys(opts).length > 0) {
@@ -1112,8 +1164,8 @@
             {#if decks.length > 0}
                 <div class="lv-qc-deck-inputs lv-qc-deck-inputs--pick">
                     <select class="b3-select" aria-label={t.deckPickerTitle} bind:value={selected} disabled={busy}>
-                        {#each decks as d (d.id)}
-                            <option value={d.id}>{d.name}</option>
+                        {#each deckOptions as d (d.id)}
+                            <option value={d.id}>{d.label}</option>
                         {/each}
                     </select>
                     <input class="b3-text-field lv-qc-new" aria-label={t.deckNewName} placeholder={t.deckNewName} bind:value={newName} bind:this={newNameInputEl} disabled={busy} />
@@ -1130,7 +1182,7 @@
                 </div>
                 <!-- Mobile Spec v1：牌组 chips 选择（手机端替代下拉直选，桌面端隐藏） -->
                 <div class="lv-qc-deck-chips" role="listbox" aria-label={t.deckPickerTitle} data-prevent-swipe="true">
-                    {#each decks as d (d.id)}
+                    {#each deckOptions as d (d.id)}
                         <button
                             type="button"
                             class="lv-qc-deck-chip"
@@ -1141,7 +1193,7 @@
                             title={d.name}
                             onclick={() => (selected = d.id)}
                         >
-                            {d.name}
+                            {d.label}
                         </button>
                     {/each}
                 </div>

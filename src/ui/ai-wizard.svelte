@@ -7,6 +7,7 @@
     import * as dueSharedApi from "@/api/due-shared";
     import type { FlashcardV2State } from "@/api/v2-contract";
     import { classifyAiFailure, isAICanceled } from "@/api/ai";
+    import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import { lintAICards } from "@/core/ai-lint";
     import { maskSensitive, scanSensitive, type SensitiveHit } from "@/core/ai-sensitive";
     import { scoreBatch, type Scorecard } from "@/core/ai-quality-scorecard";
@@ -59,9 +60,13 @@
         showMessage(`已引入素材「${title}」`, 2000, "info");
     }
 
-    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State }: {
+    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap }: {
         i18n: any;
         getV2State?: () => FlashcardV2State | null;
+        /** 卡组树父子映射；用于原生 select 的层级缩进。 */
+        deckParentMap?: DeckParentMap;
+        /** 卡组树同级排序；用于原生 select 的展示顺序。 */
+        deckOrderMap?: DeckOrderMap;
         aiConfigured?: boolean;
         openSettings?: () => void;
         /** 预填材料（leech 改写联动） */
@@ -195,6 +200,7 @@
     let language = $state("中文");
     let cardType = $state<"qa" | "cloze">("qa");
     let decks: RiffDeck[] = $state([]);
+    const deckOptions = $derived(buildDeckOptionList(decks, deckParentMap, deckOrderMap));
     let selected = $state("");
     let newName = $state("");
 
@@ -1209,9 +1215,9 @@ TCP 建立连接需要进行三次握手：
                             {#if decks.length > 0}
                                 <div class="lv-param-item lv-param-item--deck">
                                     <span class="lv-param-label">入库卡组</span>
-                                    <select class="b3-select fn__block lv-param-select" bind:value={selected} disabled={busy} aria-label="目标卡组" title={decks.find(d => d.id === selected)?.name ?? "目标卡组"}>
-                                        {#each decks as d (d.id)}
-                                            <option value={d.id}>{d.name}</option>
+                                    <select class="b3-select fn__block lv-param-select" bind:value={selected} disabled={busy} aria-label="目标卡组" title={deckOptions.find(d => d.id === selected)?.name ?? "目标卡组"}>
+                                        {#each deckOptions as d (d.id)}
+                                            <option value={d.id}>{d.label}</option>
                                         {/each}
                                     </select>
                                 </div>
@@ -1577,8 +1583,8 @@ TCP 建立连接需要进行三次握手：
                         }
                     }}
                 />
-                <select class="b3-select" style="max-width: 180px" bind:value={selected} disabled={creating || decks.length === 0} aria-label={t.deckPickerTitle}>
-                    {#each decks as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+                <select class="b3-select" style="max-width: 240px" bind:value={selected} disabled={creating || decks.length === 0} aria-label={t.deckPickerTitle}>
+                    {#each deckOptions as d (d.id)}<option value={d.id}>{d.label}</option>{/each}
                 </select>
                 {#if decks.length === 0}
                     <span class="ft__smaller ft__on-surface">{t.quickCardNeedDeck}</span>

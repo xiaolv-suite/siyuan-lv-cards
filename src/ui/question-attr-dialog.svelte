@@ -5,6 +5,7 @@
     import { aiChat } from "@/api/ai";
     import type { RiffDeck } from "@/api/riff";
     import { extractSuggestedQuestionFromAiResponse, type AttrQaSubtype } from "@/core/block-attributes";
+    import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import { buildCreationMaskPreview } from "@/core/card-face";
     import { killSwitchBlock } from "@/core/ai-kill-switch";
     import { budgetState } from "@/core/ai-cost-ledger";
@@ -48,6 +49,10 @@
         previewText?: string;
         superblockScope?: QaSuperblockScope | null;
         decks?: RiffDeck[];
+        /** 卡组树父子映射；用于原生 select 的层级缩进。 */
+        deckParentMap?: DeckParentMap;
+        /** 卡组树同级排序；用于原生 select 的展示顺序。 */
+        deckOrderMap?: DeckOrderMap;
         t: any;
         aiSettings: {
             aiMode?: string;
@@ -79,6 +84,8 @@
         previewText = "",
         superblockScope = null,
         decks: initialDecks = [],
+        deckParentMap,
+        deckOrderMap,
         t,
         aiSettings,
         onSave,
@@ -181,6 +188,7 @@
 
     // 防御性卡组安全数组
     let safeDecks = $derived(Array.isArray(currentDecks) ? currentDecks : []);
+    const deckOptions = $derived(buildDeckOptionList(safeDecks, deckParentMap, deckOrderMap));
     let currentDeckName = $derived.by(() => {
         const found = safeDecks.find(d => d.id === selectedDeckID);
         return found ? found.name : (safeDecks[0]?.name || "小驴闪卡");
@@ -806,9 +814,9 @@
                         {#if safeDecks.length === 0}
                             <option value="">{isDecksLoading ? "正在加载卡组列表…" : "默认卡组（自动创建「小驴闪卡」）"}</option>
                         {:else}
-                            {#each safeDecks as deck}
+                            {#each deckOptions as deck}
                                 <option value={deck.id}>
-                                    {deck.name} ({deck.size || 0} 张){activeExistingDeckIDs.includes(deck.id) ? " · 已在组" : ""}
+                                    {deck.label} ({deck.size || 0} 张){activeExistingDeckIDs.includes(deck.id) ? " · 已在组" : ""}
                                 </option>
                             {/each}
                         {/if}

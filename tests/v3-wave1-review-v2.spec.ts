@@ -476,7 +476,7 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
         const docId = "20261205160000-docview";
         const headingId = "20261205160000-heading";
         const card = { id: "preview-card", sourceID: docId, variantData: { groupID: "current" } };
-        vi.mocked(fetchKernelBlockBreadcrumbs).mockResolvedValueOnce([
+        vi.mocked(fetchKernelBlockBreadcrumbs).mockResolvedValue([
             { id: docId, title: "来源文档", type: "d", level: 0, sort: 0 },
             { id: headingId, title: "第三段", type: "h", level: 3, sort: 1 },
         ] as any);
@@ -520,13 +520,16 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
         await fireEvent.click(heading);
         await waitFor(() => expect(openTab).toHaveBeenCalledWith(expect.objectContaining({
             doc: expect.objectContaining({ id: headingId, action: ["cb-get-hl"] }),
+            position: "right",
+            keepCursor: false,
         })));
         expect(screen.queryByTestId("review-source-preview-panel")).toBeNull();
         expect(face.textContent).not.toContain("隐藏答案");
 
-        // topic#89：块预览降为 Alt/Cmd/Ctrl+点击，默认点击打开整篇文档
+        // topic#89 / msg#11097：默认点击在右侧分屏打开整篇；只读预览改由眼睛按钮进入
         vi.mocked(openTab).mockClear();
-        await fireEvent.click(heading, { altKey: true });
+        const eyeBtn = within(breadcrumb).getByTestId("review-preview-source-btn");
+        await fireEvent.click(eyeBtn);
         const panel = await screen.findByTestId("review-source-preview-panel");
         expect(panel.textContent).toContain("来源文档");
         expect(openTab).not.toHaveBeenCalled();
@@ -540,18 +543,43 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
         expect(appendRevlog).not.toHaveBeenCalled();
         expect(face.textContent).not.toContain("隐藏答案");
 
-        // Esc 只关预览并回焦来源面包屑。
+        // Esc 只关预览并回焦来源面包屑按钮。
         await fireEvent.keyDown(panel, { key: "Escape" });
         await waitFor(() => expect(screen.queryByTestId("review-source-preview-panel")).toBeNull());
-        await waitFor(() => expect(document.activeElement).toBe(heading));
+        await waitFor(() => expect(document.activeElement).toBe(eyeBtn));
 
-        // 只有显式「在思源中打开」才导航。
-        await fireEvent.click(heading, { altKey: true });
+        // 只有显式「在思源中打开」才导航；眼睛预览定位的是卡片来源块（doc），不是面包屑标题节点。
+        await fireEvent.click(within(breadcrumb).getByTestId("review-preview-source-btn"));
         await screen.findByTestId("review-source-preview-panel");
         await fireEvent.click(screen.getByTestId("review-source-preview-open"));
         await waitFor(() => expect(openTab).toHaveBeenCalledWith(expect.objectContaining({
-            doc: expect.objectContaining({ id: headingId, action: ["cb-get-hl"] }),
+            doc: expect.objectContaining({ id: docId, action: ["cb-get-hl"] }),
         })));
+
+        // FIX 3：分屏失败回退到只读面板，复习卡面/答案状态不变。
+        vi.mocked(openTab).mockClear();
+        vi.mocked(openTab).mockRejectedValueOnce(new Error("split unsupported"));
+        await fireEvent.click(heading);
+        const fallbackPanel = await screen.findByTestId("review-source-preview-panel");
+        expect(openTab).toHaveBeenCalledTimes(1);
+        expect(fallbackPanel.textContent).toContain("来源文档");
+        expect(face.textContent).not.toContain("隐藏答案");
+        expect(screen.getByTestId("review-card-content")).toBeTruthy();
+        await fireEvent.keyDown(fallbackPanel, { key: "Escape" });
+        await waitFor(() => expect(screen.queryByTestId("review-source-preview-panel")).toBeNull());
+
+        // 移动端：直接底部 sheet，不调用 openTab。
+        cleanup();
+        vi.mocked(openTab).mockClear();
+        render(Review, { ctx: { ...ctx, isMobile: true } });
+        const mobileFace = await screen.findByTestId("review-card-content");
+        const mobileBreadcrumb = await screen.findByTestId("review-breadcrumbs-btn");
+        const mobileHeading = await within(mobileBreadcrumb).findByText("第三段");
+        await fireEvent.click(mobileHeading);
+        const mobilePanel = await screen.findByTestId("review-source-preview-panel");
+        expect(mobilePanel.closest(".lv-source-preview-layer")?.classList.contains("is-mobile")).toBe(true);
+        expect(openTab).not.toHaveBeenCalled();
+        expect(mobileFace.textContent).not.toContain("隐藏答案");
     });
 
 });

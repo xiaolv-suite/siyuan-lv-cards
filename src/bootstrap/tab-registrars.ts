@@ -27,12 +27,12 @@ import { sourceHealthHistories } from "@/core/source-health-store";
 import { isSuspended } from "@/core/suspend-today";
 import { isContextFresh, removeContext, type EntryKind } from "@/core/entry-context";
 import { normalizeSettings, hasSiyuanAiApiKey } from "@/core/settings";
-import { normalizeDeckParentMap } from "@/core/deck-tree";
+import { normalizeDeckOrderMap, normalizeDeckParentMap } from "@/core/deck-tree";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 import { normalizeSessionState, type SessionState } from "@/core/session-state";
 import { isGoalActive, daysUntilDeadline, type LearningGoal } from "@/core/learning-goal";
 import { LV_EVENTS, sessionFinishedEvent } from "@/libs/events";
-import { SESSION_STATE_DATA } from "@/bootstrap/storage-keys";
+import { SESSION_STATE_DATA, SETTINGS_DATA } from "@/bootstrap/storage-keys";
 import { DEFAULT_HUB_HOME_TAB, TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
 import type { TabRegistrarHost } from "@/bootstrap/tab-host";
 import { getHostDelegates } from "@/bootstrap/host-delegates";
@@ -268,6 +268,9 @@ export function buildHubMountProps(
             get deckParentMap() {
                 return plugin.settings.deckParentMap;
             },
+            get deckOrderMap() {
+                return plugin.settings.deckOrderMap;
+            },
             saveDeckParentMap: async (map) => {
                 const previous = normalizeSettings(cloneStore(plugin.settings));
                 plugin.settings.deckParentMap = normalizeDeckParentMap(map);
@@ -276,6 +279,42 @@ export function buildHubMountProps(
                 } catch (e) {
                     plugin.settings = previous;
                     throw e;
+                }
+            },
+            saveDeckOrderMap: async (map) => {
+                const previous = normalizeSettings(cloneStore(plugin.settings));
+                plugin.settings.deckOrderMap = normalizeDeckOrderMap(map);
+                try {
+                    await plugin.saveSettingsNow();
+                } catch (e) {
+                    plugin.settings = previous;
+                    throw e;
+                }
+            },
+            saveDeckTreeLayout: async ({ parentMap, orderMap }) => {
+                const previous = normalizeSettings(cloneStore(plugin.settings));
+                plugin.settings.deckParentMap = normalizeDeckParentMap(parentMap);
+                plugin.settings.deckOrderMap = normalizeDeckOrderMap(orderMap);
+                try {
+                    await plugin.saveSettingsNow();
+                } catch (e) {
+                    plugin.settings = previous;
+                    throw e;
+                }
+            },
+            /** 保存前读取磁盘最新层级，避免跨窗口用本窗口内存快照覆盖。 */
+            readLatestDeckTreeLayout: async () => {
+                try {
+                    const loaded = await plugin.readTier1Stores();
+                    const raw = loaded[SETTINGS_DATA];
+                    if (!raw || typeof raw !== "object") throw new Error("settings slot missing");
+                    const settings = normalizeSettings(raw);
+                    return { parentMap: settings.deckParentMap, orderMap: settings.deckOrderMap };
+                } catch {
+                    return {
+                        parentMap: plugin.settings.deckParentMap,
+                        orderMap: plugin.settings.deckOrderMap,
+                    };
                 }
             },
             onReviewed: (cb: () => void) => {

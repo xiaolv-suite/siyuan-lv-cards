@@ -83,7 +83,33 @@ describe("ReviewCardBreadcrumbs 卡面来源文档层级面包屑组件", () => 
         expect(onToggleContext).toHaveBeenCalledTimes(1);
     });
 
-    it("点击节点默认打开整篇文档并定位；Alt/Ctrl/Cmd+点击才走块预览", async () => {
+    it("点击节点默认在右侧分屏打开整篇并定位，编辑按钮才打开思源文档", async () => {
+        const onOpenInEditor = vi.fn();
+        const onOpenBeside = vi.fn();
+        const onPreviewSource = vi.fn();
+        const { getByText, getAllByTestId } = render(ReviewCardBreadcrumbs, {
+            props: {
+                breadcrumbs: mockBreadcrumbs,
+                hideParentPath: false,
+                t: mockT,
+                onOpenInEditor,
+                onOpenBeside,
+                onPreviewSource,
+            },
+        });
+
+        await fireEvent.click(getByText("章节"));
+        expect(onOpenBeside).toHaveBeenCalledTimes(1);
+        expect(onOpenBeside.mock.calls[0][0]).toBe("doc-1");
+        expect(onPreviewSource).not.toHaveBeenCalled();
+        expect(onOpenInEditor).not.toHaveBeenCalled();
+
+        await fireEvent.click(getAllByTestId("review-locate-source-btn")[0]);
+        expect(onOpenInEditor).toHaveBeenCalledTimes(1);
+        expect(onOpenBeside).toHaveBeenCalledTimes(1);
+    });
+
+    it("未提供分屏入口时默认点击回退到只读预览", async () => {
         const onOpenInEditor = vi.fn();
         const onPreviewSource = vi.fn();
         const { getByText } = render(ReviewCardBreadcrumbs, {
@@ -97,12 +123,9 @@ describe("ReviewCardBreadcrumbs 卡面来源文档层级面包屑组件", () => 
         });
 
         await fireEvent.click(getByText("章节"));
-        expect(onOpenInEditor).toHaveBeenCalledWith("doc-1");
-        expect(onPreviewSource).not.toHaveBeenCalled();
-
-        await fireEvent.click(getByText("章节"), { altKey: true });
         expect(onPreviewSource).toHaveBeenCalledTimes(1);
-        expect(onOpenInEditor).toHaveBeenCalledTimes(1);
+        expect(onPreviewSource.mock.calls[0][0]).toBe("doc-1");
+        expect(onOpenInEditor).not.toHaveBeenCalled();
     });
 
     it("眼睛按钮直接打开只读预览，不触发整篇导航", async () => {
@@ -122,7 +145,7 @@ describe("ReviewCardBreadcrumbs 卡面来源文档层级面包屑组件", () => 
         expect(onOpenInEditor).not.toHaveBeenCalled();
     });
 
-    it("定位按钮默认整篇打开；Alt/Ctrl/Cmd+点击才预览", async () => {
+    it("定位/编辑按钮只走显式整篇导航，不再用修饰键分流", async () => {
         const onOpenInEditor = vi.fn();
         const onPreviewSource = vi.fn();
         const { getAllByTestId } = render(ReviewCardBreadcrumbs, {
@@ -139,8 +162,5 @@ describe("ReviewCardBreadcrumbs 卡面来源文档层级面包屑组件", () => 
         await fireEvent.click(locate);
         expect(onOpenInEditor).toHaveBeenCalledTimes(1);
         expect(onPreviewSource).not.toHaveBeenCalled();
-
-        await fireEvent.click(locate, { metaKey: true });
-        expect(onPreviewSource).toHaveBeenCalledTimes(1);
     });
 });

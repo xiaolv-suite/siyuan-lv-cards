@@ -820,6 +820,9 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     .b3-select {
         min-height: 32px;
         padding: calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline)) calc(var(--lv-space-unit) * 5);
+        /* 思源 3.9 的 .b3-select 用 26px 右内边距给下拉箭头让位；
+           这里恢复同样的预留，避免长选项文字顶到箭头上被裁切。 */
+        padding-right: calc(var(--lv-space-unit) * 13);
         line-height: var(--lv-lh-control-lg);
         box-sizing: border-box;
         vertical-align: middle;
@@ -830,6 +833,7 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
             height: 32px;
             line-height: var(--lv-lh-control-lg);
             padding: calc(var(--lv-space-unit) * 1) calc(var(--lv-space-unit) * 4);
+            padding-right: calc(var(--lv-space-unit) * 13);
             font-size: var(--lv-type-meta-size);
         }
     }

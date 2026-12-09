@@ -9,14 +9,16 @@
      * - onIsolationChange 把 open 状态交给宿主，宿主可用它 gate review 的 click / touch / keydown（双保险）。
      */
     import { onDestroy } from "svelte";
-    import { createSiYuanProtyle } from "@/api/siyuan";
+    import { createSiYuanProtyle, sqlQuery } from "@/api/siyuan";
     import { trapFocus } from "@/libs/focus-trap";
     import LvIcon from "@/ui/kit/LvIcon.svelte";
 
     interface Props {
         open?: boolean;
-        /** 要预览的块（文档根块或标题块），Protyle 会高亮该块 */
+        /** 要预览/定位的块（标题或正文块）；预览会渲染其所在整篇文档并定位到该块 */
         blockId?: string;
+        /** 文档根块 ID；缺省时组件用 SQL 解析 blockId 的 root_id */
+        docId?: string;
         /** 文档标题，仅用于头部展示 */
         title?: string;
         /** 完整 hPath，仅用于头部展示 */
@@ -44,6 +46,7 @@
     let {
         open = false,
         blockId = "",
+        docId = "",
         title = "",
         hPath = "",
         app = null,
@@ -95,6 +98,63 @@
             protyleInstance.destroy?.();
         } catch { /* 实例销毁旁路 */ }
         protyleInstance = null;
+    }
+
+    // ---- 整篇预览 + 定位目标块（只加临时 CSS class，不改文档） ----
+    let locateTimer: ReturnType<typeof setTimeout> | null = null;
+    let locatedEl: HTMLElement | null = null;
+    let locateSeq = 0;
+    let renderSeq = 0;
+
+    function clearLocate(): void {
+        locateSeq += 1;
+        if (locateTimer) clearTimeout(locateTimer);
+        locateTimer = null;
+        if (locatedEl) {
+            try { locatedEl.classList.remove("lv-source-preview-target"); } catch { /* 节点已卸载 */ }
+        }
+        locatedEl = null;
+    }
+
+    function escapeAttr(value: string): string {
+        return String(value ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    }
+
+    function locateTarget(host: HTMLElement, targetId: string): void {
+        clearLocate();
+        const seq = locateSeq;
+        let attempts = 0;
+        const find = () => {
+            if (seq !== locateSeq || !host.isConnected) return;
+            const target = host.querySelector<HTMLElement>(`[data-node-id="${escapeAttr(targetId)}"]`);
+            if (!target) {
+                if (++attempts > 40) return; // 最多等 ~4s，Protyle 异步渲染
+                locateTimer = setTimeout(find, 100);
+                return;
+            }
+            locateTimer = null;
+            locatedEl = target;
+            target.classList.add("lv-source-preview-target");
+            try {
+                target.scrollIntoView?.({ block: "center", behavior: "smooth" });
+            } catch { /* 旧内核无平滑滚动 */ }
+        };
+        find();
+    }
+
+    /** 解析块所属文档根 ID；块本身就是文档时直接返回。失败时回退到块 ID（旧行为）。 */
+    async function resolveDocRoot(blockID: string): Promise<string> {
+        try {
+            const rows = await sqlQuery(
+                `SELECT root_id, type FROM blocks WHERE id = '${String(blockID).replace(/'/g, "''")}' LIMIT 1`,
+            );
+            const row = Array.isArray(rows) ? rows[0] : null;
+            if (row && row.type === "d") return blockID;
+            const root = row && typeof row.root_id === "string" ? row.root_id : "";
+            return root || blockID;
+        } catch {
+            return blockID;
+        }
     }
 
     function resolveReturnFocus(): HTMLElement | null {
@@ -163,12 +223,15 @@
     $effect(() => {
         const host = protyleHostEl;
         const target = String(blockId ?? "").trim();
+        const explicitDoc = String(docId ?? "").trim();
         if (!open || !host || !target) {
             loadState = "idle";
+            clearLocate();
             return;
         }
 
         destroyProtyle();
+        clearLocate();
         loadState = "loading";
         const siyuanApp = resolveApp();
         if (!siyuanApp) {
@@ -176,29 +239,40 @@
             return;
         }
 
-        try {
-            protyleInstance = createSiYuanProtyle(siyuanApp, host, {
-                blockId: target,
-                mode: "preview",
-                lite: true,
-                action: ["cb-get-hl"],
-                render: {
-                    background: false,
-                    title: true,
-                    gutter: false,
-                    scroll: true,
-                    breadcrumb: false,
-                    breadcrumbDocName: false,
-                },
-            });
-            loadState = protyleInstance ? "ready" : "unavailable";
-        } catch (e) {
-            console.warn("[siyuan-lv-cards] 来源文档预览 Protyle 初始化失败", e);
-            loadState = "unavailable";
-        }
+        let cancelled = false;
+        const seq = ++renderSeq;
+        void (async () => {
+            // 整篇预览：优先用显式 docId，否则解析 blockId 的 root_id；再定位/高亮目标块。
+            const renderDoc = explicitDoc || await resolveDocRoot(target);
+            if (cancelled || seq !== renderSeq || !host.isConnected) return;
+            const isWholeDoc = renderDoc !== target;
+            try {
+                protyleInstance = createSiYuanProtyle(siyuanApp, host, {
+                    blockId: renderDoc,
+                    mode: "preview",
+                    lite: true,
+                    action: isWholeDoc ? [] : ["cb-get-hl"],
+                    render: {
+                        background: false,
+                        title: true,
+                        gutter: isWholeDoc,
+                        scroll: true,
+                        breadcrumb: isWholeDoc,
+                        breadcrumbDocName: isWholeDoc,
+                    },
+                });
+                loadState = protyleInstance ? "ready" : "unavailable";
+                if (protyleInstance && isWholeDoc) locateTarget(host, target);
+            } catch (e) {
+                console.warn("[siyuan-lv-cards] 来源文档预览 Protyle 初始化失败", e);
+                loadState = "unavailable";
+            }
+        })();
 
         return () => {
+            cancelled = true;
             destroyProtyle();
+            clearLocate();
         };
     });
 
@@ -215,6 +289,7 @@
 
     onDestroy(() => {
         destroyProtyle();
+        clearLocate();
     });
 </script>
 
@@ -459,6 +534,14 @@
         width: 100%;
         min-height: 100%;
         box-sizing: border-box;
+    }
+
+    /* 整篇预览中定位到的目标块：临时高亮，仅存在于预览 DOM，不写入 Markdown。 */
+    .lv-source-preview-body :global(.lv-source-preview-target) {
+        background: color-mix(in srgb, var(--lv-color-brand) 14%, transparent);
+        box-shadow: inset 3px 0 0 var(--lv-color-brand);
+        border-radius: 4px;
+        transition: background 160ms ease;
     }
 
     .lv-source-preview-fallback {

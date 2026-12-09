@@ -62,6 +62,8 @@
         barTouchStartX = 0;
         barTouchStartY = 0;
         if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4 || actionBusy) return;
+        // 手势带已识别横向滑动，阻止冒泡到复习页根容器，避免同一次右滑撤销两次。
+        e.stopPropagation();
         if (dx < 0 && onSwipeSkip) {
             swipeHintText = "← 已跳过";
             setTimeout(() => { swipeHintText = ""; }, 900);

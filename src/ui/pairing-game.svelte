@@ -7,6 +7,7 @@
     import { getRiffCards, getRiffDecks, type RiffDeck } from "@/api/riff";
     import { getBlockDOM } from "@/api/siyuan";
     import { extractMarkTexts, MARK_SELECTOR } from "@/core/card-face";
+    import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import LvEmpty from "./kit/LvEmpty.svelte";
     import LvError from "./kit/LvError.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -21,7 +22,13 @@
         answer: string;
     }
 
-    let { i18n, onExit, getV2State }: { i18n: any; onExit: () => void; getV2State?: () => FlashcardV2State | null } = $props();
+    let { i18n, onExit, getV2State, deckParentMap, deckOrderMap }: {
+        i18n: any;
+        onExit: () => void;
+        getV2State?: () => FlashcardV2State | null;
+        deckParentMap?: DeckParentMap;
+        deckOrderMap?: DeckOrderMap;
+    } = $props();
 
     function resolveV2(): FlashcardV2State | null {
         if (getV2State) return getV2State();
@@ -35,6 +42,7 @@
     let phase = $state<"loading" | "running" | "done" | "notEnough" | "error">("loading");
     let errorMsg = $state("");
     let availableDecks = $state<RiffDeck[]>([]);
+    const deckOptions = $derived(buildDeckOptionList(availableDecks, deckParentMap, deckOrderMap));
     let selectedDeckId = $state<string>("");
     let pairs = $state<Pair[]>([]);
     // 左列（题面，原序）与右列（答案，洗牌）
@@ -275,8 +283,8 @@
                             aria-label="选择挑战卡组"
                         >
                             <option value="">全部到期卡片</option>
-                            {#each availableDecks as d (d.id)}
-                                <option value={d.id}>{d.name} ({d.size ?? 0})</option>
+                            {#each deckOptions as d (d.id)}
+                                <option value={d.id}>{d.label} ({d.size ?? 0})</option>
                             {/each}
                         </select>
                     </div>
@@ -299,8 +307,8 @@
                     title="选择配对挑战卡组范围"
                 >
                     <option value="">全部到期卡片</option>
-                    {#each availableDecks as d (d.id)}
-                        <option value={d.id}>{d.name} ({d.size ?? 0})</option>
+                    {#each deckOptions as d (d.id)}
+                        <option value={d.id}>{d.label} ({d.size ?? 0})</option>
                     {/each}
                 </select>
             {/if}

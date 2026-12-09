@@ -280,4 +280,52 @@ describe("manager 拖拽入组行为（topic#89 FIX）", () => {
         expect(mocks.removeRiffCards).not.toHaveBeenCalledWith("d2", ["b-drag"]);
         expect(mocks.showMessage).not.toHaveBeenCalledWith("已撤销", 1600, "info");
     });
+
+    it("卡组拖到目标行下方：同级排序并持久化 parentMap+orderMap；撤销恢复", async () => {
+        const saveDeckTreeLayout = vi.fn().mockResolvedValue(undefined);
+        render(Manager, { ctx: makeCtx({ deckParentMap: {}, deckOrderMap: {}, saveDeckTreeLayout }) });
+        await screen.findByText("牌组二");
+        await waitFor(() => expect(screen.getAllByRole("treeitem").some(r => (r.textContent ?? "").includes("牌组一"))).toBe(true));
+
+        const source = treeRow("牌组一");
+        const target = treeRow("牌组二");
+        vi.spyOn(target, "getBoundingClientRect").mockReturnValue({
+            top: 0, height: 90, bottom: 90, left: 0, right: 200, width: 200, x: 0, y: 0,
+            toJSON: () => ({}),
+        } as DOMRect);
+
+        const transfer = makeTransfer();
+        fireDrag(source, "dragstart", transfer);
+        fireDrag(target, "dragover", transfer, { clientY: 80 });
+        fireDrag(target, "drop", transfer, { clientY: 80 });
+
+        await waitFor(() => expect(saveDeckTreeLayout).toHaveBeenCalledWith({
+            parentMap: {},
+            orderMap: { "": ["d2", "d1"] },
+        }));
+
+        const undoBtn = await screen.findByRole("button", { name: "撤销" });
+        await fireEvent.click(undoBtn);
+        await waitFor(() => expect(saveDeckTreeLayout).toHaveBeenLastCalledWith({
+            parentMap: {},
+            orderMap: {},
+        }));
+    });
+
+    it("卡组放入目标组：parentMap 改父级、orderMap 追加到子级末尾", async () => {
+        const saveDeckTreeLayout = vi.fn().mockResolvedValue(undefined);
+        render(Manager, { ctx: makeCtx({ deckParentMap: {}, deckOrderMap: {}, saveDeckTreeLayout }) });
+        await screen.findByText("牌组二");
+        await waitFor(() => expect(screen.getAllByRole("treeitem").some(r => (r.textContent ?? "").includes("牌组一"))).toBe(true));
+
+        const transfer = makeTransfer();
+        fireDrag(treeRow("牌组一"), "dragstart", transfer);
+        fireDrag(treeRow("牌组二"), "dragover", transfer);
+        fireDrag(treeRow("牌组二"), "drop", transfer);
+
+        await waitFor(() => expect(saveDeckTreeLayout).toHaveBeenCalledWith({
+            parentMap: { d1: "d2" },
+            orderMap: { d2: ["d1"] },
+        }));
+    });
 });

@@ -630,6 +630,8 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                 previewText: primarySnap.previewText,
                 superblockScope: superblockScopeProp,
                 decks: initialDecks,
+                deckParentMap: plugin.settings?.deckParentMap,
+                deckOrderMap: plugin.settings?.deckOrderMap,
                 t: plugin.i18n,
                 aiSettings: {
                     aiMode: plugin.settings.aiMode,
@@ -2085,6 +2087,8 @@ export async function makePluginMergedAttrQaCard(
             previewText: combinedPreviewText,
             superblockScope: superblockScopeProp,
             decks: [],
+            deckParentMap: plugin.settings?.deckParentMap,
+            deckOrderMap: plugin.settings?.deckOrderMap,
             t: plugin.i18n ?? {},
             aiSettings: {
                 aiMode: plugin.settings?.aiMode,

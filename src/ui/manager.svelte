@@ -7,9 +7,12 @@
         buildDeckTree,
         buildDeckTreeCardCounts,
         getDeckSubtreeIDs,
+        normalizeDeckOrderMap,
         normalizeDeckParentMap,
-        setDeckParent,
+        replayDeckMoveOnLatest,
         type DeckCardMembership,
+        type DeckDropZone,
+        type DeckOrderMap,
         type DeckParentMap,
     } from "@/core/deck-tree";
     import DeckTreePanel from "./deck-tree-panel.svelte";
@@ -142,8 +145,16 @@
         clearDeckScope?: () => void;
         /** 卡组树父子映射（deckID → parentDeckID）；未提供时只在本页生效。 */
         deckParentMap?: DeckParentMap;
+        /** 卡组树同级排序（父 key（根层 ""）→ 有序子 deckID）；未提供时只在本页生效。 */
+        deckOrderMap?: DeckOrderMap;
         /** 持久化卡组树父子映射；失败时应抛错，由本页回滚。 */
         saveDeckParentMap?: (map: DeckParentMap) => void | Promise<void>;
+        /** 持久化卡组树同级排序；失败时应抛错，由本页回滚。 */
+        saveDeckOrderMap?: (map: DeckOrderMap) => void | Promise<void>;
+        /** 原子持久化父子映射 + 同级排序（拖拽同时改两者）；失败时应抛错，由本页回滚。 */
+        saveDeckTreeLayout?: (layout: { parentMap: DeckParentMap; orderMap: DeckOrderMap }) => void | Promise<void>;
+        /** 保存前读取磁盘最新层级（跨窗口合并）；失败时回退到内存 getter。 */
+        readLatestDeckTreeLayout?: () => Promise<{ parentMap: DeckParentMap; orderMap: DeckOrderMap }>;
         openDecksTab?: () => void;
         openReviewScope?: (scope: string, cram?: boolean) => void;
         /** 维护页定点打开的卡片；只读导航参数，不改变筛选或调度。 */
@@ -238,7 +249,9 @@
     let availableDecks = $state<RiffDeck[]>([]);
     // svelte-ignore state_referenced_locally -- ctx 是宿主的稳定配置入口，仅取初值。
     let deckParentMap = $state<DeckParentMap>(normalizeDeckParentMap(ctx.deckParentMap));
-    const deckTree = $derived(buildDeckTree(availableDecks, deckParentMap));
+    // svelte-ignore state_referenced_locally -- 同上，仅取初值。
+    let deckOrderMap = $state<DeckOrderMap>(normalizeDeckOrderMap(ctx.deckOrderMap));
+    const deckTree = $derived(buildDeckTree(availableDecks, deckParentMap, deckOrderMap));
     let treeExpandedIDs = $state<Set<string>>(new Set());
     let treeRootsExpanded = false;
     let treeDrawerOpen = $state(false);
@@ -907,22 +920,59 @@
         treeMoveDeckID ? (deckTree.byID.get(treeMoveDeckID)?.deck.name ?? "") : "",
     );
 
+    async function latestDeckLayout(): Promise<{ parentMap: DeckParentMap; orderMap: DeckOrderMap }> {
+        if (typeof ctx.readLatestDeckTreeLayout === "function") {
+            try {
+                const latest = await ctx.readLatestDeckTreeLayout();
+                if (latest) {
+                    return {
+                        parentMap: normalizeDeckParentMap(latest.parentMap),
+                        orderMap: normalizeDeckOrderMap(latest.orderMap),
+                    };
+                }
+            } catch {
+                // 磁盘读取失败时回退到内存 getter，至少不阻塞本次移动。
+            }
+            return {
+                parentMap: normalizeDeckParentMap(ctx.deckParentMap ?? deckParentMap),
+                orderMap: normalizeDeckOrderMap(ctx.deckOrderMap ?? deckOrderMap),
+            };
+        }
+        // 没有宿主读取器（组件测试/旧宿主）时以本地状态为基线。
+        return {
+            parentMap: normalizeDeckParentMap(deckParentMap),
+            orderMap: normalizeDeckOrderMap(deckOrderMap),
+        };
+    }
+
     async function submitMoveDeck(): Promise<void> {
         if (!treeMoveDeckID || treeMoveBusy) return;
         const movedID = treeMoveDeckID;
-        const result = setDeckParent(deckParentMap, movedID, treeMoveParentID || null);
-        if (result.ok) {
-            const previous = deckParentMap;
-            treeMoveBusy = true;
-            try {
-                deckParentMap = result.parentMap;
-                await ctx.saveDeckParentMap?.(result.parentMap);
-            } catch (e: any) {
-                deckParentMap = previous;
-                treeMoveError = friendlyError(e, t) || "保存卡组分组失败";
+        const previousParent = deckParentMap;
+        const previousOrder = deckOrderMap;
+        treeMoveBusy = true;
+        try {
+            // 以宿主最新层级为基线重放，避免覆盖另一个窗口刚建立的父子关系。
+            const latest = await latestDeckLayout();
+            const result = replayDeckMoveOnLatest({
+                latestParentMap: latest.parentMap,
+                latestOrderMap: latest.orderMap,
+                decks: availableDecks,
+                movedID,
+                targetID: treeMoveParentID || null,
+                zone: "inside",
+            });
+            if (result.ok === false) {
+                treeMoveError = result.message || "无法设置卡组分组。";
                 return;
-            } finally {
-                treeMoveBusy = false;
+            }
+            deckParentMap = result.parentMap;
+            deckOrderMap = result.orderMap;
+            if (ctx.saveDeckTreeLayout) {
+                await ctx.saveDeckTreeLayout({ parentMap: result.parentMap, orderMap: result.orderMap });
+            } else {
+                await ctx.saveDeckParentMap?.(result.parentMap);
+                await ctx.saveDeckOrderMap?.(result.orderMap);
             }
             expandDeckPath(movedID);
             treeMoveDeckID = "";
@@ -930,8 +980,12 @@
             treeMoveError = "";
             showMessage(t.manager.treeMoved ?? "卡组分组已更新", 1800, "info");
             await refreshAfterMutation();
-        } else {
-            treeMoveError = "message" in result ? result.message : "无法设置卡组分组。";
+        } catch (e: any) {
+            deckParentMap = previousParent;
+            deckOrderMap = previousOrder;
+            treeMoveError = friendlyError(e, t) || "保存卡组分组失败";
+        } finally {
+            treeMoveBusy = false;
         }
     }
 
@@ -1054,7 +1108,7 @@
                 plan.blockIDs.filter(id => (deckMembershipMap.get(id) ?? []).includes(plan.targetDeckID)),
             );
             const result = await executeCardDrop(plan, { add: addCardsToDeck, remove: removeCardsFromDeck });
-            if (!result.ok) {
+            if (result.ok === false) {
                 showMessage(friendlyError(result.error ?? "加入卡组失败"), 3200, "error");
                 return;
             }
@@ -1105,41 +1159,83 @@
         }
     }
 
-    async function handleDeckDrop(targetDeckID: string | null, event: DragEvent): Promise<void> {
+    async function handleDeckDrop(targetDeckID: string | null, zone: DeckDropZone, event: DragEvent): Promise<void> {
         if (deckDropBusy) return;
         const payload = parseDeckDragPayload(event.dataTransfer?.getData(DECK_DRAG_MIME) ?? "");
         if (!payload) return;
         const movedID = payload.deckID;
         if (targetDeckID === movedID) return;
-        if (targetDeckID && getDeckSubtreeIDs(deckTree, movedID).includes(targetDeckID)) {
-            showMessage("不能把卡组拖进自己的子组", 2500, "error");
-            return;
-        }
-        const result = setDeckParent(deckParentMap, movedID, targetDeckID);
-        if (!result.ok) {
-            showMessage("message" in result ? result.message : "无法设置卡组分组。", 2500, "error");
-            return;
-        }
-        if (JSON.stringify(result.parentMap) === JSON.stringify(deckParentMap)) return;
-        const previous = deckParentMap;
-        const movedName = deckNameByID.get(movedID) ?? movedID;
-        const targetName = targetDeckID ? (deckNameByID.get(targetDeckID) ?? targetDeckID) : "全部卡组";
+        const previousParent = deckParentMap;
+        const previousOrder = deckOrderMap;
         deckDropBusy = true;
         try {
+            const latest = await latestDeckLayout();
+            const latestTree = buildDeckTree(availableDecks, latest.parentMap, latest.orderMap);
+            if (targetDeckID && getDeckSubtreeIDs(latestTree, movedID).includes(targetDeckID)) {
+                showMessage("不能把卡组拖进自己的子组", 2500, "error");
+                return;
+            }
+            const result = replayDeckMoveOnLatest({
+                latestParentMap: latest.parentMap,
+                latestOrderMap: latest.orderMap,
+                decks: availableDecks,
+                movedID,
+                targetID: targetDeckID,
+                zone,
+            });
+            if (result.ok === false) {
+                showMessage(result.message, 2500, "error");
+                return;
+            }
+            if (
+                JSON.stringify(result.parentMap) === JSON.stringify(latest.parentMap)
+                && JSON.stringify(result.orderMap) === JSON.stringify(latest.orderMap)
+            ) {
+                // 本次移动在最新层级上是 no-op，但仍采纳其它窗口的更新，避免本地继续用旧快照。
+                deckParentMap = latest.parentMap;
+                deckOrderMap = latest.orderMap;
+                return;
+            }
+            const movedName = deckNameByID.get(movedID) ?? movedID;
+            const targetName = targetDeckID ? (deckNameByID.get(targetDeckID) ?? targetDeckID) : "全部卡组";
             deckParentMap = result.parentMap;
-            await ctx.saveDeckParentMap?.(result.parentMap);
+            deckOrderMap = result.orderMap;
+            if (ctx.saveDeckTreeLayout) {
+                await ctx.saveDeckTreeLayout({ parentMap: result.parentMap, orderMap: result.orderMap });
+            } else {
+                await ctx.saveDeckParentMap?.(result.parentMap);
+                await ctx.saveDeckOrderMap?.(result.orderMap);
+            }
             expandDeckPath(movedID);
-            const message = targetDeckID
-                ? `已移动「${movedName}」到「${targetName}」下`
-                : `已移动「${movedName}」到根层`;
+            const message = zone === "after" && targetDeckID
+                ? `已将「${movedName}」移到「${targetName}」下方`
+                : targetDeckID
+                    ? `已移动「${movedName}」到「${targetName}」下`
+                    : `已移动「${movedName}」到根层`;
             await refreshAfterMutation();
             setUndoNotice(message, async () => {
-                deckParentMap = previous;
-                await ctx.saveDeckParentMap?.(previous);
+                // 若其它窗口在本场移动后又改了层级，撤销旧快照会覆盖它们；此时安全跳过。
+                const latest = await latestDeckLayout();
+                if (
+                    JSON.stringify(latest.parentMap) !== JSON.stringify(result.parentMap)
+                    || JSON.stringify(latest.orderMap) !== JSON.stringify(result.orderMap)
+                ) {
+                    showMessage("卡组层级已被其它窗口修改，本次撤销已跳过", 3200, "info");
+                    return;
+                }
+                deckParentMap = previousParent;
+                deckOrderMap = previousOrder;
+                if (ctx.saveDeckTreeLayout) {
+                    await ctx.saveDeckTreeLayout({ parentMap: previousParent, orderMap: previousOrder });
+                } else {
+                    await ctx.saveDeckParentMap?.(previousParent);
+                    await ctx.saveDeckOrderMap?.(previousOrder);
+                }
                 await refreshAfterMutation();
             });
         } catch (e) {
-            deckParentMap = previous;
+            deckParentMap = previousParent;
+            deckOrderMap = previousOrder;
             showMessage(friendlyError(e), 3200, "error");
         } finally {
             deckDropBusy = false;
@@ -2055,6 +2151,11 @@
         // 同步/其他窗口写入后，当前管理器保持筛选和页签位置但重读卡片快照。
         const offStores = ctx.onStoresChanged?.(() => {
             starredSet = new Set(ctx.getStarredCardIDs?.() ?? []);
+            // 其它窗口可能刚改了层级；空闲时同步到本地，避免继续用挂载快照。
+            if (!deckDropBusy && !treeMoveBusy) {
+                deckParentMap = normalizeDeckParentMap(ctx.deckParentMap ?? deckParentMap);
+                deckOrderMap = normalizeDeckOrderMap(ctx.deckOrderMap ?? deckOrderMap);
+            }
             if (storesChangedTimer) clearTimeout(storesChangedTimer);
             storesChangedTimer = setTimeout(() => {
                 storesChangedTimer = null;
@@ -2240,12 +2341,12 @@
             class="b3-select lv-sort lv-deck-selector"
             value={deckScope?.id ?? ""}
             onchange={onDeckFilterChange}
-            title="选择当前卡组范围"
+            title={deckScope?.name ? `卡组范围：${deckScope.name}` : "选择当前卡组范围"}
             aria-label="卡组范围"
         >
             <option value="">全部卡组</option>
-            {#each availableDecks as d (d.id)}
-                <option value={d.id}>{d.name} ({d.size ?? 0})</option>
+            {#each deckTree.order as node (node.id)}
+                <option value={node.id}>{`${"— ".repeat(node.depth)}${node.deck.name}`} ({node.deck.size ?? 0})</option>
             {/each}
         </select>
         <select class="b3-select lv-sort" bind:value={sortMode} onchange={() => (selected = [])} title={t.manager.sortLabel} aria-label={t.manager.sortLabel}>
@@ -2339,7 +2440,7 @@
                 onToggle={toggleTreeExpanded}
                 onMove={openMoveDeck}
                 onCardDrop={(deckID, event) => void handleCardDrop(deckID, event)}
-                onDeckDrop={(targetID, event) => void handleDeckDrop(targetID, event)}
+                onDeckDrop={(targetID, zone, event) => void handleDeckDrop(targetID, zone, event)}
                 onRetry={refreshManagerData}
                 onOpenDecks={ctx.openDecksTab}
                 onEscape={() => (treeDrawerOpen = false)}
@@ -2457,8 +2558,8 @@
                     onchange={(e) => { selectedDeckId = (e.currentTarget as HTMLSelectElement).value; }}
                     disabled={deckActionBusy || availableDecks.length === 0}
                 >
-                    {#each availableDecks as d (d.id)}
-                        <option value={d.id}>{d.name}</option>
+                    {#each deckTree.order as node (node.id)}
+                        <option value={node.id}>{`${"— ".repeat(node.depth)}${node.deck.name}`}</option>
                     {/each}
                 </select>
             </div>
@@ -2716,7 +2817,7 @@
             onToggle={toggleTreeExpanded}
             onMove={openMoveDeck}
             onCardDrop={(deckID, event) => void handleCardDrop(deckID, event)}
-            onDeckDrop={(targetID, event) => void handleDeckDrop(targetID, event)}
+            onDeckDrop={(targetID, zone, event) => void handleDeckDrop(targetID, zone, event)}
             onRetry={refreshManagerData}
             onOpenDecks={ctx.openDecksTab}
             onEscape={() => (treeDrawerOpen = false)}
@@ -3084,12 +3185,16 @@
             height: 30px;
             min-height: 30px;
             max-width: 140px;
+            /* 不被工具行压窄，否则内容会先于换行被裁掉 */
+            flex: 0 0 auto;
             font-size: var(--lv-type-control-size);
             border-radius: var(--lv-r-pill);
             border: 1px solid var(--lv-border);
             background-color: var(--lv-color-surface);
             line-height: var(--lv-lh-control-lg);
-            padding: calc(var(--lv-space-unit) * 2) calc(var(--lv-space-unit) * 4);
+            padding: calc(var(--lv-space-unit) * 2) calc(var(--lv-space-unit) * 5);
+            /* 给思源 3.9 的下拉箭头留出 26px，文字不再与箭头重合 */
+            padding-right: calc(var(--lv-space-unit) * 13);
             box-sizing: border-box;
             text-align: center;
             text-align-last: center;
@@ -3160,7 +3265,7 @@
         }
     }
     .lv-deck-selector {
-        max-width: 170px !important;
+        max-width: min(320px, 46vw) !important;
         font-weight: 500;
         border-color: color-mix(in srgb, var(--lv-color-brand) 40%, var(--lv-border)) !important;
     }

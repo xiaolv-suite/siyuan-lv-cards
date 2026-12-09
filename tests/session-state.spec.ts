@@ -131,6 +131,11 @@ describe("session-state BI-8：收工原因", () => {
             const done = markSessionCompleted(createSessionSnapshot(TODAY, ["c1"], [], { new: 1, review: 0, forget: 0, skip: 0 }));
             expect(restoreSessionProgress(done, TODAY)).toBeNull();
         });
+
+        it("跨天快照不恢复，避免昨天进度写进今天", () => {
+            const yesterday = createSessionSnapshot("2026-10-01", ["c1"], ["s1"], { new: 1, review: 2, forget: 0, skip: 1 });
+            expect(restoreSessionProgress(yesterday, TODAY)).toBeNull();
+        });
     });
 
     describe("recordSessionEndReason", () => {

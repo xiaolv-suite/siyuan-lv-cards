@@ -64,6 +64,7 @@ export interface TabRegistrarHost extends TabOpenerHost {
     readonly kernel?: IKernelPlugin;
     readonly persist: PersistQueue;
     readonly storageCoordinator: StorageCoordinator;
+    readTier1Stores(): Promise<Record<string, unknown>>;
     readonly maintenanceService: MaintenanceService;
     readonly aiCardService: AICardService;
     readonly reviewCoordinator: ReviewCoordinator;

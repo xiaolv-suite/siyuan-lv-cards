@@ -4,10 +4,14 @@
  */
 export {
     V2_TIMEOUT_MS,
+    V2_STARTUP_ATTEMPTS,
     detectFlashcardV2,
+    detectFlashcardV2Result,
     normalizeMigrationStatus,
     type FlashcardV2State,
     type MigrationStatus,
+    type V2DetectReason,
+    type V2DetectResult,
 } from "./v2-detect";
 
 export {
