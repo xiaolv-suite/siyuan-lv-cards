@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.9** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.10** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.9-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.10-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,11 +38,13 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.12.9 (2026-12-08 Drag-to-Deck & Source Focus Release)
+## 🆕 What's New In v2026.12.10 (2026-12-09 Deck Tree Picker & Review Stability Release)
 
-- **Drag cards into decks (topic#89)**: a normal drag moves cards out of the current deck and into the target deck; `Ctrl/Cmd` drag only adds, without removing, and multiple target decks are supported.
-- **Deck hierarchy drag (topic#89)**: deck nodes can be dragged to change hierarchy and order, with the manager tree and counts refreshing together.
-- **Open full source and focus block (topic#89)**: clicking a card source now opens the whole source document and focuses the original block, preserving block-level context.
+- **Tree-based deck picker**: all 8 deck-selection entry points (add deck, quick card, attribute Q&A, manager scope, batch move, AI wizard, pairing game, merge target) now share a tree with search, expand/collapse, and indentation, so deep decks are easy to find.
+- **Dropdown clipping fix**: restored the host's 26px arrow reservation so long deck names no longer collide with the arrow or get clipped; narrow forms adapt too.
+- **Document review entry**: the first click now opens document review, and the review panel renders even when no cards are due.
+- **Review session stability**: cross-day restore no longer reuses yesterday's progress; mobile swipe-to-undo runs once; split/bidirectional retries no longer duplicate cards; deck-hierarchy edits merge across windows.
+- **SiYuan rc.1 compatibility**: startup migration waits now poll migration status, so background loading no longer causes blank states or timeouts.
 
 ![Live Demo](assets/demo-siyuan-lv-cards.webp)
 

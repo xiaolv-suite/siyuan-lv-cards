@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.9** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.10** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.9-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.10-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,11 +26,13 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.9 · 2026-12-08 拖拽入组与来源定位版）
+## 🚀 本次更新要点（v2026.12.10 · 2026-12-09 卡组树选择与复习稳定性版）
 
-- **卡片拖拽入组（topic#89）**：普通拖拽将卡片从当前组移出并加入目标组，`Ctrl/Cmd` 拖拽只加入、不移出，支持一次拖入多个目标组。
-- **卡组层级拖拽（topic#89）**：卡组节点可直接拖拽调整层级与排序，管理器树与统计同步刷新。
-- **来源整篇定位（topic#89）**：点击卡片来源默认打开整篇源文档并定位到原块，保留块级上下文。
+- **卡组树形选择**：添加卡包、快捷制卡、属性问答、管理器范围、批量移动、AI 向导、配对挑战与合并目标共 8 个入口统一支持树形缩进/搜索/展开，深层卡组不再难找。
+- **下拉框裁切修复**：恢复宿主为下拉箭头预留的 26px 空间，长卡组名不再顶到箭头或被裁切，窄窗表单同步适配。
+- **文档温故入口**：首次点击即可打开温故；无到期卡时也正常渲染温故面板。
+- **复习会话稳定性**：跨天恢复不再沿用昨天进度；移动端右滑撤销只执行一次；一键拆分/双向卡失败重试不再重复制卡；卡组层级跨窗口编辑保留双方改动。
+- **思源 rc.1 适配**：启动等待迁移动画改为按迁移状态轮询，后台加载时序不再导致空白或超时。
 
 ![实机演示](assets/demo-siyuan-lv-cards.webp)
 
