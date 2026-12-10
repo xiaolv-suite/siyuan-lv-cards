@@ -456,6 +456,13 @@ function normalizeModules(raw: unknown, defModules: Record<string, boolean>): Re
             merged[migrated] = value;
         }
     }
+    // 2026-12-10 走查 P1-1：locked 模块是常开能力，旧配置里的 false 一律收敛为 true，
+    // 避免「设置页显示常开、底层却存着 false」的漂移。
+    for (const m of MODULE_DEFS) {
+        if (m.locked) {
+            merged[m.id] = true;
+        }
+    }
     return merged;
 }
 

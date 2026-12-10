@@ -282,7 +282,12 @@ export class SessionLifecycleService {
                     ...(ev.operationID ? { operationID: ev.operationID } : {}),
                     ...(ev.eventID ? { eventID: ev.eventID } : {}),
                 });
-                void this.syncTodayReviewToCheckin();
+                // 每个原生评分事件单独 +1；用 operationID/eventID 作为幂等键，重试同事件不重复。
+                void this.syncTodayReviewToCheckin(
+                    1,
+                    ev.operationID || ev.eventID || `native:${ev.cardID}:${ev.ts}`,
+                    new Date(ev.ts).toISOString(),
+                );
             } else {
                 invalidateDueCache();
                 this.plugin.refreshDueBadge();
@@ -293,16 +298,15 @@ export class SessionLifecycleService {
         } catch {}
     };
 
-    public syncTodayReviewToCheckin(): Promise<void> {
+    public syncTodayReviewToCheckin(reviewedDelta = 1, occurrenceKey?: string, occurredAt?: string): Promise<void> {
         const today = todayDate();
-        const dayStat = this.plugin?.revlog?.days?.[today];
-        const todayReviewed = (dayStat?.new ?? 0) + (dayStat?.review ?? 0);
-        if (todayReviewed <= 0) return Promise.resolve();
+        if (!Number.isFinite(reviewedDelta) || reviewedDelta <= 0) return Promise.resolve();
         return syncReviewCheckinProgress({
             configuredItemId: this.plugin?.settings?.checkinItemId,
-            reviewedCount: todayReviewed,
+            reviewedCount: reviewedDelta,
             today,
-            note: `完成闪卡复习 ${todayReviewed} 张`,
+            occurrenceKey: occurrenceKey ?? `native:${today}:${Date.now()}`,
+            occurredAt: occurredAt ?? new Date().toISOString(),
         }).then(() => undefined).catch(() => {});
     }
 

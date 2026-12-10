@@ -32,11 +32,13 @@ export const MODULE_DEFS: CardModuleDef[] = [
     { id: "create", nameKey: "create", descKey: "create_desc", defaultOn: true, phase: "v0.9", personas: "all" },
     { id: "inbox", nameKey: "inbox", descKey: "inbox_desc", defaultOn: true, phase: "v1.0", personas: "all" },
     { id: "exam", nameKey: "exam", descKey: "exam_desc", defaultOn: false, phase: "v1.0", personas: ["exam"] },
-    { id: "cardTypes", nameKey: "cardTypes", descKey: "cardTypes_desc", defaultOn: false, phase: "v1.x", personas: ["exam", "language"] },
-    { id: "gamify", nameKey: "gamify", descKey: "gamify_desc", defaultOn: false, phase: "v1.x", personas: ["exam", "language"] },
-    { id: "ankiBridge", nameKey: "ankiBridge", descKey: "ankiBridge_desc", defaultOn: false, phase: "v1.x", personas: ["notes"] },
+    // 2026-12-10 走查修复（P1-1）：以下四项当前没有运行时开关点，代码里始终可用。
+    // 与其留一个关不掉的假开关，不如标成常开能力（locked），设置页如实显示“基础能力”。
+    { id: "cardTypes", nameKey: "cardTypes", descKey: "cardTypes_desc", defaultOn: true, phase: "v1.x", personas: ["exam", "language"], locked: true },
+    { id: "gamify", nameKey: "gamify", descKey: "gamify_desc", defaultOn: true, phase: "v1.x", personas: ["exam", "language"], locked: true },
+    { id: "ankiBridge", nameKey: "ankiBridge", descKey: "ankiBridge_desc", defaultOn: true, phase: "v1.x", personas: ["notes"], locked: true },
     { id: "dataHealth", nameKey: "dataHealth", descKey: "dataHealth_desc", defaultOn: true, phase: "v1.x", personas: "all" },
-    { id: "ecosystem", nameKey: "ecosystem", descKey: "ecosystem_desc", defaultOn: true, phase: "v1.x", personas: "all" },
+    { id: "ecosystem", nameKey: "ecosystem", descKey: "ecosystem_desc", defaultOn: true, phase: "v1.x", personas: "all", locked: true },
 ];
 
 /** 旧版模块 ID → 新 ID（settings 迁移用） */

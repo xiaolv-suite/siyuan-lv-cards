@@ -15,6 +15,7 @@
         isMarkedIssue = false,
         isCramMode = false,
         actionBusy = false,
+        externalExamSource = false,
         lastAnswered = null,
         reversedRecall = $bindable(false),
         canReverseRecall = true,
@@ -55,6 +56,8 @@
         isMarkedIssue?: boolean;
         isCramMode?: boolean;
         actionBusy?: boolean;
+        /** 当前卡片是小驴考试题库题块：不提供物理删除入口。 */
+        externalExamSource?: boolean;
         dismissBusy?: boolean;
         lastAnswered?: any;
         reversedRecall?: boolean;
@@ -325,15 +328,17 @@
                     type="button"
                     class="lv-toolbar-menu-item lv-menu-danger"
                     disabled={!current || actionBusy}
-                    title="卡片处置与移出：今天不学 / 归档隐藏 / 取消制卡（保留正文） / 物理删除原块"
+                    title={externalExamSource
+                        ? "卡片处置与移出：今天不学 / 归档隐藏 / 取消闪卡（保留考试题目）"
+                        : "卡片处置与移出：今天不学 / 归档隐藏 / 取消制卡（保留正文） / 物理删除原块"}
                     onclick={() => { onOpenRetireModal(); showMoreToolbar = false; }}
                 >
                     <span class="lv-menu-icon"><LvIcon name="ban" size={16} /></span>
                     <span>{t.review?.retireCard ?? "卡片处置（删卡/删块）…"}</span>
-                    <span class="lv-menu-scope">取消/删块/隐藏</span>
+                    <span class="lv-menu-scope">{externalExamSource ? "取消/隐藏" : "取消/删块/隐藏"}</span>
                 </button>
 
-                {#if onOpenDeleteModal}
+                {#if onOpenDeleteModal && !externalExamSource}
                     <button
                         type="button"
                         class="lv-toolbar-menu-item lv-menu-danger"

@@ -78,6 +78,8 @@
 
     export interface ManagerCtx {
         i18n: any;
+        /** 2026-12-10 走查修复（P1-1）：复习模块关闭时隐藏卡组内复习入口 */
+        modules?: Record<string, boolean> | null;
         /** BI-14：界面模式（simple=隐藏高级批量操作；显示性控制，不删配置） */
         uiMode?: "simple" | "advanced";
         /** BI-17：管理器视图状态持久化（可选——旧宿主不传则不恢复筛选） */
@@ -2468,7 +2470,7 @@
                 </div>
             </div>
             <div class="lv-deck-scope-actions">
-                {#if ctx.openReviewScope}
+                {#if ctx.openReviewScope && (!ctx.modules || ctx.modules.review !== false)}
                     <button
                         type="button"
                         class="b3-button b3-button--small lv-btn-primary"

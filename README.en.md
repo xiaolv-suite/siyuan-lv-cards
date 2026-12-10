@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.10** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.11** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.10-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.11-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,13 +38,15 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🆕 What's New In v2026.12.10 (2026-12-09 Deck Tree Picker & Review Stability Release)
+## 🚀 What's New in v2026.12.11 (2026-12-10 Zero-Copy & Module Toggle Fix Release)
 
-- **Tree-based deck picker**: all 8 deck-selection entry points (add deck, quick card, attribute Q&A, manager scope, batch move, AI wizard, pairing game, merge target) now share a tree with search, expand/collapse, and indentation, so deep decks are easy to find.
-- **Dropdown clipping fix**: restored the host's 26px arrow reservation so long deck names no longer collide with the arrow or get clipped; narrow forms adapt too.
-- **Document review entry**: the first click now opens document review, and the review panel renders even when no cards are due.
-- **Review session stability**: cross-day restore no longer reuses yesterday's progress; mobile swipe-to-undo runs once; split/bidirectional retries no longer duplicate cards; deck-hierarchy edits merge across windows.
-- **SiYuan rc.1 compatibility**: startup migration waits now poll migration status, so background loading no longer causes blank states or timeouts.
+- **Zero-copy exam blocks (P0)**: unmaking or deleting a card no longer destroys the exam question; stem/options/answer/explanation are preserved and linkage keys are cleared so exams can push again.
+- **Module toggles (P1-1)**: locked modules default on, and modules without a runtime switch are no longer offered as fake toggles.
+- **Lossless legacy undo (P1-2)**: the pre-review due time is stored and written back to the kernel on undo, so Ctrl+Z truly restores scheduling on the 3.8.x track.
+- **Source return**: Glean→Cards external source resolves the document root and headings, rejecting invalid block IDs.
+- **Check-in sync**: multiple sessions per day settle separately, notes use the check-in item's unit, and an explicit itemId disables auto-matching.
+- **Exam linkage**: generated cards carry stem+options+answer, fall back to the explanation, and `exam-to-cards` is off by default.
+- **Ecosystem base (lv-kit)**: the daily activity digest now writes native SiYuan refs `((blockId "anchor"))` instead of raw Markdown-link text; today's activity is persisted per day so a restart does not reset it; the omnisearch provider timeout is raised to 2.5s with timeouts counted separately; the restore wizard now states that it overwrites from the chosen snapshot and backs up local data first.
 
 ![Live Demo](assets/demo-siyuan-lv-cards.webp)
 
@@ -204,7 +206,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 ### 3. Asset Governance, Pace Control & Interoperability
 * **Leech Card Quarantine & Remediation**: Automatically tags and warns cards failing past the lapse threshold (default 8 lapses), guiding users to break down complex cards.
 * **7 Cognitive Error Reason Tags**: Categorize lapses on the fly (concept confusion, misread question, unfamiliar material, defective card) for targeted remediation.
-* **Session Budget & Pomodoro Timer**: Set 15/25/30 minute study budgets. Gentle completion alerts prevent cognitive exhaustion.
+* **Session Budget & Pomodoro Timer**: Choose 5/10/15/20/25/30/45/60 minute study budgets (15 minutes by default). Gentle completion alerts prevent cognitive exhaustion.
 * **Exam Sprint (Cram Mode)**: Review cards ahead of schedule for upcoming exams without corrupting your daily FSRS schedule.
 * **Future 30-Day Load Forecast Calendar**: Visualizes predicted review peaks over the next 7 to 30 days.
 * **Open Ecosystem**: Local parsing and import of Anki (`.apkg`) packages, bi-directional lossless sync with Obsidian Spaced Repetition (SR) Markdown, and `.lvcards` structured bundle sharing.

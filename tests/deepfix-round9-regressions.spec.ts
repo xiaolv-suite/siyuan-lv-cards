@@ -476,7 +476,12 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             expect(enUS.review.cardDismissed).not.toContain("FSRS");
             const reviewSvelte = fs.readFileSync(path.resolve(__dirname, "..", "src", "ui", "review.svelte"), "utf-8");
             expect(reviewSvelte).not.toContain("FSRS 进度");
-            expect(reviewSvelte).not.toContain("FSRS 排期");
+            // 2026-12-10 走查 P1-2：旧轨（3.8.x）撤销评分后，内核没有撤销接口，
+            // 必须如实提示「排期未恢复」。这一条技术提示是有意保留的唯一例外，
+            // 其余用户文案仍不得出现生硬术语（出现第二处或换了措辞都要重新评估）。
+            const fsrsScheduleHits = reviewSvelte.split("FSRS 排期").length - 1;
+            expect(fsrsScheduleHits).toBe(1);
+            expect(reviewSvelte).toContain("这张卡的 FSRS 排期仍是评分后的结果");
         });
 
         it("aiChat 在 lvAi.getConfig() 已剥离明文 apiKey 且 hasSecret=true 时仍可正常发起请求", async () => {

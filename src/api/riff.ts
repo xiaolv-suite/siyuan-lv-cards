@@ -67,6 +67,11 @@ export interface RiffDueCard {
     lastReview: number;
     /** 按评分（1-4）预计算的下次到期时间 */
     nextDues: Record<string, string>;
+    /**
+     * 内核返回的当前到期时间（3.8.x/3.9 部分版本带回；老内核可能缺省）。
+     * 仅供旧轨撤销评分后回写排期用，不参与调度计算。
+     */
+    due?: string | number;
 }
 
 export interface RiffDueCardsData {

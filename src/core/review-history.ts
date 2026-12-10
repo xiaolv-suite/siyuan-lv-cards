@@ -49,6 +49,11 @@ export interface ReviewHistorySnapshot<TCard = any> {
     suspendedCardID?: string;
     /** V2 Active 模式下的内核评分事件 ID，供 undoReviewDualTrack 真撤销 */
     v2EventID?: string;
+    /**
+     * 旧轨（3.8.x）评分前这张卡的内核到期时间。
+     * 内核没有 /api/riff/undo，撤销时靠它回写 due（拿不到时只能提示用户排期未恢复）。
+     */
+    preDue?: string;
     /** C1 状态机评分操作 ID（供 rate_undo(targetOpId) 靶向撤销） */
     rateOpId?: string;
     /** 遮挡 2.0 当前分组快照，撤销时原样还原不丢失 */
@@ -84,6 +89,7 @@ export function createReviewHistorySnapshot<TCard>(input: {
     dismissedBlockID?: string;
     suspendedCardID?: string;
     v2EventID?: string;
+    preDue?: string;
     rateOpId?: string;
     occlusionActiveGroup?: number;
     snapshotSeq?: number;
@@ -115,6 +121,7 @@ export function createReviewHistorySnapshot<TCard>(input: {
         ...(input.dismissedBlockID ? { dismissedBlockID: input.dismissedBlockID } : {}),
         ...(input.suspendedCardID ? { suspendedCardID: input.suspendedCardID } : {}),
         ...(input.v2EventID ? { v2EventID: input.v2EventID } : {}),
+        ...(input.preDue ? { preDue: input.preDue } : {}),
         ...(input.rateOpId ? { rateOpId: input.rateOpId } : {}),
         ...(input.occlusionActiveGroup !== undefined ? { occlusionActiveGroup: input.occlusionActiveGroup } : {}),
         ...(input.snapshotSeq !== undefined ? { snapshotSeq: input.snapshotSeq } : {}),

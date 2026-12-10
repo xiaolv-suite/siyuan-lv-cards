@@ -112,11 +112,29 @@ export async function createCardFromWrongQuestion(plugin: any, payload: any): Pr
     return runCreateCardFromWrongQuestion(plugin, payload);
 }
 
+/** 错题自动联动的独立卡面：题干+选项 / 答案（缺失时用解析），都没有则拒绝生成废卡。 */
+export function buildWrongQuestionFallbackCardMarkdown(payload: any): string | null {
+    const question = String(payload?.question || payload?.title || payload?.stem || "").trim();
+    if (!question) return null;
+    const options = Array.isArray(payload?.options)
+        ? payload.options.map((option: any) => String(option ?? "").trim()).filter(Boolean)
+        : [];
+    const optionsText = options.length
+        ? "\n" + options.map((option: string, index: number) => `${String.fromCharCode(65 + index)}. ${option}`).join("\n")
+        : "";
+    const answer = String(payload?.answer || payload?.standardAnswer || "").trim();
+    const analysis = String(payload?.analysis || payload?.explanation || payload?.memo || "").trim();
+    const back = answer || analysis;
+    if (!back) return null;
+    const cleanQ = (question + optionsText).replace(/==/g, "").replace(/\s*\n+\s*/g, " ").trim();
+    const cleanA = back.replace(/==/g, "").replace(/\s*\n+\s*/g, " ").trim();
+    if (!cleanQ || !cleanA) return null;
+    return `${cleanQ} ==${cleanA}==`;
+}
+
 async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promise<boolean> {
     if (!payload) return false;
     try {
-        const question = String(payload.question || payload.title || payload.stem || "").trim();
-        const answer = String(payload.answer || payload.standardAnswer || "").trim();
         const analysis = String(payload.analysis || payload.explanation || payload.memo || "").trim();
         const sourceBlockId = payload.blockId || payload.blockID;
         const qid = String(payload.qid || payload.questionId || payload.id || "").trim();
@@ -185,10 +203,8 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
             } catch {}
         }
 
-        if (!question) return false;
-        const cleanQ = question.replace(/==/g, "").replace(/\s*\n+\s*/g, " ").trim();
-        const cleanA = (answer || "见题目解析").replace(/==/g, "").replace(/\s*\n+\s*/g, " ").trim();
-        const cardMd = `${cleanQ} ==${cleanA}==`;
+        const cardMd = buildWrongQuestionFallbackCardMarkdown(payload);
+        if (!cardMd) return false;
 
         const nbs = await getNotebooks();
         const nbList = Array.isArray(nbs) ? nbs : ((nbs as any)?.notebooks ?? []);
@@ -844,8 +860,8 @@ export function setupEcosystemIntegrations(plugin: any): void {
     plugin.disposerRegistry.register(lvAutomation.registerRule({
         id: "rule-exam-to-cards",
         name: "考试做错题 ➔ 自动同步闪卡生成复习卡",
-        desc: "小驴考试做错题时，自动在闪卡生成待复习卡片",
-        enabled: true,
+        desc: "小驴考试做错题时，自动在闪卡生成待复习卡片（默认关闭，可在自动化设置中开启）",
+        enabled: false,
         triggerSource: "siyuan-exam",
         triggerType: "wrong-question",
         actionPlugin: "siyuan-lv-cards",

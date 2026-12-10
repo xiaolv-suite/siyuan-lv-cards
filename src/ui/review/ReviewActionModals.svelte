@@ -18,6 +18,7 @@
         retireBusy = false,
         dismissBusy = false,
         deleteBusy = false,
+        externalExamSource = false,
         onClosePause,
         onConfirmPause,
         onCloseSessionOptions,
@@ -48,6 +49,8 @@
         retireBusy?: boolean;
         dismissBusy?: boolean;
         deleteBusy?: boolean;
+        /** 当前卡片是小驴考试题库题块（零拷贝推送）：取消制卡需保留题目数据且禁止物理删除。 */
+        externalExamSource?: boolean;
         onClosePause: () => void;
         onConfirmPause: () => void;
         onCloseSessionOptions: () => void;
@@ -309,13 +312,25 @@
                             <span class="lv-scope-badge lv-scope-badge--today">解定制卡</span>
                             <span class="lv-scope-badge lv-scope-badge--danger">不可撤销</span>
                         </div>
-                        <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">从闪卡卡组中彻底移出并解定制卡属性，清空内核排期进度。原笔记正文 100% 完整保留不受任何影响。</div>
+                        <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">
+                            {externalExamSource
+                                ? "仅解除闪卡的卡组归属与排期进度；考试题目、答案与解析完整保留，仍可在小驴考试题库继续使用。"
+                                : "从闪卡卡组中彻底移出并解定制卡属性，清空内核排期进度。原笔记正文 100% 完整保留不受任何影响。"}
+                        </div>
                     </div>
                     <button type="button" class="b3-button lv-btn-primary b3-button--small" disabled={retireBusy || dismissBusy || deleteBusy} onclick={() => { (onUnmakeCard || onConfirmRetire)(); }}>
                         {retireBusy ? "处理中…" : (t.review?.retireCardConfirm ?? "取消制卡")}
                     </button>
                 </div>
-                {#if onConfirmDeleteBlock}
+                {#if externalExamSource}
+                    <div class="lv-remove-choice-row" style="display: flex; align-items: center; gap: var(--lv-sp-3); padding: var(--lv-sp-2) var(--lv-sp-3); border: 1px solid var(--lv-border); border-radius: var(--lv-r-s);">
+                        <div style="flex: 1; min-width: 0;">
+                            <div style="font-weight: var(--lv-fw-semibold); font-size: var(--lv-type-control-size);">考试题目块（外部来源）</div>
+                            <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">该题块由小驴考试题库管理，闪卡不提供物理删除，避免误删题目；如需删除题目请在考试题库中操作。</div>
+                        </div>
+                    </div>
+                {/if}
+                {#if onConfirmDeleteBlock && !externalExamSource}
                     <div class="lv-remove-choice-row" style="display: flex; align-items: center; gap: var(--lv-sp-3); padding: var(--lv-sp-2) var(--lv-sp-3); border: 1px solid color-mix(in srgb, var(--lv-color-danger) 30%, var(--lv-border)); border-radius: var(--lv-r-s); background: color-mix(in srgb, var(--lv-color-danger) 4%, transparent);">
                         <div style="flex: 1; min-width: 0;">
                             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: var(--lv-fw-semibold); font-size: var(--lv-type-control-size); color: var(--lv-color-danger);">
@@ -355,7 +370,7 @@
     </div>
 {/if}
 
-{#if showDeleteModal}
+{#if showDeleteModal && !externalExamSource}
     <!-- 物理删除原块独立快捷二次确认对话框 -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div

@@ -29,7 +29,7 @@
     };
 
     let {
-        i18n, dashboardBase, managerCtx, exam, inbox, goals, maintenance, recovery, uiMode = "advanced", initialTab = "overview", initialBlockID = "", onTabChange, onCloseMobile,
+        i18n, dashboardBase, managerCtx, exam, inbox, goals, maintenance, recovery, uiMode = "advanced", initialTab = "overview", initialBlockID = "", onTabChange, onCloseMobile, modules,
         openWizard, openDrill, openChallenge, openPairing, openQuickCard, loadWizardView, loadQuickCardView, openSettings, openPalette, getSettingsHealth, presentationPrivacy,
     }: {
         i18n: any;
@@ -120,6 +120,8 @@
         recovery: { load: () => Promise<RecoverySnapshot> };
         /** BI-14：界面模式（simple=隐藏考试/维护高级入口；纯显示控制） */
         uiMode?: "simple" | "advanced";
+        /** 2026-12-10 走查修复（P1-1）：功能模块开关真正裁剪主导航与入口，而不是只影响顶栏菜单 */
+        modules?: Record<string, boolean> | null;
         initialTab?: string;
         initialBlockID?: string;
         onTabChange?: (id: string) => void;
@@ -130,6 +132,8 @@
     // 这样命令面板、回源点和旧版本保存的 lastHubTab 都不需要迁移。
     // svelte-ignore state_referenced_locally -- i18n and module switches are fixed for the Hub mount.
     let dueCount = $state<number | null>(null);
+    /** 模块开关：未传（旧装配）时视为全开，保持向后兼容 */
+    const moduleOn = (id: string) => !modules || modules[id] !== false;
     const primaryTabs = $derived(([
         {
             id: "today",
@@ -146,7 +150,10 @@
         { id: "learning", label: i18n.hubPrimaryLearning ?? "学习", icon: "learn" },
         { id: "stats", label: i18n.hubPrimaryStats ?? "统计", icon: "chart" },
         { id: "settings", label: i18n.hubPrimarySettings ?? "设置", icon: "settings" },
-    ] satisfies { id: string; label: string; icon: LvIconName; badge?: string | number; badgeLabel?: string }[]));
+    ] satisfies { id: string; label: string; icon: LvIconName; badge?: string | number; badgeLabel?: string }[])
+        .filter(t => (t.id !== "stats" || moduleOn("stats"))
+            && (t.id !== "studio" || moduleOn("create"))
+            && (t.id !== "library" || moduleOn("manager"))));
     // Mobile Spec：手机端底部主导航含「今日 / 卡组 / 统计 / 学习 / 集市 / 制卡」6 个核心区（390px 均分 6 列零溢出）
     const mobileTabs = $derived([
         primaryTabs.find(t => t.id === "today"),
@@ -166,7 +173,7 @@
         { id: "goals", label: i18n.hubTabGoals },
         ...(inbox ? [{ id: "inbox", label: i18n.hubTabInbox }] : []),
         ...(exam && uiMode !== "simple" ? [{ id: "exam", label: i18n.hubTabExam }] : []),
-        ...(uiMode !== "simple" ? [{ id: "maintenance", label: i18n.hubTabMaintenance }] : []),
+        ...(uiMode !== "simple" && moduleOn("dataHealth") ? [{ id: "maintenance", label: i18n.hubTabMaintenance }] : []),
         { id: "recovery", label: i18n.hubTabRecovery ?? "待处理与恢复" },
     ];
     // 简洁模式隐藏高级导航，但今日建议与恢复中心仍可直达维护闭环。

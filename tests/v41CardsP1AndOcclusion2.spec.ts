@@ -29,14 +29,17 @@ describe("v4.1 小驴闪卡 P1 全量清零 + 图片遮挡 2.0 (TDD)", () => {
         vi.restoreAllMocks();
     });
 
-    describe("1. buildUnmakeCardAttributes 全部 20 个属性置为 null 真删不留死键", () => {
-        it("20 个属性键全为 null 且无空字符串残留", () => {
+    describe("1. buildUnmakeCardAttributes 全部 22 个属性置为 null 真删不留死键", () => {
+        it("22 个属性键全为 null 且无空字符串残留", () => {
             const attrs = buildUnmakeCardAttributes();
             const entries = Object.entries(attrs);
-            expect(entries).toHaveLength(20);
+            expect(entries).toHaveLength(22);
             for (const [k, v] of entries) {
                 expect(v, `attr ${k} should be null`).toBeNull();
             }
+            // P0：考试推送联动键必须一并清空，否则取消制卡后考试永远认为“已推送”
+            expect(attrs["custom-exam-qid"]).toBeNull();
+            expect(attrs["custom-exam-card-qid"]).toBeNull();
         });
     });
 

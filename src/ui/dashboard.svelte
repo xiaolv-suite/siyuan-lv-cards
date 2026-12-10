@@ -33,6 +33,8 @@
     export interface DashboardCtx {
         i18n: Record<string, any>;
         app: App;
+        /** 2026-12-10 走查修复（P1-1）：功能模块开关，用于裁剪复习/制卡入口 */
+        modules?: Record<string, boolean> | null;
         openDoc?: (id: string, zoomIn?: boolean) => void;
         getRevlog: () => RevlogData;
         getV2Status: () => MigrationStatus | null;
@@ -97,6 +99,8 @@
 
     let { ctx }: { ctx: DashboardCtx } = $props();
     const t = $derived(ctx.i18n);
+    /** 2026-12-10 走查修复（P1-1）：模块开关未传时视为全开 */
+    const moduleOn = (id: string) => !ctx.modules || ctx.modules[id] !== false;
 
     let loading = $state(true);
     let decks: RiffDeck[] = $state([]);
@@ -745,6 +749,7 @@
                             <span>{t.dashboard?.copyDailyTask ?? "复制待办"}</span>
                         </button>
                     {:else}
+                        {#if moduleOn("review")}
                         <button
                             type="button"
                             class="b3-button b3-button--outline lv-btn-tool"
@@ -753,6 +758,8 @@
                             <LvIcon name="cards" size={13} />
                             <span>自由复习</span>
                         </button>
+                        {/if}
+                        {#if moduleOn("create")}
                         <button
                             type="button"
                             class="b3-button b3-button--outline lv-btn-tool"
@@ -761,6 +768,7 @@
                             <LvIcon name="plus" size={13} />
                             <span>制作新卡</span>
                         </button>
+                        {/if}
                     {/if}
                 </div>
             </div>
@@ -862,6 +870,7 @@
                 </button>
                 <div class="lv-today-deck-actions">
                     <span class="lv-today-deck-count">{t.dashboard.deckCardCount.replace("${n}", String(deck.size ?? 0))}</span>
+                    {#if moduleOn("review")}
                     <button
                         type="button"
                         class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
@@ -881,6 +890,7 @@
                     >
                         <LvIcon name="cards" size={13} /> {(deck.size ?? 0) === 0 ? "暂无卡片" : (t.dashboard.openReview ?? "复习")}
                     </button>
+                    {/if}
                     <button
                         type="button"
                         class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"

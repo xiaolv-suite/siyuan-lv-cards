@@ -119,6 +119,7 @@ export function buildHubMountProps(
         initialBlockID: typeof data?.focusBlockID === "string" ? data.focusBlockID : "",
         onCloseMobile: hooks?.onCloseMobile,
         uiMode: plugin.settings.uiMode,
+        modules: plugin.settings.modules,
         openWizard: () => plugin.openAIWizard(),
         openDrill: () => plugin.openRepairDrill(),
         openChallenge: () => plugin.openChallenge(),
@@ -145,6 +146,7 @@ export function buildHubMountProps(
         dashboardBase: {
             i18n: plugin.i18n,
             app: plugin.app,
+            modules: plugin.settings.modules,
             openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
             getRevlog: () => plugin.revlog,
             getV2Status: () => plugin.flashcardV2,
@@ -261,6 +263,7 @@ export function buildHubMountProps(
         managerCtx: {
             i18n: plugin.i18n,
             app: plugin.app,
+            modules: plugin.settings.modules,
             getV2State: () => plugin.flashcardV2?.state ?? null,
             openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
             openOnboarding: () => plugin.openOnboarding(),

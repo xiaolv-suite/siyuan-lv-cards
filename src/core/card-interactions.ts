@@ -103,6 +103,23 @@ export function resolveEditorNavigationBlockId(
     return canvasId || currentBlockId || null;
 }
 
+/**
+ * 复习页「来源整篇」打开右侧分屏时的目标块：
+ * - 点面包屑的文档根节点时回退当前卡片块，让 openTab 滚到/高亮这张卡，而不是停在文档顶部；
+ * - 点具体标题节点时仍定位该标题；没有目标时回退当前卡片块。
+ */
+export function resolveSourceBesideBlockId(
+    targetId: string | undefined,
+    docNodeId: string | undefined,
+    currentBlockId: string | undefined,
+): string | null {
+    const card = String(currentBlockId ?? "").trim();
+    const target = String(targetId ?? "").trim();
+    const doc = String(docNodeId ?? "").trim();
+    if (!target || (doc && target === doc)) return card || target || null;
+    return target || card || null;
+}
+
 export interface ZoomedImageState {
     src: string;
     alt?: string;

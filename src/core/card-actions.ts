@@ -163,9 +163,14 @@ export function buildMemoAttributes(memoText: string): { memo: string } {
 
 /**
  * 构造“取消制卡”时需要清空的块属性补丁（清空 custom-riff-*、custom-exam-*、custom-lv-occlusion 等属性，保留正文）
+ *
+ * - 始终清空 `custom-exam-qid/custom-exam-card-qid` 推送联动键：考试据此判断“已推送”，
+ *   不清空会导致取消制卡后考试永远无法再次推送同题。
+ * - `preserveExamSource` 用于零拷贝考试题块（题块本身即卡片）：题目/答案/解析只存于 IAL，
+ *   取消闪卡时只能清闪卡排期，不能清掉考试拥有的题目数据。
  */
-export function buildUnmakeCardAttributes(): Record<string, null> {
-    return {
+export function buildUnmakeCardAttributes(options?: { preserveExamSource?: boolean }): Record<string, null> {
+    const attrs: Record<string, null> = {
         "custom-riff-decks": null,
         "custom-riff-title": null,
         "custom-riff-answer": null,
@@ -184,9 +189,19 @@ export function buildUnmakeCardAttributes(): Record<string, null> {
         "custom-exam-type": null,
         "custom-exam-answer": null,
         "custom-exam-analysis": null,
+        "custom-exam-qid": null,
+        "custom-exam-card-qid": null,
         "custom-lv-occlusion": null,
         "lv-occlusion": null,
     };
+    if (options?.preserveExamSource) {
+        // 考试题目由小驴考试拥有：取消闪卡时只能清闪卡排期与推送联动键，
+        // 不能清掉只存于 IAL 的题目/答案/解析（否则题块变废题）。
+        delete attrs["custom-exam-type"];
+        delete attrs["custom-exam-answer"];
+        delete attrs["custom-exam-analysis"];
+    }
+    return attrs;
 }
 
 export interface CardLifecycleActionResult {
@@ -209,6 +224,8 @@ export async function executeUnmakeCard(
         setBlockAttrs?: (id: string, attrs: Record<string, string | null>) => Promise<unknown>;
         invalidateCache?: () => void;
         deckID?: string;
+        /** 考试等外部来源卡片：取消闪卡时保留外部题目的 IAL 答案/解析。 */
+        preserveExamSource?: boolean;
     }
 ): Promise<CardLifecycleActionResult> {
     if (!blockID) return { success: false, blockID: "", action: "unmake", error: "missing blockID" };
@@ -221,7 +238,7 @@ export async function executeUnmakeCard(
         }
     }
     if (helpers.setBlockAttrs) {
-        await helpers.setBlockAttrs(blockID, buildUnmakeCardAttributes());
+        await helpers.setBlockAttrs(blockID, buildUnmakeCardAttributes({ preserveExamSource: helpers.preserveExamSource === true }));
     }
     helpers.invalidateCache?.();
     return { success: true, blockID, action: "unmake" };
@@ -239,9 +256,12 @@ export async function executeDeleteBlock(
         deleteBlock: (id: string) => Promise<unknown>;
         removeFromDeck?: (blockID: string) => Promise<unknown>;
         invalidateCache?: () => void;
+        /** 考试等外部来源卡片：原块归外部插件所有，闪卡不得物理删除。 */
+        isExternalSource?: boolean;
     }
 ): Promise<CardLifecycleActionResult> {
     if (!blockID) return { success: false, blockID: "", action: "delete", error: "missing blockID" };
+    if (helpers.isExternalSource) return { success: false, blockID, action: "delete", error: "external-source-protected" };
     try {
         if (helpers.removeFromDeck) {
             await helpers.removeFromDeck(blockID);

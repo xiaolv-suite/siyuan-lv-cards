@@ -6,6 +6,7 @@ import {
     isOverlayTarget,
     shouldRefreshOnPanelPointer,
     resolveEditorNavigationBlockId,
+    resolveSourceBesideBlockId,
     createZoomedImageState,
     shouldRevealOnContainerClick,
     isEventInsideContainer,
@@ -133,6 +134,22 @@ describe("card-interactions 卡片内容点击、画板编辑与回看切换", (
         it("均为空时返回 null", () => {
             expect(resolveEditorNavigationBlockId(undefined, undefined)).toBeNull();
             expect(resolveEditorNavigationBlockId("", "")).toBeNull();
+        });
+    });
+
+    describe("resolveSourceBesideBlockId", () => {
+        it("点击文档根节点时回退当前卡片块，避免只停在文档顶部", () => {
+            expect(resolveSourceBesideBlockId("doc-1", "doc-1", "card-block-1")).toBe("card-block-1");
+        });
+
+        it("点击具体标题节点时定位标题；无目标时回退卡片块", () => {
+            expect(resolveSourceBesideBlockId("heading-1", "doc-1", "card-block-1")).toBe("heading-1");
+            expect(resolveSourceBesideBlockId("", "doc-1", "card-block-1")).toBe("card-block-1");
+        });
+
+        it("没有卡片块时至少返回目标/文档 ID", () => {
+            expect(resolveSourceBesideBlockId("doc-1", "doc-1", undefined)).toBe("doc-1");
+            expect(resolveSourceBesideBlockId(undefined, undefined, undefined)).toBeNull();
         });
     });
 

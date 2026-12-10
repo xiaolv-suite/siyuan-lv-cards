@@ -42,6 +42,13 @@ describe("review-history 复习历史栈管理", () => {
         expect(snap.occlusion?.rects.length).toBe(1);
     });
 
+    it("保存评分前的内核到期时间 preDue（旧轨撤销回写排期用）", () => {
+        const withDue = createReviewHistorySnapshot({ ...mockSnapshotInput, preDue: "20261210120000" });
+        expect(withDue.preDue).toBe("20261210120000");
+        const withoutDue = createReviewHistorySnapshot({ ...mockSnapshotInput, preDue: "" });
+        expect(withoutDue.preDue).toBeUndefined();
+    });
+
     it("pushReviewHistory 与 popReviewHistory 符合后进先出 (LIFO)", () => {
         const stack: ReviewHistorySnapshot[] = [];
         const s1 = createReviewHistorySnapshot({ ...mockSnapshotInput, cardHtml: "1" });

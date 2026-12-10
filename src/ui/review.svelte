@@ -57,14 +57,14 @@
     import { loadReliefChoices, toggleReliefChoice, type LoadChoice } from "@/core/load-relief";
     import { recoveryOptions, resolveRecoveryAction, createRecoverySnapshotFromCounters, type RecoveryOption, type RecoverySnapshot } from "@/core/session-recovery";
     import { deriveReturnBanner } from "@/core/return-triage";
-    import { applyQueuePipeline, calculateReviewAccuracy, toggleCardStar, formatStarToggleFeedback, combineExcludedCardIDs, filterActiveSessionCards, mergeQualityExcludedCardIDs } from "@/core/review-queue-pipeline";
+    import { applyQueuePipeline, toggleCardStar, formatStarToggleFeedback, combineExcludedCardIDs, filterActiveSessionCards, mergeQualityExcludedCardIDs } from "@/core/review-queue-pipeline";
     import type { SessionPurpose } from "@/core/session-purpose";
     import { resolveTouchSwipe, resolveMobileCardSwitch, shouldIgnoreSwipeTarget, mapSwipeActionToOutcome, extractSingleTouchCoords, extractChangedTouchCoords } from "@/core/review-gesture";
     import { playReviewSfx, speakReviewText, speakAnswerText, closeReviewAudio, shouldAutoSpeakDictation } from "@/core/review-audio";
     import { resolveReviewKeyAction, shouldIgnoreReviewKeydown, resolveModalKeydownAction, isAnyReviewModalOpen, resolveRatingFromShortcutAction, isInputOrEditable } from "@/core/review-shortcuts";
     import { createReviewCountdown, formatCountdown, isCountdownEligible, shouldRestartCountdownOnResume, type ReviewCountdownController } from "@/core/review-countdown";
     import { stepNextCloze, advanceClozeStep } from "@/core/cloze-stepper";
-    import { handleCardContentClick, handleCardCanvasDblClick, togglePeekCard, isOverlayTarget, shouldRefreshOnPanelPointer, resolveEditorNavigationBlockId, createZoomedImageState, shouldRevealOnContainerClick, isEventInsideContainer, focusReviewRootOrCard, type ZoomedImageState } from "@/core/card-interactions";
+    import { handleCardContentClick, handleCardCanvasDblClick, togglePeekCard, isOverlayTarget, shouldRefreshOnPanelPointer, resolveEditorNavigationBlockId, resolveSourceBesideBlockId, createZoomedImageState, shouldRevealOnContainerClick, isEventInsideContainer, focusReviewRootOrCard, type ZoomedImageState } from "@/core/card-interactions";
     import { scheduleEditorCenterScroll } from "@/core/editor-navigation";
     import { computeKeyboardViewportState } from "@/core/viewport-keyboard";
     import { computeReschedulePreview, buildRescheduleRequest, type RescheduleRequest } from "@/core/reschedule-preview";
@@ -84,6 +84,7 @@
     import { parseInteractiveQuiz, evaluateChoiceQuiz, evaluateJudgeQuiz, evaluateFillQuiz, resolveQuizKeyboardAction, toggleChoiceSelection, updateQuizScoreCounters, createInitialEphemeralQuizState, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { syncReviewCheckinProgress } from "@/core/checkin-sync";
     import { ATTR_LV_DISMISSED, buildDismissAttrs, shouldBypassFsrs } from "@/core/incremental-learning";
+    import { openExternalSourceInGlean, resolveExternalSourceTarget, type ExternalSourceTarget } from "@/core/external-source";
     import ReviewZenIsland from "./review/ReviewZenIsland.svelte";
     import ReviewDonePanel from "./review/ReviewDonePanel.svelte";
     import ReviewActionModals from "./review/ReviewActionModals.svelte";
@@ -296,6 +297,9 @@
     let currentRiffTitle = $state("");
     let currentRiffAnswer = $state("");
     let currentCardAttrs = $state<Record<string, string> | null>(null);
+    // custom-exam-id 是考试题库的题目身份；零拷贝时卡片块就是该题块，闪卡不得改写/删除题目数据。
+    // qid/card-qid 只是推送联动键（独立卡块也会有），不能据此判定原块归考试所有。
+    const isExternalExamSource = $derived(Boolean(currentCardAttrs?.["custom-exam-id"]));
     let cardHtml = $state("");
     let v2NextDues = $state<Record<string, string> | null>(null);
     let v2CustomMaskedHtml = $state("");
@@ -706,6 +710,11 @@
     // 汲取自闪卡小助手 ZY 与 RemNote：卡片所属文档上下文路径与结构化面包屑
     let currentHPath = $state("");
     let currentBreadcrumbs = $state<ReviewBreadcrumbChain | null>(null);
+    /**
+     * 外部来源（如拾遗制卡）：卡片属性带来源文档/块时，「来源」导航必须回到原文，
+     * 而不是闪卡自己生成的 外部原子卡/<identity> 哈希文档。
+     */
+    let externalSourceTarget = $derived(resolveExternalSourceTarget(currentCardAttrs, current?.blockID));
     let hideBreadcrumbParentPath = $state(false);
     // 来源文档临时预览（doc#73）：默认点击面包屑只预览，显式「在思源中打开」才导航。
     let sourcePreviewOpen = $state(false);
@@ -862,6 +871,11 @@
 
     /** 打开来源文档临时预览；targetId 为空时回退当前卡片块。 */
     function openSourcePreview(targetId: string, trigger?: HTMLElement | null): void {
+        const external = externalSourceTarget;
+        if (external) {
+            openExternalSourcePreview(external, trigger);
+            return;
+        }
         const resolved = resolveEditorNavigationBlockId(targetId, current?.blockID);
         // hPath 回退面包屑可能给出 heading-1 这类展示 ID；预览必须落到可解析的真实块。
         const id = resolved && isSiyuanBlockId(resolved) ? resolved : current?.blockID;
@@ -881,12 +895,69 @@
         sourcePreviewOpen = false;
     }
 
+    function capturePreviewTrigger(trigger?: HTMLElement | null): HTMLElement | null {
+        return trigger
+            ?? (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    }
+
+    /** 用外部来源文档标题/路径（若可读）补全预览头部，避免只显示哈希/块 ID。 */
+    function loadExternalSourceMeta(target: ExternalSourceTarget): void {
+        void sqlQuery(`SELECT content, hpath FROM blocks WHERE id = '${target.docId}' AND type = 'd' LIMIT 1`)
+            .then((rows) => {
+                if (!sourcePreviewOpen || sourcePreviewBlockId !== target.blockId) return;
+                const row = rows[0] as Record<string, unknown> | undefined;
+                const title = String(row?.content ?? "").trim();
+                const hpath = String(row?.hpath ?? "").trim();
+                if (title) sourcePreviewTitle = title;
+                if (hpath) sourcePreviewHPath = hpath;
+            })
+            .catch(() => undefined);
+    }
+
+    /** 外部来源预览/定位：渲染拾遗原文并高亮划线块。 */
+    function openExternalSourcePreview(target: ExternalSourceTarget, trigger?: HTMLElement | null): void {
+        sourcePreviewBlockId = target.blockId;
+        sourcePreviewTitle = "";
+        sourcePreviewHPath = "";
+        sourcePreviewTriggerEl = capturePreviewTrigger(trigger);
+        sourcePreviewOpen = true;
+        loadExternalSourceMeta(target);
+    }
+
+    /**
+     * 外部来源回流（桌面右侧分屏）：优先调用拾遗桥 openReader 打开原文阅读页并定位划线；
+     * 拾遗未安装/老版本/文档已移出读库时，回退到原生文档定位（仍是原文，不是卡片哈希文档）。
+     */
+    async function openExternalSourceBeside(target: ExternalSourceTarget, trigger?: HTMLElement | null): Promise<boolean> {
+        if (ctx.isMobile) {
+            openExternalSourcePreview(target, trigger);
+            return true;
+        }
+        if (await openExternalSourceInGlean(target)) return true;
+        try {
+            await openTab({
+                app: ctx.app,
+                doc: { id: target.blockId, action: ["cb-get-hl"] },
+                position: "right",
+                keepCursor: false,
+            });
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     /**
      * msg#11097：默认点击来源时在**右侧分屏**打开整篇文档并高亮目标段，复习页签保持前台。
      * 原生 openTab 支持 position=right + keepCursor=false；移动端/异常时回退插件内只读预览面板。
      */
     async function openSourceBeside(targetId?: string, trigger?: HTMLElement | null): Promise<void> {
-        const id = resolveEditorNavigationBlockId(targetId, current?.blockID);
+        const external = externalSourceTarget;
+        if (external && await openExternalSourceBeside(external, trigger)) return;
+        // 面包屑的「文档」节点 targetId 是文档根；点它时不能只打开文档顶部，
+        // 要回退到当前卡片块，让 native openTab 的 cb-get-hl 滚到/高亮这张卡。
+        const docNodeId = currentBreadcrumbs?.nodes.find(node => node.type === "doc")?.targetId ?? "";
+        const id = resolveSourceBesideBlockId(targetId, docNodeId, current?.blockID);
         if (!id) {
             showMessage(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除", 2500, "info");
             return;
@@ -1596,34 +1667,6 @@
                         } catch { /* 旁路 */ }
                     }
                 }
-                // 联动小驴打卡（Ecosystem Federation Epoch 6 / 智能零配置打卡，与 V2 onV2RatingCompleted 共用 syncReviewCheckinProgress）
-                if (!(cramActive || isCramMode) && finished && reviewedIDs.length > 0) {
-                    const reviewedCount = reviewedIDs.length;
-                    const today = sessionDate;
-                    const accuracy = calculateReviewAccuracy({
-                        newCount: sessionNew,
-                        reviewCount: sessionReview,
-                        forgetCount: sessionForget,
-                        quizTotal: sessionQuizTotal,
-                        quizCorrect: sessionQuizCorrect,
-                    });
-                    void syncReviewCheckinProgress({
-                        configuredItemId: eff().checkinItemId,
-                        reviewedCount,
-                        today,
-                        note: `完成闪卡复习 ${reviewedCount} 张（命中率 ${accuracy}%）`,
-                    }).then(({ ok, autoMatched }) => {
-                        if (ok) {
-                            showMessage(
-                                autoMatched
-                                    ? `[小驴打卡] 自动匹配并记录「闪卡复习」+${reviewedCount}张`
-                                    : `[小驴打卡] 今日复习打卡成功（+${reviewedCount}张）`,
-                                2800,
-                                "info"
-                            );
-                        }
-                    });
-                }
                 // BI-8/BI-12：预算到点自动记「时间到」收工原因（中性事实；用户手动点选的原因优先）
                 if (finished && budgetExpired && !ctx.getSessionState()?.endReason) {
                     recordSessionEndReason(ctx.getSessionState(), "time-up", ctx.saveSessionState);
@@ -1865,9 +1908,12 @@
                 setBlockAttrs: siyuanApi.setBlockAttrs,
                 invalidateCache: invalidateDueCache,
                 deckID: card.deckID,
+                preserveExamSource: isExternalExamSource,
             });
             if (isDisposed) return;
-            showMessage("✓ 已取消制卡，笔记正文完整保留", 3000, "info");
+            showMessage(isExternalExamSource
+                ? "✓ 已取消闪卡；考试题目、答案与解析已保留"
+                : "✓ 已取消制卡，笔记正文完整保留", 3000, "info");
             purgeRemovedCardState(card.cardID, card.blockID);
             showRetireModal = false;
             showDeleteModal = false;
@@ -1891,6 +1937,11 @@
     /** 20261117-03：复习端就地物理删除原笔记块（调用思源 /api/block/deleteBlock，不可逆危险操作） */
     async function deleteCurrentBlock() {
         if (!current || isCardActionBusy(submitting, rescheduleBusy, dismissBusy, retireBusy, deleteBusy)) return;
+        if (isExternalExamSource) {
+            showDeleteModal = false;
+            showMessage("该题块来自小驴考试，闪卡不能物理删除；请在考试题库中删除", 4000, "error");
+            return;
+        }
         const card = current;
         deleteBusy = true;
         try {
@@ -2142,6 +2193,7 @@
             dismissedBlockID: opts?.dismissedBlockID,
             suspendedCardID: opts?.suspendedCardID,
             v2EventID: opts?.v2EventID,
+            preDue: String((current as any)?.due ?? ""),
             rateOpId: opts?.rateOpId,
             snapshotSeq: seq,
         });
@@ -2204,6 +2256,21 @@
         }
         if (snap.revlogAppended) {
             ctx.rollbackRevlog?.(snap.current?.cardID);
+        }
+        // 2026-12-10 走查修复（旧轨撤销不恢复内核排期）：3.8.x 没有 /api/riff/undo，
+        // rollbackRevlog 只回退本地 revlog/分片，内核 due/FSRS 仍是评分后的结果。
+        // 用评分前快照里的 due 把内核到期时间写回去；拿不到 preDue 时至少如实告知，不再宣称「无损回退」。
+        if (!isV2Undo && snap.revlogAppended && snap.current?.cardID) {
+            if (snap.preDue) {
+                try {
+                    await batchSetRiffCardsDueTime([{ id: snap.current.cardID, due: snap.preDue }]);
+                    invalidateDueCache();
+                } catch {
+                    showMessage("本地记录已回退，但内核排期未能恢复（可手动改期）", 3600, "info");
+                }
+            } else {
+                showMessage("本地记录已回退；旧版内核不支持撤销排期，这张卡的 FSRS 排期仍是评分后的结果", 4000, "info");
+            }
         }
         if (v2UndoPromise) {
             await v2UndoPromise;
@@ -2357,6 +2424,14 @@
             }
             settleRateOp(ratingOpStream, rateOpId, "applied", { v2EventID });
             writeSucceeded = true;
+            // 每张卡的评分事件单独同步打卡（value=1），同日多场/多卡不再被日级键合并；rateOpId 保证重试幂等。
+            void syncReviewCheckinProgress({
+                configuredItemId: eff().checkinItemId,
+                reviewedCount: 1,
+                today: sessionDate,
+                occurrenceKey: `rate:${rateOpId}`,
+                occurredAt: new Date().toISOString(),
+            });
             // AQ-13：作答耗时按设置封顶（后台停留/离席不制造超长样本），原生事件无此字段保持 N/A
             const dur = computeAnswerDuration(cardShownAt, eff().answerTimeCapSec);
             const cardQid = currentCardAttrs?.["custom-exam-card-qid"] || currentCardAttrs?.["custom-exam-qid"];
@@ -3991,6 +4066,7 @@
                         onSuspendToday={suspendToday}
                         onOpenMemoEditor={() => (showMemoEditor = true)}
                         onDismissCard={() => void dismissCurrentCard()}
+                        externalExamSource={isExternalExamSource}
                         onOpenRetireModal={() => (showRetireModal = true)}
                         onOpenDeleteModal={() => (showDeleteModal = true)}
                         onOpenHelp={() => (helpOpen = true)}
@@ -4262,6 +4338,7 @@
         onApplySessionOptions={(v) => { tempAnswerVariant = v; applySessionOptions(); }}
         onCloseMemoEditor={closeMemoEditor}
         onSaveMemo={(m) => { memoDraft = m; void saveCardMemo(); }}
+        externalExamSource={isExternalExamSource}
         onCloseRetireModal={closeRetireModal}
         onConfirmRetire={unmakeCurrentCard}
         onUnmakeCard={unmakeCurrentCard}
