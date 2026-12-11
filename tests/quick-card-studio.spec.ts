@@ -710,4 +710,10 @@ describe("quick-card sticky action bar", () => {
         const scss = readFileSync(resolve(import.meta.dirname, "../src/index.scss"), "utf8");
         expect(scss).toMatch(/\.b3-dialog__action\.lv-qc-actions\s*\{[^}]*background:\s*var\(--lv-color-surface,\s*var\(--b3-theme-surface\)\)\s*!important;/);
     });
+
+    it("hub 内嵌时制卡底栏吸附面板底部，桌面首屏也能直接制卡", () => {
+        const source = readFileSync(resolve(import.meta.dirname, "../src/ui/quick-card.svelte"), "utf8");
+        expect(source).toMatch(/:global\(\.lv-hub-studio-panel\) \.lv-quickcard \{[\s\S]*?overflow: visible;/);
+        expect(source).toMatch(/:global\(\.lv-hub-studio-panel\) \.lv-qc-actions \{[\s\S]*?position: sticky;[\s\S]*?bottom: 0;/);
+    });
 });

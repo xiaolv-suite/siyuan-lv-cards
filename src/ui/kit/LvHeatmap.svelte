@@ -276,7 +276,8 @@
     }
     .lv-cell-today {
         outline: 2px solid var(--lv-indigo-accent, #697CEB);
-        outline-offset: 1px;
+        /* 末列为今日时紧贴横向滚动视口右缘；外扩 outline 会被裁成半环，内收 2px 保证完整。 */
+        outline-offset: -2px;
     }
     .lv-heat-meta {
         display: flex;

@@ -2873,6 +2873,16 @@
         padding-top: var(--lv-sp-2);
         padding-bottom: max(var(--lv-sp-2), env(safe-area-inset-bottom));
     }
+    /* Hub 内嵌：页面滚动容器是 .lv-hub-studio-panel。收掉 quickcard 自身的 overflow，
+       让制卡底栏相对面板吸底；1440×960 首屏无需先滚到页尾。 */
+    :global(.lv-hub-studio-panel) .lv-quickcard {
+        overflow: visible;
+    }
+    :global(.lv-hub-studio-panel) .lv-qc-actions {
+        position: sticky;
+        bottom: 0;
+        z-index: var(--lv-z-card-control, 1);
+    }
     .lv-qc-ready-hint {
         margin-right: auto;
         display: inline-flex;

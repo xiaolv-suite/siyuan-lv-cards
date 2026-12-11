@@ -2409,14 +2409,7 @@
         padding: 6px 8px;
         overflow: visible;
     }
-    .lv-dm-tree-row.is-nested {
-        background-image: repeating-linear-gradient(
-            to right,
-            transparent 0 17px,
-            color-mix(in srgb, var(--lv-border) 65%, transparent) 17px 18px
-        );
-        background-position: 8px 0;
-    }
+    /* 层级只由 DeckTreeList 的统一缩进 + 展开箭头表达；不再给嵌套行铺重复竖条背景。 */
     .lv-dm-tree-main {
         display: flex;
         align-items: center;

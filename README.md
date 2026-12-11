@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.12** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.13** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.12-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.13-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,8 +26,10 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.12 · 2026-12-11 3.9 时代主版本：原生卡型 · AI 2.0 · 渐进阅读）
+## 🚀 本次更新要点（v2026.12.13 · 2026-12-11 显示修复与生态统一版）
 
+- **统一版本 2026.12.13**：8 仓统一升版；本版修复 12.12 反馈的 5 处显示/交互问题，功能承接 2026.12.12。
+- **显示修复**：目录树去掉嵌套行整行竖条；卡组选择弹层 portal 后恢复主题令牌不再透明；制卡底栏在 Hub 内吸底；集市搜索框恢复 lv-kit 输入样式与图标；移动端热力图今日环不再被裁半。
 - **原生卡型一等公民**：按 3.9 的 `plugin.registerFlashcardType` 契约接入属性问答（双模板 = 2 张独立排期卡）、单选/多选/判断、逐项揭晓序列卡，以及听写/手写/代码填空等领域卡型，均可建、可改、可卸载回滚并带非空兜底文本；标准卡型补齐原生创建入口。
 - **卡包树统一**：4 套各写一份的卡包树收成同一个可搜索、可展开、支持键盘的树，低频入口可收纳到 hub 再钉回；遮挡卡入口接入统一树，桌面弹层改为挂到 body 并按弹窗实际层级取值，不再锚定错位。
 - **AI 2.0**：9 种卡型自动路由 + 长文档按标题分块制卡；复习页新增 AI 陪练——默认不发请求、三阶苏格拉底提示（含防泄题检查）、费曼自检不改评分与排期、坏卡 Diff 预览→确认→回滚；插件私有 AI 端点与 Key 不再写穿到生态共享配置。

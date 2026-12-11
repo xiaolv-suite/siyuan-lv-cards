@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import {
     DEFAULT_MARKETPLACE_CATALOG,
@@ -150,6 +152,17 @@ describe("闪卡集市可入库数量", () => {
         await screen.findByText("未找到匹配的闪卡组");
         expect(screen.getByText("0 张卡")).toBeTruthy();
         expect(screen.queryByRole("button", { name: "获取入库" })).toBeNull();
+    });
+
+    it("搜索框使用 lv-kit 输入样式与图标，placeholder 不再内置 emoji", async () => {
+        fetchMarketplaceCatalog.mockResolvedValue({ catalog: DEFAULT_MARKETPLACE_CATALOG });
+        const { container } = render(MarketplaceStudio, { i18n: {} });
+        await screen.findByRole("heading", { name: DEFAULT_MARKETPLACE_CATALOG.items[0].title });
+        const input = container.querySelector<HTMLInputElement>(".lv-market-search-input")!;
+        expect(input.getAttribute("placeholder")).not.toContain("🔍");
+        expect(container.querySelector(".lv-market-search-icon svg")).toBeTruthy();
+        const src = readFileSync(resolve(import.meta.dirname, "../src/ui/marketplace-studio.svelte"), "utf8");
+        expect(src).toMatch(/\.lv-input \{[\s\S]*?border: 1px solid var\(--lv-border\)/);
     });
 
 });

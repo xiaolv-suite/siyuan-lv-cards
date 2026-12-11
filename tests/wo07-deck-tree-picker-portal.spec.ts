@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/svelte";
 import { tick } from "svelte";
@@ -58,6 +60,15 @@ describe("WO-07 卡组树弹层锚定（transform 祖先不再带偏 fixed 定�
         // 定位坐标直接取自 trigger 的可视 rect，未被祖先 transform 二次偏移
         expect(panel.style.getPropertyValue("--lv-dtp-left")).toBe("120px");
         expect(panel.style.getPropertyValue("--lv-dtp-top")).toBe("238px");
+    });
+
+    it("portal 宿主纳入 lv-kit 令牌作用域，挂到 body 后弹层背景不再透明", () => {
+        const scss = readFileSync(resolve(import.meta.dirname, "../src/index.scss"), "utf8");
+        const scopeLine = scss.split("\n").find(line => line.includes("$lv-cards-scope"))!;
+        expect(scopeLine).toContain(".lv-dtp-portal");
+        const picker = readFileSync(resolve(import.meta.dirname, "../src/ui/deck-tree-picker.svelte"), "utf8");
+        expect(picker).toContain('portalEl.className = "lv-dtp-portal"');
+        expect(picker).toMatch(/\.lv-dtp-panel \{[\s\S]*?background: var\(--lv-color-surface\)/);
     });
 
     it("panelOnly 模式隐藏触发器，并用外部 anchorEl 定位", async () => {

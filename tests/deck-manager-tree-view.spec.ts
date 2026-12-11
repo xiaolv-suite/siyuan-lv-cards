@@ -293,4 +293,12 @@ describe("deck-manager 目录树视图", () => {
         expect(source).toContain("var(--lv-color-surface)");
         expect(source).not.toMatch(/z-index:\s*9999/);
     });
+
+    it("嵌套行只用统一缩进与展开箭头区分层级，不再铺重复竖条背景", () => {
+        const source = readFileSync(resolve(import.meta.dirname, "../src/ui/deck-manager.svelte"), "utf8");
+        // 12.12 真机反馈：整行重复的 1px 竖线像底纹，已移除；层级交给 DeckTreeList 的 18px 缩进。
+        expect(source).not.toContain("repeating-linear-gradient");
+        expect(source).toContain("class:is-nested={item.depth > 0}");
+        expect(source).toContain("indentPx={18}");
+    });
 });

@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.12** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.13** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.12-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.13-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,8 +38,10 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.12 (2026-12-11 3.9-Era Flagship: Native Card Types · AI 2.0 · Incremental Reading)
+## 🚀 What's New in v2026.12.13 (2026-12-11 Display Fixes & Unified Release)
 
+- **Unified 2026.12.13**: all 8 plugins share this version; this release fixes the five display/interaction issues reported after 2026.12.12 while keeping its features.
+- **Display fixes**: the deck tree no longer paints full-row vertical stripes on nested rows; the portaled deck picker keeps its theme tokens and is opaque again; the quick-card action bar sticks to the hub panel; the marketplace search uses the lv-kit input style and a real icon; the mobile heatmap's today ring is no longer clipped.
 - **Native card types are first-class**: attribute Q&A (dual templates = two independently scheduled cards), single/multi choice and true-false, reveal-item sequences, and dictation/handwriting/code-fill domain types all plug in through 3.9's `plugin.registerFlashcardType` contract — createable, editable, uninstallable with a non-empty fallback; standard types gain native creation entry points.
 - **One package tree**: four hand-written trees become one searchable, expandable, keyboard-friendly tree, with low-frequency entries tucked into a hub and pin-able back; the occlusion entry joins that tree, and desktop popovers mount on `body` and read the real dialog level instead of mis-anchoring.
 - **AI 2.0**: auto-routing for nine card types plus long-document chunking by heading; the review page gains an AI coach that sends nothing by default, offers three-tier Socratic hints (with leak checks), a Feynman self-check that never touches grades or scheduling, and diff-preview → confirm → rollback for bad cards; plugin-private AI endpoints and keys no longer write through to shared ecosystem config.

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "@testing-library/svelte";
 import LvHeatmap from "../src/ui/kit/LvHeatmap.svelte";
 import LvSkeleton from "../src/ui/kit/LvSkeleton.svelte";
@@ -32,6 +34,11 @@ describe("LvHeatmap", () => {
     it("空 days 不崩溃", () => {
         const { container } = render(LvHeatmap, { days: [] });
         expect(container.querySelectorAll(".lv-cell")).toHaveLength(0);
+    });
+
+    it("今日格 outline 内收，最右列横向滚动时不被裁成半环", () => {
+        const src = readFileSync(resolve(import.meta.dirname, "../src/ui/kit/LvHeatmap.svelte"), "utf8");
+        expect(src).toMatch(/\.lv-cell-today \{[\s\S]*?outline-offset: -2px;/);
     });
 });
 

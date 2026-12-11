@@ -454,10 +454,11 @@
     <div class="lv-market-filter-card">
         <div class="lv-market-filter-top">
             <div class="lv-market-search-box">
+                <span class="lv-market-search-icon" aria-hidden="true"><LvIcon name="search" size={14} /></span>
                 <input
                     class="lv-input lv-market-search-input"
                     bind:value={searchQuery}
-                    placeholder={text("studio.searchPlaceholder", "🔍 搜索题库、卡组或考点关键词…")}
+                    placeholder={text("studio.searchPlaceholder", "搜索题库、卡组或考点关键词…").replace(/^🔍\s*/u, "")}
                 />
                 {#if searchQuery}
                     <button
@@ -1048,9 +1049,40 @@
         min-width: min(220px, 100%);
     }
 
+    .lv-market-search-icon {
+        position: absolute;
+        left: 11px;
+        top: 50%;
+        transform: translateY(-50%);
+        display: inline-flex;
+        color: var(--lv-color-text-muted);
+        pointer-events: none;
+    }
+
+    .lv-input {
+        box-sizing: border-box;
+        min-height: var(--lv-input-height, 40px);
+        padding: 0 var(--lv-input-padding-inline, 20px);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-input-radius, var(--lv-r-control));
+        background: var(--lv-color-surface);
+        color: var(--lv-color-text);
+        font-size: var(--lv-type-control-size);
+        line-height: 1.35;
+        transition: border-color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease);
+
+        &::placeholder { color: var(--lv-color-text-muted); }
+        &:focus {
+            outline: none;
+            border-color: var(--lv-color-brand);
+            box-shadow: var(--lv-focus-ring);
+        }
+    }
+
     .lv-market-search-input {
         width: 100%;
         box-sizing: border-box;
+        padding-left: 32px;
         padding-right: 28px;
     }
 
