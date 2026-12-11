@@ -47,6 +47,30 @@ export function parseIalAttrs(ial?: string | Record<string, string> | null): Rec
     return attrs;
 }
 
+/**
+ * 读取块的「题干」属性（属性问答/免侵入卡）：
+ * 优先 custom-riff-title / custom-lv-question / custom-card-title，
+ * 其次从 ial 字符串/对象和 content 内的属性片段解析；没有题干返回空串。
+ * 只做读模型，不写回任何 Markdown。
+ */
+export function readBlockQuestionTitle(block: Record<string, any> | null | undefined): string {
+    if (!block) return "";
+    const direct = block[ATTR_RIFF_TITLE] ?? block[ATTR_LV_QUESTION] ?? block[ATTR_CARD_TITLE];
+    if (typeof direct === "string" && direct.trim()) return direct.trim();
+
+    const fromIal = parseIalAttrs(block.ial);
+    const ialValue = fromIal[ATTR_RIFF_TITLE] || fromIal[ATTR_LV_QUESTION] || fromIal[ATTR_CARD_TITLE];
+    if (ialValue?.trim()) return ialValue.trim();
+
+    if (typeof block.content === "string") {
+        const m = block.content.match(
+            /(?:custom-riff-title|custom-lv-question|custom-card-title)=["']([^"']+)["']/,
+        );
+        if (m?.[1]?.trim()) return m[1].trim();
+    }
+    return "";
+}
+
 export function isBlockFlashcardExcluded(
     source?: { getAttribute?: (name: string) => string | null } | Record<string, string> | string | null,
 ): boolean {

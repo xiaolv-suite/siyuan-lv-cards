@@ -18,6 +18,67 @@ export function mathTokensPresent(html: string): boolean {
     return /class="katex"|class="MathJax"|language-math|data-type="inline-math"|data-type="math"|data-subtype="math"/i.test(html);
 }
 
+export interface MathTextSegment {
+    type: "text" | "math";
+    value: string;
+    display: boolean;
+}
+
+function escapeHtml(text: string): string {
+    return String(text ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+/**
+ * 把纯文本拆成「普通文本 / $...$ 行内公式 / $$...$$ 块级公式」片段。
+ * 仅用于插件自己的预览面（如快速制卡公式模板），不解析完整 Markdown；
+ * `\$` 视为字面美元符，避免把金额误判成公式。
+ */
+export function splitMathText(text: string): MathTextSegment[] {
+    const src = String(text ?? "");
+    if (!src) return [];
+    const out: MathTextSegment[] = [];
+    const re = /\\\$|\$\$([^$]+?)\$\$|\$([^$\n]+?)\$/g;
+    let last = 0;
+    for (const match of src.matchAll(re)) {
+        const index = match.index ?? 0;
+        if (index > last) out.push({ type: "text", value: src.slice(last, index), display: false });
+        if (match[0] === "\\$") {
+            out.push({ type: "text", value: "$", display: false });
+        } else if (match[1] !== undefined) {
+            out.push({ type: "math", value: match[1], display: true });
+        } else {
+            out.push({ type: "math", value: match[2], display: false });
+        }
+        last = index + match[0].length;
+    }
+    if (last < src.length) out.push({ type: "text", value: src.slice(last), display: false });
+    return out;
+}
+
+/**
+ * 把含 $...$ 的纯文本渲染为可安全注入的 HTML：
+ * 文本段做 HTML 转义，公式段交给宿主 KaTeX `renderToString`；
+ * KaTeX 不可用时原样返回转义文本（预览退化为 TeX 源码，不出现空白）。
+ */
+export function mathTextToHtml(text: string, katexOverride?: any): string {
+    const katex = katexOverride ?? (typeof window !== "undefined" ? (window as any).katex : null);
+    if (!katex || typeof katex.renderToString !== "function") return escapeHtml(text).replace(/\n/g, "<br>");
+    return splitMathText(text).map(segment => {
+        if (segment.type === "text") return escapeHtml(segment.value).replace(/\n/g, "<br>");
+        const fallback = escapeHtml(segment.display ? `$$${segment.value}$$` : `$${segment.value}$`);
+        try {
+            return katex.renderToString(segment.value, { displayMode: segment.display, throwOnError: false, output: "html" });
+        } catch {
+            return fallback;
+        }
+    }).join("");
+}
+
 let katexPromise: Promise<boolean> | null = null;
 
 function loadStylesheet(href: string, id: string): void {

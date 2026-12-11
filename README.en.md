@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.13** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.13.1** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.13-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.13.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -34,19 +34,34 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 1. **Pre-Entry Learnability Guard & 1-Click Atomic Splitting**: Across Quick Card, Marker Cards, and AI Candidate Review, the plugin flags overlong prompts/answers, multi-question prompts, ambiguous pronouns, answer leaks, and ungrounded AI answers—offering **1-click splitting into independent atomic cards** before bad cards pollute your deck.
 2. **Source-Change Detection & Versioned Card Repair Loop**: Enrolling a card records its source fingerprint and baseline Markdown. When the original note block is edited, moved, or deleted, Maintenance displays a side-by-side diff (`Baseline vs. Current`) with in-place repair, automatic version snapshots, and 1-click rollback to any historical version.
-3. **Block-Level Context Tracing & Open Data Portability**: Review cards carry interactive source breadcrumbs and a slide-out surrounding-block context drawer (`C`), 4-level progressive hints (`H`), leech quarantine, and lossless interoperability with Anki (`.apkg`), Obsidian SR, and `.lvcards` share bundles.
+3. **Block-Level Context Tracing & Open Data Portability**: Review cards carry interactive source breadcrumbs and a slide-out surrounding-block context drawer (`C`), 4-level progressive hints (`H`), leech quarantine, and round-trip interoperability with Anki (`.apkg`; media is not migrated yet), Obsidian SR, and `.lvcards` share bundles.
 
 ---
 
-## 🚀 What's New in v2026.12.13 (2026-12-11 Display Fixes & Unified Release)
+## 🚀 What's New in v2026.12.13.1 (2026-12-11 Patch Release)
 
-- **Unified 2026.12.13**: all 8 plugins share this version; this release fixes the five display/interaction issues reported after 2026.12.12 while keeping its features.
+> This is a small patch on top of `v2026.12.13`, containing the 3.9 V2 "skip" fix and the functional walkthrough fixes. It does not change the unified 8-plugin version line: the other 7 plugins stay on `2026.12.13`.
+
+- **V2 "skip" fix**: V2 sessions now send a non-empty `skipReason` when skipping, fixing `skipped flashcard requires a reason`.
+- **V2 kernel re-probe feedback**: Settings → Data → "Re-probe kernel V2" now shows in-progress, success and failure states.
+- **Deck tree depth**: child decks are indented by `depth`, so hierarchy is visible in the tree.
+- **Session summary**: sessions that contain forgotten cards now show a round summary on the completion page.
+- **Formula template preview**: previews render through the host KaTeX; saving still writes a cloze card (`prompt + ==answer==`), with no new card type.
+- **Mobile rating bar**: the rating bar clears the SiYuan status bar and bottom safe area.
+- **Mobile scroll hints**: template and stats rows now hint that they can scroll horizontally.
+- **Card detail title**: attribute Q&A cards prefer the prompt / `custom-riff-title` in card detail lists.
+- **Fail-closed target notebook**: when the target notebook is unavailable, card creation is refused with a message instead of silently switching notebooks.
+- **README corrections**: tightened claims around the unwired wrong-answer camp, forecast horizon, study-plan scope, semantic relations, touch targets, receipt coverage, `.apkg` media and streak semantics.
+
+### v2026.12.13 Release Content
+
+- **Unified 2026.12.13**: all 8 plugins shared that version; it fixed the five display/interaction issues reported after 2026.12.12 while keeping its features. This patch (`2026.12.13.1`) does not change the other 7 plugins' version line.
 - **Display fixes**: the deck tree no longer paints full-row vertical stripes on nested rows; the portaled deck picker keeps its theme tokens and is opaque again; the quick-card action bar sticks to the hub panel; the marketplace search uses the lv-kit input style and a real icon; the mobile heatmap's today ring is no longer clipped.
 - **Native card types are first-class**: attribute Q&A (dual templates = two independently scheduled cards), single/multi choice and true-false, reveal-item sequences, and dictation/handwriting/code-fill domain types all plug in through 3.9's `plugin.registerFlashcardType` contract — createable, editable, uninstallable with a non-empty fallback; standard types gain native creation entry points.
 - **One package tree**: four hand-written trees become one searchable, expandable, keyboard-friendly tree, with low-frequency entries tucked into a hub and pin-able back; the occlusion entry joins that tree, and desktop popovers mount on `body` and read the real dialog level instead of mis-anchoring.
 - **AI 2.0**: auto-routing for nine card types plus long-document chunking by heading; the review page gains an AI coach that sends nothing by default, offers three-tier Socratic hints (with leak checks), a Feynman self-check that never touches grades or scheduling, and diff-preview → confirm → rollback for bad cards; plugin-private AI endpoints and keys no longer write through to shared ecosystem config.
-- **Incremental reading & study scheduling**: an isolated queue and checkpoints that write 0 into FSRS until you promote a card to a standard V2 card; exam plans scoped to documents/notebooks and counted down to a target date; FSRS Helper overload smoothing with preview, apply and bulk undo; a wrong-answer camp that survives across sessions.
-- **Zero-friction authoring & 3.9 hardening**: one create-receipt bar (locate block / try it now / 8-second undo), `:::` and `??` double cards with independent sources that never leak the answer, formula clozes behind a leak gate, `.apkg` round-trip plus RemNote/Readwise minimal import; the sample deck parses legacy riff→V2 reviewSet, today's due count is no longer crushed by overdue, "not today" uses the kernel's `buriedUntil + reason`, a `null` external-intake file is treated as empty, native ratings no longer write UUIDs into `blockID`, and unwired "AI diagnose" entries no longer render.
+- **Incremental reading & study scheduling**: an isolated queue and checkpoints that write 0 into FSRS until you promote a card to a standard V2 card; exam plans scoped to all/decks/notebooks and counted down to a target date, with native StudyPolicy support that can target the current document; FSRS Helper overload smoothing with preview, apply and bulk undo; the wrong-answer camp and misconception clusters are not wired yet (marked "coming soon").
+- **Zero-friction authoring & 3.9 hardening**: one create-receipt bar (locate block / try it now / 8-second undo) covering manual quick-card and selection clozes only — superblock, `Alt+Q` and AI authoring have no undo yet; `:::` and `??` double cards with independent sources that never leak the answer, formula clozes behind a leak gate, `.apkg` round-trip (imported media is not migrated yet; images/audio remain as placeholder text) plus RemNote/Readwise minimal import; the sample deck parses legacy riff→V2 reviewSet, today's due count is no longer crushed by overdue, "not today" uses the kernel's `buriedUntil + reason`, a `null` external-intake file is treated as empty, native ratings no longer write UUIDs into `blockID`, and unwired "AI diagnose" entries no longer render.
 - **Ecosystem base (lv-kit)**: AI routing moves to protocol v2 with one shared router instance per page; the overall wait is now a real hard budget instead of open-ended waiting; a new read-only destination preflight shows each plugin's real first hop and whether data leaves the device; tier 5 is fixed to the "offline rule draft" label; tier copy drops over-promises (tier 4 documents ~45s per call and a 100/day cap).
 
 ![Live Demo](assets/demo-siyuan-lv-cards.webp)
@@ -209,15 +224,15 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 * **7 Cognitive Error Reason Tags**: Categorize lapses on the fly (concept confusion, misread question, unfamiliar material, defective card) for targeted remediation.
 * **Session Budget & Pomodoro Timer**: Choose 5/10/15/20/25/30/45/60 minute study budgets (15 minutes by default). Gentle completion alerts prevent cognitive exhaustion.
 * **Exam Sprint (Cram Mode)**: Review cards ahead of schedule for upcoming exams without corrupting your daily FSRS schedule.
-* **Future 30-Day Load Forecast Calendar**: Visualizes predicted review peaks over the next 7 to 30 days.
-* **Open Ecosystem**: Local parsing and import of Anki (`.apkg`) packages, bi-directional lossless sync with Obsidian Spaced Repetition (SR) Markdown, and `.lvcards` structured bundle sharing.
+* **Future 14-Day Load Forecast Calendar**: Visualizes predicted review peaks over the next 7 to 14 days (fixed at 14 in code).
+* **Open Ecosystem**: Local parsing and import of Anki (`.apkg`) packages (media is not migrated yet; images/audio remain as placeholder text), bi-directional sync with Obsidian Spaced Repetition (SR) Markdown, and `.lvcards` structured bundle sharing.
 
 ### 4. R54 Modern Design System & Dual-Tone Order
 * **Two-Layer Floating Architecture**: Subtle tinted canvas (`#F7F7FA`) anchoring pure white floating cards (`#FFFFFF`) with a 2.5% lightness delta and multi-layer downward soft diffuse shadows (Elevation 1/2/3).
 * **Two-Color Semantic Separation**: Periwinkle Purple (`#5E59CB`) governs interactive actions and navigation; Cyan Sky Blue (`#0284C7`) exclusively governs positive performance metrics, streaks, review counts, and retention rates.
 * **Dark Contrast Accent Card**: The streak card adopts a deep periwinkle-tinted near-black tone (`#171723`, lightness 12%) with high-contrast text to introduce rhythm.
 * **4× Extreme Typography Contrast Ratio**: Key numbers scale to 44px (`--lv-type-display-hero`) in tabular numerals, creating a 4.0× visual contrast against 11px auxiliary captions.
-* **Touch Target & Line Width Protection**: Automatic touch expansion ($\ge 44\text{px} \times 44\text{px}$) on coarse pointer devices and 48em maximum line-width protection for CJK reading comfort.
+* **Touch Target & Line Width Protection**: primary actions expand to $\ge 44\text{px} \times 44\text{px}$ on coarse pointer devices; some secondary controls remain 32–38px (Wave 4 optimization). A 48em maximum line width protects CJK reading comfort.
 
 ---
 
@@ -262,12 +277,12 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 | Workspace Panel | Purpose & Capabilities |
 | :--- | :--- |
-| **Today · Overview (Today)** | Default home landing page: Displays cards due today, goal ring, streak card, weekly activity grid, deck quick review/sprint access, and dormant uncarded knowledge block discovery. |
+| **Today · Overview (Today)** | Default home landing page: Displays cards due today, goal ring, local revlog active-day streak (not the check-in plugin), weekly activity grid, deck quick review/sprint access, and dormant uncarded knowledge block discovery. The sidebar "More" group is a collapsed entry, not a top-level tab. |
 | **Card Library (Library)** | Deck management, full-library search, status filters (New/Review/Due), card-type filters, starred flags, batch add/move/delete, maintenance debt repair, and CSV/Obsidian export. |
 | **Marketplace (Market)** | Decentralized public-domain deck showcase across 8 subjects, third-party URL subscriptions, interactive card previews, and 1-click `.lvcards` import. |
-| **Card Detail Drawer** | Slides out from any card: Content preview & real-time markdown editing, source block jump with diff comparison, review history log, version snapshots, knowledge object (KO) inspection, and relation graphs. |
+| **Card Detail Drawer** | Slides out from any card: Content preview & real-time markdown editing, source block jump with diff comparison, review history log, version snapshots, knowledge object (KO) inspection, and semantic relation lists (no graph view yet). |
 | **Authoring Studio (Studio)** | **Manual Authoring**: QA/Cloze/SuperBlock templates with live card face rendering;<br>**AI Wizard**: Material import, preflight consent modal, academic prompt templates, per-candidate vetting, and flashcard quality gates;<br>**Repair Drill**: Interactive tutorial teaching how to repair ambiguous cards. |
-| **Learning & Calendar** | **Recap**: 7-day trend charts and recent logs;<br>**Goals**: Exam target dates and daily quotas;<br>**Calendar**: Monthly heatmaps, future 30-day forecast load calendar, and date-level drilldowns. |
+| **Learning & Calendar** | **Recap**: 7-day trend charts and recent logs;<br>**Goals**: Exam target dates and daily quotas (plans support all/decks/notebooks);<br>**Calendar**: Monthly heatmaps, future 14-day forecast load calendar, and date-level drilldowns;<br>**Exam sprint**: separate exam plans and high-pressure cram mode (the Exam module is off by default). |
 | **Recovery Center** | Consolidates interrupted review sessions, pending inbox items, unfinished AI jobs, and suspended cards with 1-click restore. |
 
 ---
@@ -278,7 +293,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 | Category | Option | Label | Default | Description & Impact |
 | :--- | :--- | :--- | :---: | :--- |
-| **Modules** | Core Module Toggles | `Stats` / `Review` / `Library` / `Inbox` / `Goals` / `Exam` / `Maintenance` / `XP` | All Enabled | Controls navigation visibility without deleting data. Deep links display friendly enable cards. |
+| **Modules** | Core Module Toggles | `Stats` / `Review` / `Library` / `Inbox` / `Goals` / `Exam` / `Maintenance` / `XP` | All except Exam | Controls navigation visibility without deleting data. **Exam is off by default**; enable it in settings when you need exam sprints. The sidebar "More" group is a collapsed entry, not a top-level tab. Deep links display friendly enable cards. |
 | **Rhythm** | Daily New Target | `Daily New Target` | **10** | Quota of new cards introduced per day. Set to `0` for unlimited. |
 | **Rhythm** | Daily Review Target | `Daily Review Target` | **20** | Goal used to calculate the completion ring. Set to `0` for unlimited. |
 | **Rhythm** | Direct Review on Topbar Click | `Direct Review on Click` | **Enabled** | When cards are due, left-clicking the topbar icon opens review directly; otherwise opens Hub. |
@@ -395,7 +410,7 @@ Lv Cards contains zero third-party analytics or telemetry SDKs. Aside from expli
 
 * **Minimum SiYuan Version**: **$\ge 3.8.4$**
 * **Supported Platforms**: Windows, macOS (Intel & Apple Silicon), Linux, iOS, iPadOS, Android, HarmonyOS, Docker Web
-* **Responsive Layouts**: Designed for 1280px+ desktop workstations, tablet splits, and 320px~390px mobile screens with touch target expansion ($\ge 44\text{px}$).
+* **Responsive Layouts**: Designed for 1280px+ desktop workstations, tablet splits, and 320px~390px mobile screens; primary actions expand to ≥44px on touch, while some secondary controls remain 32–38px (Wave 4 optimization).
 
 ---
 

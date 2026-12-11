@@ -1252,12 +1252,12 @@
         {:else if viewMode === "tree"}
             <DeckTreeList
                 class="lv-dm-tree"
-                style="padding: 0; gap: 4px; --lv-deck-tree-row-min-height: 0; --lv-deck-tree-row-padding-left: 0; --lv-deck-tree-row-padding-right: 0; --lv-deck-tree-row-hover-bg: transparent; --lv-deck-tree-row-wrap: wrap"
+                style="padding: 0; gap: 4px; --lv-deck-tree-row-min-height: 0; --lv-deck-tree-row-padding-left: 0px; --lv-deck-tree-row-padding-right: 0px; --lv-deck-tree-row-hover-bg: transparent; --lv-deck-tree-row-wrap: wrap"
                 role="list"
                 rowRole="listitem"
                 ariaLabel="卡组目录树"
                 twistyClass="lv-dm-tree-twisty"
-                indentPx={18}
+                indentPx={9}
                 draggable={false}
                 selectOnRowClick={false}
                 items={treeItems}
@@ -2406,7 +2406,8 @@
         flex: 1 1 auto;
         gap: 4px;
         min-width: 0;
-        padding: 6px 8px;
+        /* DeckTreeList 的外层缩进只推 9px；卡片内部再消费同值，合计每层 18px 可见缩进。 */
+        padding: 6px 8px 6px calc(8px + var(--lv-deck-tree-indent, 0px));
         overflow: visible;
     }
     /* 层级只由 DeckTreeList 的统一缩进 + 展开箭头表达；不再给嵌套行铺重复竖条背景。 */

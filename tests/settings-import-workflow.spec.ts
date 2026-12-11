@@ -386,4 +386,30 @@ describe("settings import workflow", () => {
         await waitFor(() => expect(mocks.addCards).toHaveBeenCalledTimes(1));
         expect(mocks.addCards.mock.calls[0][1]).toHaveLength(count);
     });
+
+    it("重新探测内核 V2 有进行中/成功/失败三态可见反馈", async () => {
+        let resolveDetect!: (value: string) => void;
+        const ctx = makeCtx();
+        ctx.redetectV2 = vi.fn(() => new Promise<string>((resolve) => { resolveDetect = resolve; }));
+        const view = render(Settings, { ctx });
+
+        const button = view.getByTestId("settings-redetect-v2") as HTMLButtonElement;
+        await fireEvent.click(button);
+
+        const status = view.getByTestId("settings-v2-redetect-status");
+        expect(status.textContent).toContain(zh.settings.redetectBusy);
+        expect(button.disabled).toBe(true);
+        expect(button.getAttribute("aria-busy")).toBe("true");
+
+        resolveDetect("Active");
+        await waitFor(() => expect(view.getByTestId("settings-v2-redetect-status").textContent).toContain("Active"));
+        expect(button.disabled).toBe(false);
+        expect(view.getByTestId("settings-v2-redetect-status").textContent).toContain(zh.settings.redetectOk);
+
+        // 再次探测失败：状态区保留可读原因，而不是只剩一个 Toast。
+        ctx.redetectV2 = vi.fn(async () => { throw new Error("probe timeout"); });
+        await fireEvent.click(button);
+        await waitFor(() => expect(view.getByTestId("settings-v2-redetect-status").textContent).toContain("probe timeout"));
+        expect(view.getByTestId("settings-v2-redetect-status").getAttribute("role")).toBe("alert");
+    });
 });

@@ -124,13 +124,23 @@ describe("deck-manager 目录树视图", () => {
 
         await screen.findByText("生物与医学");
         const tree = screen.getByRole("list", { name: "卡组目录树" });
+        // 真实 CSS calc 需要长度单位：`calc(0 + 9px)` 非法会让整条 padding 回退 0。
+        // 隔离环境 Chrome 实测：unitless 时父/子名称 Δ9px；改成 0px 后 Δ18px。
+        expect(tree.style.getPropertyValue("--lv-deck-tree-row-padding-left")).toBe("0px");
+        expect(tree.style.getPropertyValue("--lv-deck-tree-row-padding-right")).toBe("0px");
         await waitFor(() => expect(within(tree).getAllByRole("listitem")).toHaveLength(4));
 
         const root = treeItemFor("生物与医学");
         expect(root.getAttribute("data-depth")).toBe("0");
+        expect(root.style.getPropertyValue("--lv-deck-tree-indent")).toBe("0px");
         expect(screen.getByRole("button", { name: "折叠 生物与医学" }).getAttribute("aria-expanded")).toBe("true");
         await waitFor(() => expect(root.textContent).toContain("子树 42"));
-        expect(treeItemFor("细胞生物学").getAttribute("data-depth")).toBe("1");
+        const child = treeItemFor("细胞生物学");
+        expect(child.getAttribute("data-depth")).toBe("1");
+        // 子卡组必须按 depth 产生可见缩进（外层 9px + 卡片内 padding 9px = 18px/层）。
+        expect(child.style.getPropertyValue("--lv-deck-tree-indent")).toBe("9px");
+        expect(Number.parseFloat(child.style.getPropertyValue("--lv-deck-tree-indent")))
+            .toBeGreaterThan(Number.parseFloat(root.style.getPropertyValue("--lv-deck-tree-indent")));
 
         await fireEvent.click(screen.getByRole("button", { name: "折叠 生物与医学" }));
         expect(screen.queryByText("细胞生物学")).toBeNull();
@@ -296,9 +306,11 @@ describe("deck-manager 目录树视图", () => {
 
     it("嵌套行只用统一缩进与展开箭头区分层级，不再铺重复竖条背景", () => {
         const source = readFileSync(resolve(import.meta.dirname, "../src/ui/deck-manager.svelte"), "utf8");
-        // 12.12 真机反馈：整行重复的 1px 竖线像底纹，已移除；层级交给 DeckTreeList 的 18px 缩进。
+        // 12.12 真机反馈：整行重复的 1px 竖线像底纹，已移除；层级交给统一缩进。
         expect(source).not.toContain("repeating-linear-gradient");
         expect(source).toContain("class:is-nested={item.depth > 0}");
-        expect(source).toContain("indentPx={18}");
+        // 外层 9px + 卡片内部 9px，合计每层 18px；内层 padding 明确消费 depth 变量，避免只剩外层导致看不出层级。
+        expect(source).toContain("indentPx={9}");
+        expect(source).toMatch(/\.lv-dm-tree-row\s*\{[\s\S]*?padding:\s*6px 8px 6px calc\(8px \+ var\(--lv-deck-tree-indent/);
     });
 });

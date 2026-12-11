@@ -32,6 +32,8 @@ import {
     type FlashcardV2RenderModel,
 } from "./v2-client";
 import { resolveV2BlockID } from "../core/v2-face-renderer";
+import { readBlockQuestionTitle } from "../core/block-attributes";
+import { batchGetBlockAttrs } from "./siyuan";
 import { SET_DUE_MANAGE_ACTION, buildSetDuePayload } from "../core/fsrs-helper";
 import { openTab } from "siyuan";
 
@@ -41,6 +43,12 @@ const V2_RATING_NAMES: Record<Rating, "again" | "hard" | "good" | "easy"> = {
     3: "good",
     4: "easy",
 };
+
+/**
+ * 3.9 V2 updateSessionCard 在 status="skipped" 时强制要求非空 skipReason，
+ * 否则内核返回 `skipped flashcard requires a reason`。内核只校验非空，不限定枚举值。
+ */
+export const V2_SKIP_REASON = "user-skip";
 
 export { hasV2TransportAvailable };
 
@@ -105,8 +113,12 @@ function extractV2FrontBackText(item: any, card: any): { v2Front?: string; v2Bac
         pick(vd?.front) ??
         pick(vd?.question) ??
         pick(vd?.prompt) ??
+        pick(vd?.stem) ??
+        pick(vd?.title) ??
         pick(pluginData?.front) ??
-        pick(pluginData?.question);
+        pick(pluginData?.question) ??
+        pick(pluginData?.stem) ??
+        pick(pluginData?.title);
     const v2Back =
         pick(item?.back) ??
         pick(card?.back) ??
@@ -630,6 +642,7 @@ export async function queryCardsDualTrack(params: {
 
     const seen = new Set<string>();
     const blocks: RiffCardsData["blocks"] = [];
+    const titleCandidates: Array<{ row: RiffCardsData["blocks"][number]; blockID: string }> = [];
     for (const raw of items) {
         const item = raw as any;
         const card = item?.card ?? item;
@@ -648,7 +661,8 @@ export async function queryCardsDualTrack(params: {
                 : [];
         const cardTagIDs = Array.isArray(item?.cardTagIDs) ? item.cardTagIDs.map(String) : [];
         const sourceTagIDs = Array.isArray(item?.sourceTagIDs) ? item.sourceTagIDs.map(String) : [];
-        blocks.push({
+        const faceTexts = extractV2FrontBackText(item, card);
+        const row: RiffCardsData["blocks"][number] = {
             id: blockID,
             rootID: typeof item?.sourceRootID === "string" ? item.sourceRootID : undefined,
             content: String(item?.sourceTitle || item?.sourcePath || item?.preview || card?.variantKey || blockID),
@@ -677,7 +691,32 @@ export async function queryCardsDualTrack(params: {
                 cardTagIDs,
                 sourceTagIDs,
             },
-        });
+        };
+        // V2 插件卡：front/back 可能只在 variantData / source.pluginData 里；先写回行，避免明细把答案当标题。
+        if (faceTexts.v2Front) {
+            row["custom-riff-title"] = faceTexts.v2Front;
+            row.v2Front = faceTexts.v2Front;
+        }
+        if (faceTexts.v2Back) {
+            row.v2Back = faceTexts.v2Back;
+        }
+        // 原生块卡（sourceType=block）的题干不在 queryCards 返回里，只在源块属性 custom-riff-title。
+        if (!faceTexts.v2Front && explicitBlockID) {
+            titleCandidates.push({ row, blockID: explicitBlockID });
+        }
+        blocks.push(row);
+    }
+
+    if (titleCandidates.length > 0) {
+        const attrsByBlockID = await batchGetBlockAttrs(titleCandidates.map(c => c.blockID)).catch(() => ({}));
+        for (const { row, blockID } of titleCandidates) {
+            const attrs = attrsByBlockID[blockID];
+            if (!attrs) continue;
+            // 保留完整 IAL：管理器的属性问答标签、标签筛选也依赖它。
+            row.ial = attrs;
+            const question = readBlockQuestionTitle({ ial: attrs });
+            if (question) row["custom-riff-title"] = question;
+        }
     }
     const total = hasExplicitTotal
         ? Number(res.total)
@@ -935,6 +974,7 @@ export async function skipV2SessionCardSafe(params: {
         sessionID: params.sessionID,
         cardID: params.cardID,
         status: "skipped",
+        skipReason: V2_SKIP_REASON,
         updatedAt: Date.now(),
     });
     return true;

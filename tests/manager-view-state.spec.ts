@@ -95,6 +95,39 @@ describe("manager view state", () => {
         expect(saved).toMatchObject({ page: 4, scrollTop: 512, focusId: "lv-manager-card-card-a", filter: "恢复" });
     });
 
+    it("属性问答卡在明细列表优先显示题干而不是答案正文", async () => {
+        const attrCard = {
+            id: "card-attr",
+            content: "请求成功，资源存在。",
+            "custom-lv-question": "HTTP 200 表示什么？",
+            rootID: "doc-a",
+            hPath: "测试",
+        };
+        getRiffCards.mockResolvedValue({ blocks: [attrCard], total: 1, pageCount: 1 });
+        render(Manager, { ctx: managerContext() });
+
+        const row = await screen.findByRole("button", { name: /HTTP 200 表示什么/ });
+        expect(row.textContent).toContain("HTTP 200 表示什么");
+        expect(row.textContent).not.toContain("请求成功");
+    });
+
+    it("V2 行携带 custom-riff-title 时列表标题显示题干而非 sourceTitle 答案", async () => {
+        const v2Row = {
+            id: "20261211174732-g0ckzy3",
+            content: "100°C（标准大气压）",
+            "custom-riff-title": "移动端审计：水的沸点是多少？",
+            ial: { "custom-riff-title": "移动端审计：水的沸点是多少？" },
+            rootID: "doc-a",
+            hPath: "测试",
+        };
+        getRiffCards.mockResolvedValue({ blocks: [v2Row], total: 1, pageCount: 1 });
+        render(Manager, { ctx: managerContext() });
+
+        const row = await screen.findByRole("button", { name: /移动端审计：水的沸点是多少/ });
+        expect(row.textContent).toContain("移动端审计：水的沸点是多少");
+        expect(row.textContent).not.toContain("100°C");
+    });
+
     it("shows a retryable error when loading the due set fails, then recovers", async () => {
         const getDueBlockIDs = vi.fn()
             .mockRejectedValueOnce(new Error("kernel offline"))

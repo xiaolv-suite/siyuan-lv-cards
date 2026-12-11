@@ -73,6 +73,7 @@
     import { confirmDialog } from "@/libs/dialog";
     import { trapFocus } from "@/libs/focus-trap";
     import { parseManagerView } from "@/core/settings";
+    import { readBlockQuestionTitle } from "@/core/block-attributes";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
 
     let pageRootEl = $state<HTMLElement | null>(null);
@@ -456,22 +457,12 @@
     }
 
     function getAttrQaQuestion(b: SearchBlock): string {
-        if (b["custom-riff-title"]) return String(b["custom-riff-title"]).trim();
-        if (b["custom-lv-question"]) return String(b["custom-lv-question"]).trim();
-        if (b.content && typeof b.content === "string") {
-            const m = b.content.match(/custom-riff-title="([^"]+)"|custom-lv-question="([^"]+)"/);
-            if (m) return (m[1] || m[2] || "").trim();
-        }
-        if ((b as any).ial) {
-            if (typeof (b as any).ial === "string") {
-                const m = (b as any).ial.match(/custom-riff-title="([^"]+)"|custom-lv-question="([^"]+)"/);
-                if (m) return (m[1] || m[2] || "").trim();
-            } else if (typeof (b as any).ial === "object") {
-                const q = (b as any).ial["custom-riff-title"] || (b as any).ial["custom-lv-question"];
-                if (q) return String(q).trim();
-            }
-        }
-        return "";
+        return readBlockQuestionTitle(b as unknown as Record<string, any>);
+    }
+
+    /** 列表行标题：属性问答优先显示题干，避免只显示答案；没有题干才回退正文。 */
+    function cardRowTitle(b: SearchBlock): string {
+        return getAttrQaQuestion(b) || stripHtml(b.content) || t.manager.emptyContentFallback;
     }
 
     function getAttrQaAnswer(b: SearchBlock): string {
@@ -3242,7 +3233,7 @@
                         class="lv-row-main"
                         id={`lv-manager-card-${encodeURIComponent(b.id)}`}
                         data-manager-card-id
-                        aria-label={stripHtml(b.content) || t.manager.emptyContentFallback}
+                        aria-label={cardRowTitle(b)}
                         aria-keyshortcuts="ArrowUp ArrowDown Delete Enter"
                         disabled={batchBusy !== null}
                         onclick={() => openDetail(b)}
@@ -3250,7 +3241,7 @@
                         onkeydown={(event) => onRowKeydown(event, b, rowIndex)}
                     >
                         <span class="lv-content">
-                            <span class="lv-text" title={stripHtml(b.content) || t.manager.emptyContentFallback}>{@html highlightSearchHit(stripHtml(b.content) || t.manager.emptyContentFallback, deferredFilter)}</span>
+                            <span class="lv-text" title={cardRowTitle(b)}>{@html highlightSearchHit(cardRowTitle(b), deferredFilter)}</span>
                             <span class="lv-meta ft__smaller ft__on-surface">
                                 {#if (ctx.getStarredCardIDs?.() ?? []).includes(b.id)}
                                     <span class="lv-chip2 lv-chip2--warn" title="星标重点卡"><LvIcon name="star" size={11} /> 星标</span>

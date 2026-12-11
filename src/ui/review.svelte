@@ -4476,6 +4476,12 @@
                 {requeueWaitSeconds}
                 historyLength={history.length}
                 {actionBusy}
+                newCount={sessionNew}
+                reviewCount={sessionReview}
+                forgetCount={sessionForget}
+                skipCount={sessionSkip}
+                quizTotal={sessionQuizTotal}
+                quizCorrect={sessionQuizCorrect}
                 {t}
                 onRefresh={loadQueue}
                 onUndo={undoHistory}
@@ -5175,14 +5181,16 @@
                 padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
             }
             @container (max-width: 440px) {
-                padding-bottom: 74px;
+                padding-bottom: calc(74px + var(--lv-host-statusbar-h, 0px));
+                /* 移动端宿主底栏（执行历史/字数状态栏）是覆盖层，评分栏必须整体上移，不能只靠 padding 内缩。 */
+                --lv-host-statusbar-h: 28px;
                 .lv-review-stage-bottom {
                     position: fixed;
                     left: 8px;
                     right: 8px;
                     width: auto;
                     margin: 0 auto;
-                    bottom: calc(var(--lv-keyboard-inset, 0px) + 6px);
+                    bottom: calc(var(--lv-keyboard-inset, 0px) + var(--lv-host-statusbar-h, 0px) + 6px);
                     padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
                     border-radius: var(--lv-r-card, 14px);
                     border: 1px solid var(--lv-border, color-mix(in srgb, var(--lv-color-text) 10%, transparent));

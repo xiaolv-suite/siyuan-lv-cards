@@ -16,7 +16,9 @@ import {
     renameReviewSetOrRiffDeck,
     rescheduleV2CardsSafe,
     setV2ReviewSetMembershipsSafe,
+    skipV2SessionCardSafe,
     summarizeV2OverviewDualTrack,
+    V2_SKIP_REASON,
 } from "../src/api/v2-adapter";
 import {
     enrollCardsDualTrack,
@@ -376,6 +378,33 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
         expect(overview.dueCount).toBe(10);
         expect(overview.newCount).toBe(3);
         expect(overview.oldCount).toBe(7);
+    });
+
+    it("4c. [P0] skipV2SessionCardSafe 的 updateSessionCard 请求必须携带非空 skipReason（3.9 内核 skipped 校验）", async () => {
+        const captured: Array<{ url: string; payload: any }> = [];
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+            captured.push({ url, payload });
+            return { code: 0, data: {} } as any;
+        });
+
+        const ok = await skipV2SessionCardSafe({ v2State: "Active", sessionID: "sess-skip-1", cardID: "card-skip-1" });
+        expect(ok).toBe(true);
+
+        const call = captured.find(c => c.url === "/api/flashcard/updateSessionCard");
+        expect(call).toBeTruthy();
+        expect(call!.payload).toMatchObject({
+            sessionID: "sess-skip-1",
+            cardID: "card-skip-1",
+            status: "skipped",
+            skipReason: V2_SKIP_REASON,
+        });
+        // 内核只校验非空：显式守卫，防止后续改成空串/undefined 又静默回归
+        expect(typeof call!.payload.skipReason).toBe("string");
+        expect(call!.payload.skipReason.trim().length).toBeGreaterThan(0);
+        expect(call!.payload.updatedAt).toBeGreaterThan(0);
+        // operationID 仍保留，保证写入幂等语义不回退
+        expect(typeof call!.payload.operationID).toBe("string");
+        expect(call!.payload.operationID.length).toBeGreaterThan(0);
     });
 
     it("4b. [P0] manager.svelte 在 V2 Active 下恢复走 resume、全局删除走 remove、集内移卡传真实 cardIDs + include/automatic/exclude", async () => {

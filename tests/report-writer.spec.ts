@@ -27,9 +27,19 @@ describe("report-writer 考试复盘与周期报告生成引擎", () => {
             expect(result).toEqual({ id: "nb-study", name: "闪卡学习" });
         });
 
-        it("未指定或找不到对应 ID 时回退为首个笔记本", () => {
-            expect(resolveTargetNotebook(notebooks, "nb-missing")).toEqual(notebooks[0]);
+        it("指定了 target 但不可用时返回 null，绝不静默回退到别的笔记本", () => {
+            // 目标被删除 / 被加密过滤后不在可用清单：fail-closed，让调用方提示重选。
+            expect(resolveTargetNotebook(notebooks, "nb-missing")).toBeNull();
+            expect(resolveTargetNotebook(notebooks, "  nb-missing  ")).toBeNull();
+        });
+
+        it("未指定 target 时保持旧回退：先小驴空间，再首个可用本", () => {
             expect(resolveTargetNotebook(notebooks, undefined)).toEqual(notebooks[0]);
+            expect(resolveTargetNotebook(notebooks, "")).toEqual(notebooks[0]);
+            expect(resolveTargetNotebook([
+                { id: "nb-a", name: "普通本" },
+                { id: "nb-hub", name: "🐴 小驴空间" },
+            ])).toEqual({ id: "nb-hub", name: "🐴 小驴空间" });
         });
 
         it("列表为空时返回 null", () => {

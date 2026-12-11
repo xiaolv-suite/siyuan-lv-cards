@@ -14,7 +14,14 @@ describe("ReviewRequeueWaiting 短暂重考倒计时等待面板", () => {
         review: {
             requeueWaitingTitle: "等待重考中",
             requeueWaitingSub: "卡片已暂存，${n} 秒后重新出题",
+            requeueSummary: "本轮小结",
             undoLast: "撤销上一张",
+            doneNew: "新卡",
+            doneReview: "复习",
+            doneForget: "遗忘",
+            doneSkip: "跳过",
+            doneAnsweredLabel: "本场作答",
+            doneQuizAccuracy: "实战命中率 ${rate}% (${correct}/${total})",
         },
     };
 
@@ -77,5 +84,32 @@ describe("ReviewRequeueWaiting 短暂重考倒计时等待面板", () => {
             actionBusy: true,
         });
         expect(undoBtn.hasAttribute("disabled")).toBe(true);
+    });
+
+    it("等待页保留本轮小结：新学/复习/遗忘/跳过、已评分与正确率", async () => {
+        const { getByTestId, getByText } = render(ReviewRequeueWaiting, {
+            props: {
+                headScopeLabel: "默认牌组",
+                requeueWaitSeconds: 9,
+                historyLength: 3,
+                newCount: 2,
+                reviewCount: 5,
+                forgetCount: 3,
+                skipCount: 1,
+                quizTotal: 8,
+                quizCorrect: 6,
+                t: mockT,
+            },
+        });
+
+        const summary = getByTestId("review-requeue-summary");
+        expect(summary.textContent).toContain("本轮小结");
+        expect(summary.textContent).toContain("2新卡");
+        expect(summary.textContent).toContain("5复习");
+        expect(summary.textContent).toContain("3遗忘");
+        expect(summary.textContent).toContain("1跳过");
+        expect(summary.textContent).toContain("本场作答 10");
+        expect(getByTestId("review-requeue-accuracy").textContent).toContain("75% (6/8)");
+        expect(getByText("卡片已暂存，9 秒后重新出题")).toBeTruthy();
     });
 });

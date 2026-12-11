@@ -888,9 +888,10 @@
     }
     // svelte-ignore state_referenced_locally
     let v2Label = $state(ctx.getV2Status());
-    // 重新探测是异步读操作：锁定重复点击并把失败留在页面上，避免未处理 rejection。
+    // 重新探测是异步读操作：锁定重复点击并把进行中/成功/失败都留在页面上，避免"点了没反应"。
     let v2Busy = $state(false);
-    let v2Error = $state("");
+    let v2Status = $state("");
+    let v2StatusKind = $state<"info" | "success" | "error">("info");
     let voices = $state<{ name: string }[]>([]);
     /** 笔记本清单（605） */
     let notebooks = $state<{ id: string; name: string; encrypted?: boolean; unlocked?: boolean; state?: string }[]>([]);
@@ -1229,15 +1230,22 @@
 
     async function redetectV2() {
         if (v2Busy) return;
+        const previous = v2Label;
         v2Busy = true;
-        v2Error = "";
+        v2StatusKind = "info";
+        v2Status = t.settings.redetectBusy ?? "正在重新探测内核 V2…";
         try {
-            v2Label = await ctx.redetectV2();
-            showMessage(t.settings.redetectOk, 1500, "info");
+            const next = await ctx.redetectV2();
+            v2Label = next;
+            const unchanged = next === previous ? (t.settings.redetectUnchanged ?? "（状态未变化）") : "";
+            v2StatusKind = "success";
+            v2Status = `${t.settings.redetectOk ?? "探测完成"}：${next}${unchanged}`;
+            showMessage(v2Status, 2600, "info");
         } catch (e: any) {
             const reason = e?.message ?? String(e);
-            v2Error = `${t.settings.redetectFail ?? "探测失败，请重试"}${reason ? `：${reason}` : ""}`;
-            showMessage(v2Error, 3000, "error");
+            v2Status = `${t.settings.redetectFail ?? "探测失败，请重试"}${reason ? `：${reason}` : ""}`;
+            v2StatusKind = "error";
+            showMessage(v2Status, 4000, "error");
         } finally {
             v2Busy = false;
         }
@@ -2361,13 +2369,21 @@
         <LvRow label={t.settings.v2StatusLabel ?? "官方统计接口"} hint={t.dashboard.v2Active}>
             {#snippet children()}
                 <LvChip tone={v2Label.startsWith("Active") ? "primary" : v2Label === "N/A (<3.9.0)" ? "default" : "warn"}>{v2Label}</LvChip>
-                <button class="b3-button b3-button--outline lv-btn-tool" aria-label={t.settings.redetectV2} disabled={v2Busy} aria-busy={v2Busy} onclick={redetectV2}>
+                <button class="b3-button b3-button--outline lv-btn-tool" aria-label={t.settings.redetectV2} disabled={v2Busy} aria-busy={v2Busy} onclick={redetectV2} data-testid="settings-redetect-v2">
                     <LvIcon name="refresh" size={12} />
-                    <span>{v2Busy ? "…" : t.settings.redetectV2}</span>
+                    <span>{v2Busy ? (t.settings.redetectBusy ?? "正在重新探测…") : t.settings.redetectV2}</span>
                 </button>
             {/snippet}
         </LvRow>
-        {#if v2Error}<div class="lv-notice lv-notice--warn" role="alert" aria-live="assertive">{v2Error}</div>{/if}
+        {#if v2Status}
+            <div
+                class="lv-notice"
+                class:lv-notice--warn={v2StatusKind === "error"}
+                role={v2StatusKind === "error" ? "alert" : "status"}
+                aria-live={v2StatusKind === "error" ? "assertive" : "polite"}
+                data-testid="settings-v2-redetect-status"
+            >{v2Status}</div>
+        {/if}
         <LvRow label={t.settings.suspendedManage} hint={t.settings.suspendedHint.replace("${n}", String(ctx.getSuspendedCount()))}>
             {#snippet children()}
                 <button class="b3-button b3-button--outline lv-btn-tool" aria-label={t.settings.suspendedRestore} disabled={restoreSuspendedBusy || ctx.getSuspendedCount() === 0} aria-busy={restoreSuspendedBusy} onclick={restoreAllSuspended}>

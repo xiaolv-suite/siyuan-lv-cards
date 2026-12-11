@@ -13,6 +13,7 @@
     import { type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import { compressImageFile } from "@/core/image-compress";
     import { showMessage, lvLaunchpad, lvSurfaceStack } from "@/libs/notice";
+    import { ensureKatex, mathTextToHtml } from "@/libs/math-render";
     import { safeNodeContains } from "@/libs/lv-notice-kit";
     import DeckTreePicker from "./deck-tree-picker.svelte";
     import LvKbd from "./kit/LvKbd.svelte";
@@ -553,6 +554,18 @@
             : null
     );
 
+    // 公式模板预览：复用宿主 KaTeX（与复习卡面同一渲染源），加载完成后触发一次重算。
+    let katexEpoch = $state(0);
+    const formulaQuestionHtml = $derived.by(() => {
+        katexEpoch;
+        return mathTextToHtml(q);
+    });
+    const formulaAnswerHtml = $derived.by(() => {
+        katexEpoch;
+        // 与保存语义保持一致：答案统一规范为 $...$ 公式挖空后再渲染预览。
+        return mathTextToHtml(cleanFormulaCloze(a));
+    });
+
     // 制卡必须要素硬核核查（未满足不可完成制卡）
     const deckReady = $derived(Boolean(decks.some(d => d.id === selected) || !!newName.trim()));
     const stemReady = $derived(q.trim().length > 0);
@@ -753,6 +766,9 @@
     function setTemplate(value: TemplateKind) {
         template = value;
         previewAnswer = false;
+        if (value === "formula") {
+            void ensureKatex().then((ok) => { if (ok && !disposed) katexEpoch += 1; });
+        }
     }
 
     async function loadDecks() {
@@ -819,7 +835,10 @@
         setTimeout(() => qTextareaEl?.focus(), 0);
     }
 
-    onMount(() => { void loadDecks(); });
+    onMount(() => {
+        void loadDecks();
+        void ensureKatex().then((ok) => { if (ok && !disposed) katexEpoch += 1; });
+    });
 
     /** 记住上次卡组：成功制卡（含批量拆卡）后回传宿主持久化 */
     function rememberDeck(deckID: string, deckName: string) {
@@ -1157,10 +1176,11 @@
             <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "choice"} aria-pressed={template === "choice"} disabled={busy} onclick={() => setTemplate("choice")} title={`${t.quickCardTemplateChoiceDesc ?? "选择题 / 多选题 / 判断题，复习时点选作答"} (Ctrl+4)`} aria-keyshortcuts="Control+4 Meta+4">
                 <LvIcon name="check" size={15} /> <strong>{t.quickCardTemplateChoice ?? "选择题"}</strong>
             </button>
-            <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "formula"} aria-pressed={template === "formula"} disabled={busy} onclick={() => setTemplate("formula")} title={`${t.quickCardTemplateFormulaDesc ?? "数理公式与推导，复习时自动 KaTeX 高保真渲染"} (Ctrl+5)`} aria-keyshortcuts="Control+5 Meta+5">
-                <LvIcon name="code" size={15} /> <strong>{t.quickCardTemplateFormula ?? "公式推导"}</strong>
+            <button type="button" class="lv-qc-tpl-btn" class:lv-qc-template-active={template === "formula"} aria-pressed={template === "formula"} disabled={busy} onclick={() => setTemplate("formula")} title={`${t.quickCardTemplateFormulaDesc ?? "把公式主体存为 ==挖空==，复习时只遮公式并自动 KaTeX 高保真渲染"} (Ctrl+5)`} aria-keyshortcuts="Control+5 Meta+5">
+                <LvIcon name="code" size={15} /> <strong>{t.quickCardTemplateFormula ?? "公式挖空"}</strong>
             </button>
         </div>
+        <span class="lv-qc-scroll-hint" aria-hidden="true">{t.quickCardScrollHint ?? "左右滑动查看更多模板 →"}</span>
         <div class="lv-qc-deck">
             <div class="lv-qc-label-bar">
                 <span class="lv-qc-label">{t.deckPickerTitle}{#if decks.length > 0}（{decks.length}）{/if}</span>
@@ -1819,6 +1839,9 @@
                         <div class="lv-qa-answer-placeholder" aria-hidden="true">
                             <span class="lv-mask-slot">{attrSubType === "direct" ? "［ 答案属性 (custom-lv-answer) · 点击查看答案揭晓 ］" : attrSubType === "dual" ? "［ 释义 / 译文对照（支持双向）· 点击查看答案揭晓 ］" : "［ 笔记正文答案（复习时遮蔽）· 点击查看答案揭晓 ］"}</span>
                         </div>
+                    {:else if template === "formula"}
+                        <p class="lv-qc-formula-preview" data-testid="qc-formula-preview-question">{@html formulaQuestionHtml}</p>
+                        <span class="lv-qc-formula-note">{t.quickCardFormulaHint ?? "公式挖空：答案中的公式主体会在复习时被遮住"}</span>
                     {:else}
                         <p>{q}{#if template === "qa" && a.trim()}<span class="lv-qc-mask">{t.quickCardHiddenAnswer}</span>{/if}</p>
                     {/if}
@@ -1837,6 +1860,8 @@
                                 <span class="ft__smaller" style="color: var(--lv-color-brand); font-weight: 600;">参考答案（笔记正文）：</span>
                                 <p style="white-space: pre-wrap; margin-top: 4px;">{a}</p>
                             </div>
+                        {:else if template === "formula" && a.trim()}
+                            <p class="lv-qc-formula-preview" data-testid="qc-formula-preview-answer">{@html formulaAnswerHtml}</p>
                         {:else if a.trim()}
                             <p>{a}</p>
                         {:else}
@@ -2335,6 +2360,16 @@
         font-weight: var(--lv-fw-bold);
         box-shadow: 0 2px 8px color-mix(in srgb, black 6%, transparent), var(--lv-inset-shine);
     }
+    .lv-qc-scroll-hint {
+        display: none;
+        align-items: center;
+        gap: 4px;
+        font-size: var(--lv-type-meta-size);
+        color: var(--lv-color-text-muted);
+        letter-spacing: 0.01em;
+        user-select: none;
+        -webkit-user-select: none;
+    }
     .lv-qc-attr-subtypes {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2542,6 +2577,18 @@
         width: fit-content;
     }
     .lv-qc-preview-face p { margin: calc(var(--lv-space-unit) * 8) 0 0; font-size: 18px; line-height: var(--lv-lh-loose); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 48em; text-wrap: pretty; }
+    .lv-qc-preview-face .lv-qc-formula-preview { white-space: normal; }
+    .lv-qc-formula-note {
+        display: inline-block;
+        margin-top: calc(var(--lv-space-unit) * 3);
+        font-size: var(--lv-type-meta-size);
+        color: var(--lv-color-text-muted);
+    }
+    .lv-qc-preview-face :global(.katex-display) {
+        margin: calc(var(--lv-space-unit) * 3) 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
     .lv-qc-preview-answer { margin-top: calc(var(--lv-space-unit) * 9); padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent); }
     .lv-qc-preview-answer p { margin-top: calc(var(--lv-space-unit) * 4); }
     .lv-qc-mask {
@@ -2637,6 +2684,7 @@
                 font-size: 12.5px;
             }
         }
+        .lv-qc-scroll-hint { display: flex; }
         .lv-qc-deck { flex: 0 0 auto; width: 100%; max-width: none; margin: 0; }
         .lv-qc-label-bar {
             margin-bottom: 2px;
@@ -2746,6 +2794,7 @@
                 font-size: 12.5px;
             }
         }
+        .lv-qc-scroll-hint { display: flex; }
         .lv-qc-deck { flex: 0 0 auto; width: 100%; max-width: none; margin: 0; }
         .lv-qc-label-bar {
             margin-bottom: 2px;
@@ -2840,6 +2889,7 @@
                 font-size: 12.5px;
             }
         }
+        .lv-qc-scroll-hint { display: none; }
     }
     @container lv-quickcard (max-width: 480px) {
         .lv-qc-preview-heading { flex-direction: column; gap: 3px; }

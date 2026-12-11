@@ -13,7 +13,9 @@ export interface TargetNotebookCandidate {
 }
 
 /**
- * 确定落盘目标笔记本（优先使用配置指定的笔记本，其次优先统一「🐴 小驴空间」，最后回退首个可用笔记本）
+ * 确定落盘目标笔记本。
+ * - 未指定 target：优先统一「🐴 小驴空间」，其次首个可用笔记本（保持旧行为）；
+ * - 指定了 target 但不在可用清单（已删除/被加密过滤）：返回 null，绝不静默换本。
  */
 export function resolveTargetNotebook(
     notebooks: TargetNotebookCandidate[],
@@ -22,9 +24,9 @@ export function resolveTargetNotebook(
     if (!notebooks || notebooks.length === 0) {
         return null;
     }
-    if (targetNotebookId) {
-        const matched = notebooks.find(n => n.id === targetNotebookId);
-        if (matched) return matched;
+    const target = String(targetNotebookId ?? "").trim();
+    if (target) {
+        return notebooks.find(n => n.id === target) ?? null;
     }
     const hub = notebooks.find(
         n =>

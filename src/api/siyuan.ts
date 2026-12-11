@@ -387,6 +387,13 @@ export const getBlockAttrs = async (id: string): Promise<Record<string, string>>
     return await kernelRead<Record<string, string>>("/api/attr/getBlockAttrs", { id }) ?? {};
 };
 
+/** 批量读块属性（V2 卡片列表补题干用；3.9 内核自带 batchGetBlockAttrs）。 */
+export const batchGetBlockAttrs = async (ids: string[]): Promise<Record<string, Record<string, string>>> => {
+    const unique = [...new Set((ids ?? []).map(id => String(id ?? "").trim()).filter(Boolean))];
+    if (unique.length === 0) return {};
+    return await kernelRead<Record<string, Record<string, string>>>("/api/attr/batchGetBlockAttrs", { ids: unique }) ?? {};
+};
+
 /** Exact direct-child lookup; avoids relying on SQL index visibility after document creation. */
 export const getChildBlocks = (id: string): Promise<Array<{ id: string; type: string }>> =>
     kernelRead<Array<{ id: string; type: string }>>("/api/block/getChildBlocks", { id });

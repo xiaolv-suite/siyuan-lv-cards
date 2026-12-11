@@ -578,7 +578,7 @@ describe("R58 卡组选择与制卡页强化", () => {
         const onCreate = vi.fn(async () => undefined);
         render(QuickCard, { i18n, onCreate, onClose: vi.fn(), embedded: true });
 
-        await fireEvent.click(await screen.findByRole("button", { name: /公式推导/ }));
+        await fireEvent.click(await screen.findByRole("button", { name: /公式推导|公式挖空/ }));
         await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "勾股定理公式" } });
         await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "$$a^2 + b^2 = c^2$$" } });
 
@@ -691,6 +691,32 @@ describe("R58 卡组选择与制卡页强化", () => {
             undefined,
             { examAttrs: { "custom-exam-type": "single", "custom-exam-answer": "A" } },
         ));
+    });
+});
+
+describe("quick-card formula preview", () => {
+    afterEach(() => {
+        cleanup();
+        delete (window as any).katex;
+    });
+
+    it("公式挖空模板预览走 KaTeX，不再显示原始 $...$ 文本", async () => {
+        (window as any).katex = {
+            renderToString: (source: string) => `<span class="katex" data-tex="${source}"></span>`,
+        };
+        render(QuickCard, { i18n, onCreate: vi.fn(), onClose: vi.fn(), embedded: true });
+
+        await fireEvent.click(await screen.findByRole("button", { name: /公式推导|公式挖空/ }));
+        await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "质能方程 $E=mc^2$" } });
+        await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "$$E=mc^2$$" } });
+        await fireEvent.click(screen.getByRole("button", { name: "查看答案" }));
+
+        const front = screen.getByTestId("qc-formula-preview-question");
+        const back = screen.getByTestId("qc-formula-preview-answer");
+        expect(front.querySelector(".katex")).toBeTruthy();
+        expect(back.querySelector(".katex")).toBeTruthy();
+        expect(front.textContent).not.toContain("$E=mc^2$");
+        expect(back.textContent).not.toContain("$$E=mc^2$$");
     });
 });
 

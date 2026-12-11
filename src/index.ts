@@ -47,7 +47,7 @@ import { maybeWriteWeeklyReport } from "@/features/weekly-report-service";
 import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad, lvNotify, lvSnapshotVault } from "@/libs/notice";
 import { setupPluginFlashcardTypes } from "@/bootstrap/plugin-types-setup";
 import { getNotebooks, getBlockDOM, setBlockAttrs, sqlQuery, getBlockDocMap } from "@/api/siyuan"; import { resolveTargetNotebook } from "@/core/report-writer";
-import { createEncryptedNotebookGate, encryptedNotebookBlockedMessage, type EncryptedCheckResult } from "@/core/encrypted-notebook";
+import { createEncryptedNotebookGate, encryptedNotebookBlockedMessage, isEncryptedNotebookBlocked, type EncryptedCheckResult } from "@/core/encrypted-notebook";
 import { buildStarredAttrs } from "@/core/block-attributes"; import { hasImageContent } from "@/core/flashcard-quality";
 import { LV_EVENTS, settingsChangedEvent, storesChangedEvent } from "@/libs/events"; import { applyTier1PluginStores, applyTier2PluginStores, applyAllPluginStores } from "@/bootstrap/storage-loader";
 import type { ExtractEnvelope } from "@/core/incremental-learning"; import type { IntakeInput } from "@/core/external-card-intake";
@@ -412,9 +412,13 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     private async resolveWeeklyReportNotebook(): Promise<{ id: string; name: string } | null> {
         try {
             const list = (await getNotebooks()) ?? [];
-            const usable = list.filter(nb => nb?.id && !nb?.encrypted).map(nb => ({ id: String(nb.id), name: String(nb.name ?? "") }));
-            const picked = resolveTargetNotebook(usable, this.settings?.targetNotebookId);
+            const usable = list.filter(nb => nb?.id && !isEncryptedNotebookBlocked(nb as any)).map(nb => ({ id: String(nb.id), name: String(nb.name ?? "") }));
+            const targetID = String(this.settings?.targetNotebookId ?? "").trim();
+            const picked = resolveTargetNotebook(usable, targetID);
             if (picked) return picked;
+            if (targetID) {
+                this.showNotice("目标笔记本不可用，请重新选择", 4000, "error");
+            }
         } catch {
             // 列表读取失败：退化为「无目标笔记本」，本周不写、下周补
         }
@@ -810,7 +814,13 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public async targetNotebook(): Promise<{ id: string; name: string } | null> {
         const list = await getNotebooks();
         this.encryptedNotebooks.prime(list);
-        return resolveTargetNotebook(list, this.settings.targetNotebookId);
+        const targetID = String(this.settings.targetNotebookId ?? "").trim();
+        const usable = list.filter(nb => nb?.id && !isEncryptedNotebookBlocked(nb as any)).map(nb => ({ id: String(nb.id), name: String(nb.name ?? "") }));
+        const picked = resolveTargetNotebook(usable, targetID);
+        if (!picked && targetID) {
+            this.showNotice("目标笔记本不可用，请重新选择", 4000, "error");
+        }
+        return picked;
     }
 
     /** 加密笔记本准入：单本（制卡落点、复习范围）。 */

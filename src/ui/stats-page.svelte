@@ -883,6 +883,7 @@
                         </button>
                     {/each}
                 </div>
+                <span class="lv-stats-scroll-hint" aria-hidden="true">{sp.pillsScrollHint ?? "左右滑动查看更多视图 →"}</span>
             </div>
 
             {#if filter === "all" || filter === "activity"}
@@ -1511,6 +1512,28 @@
         max-width: 100%;
         overflow-x: auto;
         scrollbar-width: none;
+    }
+    .lv-stats-scroll-hint {
+        display: none;
+        align-items: center;
+        font-size: var(--lv-type-meta-size);
+        color: var(--lv-color-text-muted);
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    @media (max-width: 680px) {
+        .lv-stats-toolbar {
+            flex-wrap: nowrap;
+            gap: 6px;
+        }
+        .lv-stats-pills {
+            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+            mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+        }
+        .lv-stats-scroll-hint {
+            display: inline-flex;
+            flex: 0 0 auto;
+        }
     }
     .lv-stats-pill {
         border: 1px solid transparent;
