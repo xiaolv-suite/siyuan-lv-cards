@@ -2,7 +2,7 @@
     import { onMount } from "svelte";
     import { openTab } from "siyuan";
     import { getRiffCards, getRiffDecks, type RiffDeck } from "@/api/riff";
-    import { listDecksDualTrack, queryCardsDualTrack, summarizeV2OverviewDualTrack, fetchV2StatisticsSafe, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import { listDecksDualTrack, queryCardsDualTrack, summarizeV2OverviewDualTrack, fetchV2StatisticsSafe, hasV2TransportAvailable, listV2HelperCards, setV2CardsDueSafe } from "@/api/v2-adapter";
     import { dueCache } from "@/api/due-shared";
     import { friendlyError } from "@/api/errors";
     import { sqlQuery } from "@/api/siyuan";
@@ -33,6 +33,25 @@
         type ForecastResult,
     } from "@/core/forecast";
     import { computeCurveSvgPaths, renderDashboardReportMarkdown } from "@/core/report-writer";
+    import {
+        MAX_BATCH_CARDS,
+        buildLoadPreview,
+        chunkDueMoves,
+        createDueBatch,
+        undoMovesFromBatch,
+        planLightDayRelief,
+        planPeakShaving,
+        pruneDueBatches,
+        type DueBatch,
+        type DueMove,
+        type HelperCardInput,
+        type LoadPreview,
+        type ReliefPlan,
+        type ShavingPlan,
+    } from "@/core/fsrs-helper";
+    import { planSiblingCrossDayDispersion, type CrossDaySiblingPlan } from "@/core/sibling-cards";
+    import { nextWeekendRange } from "@/core/load-relief";
+    import { lvConfirm } from "./kit/lvConfirm";
     import type { DashboardCtx } from "./dashboard.svelte";
     import LvPage from "./kit/LvPage.svelte";
     import LvSection from "./kit/LvSection.svelte";
@@ -124,6 +143,244 @@
     let forecast7Days = $state<ForecastDay[]>([]);
     let forecast7Max = $state(1);
     let forecast7Total = $state(0);
+
+    // ---- FSRS Helper（WO-10）：负荷削峰 / 轻松日减负 / 姐妹卡跨天打散 ----
+    const HELPER_UNDO_STORAGE_KEY = "lv-cards-fsrs-helper-undo";
+
+    function statsV2State(): string | null {
+        return ((ctx as any).getV2State?.() ?? ctx.getV2Status?.()?.state ?? null) as string | null;
+    }
+
+    function helperV2Active(): boolean {
+        return statsV2State() === "Active" && hasV2TransportAvailable();
+    }
+
+    function readHelperBatches(): DueBatch[] {
+        try {
+            const raw = typeof localStorage !== "undefined" ? localStorage.getItem(HELPER_UNDO_STORAGE_KEY) : null;
+            const parsed = raw ? JSON.parse(raw) : [];
+            return pruneDueBatches(Array.isArray(parsed) ? parsed : []);
+        } catch {
+            return [];
+        }
+    }
+
+    function persistHelperBatches(list: DueBatch[]) {
+        try {
+            if (typeof localStorage !== "undefined") {
+                localStorage.setItem(HELPER_UNDO_STORAGE_KEY, JSON.stringify(pruneDueBatches(list)));
+            }
+        } catch {
+            /* 本地撤销栈写不进去不影响内核已落定的改期 */
+        }
+    }
+
+    let helperCards = $state<HelperCardInput[]>([]);
+    let helperLoading = $state(false);
+    let helperBusy = $state(false);
+    let helperTruncated = $state(false);
+    let helperError = $state("");
+    let helperNotice = $state("");
+    let helperHorizon = $state(14);
+    let helperCap = $state(60);
+    let helperPreview = $state<LoadPreview | null>(null);
+    let helperShave = $state<ShavingPlan | null>(null);
+    let helperRelief = $state<ReliefPlan | null>(null);
+    let helperSibling = $state<CrossDaySiblingPlan | null>(null);
+    let helperBatches = $state<DueBatch[]>(readHelperBatches());
+    let lightStart = $state(nextWeekendRange().start);
+    let lightEnd = $state(nextWeekendRange().end);
+
+    const lastHelperBatch = $derived(helperBatches[0] ?? null);
+    const helperAfter = $derived(helperShave?.after ?? helperRelief?.after ?? helperSibling?.after ?? null);
+
+    function recomputeHelperPreview() {
+        helperPreview = buildLoadPreview(helperCards, {
+            horizonDays: helperHorizon,
+            capPerDay: helperCap,
+        });
+    }
+
+    async function loadHelperCards() {
+        if (helperLoading) return;
+        helperError = "";
+        helperNotice = "";
+        if (!helperV2Active()) {
+            helperError = t.statsPage.fsrsV2Only;
+            return;
+        }
+        helperLoading = true;
+        try {
+            const res = await listV2HelperCards(statsV2State() as any);
+            helperCards = res.cards.map(card => ({
+                cardID: card.cardID,
+                sourceBlockID: card.sourceBlockID,
+                dueMs: card.dueMs,
+                priority: card.priority,
+                locked: card.locked,
+            }));
+            helperTruncated = res.truncated;
+            recomputeHelperPreview();
+        } catch (e: unknown) {
+            helperError = friendlyError(e, t);
+        } finally {
+            helperLoading = false;
+        }
+    }
+
+    async function ensureHelperCards(): Promise<boolean> {
+        if (helperCards.length > 0) return true;
+        await loadHelperCards();
+        return helperCards.length > 0;
+    }
+
+    async function previewShave() {
+        if (helperBusy) return;
+        if (!(await ensureHelperCards())) return;
+        helperRelief = null;
+        helperSibling = null;
+        helperShave = planPeakShaving(helperCards, {
+            now: Date.now(),
+            horizonDays: helperHorizon,
+            capPerDay: helperCap,
+        });
+        helperNotice = helperShave.moves.length === 0 ? t.statsPage.fsrsNoMoves : "";
+        recomputeHelperPreview();
+    }
+
+    async function previewRelief() {
+        if (helperBusy) return;
+        if (!(await ensureHelperCards())) return;
+        helperShave = null;
+        helperSibling = null;
+        helperRelief = planLightDayRelief(helperCards, {
+            now: Date.now(),
+            horizonDays: helperHorizon,
+            lightDays: { start: lightStart, end: lightEnd },
+        });
+        helperNotice = helperRelief.moves.length === 0 ? t.statsPage.fsrsNoMoves : "";
+        recomputeHelperPreview();
+    }
+
+    async function previewSibling() {
+        if (helperBusy) return;
+        if (!(await ensureHelperCards())) return;
+        helperShave = null;
+        helperRelief = null;
+        helperSibling = planSiblingCrossDayDispersion(helperCards, {
+            now: Date.now(),
+            horizonDays: helperHorizon,
+            minGapDays: 1,
+        });
+        helperNotice = helperSibling.moves.length === 0 ? t.statsPage.fsrsNoMoves : "";
+        recomputeHelperPreview();
+    }
+
+    async function useWeekendLightDays() {
+        const range = nextWeekendRange();
+        lightStart = range.start;
+        lightEnd = range.end;
+    }
+
+
+    async function applyHelperPlan(kind: "peak" | "light" | "sibling", moves: DueMove[]) {
+        if (helperBusy || moves.length === 0) return;
+        const v2State = statsV2State();
+        if (!helperV2Active() || !v2State) {
+            helperError = t.statsPage.fsrsV2Only;
+            return;
+        }
+        const chunks = chunkDueMoves(moves, MAX_BATCH_CARDS);
+        const confirmed = await lvConfirm({
+            title: t.statsPage.fsrsApplyTitle,
+            content: t.statsPage.fsrsApplyConfirm
+                .replace("${n}", String(moves.length))
+                .replace("${c}", String(chunks.length)),
+        });
+        if (!confirmed) return;
+        helperBusy = true;
+        helperError = "";
+        helperNotice = "";
+        try {
+            const applied: DueMove[] = [];
+            const failed = new Set<string>();
+            for (const chunk of chunks) {
+                const res = await setV2CardsDueSafe({
+                    v2State: v2State as any,
+                    changes: chunk.map(move => ({ cardID: move.cardID, dueMs: move.toDue })),
+                });
+                const okSet = new Set(res.applied);
+                for (const move of chunk) {
+                    if (okSet.has(move.cardID)) applied.push(move);
+                    else failed.add(move.cardID);
+                }
+                for (const cardID of res.failed) failed.add(cardID);
+            }
+            if (applied.length > 0) {
+                const batch = createDueBatch(kind, applied, Date.now());
+                helperBatches = pruneDueBatches([batch, ...helperBatches]);
+                persistHelperBatches(helperBatches);
+            }
+            helperShave = null;
+            helperRelief = null;
+            helperSibling = null;
+            if (failed.size > 0) {
+                helperError = t.statsPage.fsrsApplyPartial
+                    .replace("${ok}", String(applied.length))
+                    .replace("${fail}", String(failed.size));
+            } else {
+                helperNotice = t.statsPage.fsrsApplied.replace("${n}", String(applied.length));
+            }
+            await loadHelperCards();
+        } catch (e: unknown) {
+            helperError = friendlyError(e, t);
+        } finally {
+            helperBusy = false;
+        }
+    }
+
+    async function undoLastHelperBatch() {
+        const batch = lastHelperBatch;
+        if (!batch || helperBusy) return;
+        const v2State = statsV2State();
+        if (!helperV2Active() || !v2State) {
+            helperError = t.statsPage.fsrsV2Only;
+            return;
+        }
+        const confirmed = await lvConfirm({
+            title: t.statsPage.fsrsUndoTitle,
+            content: t.statsPage.fsrsUndoConfirm.replace("${n}", String(batch.entries.length)),
+        });
+        if (!confirmed) return;
+        helperBusy = true;
+        helperError = "";
+        helperNotice = "";
+        try {
+            const res = await setV2CardsDueSafe({
+                v2State: v2State as any,
+                changes: undoMovesFromBatch(batch).map(move => ({ cardID: move.cardID, dueMs: move.toDue })),
+            });
+            if (res.failed.length > 0) {
+                helperError = t.statsPage.fsrsUndoPartial.replace("${n}", String(res.failed.length));
+            } else {
+                helperBatches = helperBatches.filter(item => item.id !== batch.id);
+                persistHelperBatches(helperBatches);
+                helperNotice = t.statsPage.fsrsUndone.replace("${n}", String(res.applied.length));
+            }
+            await loadHelperCards();
+        } catch (e: unknown) {
+            helperError = friendlyError(e, t);
+        } finally {
+            helperBusy = false;
+        }
+    }
+
+    $effect(() => {
+        // 打开「到期预报」视图时只做一次轻量提示，不自动全库拉卡：预览/应用时再按需读取。
+        if (filter === "all" || filter === "forecast") {
+            recomputeHelperPreview();
+        }
+    });
 
     let writeBusy = $state(false);
     let writeError = $state("");
@@ -721,6 +978,164 @@
                     {/if}
 
                     <div class="lv-stats-col-side">
+                        {#if filter === "all" || filter === "forecast"}
+                            <section class="lv-card2 lv-fh" aria-labelledby="lv-fh-title" data-testid="stats-fsrs-helper">
+                                <div class="lv-fh-head">
+                                    <div class="lv-fh-title-group">
+                                        <h2 id="lv-fh-title">{t.statsPage.fsrsTitle}</h2>
+                                        <span class="lv-fh-sub">{t.statsPage.fsrsSub}</span>
+                                    </div>
+                                    <div class="lv-fh-controls">
+                                        <label class="lv-fh-field">
+                                            <span>{t.statsPage.fsrsWindow}</span>
+                                            <input class="b3-text-field lv-fh-input" type="number" min="1" max="60" bind:value={helperHorizon} onchange={recomputeHelperPreview} aria-label={t.statsPage.fsrsWindow} />
+                                            <span>{t.statsPage.fsrsDays}</span>
+                                        </label>
+                                        <label class="lv-fh-field">
+                                            <span>{t.statsPage.fsrsCapLabel}</span>
+                                            <input class="b3-text-field lv-fh-input" type="number" min="1" max="999" bind:value={helperCap} onchange={recomputeHelperPreview} aria-label={t.statsPage.fsrsCapLabel} />
+                                            <span>{t.statsPage.fsrsCardsUnit}</span>
+                                        </label>
+                                        <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={helperLoading || helperBusy} onclick={() => void loadHelperCards()}>
+                                            <LvIcon name="refresh" size={12} />
+                                            <span>{helperLoading ? t.statsPage.fsrsLoading : t.statsPage.fsrsRefresh}</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {#if helperError}
+                                    <p class="lv-fh-line lv-fh-line--error" role="alert">{helperError}</p>
+                                {:else if helperNotice}
+                                    <p class="lv-fh-line lv-fh-line--ok" role="status">{helperNotice}</p>
+                                {/if}
+                                {#if helperTruncated}
+                                    <p class="lv-fh-line lv-fh-line--warn">{t.statsPage.fsrsTruncated}</p>
+                                {/if}
+
+                                {#if helperPreview && helperCards.length > 0}
+                                    <div class="lv-fh-days" role="list" aria-label={t.statsPage.fsrsLoadTitle}>
+                                        {#each helperPreview.days as day, idx (day.date)}
+                                            {@const before = day.due}
+                                            {@const after = helperAfter?.days?.[idx]?.due ?? before}
+                                            <div class="lv-fh-day" class:is-over={before > helperCap} class:is-freed={after < before} role="listitem">
+                                                <span class="lv-fh-day-label">{idx === 0 ? (t.dashboard.todayLabel ?? "今天") : idx === 1 ? (t.dashboard.tomorrowLabel ?? "明天") : day.date.slice(5)}</span>
+                                                <span class="lv-fh-day-count">{before}</span>
+                                                {#if after !== before}
+                                                    <span class="lv-fh-day-after">→{after}</span>
+                                                {/if}
+                                            </div>
+                                        {/each}
+                                    </div>
+                                {:else}
+                                    <p class="lv-fh-line ft__smaller ft__on-surface">{t.statsPage.fsrsLoadHint}</p>
+                                {/if}
+
+                                <div class="lv-fh-actions">
+                                    <div class="lv-fh-action">
+                                        <div class="lv-fh-action-head">
+                                            <b>{t.statsPage.fsrsPeak}</b>
+                                            <span class="ft__smaller ft__on-surface">{t.statsPage.fsrsPeakSub}</span>
+                                        </div>
+                                        <div class="lv-fh-action-row">
+                                            <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={helperBusy || helperLoading} onclick={previewShave}>
+                                                <LvIcon name="swap" size={12} />
+                                                <span>{t.statsPage.fsrsPreview}</span>
+                                            </button>
+                                            <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={helperBusy || !helperShave || helperShave.moves.length === 0} onclick={() => helperShave && void applyHelperPlan("peak", helperShave.moves)}>
+                                                <LvIcon name="check" size={12} />
+                                                <span>{t.statsPage.fsrsApply}</span>
+                                            </button>
+                                            {#if helperShave}
+                                                <span class="lv-fh-stat">{t.statsPage.fsrsMoves.replace("${n}", String(helperShave.moves.length))}</span>
+                                                {#if helperShave.skipped > 0}
+                                                    <span class="lv-fh-stat lv-fh-stat--warn">{t.statsPage.fsrsSkipped.replace("${n}", String(helperShave.skipped))}</span>
+                                                {/if}
+                                            {/if}
+                                        </div>
+                                    </div>
+
+                                    <div class="lv-fh-action">
+                                        <div class="lv-fh-action-head">
+                                            <b>{t.statsPage.fsrsLight}</b>
+                                            <span class="ft__smaller ft__on-surface">{t.statsPage.fsrsLightSub}</span>
+                                        </div>
+                                        <div class="lv-fh-action-row">
+                                            <input class="b3-text-field lv-fh-date" type="date" bind:value={lightStart} aria-label={t.statsPage.fsrsFrom} />
+                                            <span class="lv-fh-tilde">~</span>
+                                            <input class="b3-text-field lv-fh-date" type="date" bind:value={lightEnd} aria-label={t.statsPage.fsrsTo} />
+                                            <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={helperBusy} onclick={useWeekendLightDays}>
+                                                <LvIcon name="moon" size={12} />
+                                                <span>{t.statsPage.fsrsWeekend}</span>
+                                            </button>
+                                            <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={helperBusy || helperLoading} onclick={previewRelief}>
+                                                <LvIcon name="swap" size={12} />
+                                                <span>{t.statsPage.fsrsPreview}</span>
+                                            </button>
+                                            <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={helperBusy || !helperRelief || helperRelief.moves.length === 0} onclick={() => helperRelief && void applyHelperPlan("light", helperRelief.moves)}>
+                                                <LvIcon name="check" size={12} />
+                                                <span>{t.statsPage.fsrsApply}</span>
+                                            </button>
+                                            {#if helperRelief}
+                                                <span class="lv-fh-stat">{t.statsPage.fsrsMoves.replace("${n}", String(helperRelief.moves.length))}</span>
+                                                {#if helperRelief.skipped > 0}
+                                                    <span class="lv-fh-stat lv-fh-stat--warn">{t.statsPage.fsrsSkipped.replace("${n}", String(helperRelief.skipped))}</span>
+                                                {/if}
+                                            {/if}
+                                        </div>
+                                        {#if helperRelief}
+                                            <div class="lv-fh-reconcile" role="table" aria-label={t.statsPage.fsrsReconcile}>
+                                                {#each helperRelief.reconcile as row, idx (row.date)}
+                                                    {#if row.before !== row.after || idx === 0}
+                                                        <span class="lv-fh-reconcile-cell" role="row">
+                                                            <span class="lv-fh-reconcile-date">{row.date.slice(5)}</span>
+                                                            <span class="lv-fh-reconcile-num">{row.before}</span>
+                                                            <span class="lv-fh-reconcile-arrow">→</span>
+                                                            <span class="lv-fh-reconcile-num" class:is-freed={row.after < row.before}>{row.after}</span>
+                                                        </span>
+                                                    {/if}
+                                                {/each}
+                                            </div>
+                                        {/if}
+                                    </div>
+
+                                    <div class="lv-fh-action">
+                                        <div class="lv-fh-action-head">
+                                            <b>{t.statsPage.fsrsSibling}</b>
+                                            <span class="ft__smaller ft__on-surface">{t.statsPage.fsrsSiblingSub}</span>
+                                        </div>
+                                        <div class="lv-fh-action-row">
+                                            <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={helperBusy || helperLoading} onclick={previewSibling}>
+                                                <LvIcon name="swap" size={12} />
+                                                <span>{t.statsPage.fsrsPreview}</span>
+                                            </button>
+                                            <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={helperBusy || !helperSibling || helperSibling.moves.length === 0} onclick={() => helperSibling && void applyHelperPlan("sibling", helperSibling.moves)}>
+                                                <LvIcon name="check" size={12} />
+                                                <span>{t.statsPage.fsrsApply}</span>
+                                            </button>
+                                            {#if helperSibling}
+                                                <span class="lv-fh-stat">{t.statsPage.fsrsMoves.replace("${n}", String(helperSibling.moves.length))}</span>
+                                                {#if helperSibling.skipped > 0}
+                                                    <span class="lv-fh-stat lv-fh-stat--warn">{t.statsPage.fsrsSkipped.replace("${n}", String(helperSibling.skipped))}</span>
+                                                {/if}
+                                            {/if}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="lv-fh-undo">
+                                    <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={helperBusy || !lastHelperBatch} onclick={() => void undoLastHelperBatch()}>
+                                        <LvIcon name="trash" size={12} />
+                                        <span>{t.statsPage.fsrsUndo}</span>
+                                    </button>
+                                    {#if lastHelperBatch}
+                                        <span class="lv-fh-stat">{t.statsPage.fsrsLastBatch.replace("${n}", String(lastHelperBatch.entries.length))}</span>
+                                    {:else}
+                                        <span class="lv-fh-stat ft__on-surface">{t.statsPage.fsrsNoBatch}</span>
+                                    {/if}
+                                </div>
+                            </section>
+                        {/if}
+
                         {#if filter === "all" || filter === "forecast"}
                             <section class="lv-today-forecast lv-card2" aria-labelledby="lv-forecast-title" data-testid="dashboard-7day-forecast">
                                 <div class="lv-forecast-head">
@@ -1566,6 +1981,224 @@
         }
         .lv-stats-kpi:nth-child(-n+2) {
             border-bottom: 1px solid var(--lv-border);
+        }
+    }
+
+    /* FSRS Helper（WO-10）：桌面 + 390×844，全部走 lv-kit 令牌，深浅主题自动适配 */
+    .lv-fh {
+        padding: var(--lv-space-4, 16px) var(--lv-space-5, 20px);
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-space-3, 12px);
+        min-width: 0;
+    }
+    .lv-fh-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: var(--lv-space-3, 12px);
+    }
+    .lv-fh-title-group {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-space-hairline, 2px);
+        min-width: 0;
+        flex: 1 1 200px;
+    }
+    .lv-fh-title-group h2 {
+        margin: 0;
+        font-size: var(--lv-font-size-4, 15px);
+        font-weight: 600;
+        color: var(--lv-color-text);
+    }
+    .lv-fh-sub {
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--lv-color-text-muted);
+    }
+    .lv-fh-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--lv-control-gap, 8px);
+    }
+    .lv-fh-field {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--lv-space-1, 4px);
+        font-size: 12px;
+        color: var(--lv-color-text-muted);
+    }
+    .lv-fh-input {
+        width: 62px;
+        min-height: 28px;
+        padding: 2px 6px;
+        border-radius: var(--lv-input-radius, 6px);
+        border: 1px solid var(--lv-border);
+        background: var(--lv-color-surface-subtle);
+        color: var(--lv-color-text);
+        font-variant-numeric: tabular-nums;
+    }
+    .lv-fh-line {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.5;
+    }
+    .lv-fh-line--error {
+        color: var(--lv-color-danger, var(--lv-danger));
+    }
+    .lv-fh-line--ok {
+        color: var(--lv-color-success, var(--lv-success));
+    }
+    .lv-fh-line--warn {
+        color: var(--lv-color-warning, var(--lv-warning));
+    }
+    .lv-fh-days {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+        gap: var(--lv-space-1, 4px);
+    }
+    .lv-fh-day {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: 4px 2px;
+        border-radius: var(--lv-control-radius, 6px);
+        border: 1px solid var(--lv-border);
+        background: var(--lv-color-surface-subtle);
+        min-width: 0;
+    }
+    .lv-fh-day.is-over {
+        border-color: var(--lv-danger-border, var(--lv-color-danger));
+        background: var(--lv-danger-soft, var(--lv-color-surface-subtle));
+    }
+    .lv-fh-day.is-freed {
+        border-color: var(--lv-primary-border, var(--lv-border-strong));
+    }
+    .lv-fh-day-label {
+        font-size: 10px;
+        line-height: 1.2;
+        color: var(--lv-color-text-muted);
+        white-space: nowrap;
+    }
+    .lv-fh-day-count {
+        font-size: 13px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--lv-color-text);
+    }
+    .lv-fh-day-after {
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        color: var(--lv-color-brand, var(--lv-color-text));
+    }
+    .lv-fh-actions {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-space-3, 12px);
+    }
+    .lv-fh-action {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-space-2, 8px);
+        padding-top: var(--lv-space-2, 8px);
+        border-top: 1px dashed var(--lv-border);
+    }
+    .lv-fh-action-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--lv-space-2, 8px);
+    }
+    .lv-fh-action-head b {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--lv-color-text);
+    }
+    .lv-fh-action-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--lv-control-gap, 8px);
+    }
+    .lv-fh-date {
+        min-height: 28px;
+        padding: 2px 6px;
+        border-radius: var(--lv-input-radius, 6px);
+        border: 1px solid var(--lv-border);
+        background: var(--lv-color-surface-subtle);
+        color: var(--lv-color-text);
+    }
+    .lv-fh-tilde {
+        color: var(--lv-color-text-muted);
+    }
+    .lv-fh-stat {
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: var(--lv-color-text-muted);
+    }
+    .lv-fh-stat--warn {
+        color: var(--lv-color-warning, var(--lv-warning));
+    }
+    .lv-fh-reconcile {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--lv-space-2, 8px);
+    }
+    .lv-fh-reconcile-cell {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 1px 6px;
+        border-radius: var(--lv-tag-radius, 999px);
+        background: var(--lv-color-surface-subtle);
+        border: 1px solid var(--lv-border);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: var(--lv-color-text-muted);
+    }
+    .lv-fh-reconcile-num {
+        color: var(--lv-color-text);
+    }
+    .lv-fh-reconcile-num.is-freed {
+        color: var(--lv-color-success, var(--lv-success));
+    }
+    .lv-fh-undo {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--lv-control-gap, 8px);
+        padding-top: var(--lv-space-2, 8px);
+        border-top: 1px solid var(--lv-border);
+    }
+    @media (max-width: 430px) {
+        .lv-fh {
+            padding: var(--lv-space-3, 12px);
+        }
+        .lv-fh-controls,
+        .lv-fh-action-row {
+            gap: var(--lv-space-1, 4px);
+        }
+        .lv-fh-input {
+            width: 52px;
+        }
+        .lv-fh-date {
+            flex: 1 1 118px;
+            min-width: 0;
+        }
+        .lv-fh-days {
+            grid-template-columns: repeat(auto-fit, minmax(38px, 1fr));
+        }
+        /* 390×844：可点区域不小于 44px，紧凑感交给字号与内边距 */
+        .lv-fh-action-row .b3-button,
+        .lv-fh-controls .b3-button,
+        .lv-fh-undo .b3-button {
+            min-height: 44px;
+        }
+        .lv-fh-input,
+        .lv-fh-date {
+            min-height: 40px;
         }
     }
 </style>

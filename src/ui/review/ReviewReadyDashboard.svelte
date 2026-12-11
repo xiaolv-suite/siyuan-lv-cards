@@ -2,6 +2,7 @@
     import LvIcon from "@/ui/kit/LvIcon.svelte";
     import type { RiffDeck } from "@/api/riff";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+    import { allTypeSampleCards } from "@/core/sample-cards";
 
     let rootEl = $state<HTMLElement | null>(null);
 
@@ -30,7 +31,7 @@
         qualityExcludedCardIDs?: string[];
         scopeKey?: string;
         decks?: RiffDeck[];
-        notebooks?: { id: string; name: string }[];
+        notebooks?: { id: string; name: string; encrypted?: boolean }[];
         t: any;
         onScopeChange: () => void;
         onRecheckQualityExcluded: () => void;
@@ -124,7 +125,7 @@
                     {#if notebooks.length > 0}
                         <optgroup label={t.review?.scopeNotebooks ?? "笔记本"}>
                             {#each notebooks as n (n.id)}
-                                <option value={`notebook:${n.id}`}>{n.name}</option>
+                                <option value={`notebook:${n.id}`} disabled={n.encrypted === true}>{n.encrypted ? `🔒 ${n.name}（${t.review?.encryptedNotebookTag ?? "加密本不支持"}）` : n.name}</option>
                             {/each}
                         </optgroup>
                     {/if}
@@ -169,7 +170,7 @@
                     <div class="lv-ready-card-footer">
                         {#if onCreateSampleCards}
                             <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={creatingSamples} onclick={onCreateSampleCards}>
-                                <LvIcon name="lightbulb" size={14} /> {creatingSamples ? "正在生成示例闪卡…" : "一键生成内置示例闪卡（13 张）"}
+                                <LvIcon name="lightbulb" size={14} /> {creatingSamples ? "正在生成示例闪卡…" : `一键生成内置示例闪卡（${allTypeSampleCards().length} 张）`}
                             </button>
                         {/if}
                         <button type="button" class="b3-button b3-button--small {onCreateSampleCards ? 'b3-button--outline' : 'lv-btn-primary'}" onclick={() => (onOpenMarketplace ? onOpenMarketplace() : onReturnHome())}>

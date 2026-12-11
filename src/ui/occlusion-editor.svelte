@@ -3,18 +3,67 @@
     import { getBlockAttrs, getBlockDOM, setBlockAttrs } from "@/api/siyuan";
     import { rafThrottle } from "@/libs/throttle";
     import {
+        buildOcclusionFromImageConfig,
         createOcclusionV2,
         DEFAULT_OCCLUSION_MODE,
         getOcclusionRectGroup,
         parseOcclusion,
         serializeOcclusion,
         LEGACY_ATTR_LV_OCCLUSION,
+        type OcclusionData,
         type OcclusionMode,
         type OcclusionRect,
     } from "@/core/occlusion";
+    import { getFlashcardRenderModel, hasV2TransportAvailable, queryFlashcards } from "@/api/v2-client";
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
+
+    /**
+     * 3.9 反向读回：原生面板/OCR 建的遮挡卡几何只存在于 `generationConfig.imageConfig`，
+     * 块属性里没有 `custom-lv-occlusion`。只读块属性会让编辑器打开就是空画布，
+     * 用户二次保存等于把原生框全部覆盖掉。这里按块找到原生遮挡卡，取回它的遮挡几何。
+     */
+    async function readNativeOcclusion(blockIDToRead: string): Promise<OcclusionData | null> {
+        const clean = String(blockIDToRead || "").trim();
+        if (!clean || !hasV2TransportAvailable()) return null;
+        try {
+            const res = await queryFlashcards({
+                query: {
+                    version: 1,
+                    root: { operator: "predicate", field: "primaryBlockID", comparator: "equal", value: clean },
+                },
+                options: {
+                    now: Date.now(),
+                    includeInactive: true,
+                    includeSuspended: true,
+                    includeBuried: true,
+                    includePaused: true,
+                    groupBySource: false,
+                    limit: 20,
+                    offset: 0,
+                },
+            });
+            const items = Array.isArray(res?.cards) ? res.cards : [];
+            for (const item of items as any[]) {
+                if (String(item?.sourceType ?? "").trim() !== "image-occlusion") continue;
+                if (String(item?.sourceStatus ?? "").trim() === "deleted") continue;
+                const cardID = String(item?.card?.id ?? "").trim();
+                if (!cardID) continue;
+                const renderModel = await getFlashcardRenderModel({ cardID });
+                const face = buildOcclusionFromImageConfig(
+                    (renderModel?.source as any)?.generationConfig,
+                    renderModel?.card?.variantData,
+                );
+                if (face?.data && Array.isArray(face.data.rects) && face.data.rects.length > 0) {
+                    return face.data;
+                }
+            }
+        } catch {
+            // 读不到原生几何就按无遮挡打开，绝不因反向读失败让编辑器打不开
+        }
+        return null;
+    }
 
     let { blockID, i18n, onSave, onClose }: {
         blockID: string;
@@ -38,6 +87,8 @@
     let hadLegacyOcclusion = false;
     let drawing = $state<OcclusionRect | null>(null);
     let errorMsg = $state("");
+    /** 保存/入组失败：独立于加载错误，显示在画布上方但不隐藏画布（保留已画框） */
+    let saveError = $state("");
     let loading = $state(true);
     let busy = $state(false);
     let disposed = false;
@@ -135,7 +186,8 @@
     }
 
     function onDown(e: PointerEvent) {
-        if (!overlay || activePointerId !== null) return;
+        // 加载中/错误态不接受绘图：此时 rects 仍会被载入结果覆盖，先画等于白画。
+        if (!overlay || activePointerId !== null || loading || errorMsg) return;
         cachedOverlayBox = overlay.getBoundingClientRect();
         const p = svgPoint(e);
         if (!p) return;
@@ -161,11 +213,22 @@
         image = null;
         if (content) content.innerHTML = "";
         try {
-            // AQ-20：统一内核响应校验，非 0/缺字段直接进错误态
-            const [dom, attrs] = await Promise.all([getBlockDOM(blockID), getBlockAttrs(blockID)]);
+            // AQ-20：统一内核响应校验，非 0/缺字段直接进错误态。
+            // 原生 V2 遮挡几何与块 DOM/属性并行读取：反向读回不能多压一个往返，
+            // 否则编辑器首帧会晚一拍、用户在 loading 期间画的框被丢弃。
+            const [dom, attrs, nativeOccl] = await Promise.all([
+                getBlockDOM(blockID),
+                getBlockAttrs(blockID),
+                readNativeOcclusion(blockID).catch(() => null),
+            ]);
             if (disposed || seq !== loadSeq) return;
             // 编辑已有遮挡卡：先读回已存的遮挡框、模式与分组，保存时在其基础上增删
-            const savedOccl = parseOcclusion(attrs ?? {});
+            let savedOccl = parseOcclusion(attrs ?? {});
+            // 3.9：原生面板/OCR 建的遮挡卡只在 imageConfig 里有几何，块属性是空的——
+            // 必须反向读回，否则打开是空画布、二次保存把原生框全部覆盖。
+            if ((!savedOccl || savedOccl.rects.length === 0) && nativeOccl) {
+                savedOccl = nativeOccl;
+            }
             const saved = savedOccl?.rects ?? [];
             mode = savedOccl?.mode ?? DEFAULT_OCCLUSION_MODE;
             rects = saved.map((r) => ({ ...r }));
@@ -271,6 +334,7 @@
     async function save() {
         if (busy || loading || errorMsg || rects.length === 0) return;
         busy = true;
+        saveError = "";
         try {
             const firstGroup = getOcclusionRectGroup(rects[0], 0);
             const data = createOcclusionV2(rects, mode, firstGroup);
@@ -283,7 +347,8 @@
             await onSave();
             onClose();
         } catch (e: any) {
-            errorMsg = e?.message ?? String(e);
+            // 入组/V2 原生卡源失败：不关窗、不清框，就地在画布上方提示后重试
+            saveError = e?.message ?? String(e);
         } finally {
             busy = false;
         }
@@ -453,6 +518,15 @@
         </div>
     {/if}
 
+    <!-- 保存/入组失败：就地提示并保留已画的遮挡框，绝不用错误态盖掉画布 -->
+    {#if saveError && !errorMsg}
+        <div class="lv-occed-save-error" role="alert" aria-live="assertive">
+            <LvIcon name="warning" size={13} />
+            <span>{saveError}</span>
+            <button class="b3-button b3-button--text lv-btn-tool" onclick={() => (saveError = "")}><span>{t.occlusion.dismissError ?? "知道了"}</span></button>
+        </div>
+    {/if}
+
     <div class="lv-occed-stage lv-card2" class:lv-occed-hidden={loading || !!errorMsg} bind:this={preview}>
         <div class="lv-occed-content" bind:this={content}></div>
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -480,7 +554,8 @@
                     fill={sameGroup ? "var(--lv-color-brand)" : "var(--lv-color-text-muted)"}
                     opacity={isSelected ? "0.62" : sameGroup ? "0.48" : "0.34"}
                     stroke={isSelected ? "var(--lv-color-on-brand)" : sameGroup ? "var(--lv-color-brand)" : "var(--lv-border)"}
-                    stroke-width={isSelected ? "0.7" : "0.4"}
+                    stroke-width={isSelected ? "1.5" : "1.25"}
+                    vector-effect="non-scaling-stroke"
                     onclick={(e: MouseEvent) => { e.stopPropagation(); selectedIndex = i; currentDrawGroup = g; }}
                     ondblclick={() => void removeRect(i)}
                 />
@@ -501,7 +576,8 @@
                     fill="var(--lv-color-brand)"
                     opacity="0.3"
                     stroke="var(--lv-color-brand)"
-                    stroke-width="0.4"
+                    stroke-width="1.25"
+                    vector-effect="non-scaling-stroke"
                 />
             {/if}
         </svg>
@@ -600,6 +676,22 @@
         line-height: var(--lv-lh-reading, 1.65);
     }
     .lv-occed-state-icon { font-size: var(--lv-type-hero-size); }
+    .lv-occed-save-error {
+        display: flex;
+        align-items: center;
+        gap: var(--lv-sp-2);
+        flex-wrap: wrap;
+        margin-bottom: var(--lv-sp-2);
+        padding: var(--lv-sp-2) var(--lv-sp-3);
+        border-radius: var(--lv-r-m);
+        border: 1px solid var(--lv-danger-border);
+        background: var(--lv-danger-soft);
+        color: var(--lv-color-danger);
+        font-size: var(--lv-type-meta-size);
+        line-height: var(--lv-lh-body);
+        text-wrap: pretty;
+    }
+    .lv-occed-save-error > span { flex: 1 1 12em; min-width: 0; }
     .lv-occed-hidden { display: none; }
     .lv-occed .lv-ob-head {
         display: flex; align-items: center; gap: var(--lv-sp-2);

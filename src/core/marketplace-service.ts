@@ -11,8 +11,12 @@ import {
   marketplaceItemToLvCardsPackage,
 } from "./marketplace";
 import { getRiffDecks, createRiffDeck, type RiffDeck } from "@/api/riff";
-import { addRiffCards as gatedAddRiffCards } from "@/api/due-shared";
+import { createReviewSetOrRiffDeck, hasV2TransportAvailable, isV2Active, listDecksDualTrack } from "@/api/v2-adapter";
+import { enrollCardsDualTrack, resolveDueV2State } from "@/api/due-shared";
+import { isEncryptedNotebookBlocked } from "@/core/encrypted-notebook";
+import { runDualTrackSource } from "@/core/maintenance-v2-sources";
 import { getNotebooks, createDocWithMd, appendBlock, setBlockAttrs, findDocIDByHPath } from "@/api/siyuan";
+import { lvLog } from "@/libs/log";
 import { withDocLock } from "@/libs/lv-notice-kit";
 import { applyPackageCardMetadata } from "./lvcards-import";
 
@@ -118,11 +122,45 @@ export interface InstallResult {
   error?: string;
 }
 
+/** 可以安全写入的笔记本（加密本一律排除，见 core/encrypted-notebook）。 */
+export type InstallNotebookLike = { id: string; name: string; encrypted?: boolean; unlocked?: boolean; state?: string };
+
+export interface InstallNotebookChoice {
+  /** 选中的入库落点笔记本；没有可用笔记本时为 null。 */
+  notebook: InstallNotebookLike | null;
+  /** 被排除的加密笔记本名称（按笔记本列表顺序，供提示定位）。 */
+  encryptedNames: string[];
+}
+
+/** 优先落到小驴统一空间笔记本，其余取第一个可用（非加密）笔记本。 */
+const PREFERRED_NOTEBOOK_PATTERN = /(🐴\s*)?小驴(生态|空间|笔记本|闪卡)/;
+
+/**
+ * 纯函数：从笔记本列表里挑出入库落点，并排除加密笔记本。
+ * 拿不到加密标记（旧内核缺字段）时按「非加密」放行，交内核最终校验兜底。
+ */
+export function chooseInstallNotebook(notebooks: readonly InstallNotebookLike[] | null | undefined): InstallNotebookChoice {
+  const list = (notebooks ?? []).filter((n): n is InstallNotebookLike => Boolean(n && typeof n.id === "string" && n.id));
+  const encrypted = list.filter((n) => isEncryptedNotebookBlocked(n));
+  const usable = list.filter((n) => !isEncryptedNotebookBlocked(n));
+  const target = usable.find((n) => PREFERRED_NOTEBOOK_PATTERN.test(String(n.name ?? ""))) ?? usable[0] ?? null;
+  return {
+    notebook: target ? { ...target, name: String(target.name ?? target.id) || target.id } : null,
+    encryptedNames: encrypted.map((n) => String(n.name ?? "").trim() || n.id),
+  };
+}
+
+function encryptedOnlyMessage(encryptedNames: readonly string[]): string {
+  const names = encryptedNames.filter(Boolean);
+  if (names.length === 0) return "思源中未检测到已打开的可用笔记本，请先在思源中打开或新建笔记本";
+  return `加密笔记本不支持闪卡入库（${names.join("、")}）。请改用普通笔记本后重试。`;
+}
+
 export interface InstallMarketplaceDeps {
   getRiffDecks?: () => Promise<RiffDeck[]>;
-  createRiffDeck?: (name: string) => Promise<RiffDeck>;
+  createRiffDeck?: (name: string) => Promise<RiffDeck | null>;
   addRiffCards?: (deckId: string, blockIDs: string[]) => Promise<unknown>;
-  getNotebooks?: () => Promise<{ id: string; name: string }[]>;
+  getNotebooks?: () => Promise<InstallNotebookLike[]>;
   createDocWithMd?: (notebook: string, path: string, markdown: string) => Promise<string | null>;
   appendBlock?: (dataType: "markdown", data: string, parentID: string) => Promise<string[]>;
   setBlockAttrs?: (id: string, attrs: Record<string, string>) => Promise<void>;
@@ -135,12 +173,24 @@ export async function installMarketplaceItemToDeck(
   item: MarketplaceItem,
   deps: InstallMarketplaceDeps = {},
 ): Promise<InstallResult> {
-  const _getRiffDecks = deps.getRiffDecks ?? getRiffDecks;
-  const _createRiffDeck = deps.createRiffDeck ?? createRiffDeck;
-  // 与全部建卡入口同口径：集市一键入库默认走带质量门禁的入组封装，
-  // 畸形片段（如未闭合 == 挖空）在入库前被拦截，避免"卡在组里却永远不出现在复习队列"。
-  const _addRiffCards = deps.addRiffCards ?? gatedAddRiffCards;
-  const _getNotebooks = deps.getNotebooks ?? getNotebooks;
+  const v2State = resolveDueV2State();
+  const v2Ready = isV2Active(v2State) && hasV2TransportAvailable();
+  // 校查现有卡组：V2 轨道读原生卡组，其余（含 V2 读取异常）保持原 Riff 行为，降级无感。
+  const _getRiffDecks = deps.getRiffDecks ?? (() => runDualTrackSource<RiffDeck[]>({
+    v2Active: v2Ready,
+    v2: () => listDecksDualTrack(v2State),
+    v1: () => getRiffDecks(),
+    onFallback: (error) => lvLog("warn", `[marketplace] deck lookup degraded to riff: ${error instanceof Error ? error.message : String(error)}`),
+  }));
+  // 新建卡组不吞错：V2 Active 下建失败必须让用户看到，绝不静默改建 Riff 卡组制造分歧。
+  const _createRiffDeck = deps.createRiffDeck ?? ((name: string) => (
+    v2Ready ? createReviewSetOrRiffDeck(v2State, name) : createRiffDeck(name)
+  ));
+  // 与全部建卡入口同口径：集市一键入库默认走双轨入组网关（V1 轨道即带质量门禁的 addRiffCards，
+  // 畸形片段（如未闭合 == 挖空）在入库前被拦截；V2 轨道按原生卡源建卡入组，绝不静默降级制造分歧）。
+  const _addRiffCards = deps.addRiffCards ?? ((deckId: string, blockIDs: string[]) =>
+    enrollCardsDualTrack({ v2State, deckID: deckId, blockIDs }));
+  const _getNotebooks = deps.getNotebooks ?? (getNotebooks as unknown as () => Promise<InstallNotebookLike[]>);
   const _createDocWithMd = deps.createDocWithMd ?? createDocWithMd;
   const _appendBlock = deps.appendBlock ?? appendBlock;
   const _setBlockAttrs = deps.setBlockAttrs ?? setBlockAttrs;
@@ -174,12 +224,16 @@ export async function installMarketplaceItemToDeck(
       return { success: false, count: 0, error: "无法初始化闪卡目标卡包" };
     }
 
-    // 3. 定位用于存放闪卡块的笔记本（优先小驴统一空间笔记本）
+    // 3. 定位用于存放闪卡块的笔记本（优先小驴统一空间笔记本，且排除加密笔记本）
     const notebooks = await _getNotebooks();
     if (!notebooks || notebooks.length === 0) {
       return { success: false, count: 0, error: "思源中未检测到已打开的可用笔记本，请先在思源中打开或新建笔记本" };
     }
-    const targetNb = notebooks.find((n) => /(🐴\s*)?小驴(生态|空间|笔记本|闪卡)/.test(n.name || "")) ?? notebooks[0];
+    const notebookChoice = chooseInstallNotebook(notebooks);
+    if (!notebookChoice.notebook) {
+      return { success: false, count: 0, error: encryptedOnlyMessage(notebookChoice.encryptedNames) };
+    }
+    const targetNb = notebookChoice.notebook;
 
     // 4. 创建专属于该卡包的存储文档
     // 2026-11-21 走查修复：入库幂等——路径已存在时 createDocWithMd 返回 null 导致任何重试恒失败

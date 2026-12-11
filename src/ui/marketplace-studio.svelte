@@ -16,6 +16,8 @@
         saveMarketplaceSources,
         type CustomMarketplaceSource,
     } from "@/core/marketplace-service";
+    import { getNotebooks } from "@/api/siyuan";
+    import { isEncryptedNotebookBlocked } from "@/core/encrypted-notebook";
     import {
         type MarketplaceCartItem,
         extractCartItemsFromMarketplaceItem,
@@ -90,10 +92,13 @@
     let newSourceUrl = $state("");
     let loadingCatalog = $state(false);
     let catalogError = $state<string | null>(null);
+    /** 非空 = 当前只有加密笔记本可用，集市入库被前置拦截（fail-open，读不到时不设置）。 */
+    let installBlockedReason = $state("");
 
     onMount(() => {
         customSources = loadMarketplaceSources();
         void refreshCatalog(currentSourceUrl);
+        void refreshInstallTarget();
     });
 
     let catalogSeq = 0;
@@ -122,6 +127,30 @@
         filterMarketplaceItems(catalog.items, searchQuery, selectedCategory),
     );
 
+    /**
+     * 入库落点预检：加密笔记本一律不作为入库落点（跨接口读写与资源 `?box=` 语义不稳定）。
+     * 只有「确认全部笔记本都加密」时才提示并禁用入库；读不到列表（空/异常）时 fail-open，
+     * 保持原有入库行为并交给入库流程给出准确原因。这里只读一次、不阻塞点击。
+     */
+    async function refreshInstallTarget() {
+        let notebooks: { id: string; name?: string; encrypted?: boolean; state?: string }[] = [];
+        try {
+            notebooks = await getNotebooks();
+        } catch {
+            return;
+        }
+        if (!Array.isArray(notebooks) || notebooks.length === 0) {
+            installBlockedReason = "";
+            return;
+        }
+        if (notebooks.some((n) => !isEncryptedNotebookBlocked(n))) {
+            installBlockedReason = "";
+            return;
+        }
+        const names = notebooks.map((n) => String(n.name ?? "").trim() || String(n.id)).filter(Boolean);
+        installBlockedReason = text("studio.encryptedTargetBlocked", "加密笔记本不支持闪卡入库（{names}）。请改用普通笔记本后重试。", { names: names.join("、") });
+    }
+
     // 卡篮条目均由入库转换器共享的内容选择规则生成，不使用目录声明数。
     const catalogCandidates = $derived.by(() => {
         const candidates = new Map<MarketplaceItem, MarketplaceCartItem[]>();
@@ -141,6 +170,10 @@
 
     async function handleInstall(item: MarketplaceItem) {
         if (installingId || !catalogCandidates.get(item)?.length) return;
+        if (installBlockedReason) {
+            showMessage(installBlockedReason, 3500, "error");
+            return;
+        }
         installingId = item.id;
         try {
             const res = await installMarketplaceItemToDeck(item);
@@ -185,6 +218,10 @@
 
     async function handleInstallCart() {
         if (cart.length === 0 || installingId) return;
+        if (installBlockedReason) {
+            showMessage(installBlockedReason, 3500, "error");
+            return;
+        }
         installingId = "cart";
         try {
             const pkg = cartItemsToLvCardsPackage(cart, text("studio.deckName", "小驴集市精选卡组"));
@@ -480,6 +517,13 @@
         </div>
     {/if}
 
+    {#if installBlockedReason}
+        <div class="lv-market-error-banner" role="status">
+            <LvIcon name="warning" size={14} />
+            <span>{installBlockedReason}</span>
+        </div>
+    {/if}
+
     <!-- 卡片网格展示 (宽幅响应式布局) -->
     {#if loadingCatalog}
         <div class="lv-market-loading">
@@ -723,7 +767,7 @@
                                 <button
                                     type="button"
                                     class="lv-btn sm lv-btn--primary"
-                                    disabled={isInstalling}
+                                    disabled={isInstalling || !!installBlockedReason}
                                     onclick={() => void handleInstall(item)}
                                 >
                                     {#if isInstalling}
@@ -808,7 +852,7 @@
                         <button
                             type="button"
                             class="lv-btn sm lv-btn--primary"
-                            disabled={installingId === "cart"}
+                            disabled={installingId === "cart" || !!installBlockedReason}
                             onclick={() => void handleInstallCart()}
                         >
                             <LvIcon name="plus" size={13} />

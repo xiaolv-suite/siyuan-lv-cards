@@ -279,11 +279,15 @@ describe("deck-manager 目录树视图", () => {
 
     it("移动端目录树保留 44px 触控热区并复用语义 token", () => {
         const source = readFileSync(resolve(import.meta.dirname, "../src/ui/deck-manager.svelte"), "utf8");
+        const engine = readFileSync(resolve(import.meta.dirname, "../src/ui/kit/DeckTreeList.svelte"), "utf8");
         expect(source).toContain("lv-dm-tree-row .lv-dm-card-actions .b3-button");
         expect(source).toContain("min-height: 44px");
         expect(source).toContain("lv-dm-tree-twisty");
         expect(source).toContain('role="list"');
-        expect(source).toContain('role="listitem"');
+        // 行 role 自 WO-07 起由共享引擎按 rowRole 渲染（原文手写 role="listitem" 已抽走）
+        expect(source).toContain('rowRole="listitem"');
+        expect(engine).toContain("role={effectiveRowRole}");
+        expect(engine).toContain('role?: "tree" | "list"');
         expect(source).not.toContain('role="treeitem"');
         expect(source).not.toContain("aria-level");
         expect(source).toContain("var(--lv-color-surface)");

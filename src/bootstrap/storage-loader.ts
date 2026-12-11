@@ -1,10 +1,10 @@
 /**
- * 小驴闪卡 22 槽持久化存储批量装载器（Storage Loader）
+ * 小驴闪卡 25 槽持久化存储批量装载器（Storage Loader）
  *
  * 负责：
- * 1. 22 槽持久化存储文件的并发批量读取；
+ * 1. 25 槽持久化存储文件的并发批量读取；
  * 2. 单槽损坏/丢失时的防御性容错（单个坏键不影响其他槽位读取，不阻断插件启动）；
- * 3. 22 槽字段的白名单结构清洗与归一化（normalize）；
+ * 3. 25 槽字段的白名单结构清洗与归一化（normalize）；
  * 4. 为所有乐观写入存储建立不可变回滚快照（persisted snapshots）。
  */
 
@@ -32,6 +32,7 @@ import { normalizeDenyList } from "@/core/ai-source-deny";
 import { normalizeCostLedger } from "@/core/ai-cost-ledger";
 import { emptyAIBatches, normalizeAIBatches } from "@/core/ai-batches";
 import { emptyAIJobs, normalizeAIJobs } from "@/core/ai-jobs";
+import { hydrateProgressiveReading } from "@/bootstrap/host-delegates";
 import {
     ALL_STORE_KEYS,
     TIER1_STORE_KEYS,
@@ -310,10 +311,13 @@ export async function applyTier2PluginStores(
     plugin.persistedAIJobsSnapshot = cloneStore(plugin.aiJobs);
     plugin.persistedAIDenyListSnapshot = cloneStore(plugin.aiDenyList);
     plugin.persistedErrorTagsSnapshot = cloneStore(plugin.errorTags);
+
+    // WO-09：渐进阅读队列与阅读断点（独立槽位；hydrate 不写盘，并安装跨分片断点桥）
+    hydrateProgressiveReading(plugin, loaded);
 }
 
 /**
- * 将读取到的全部 23 槽原始数据装配到宿主（全量恢复与单测兼容入口）
+ * 将读取到的全部 25 槽原始数据装配到宿主（全量恢复与单测兼容入口）
  */
 export async function applyAllPluginStores(
     plugin: any,

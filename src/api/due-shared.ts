@@ -23,6 +23,9 @@ import {
 } from "./v2-adapter";
 import { requestWithPolicy } from "../libs/request";
 import { unwrapKernelData } from "../libs/kernel-response";
+import { enrollImageOcclusionAdvanced } from "./v2-occlusion";
+import { listFlashcardEntities, manageFlashcards, manageFlashcardSourceLifecycle, queryFlashcards } from "./v2-client";
+import { resolveV2BlockID } from "../core/v2-face-renderer";
 
 let dueV2StateProvider: (() => FlashcardV2State | null) | null = null;
 
@@ -274,7 +277,7 @@ export const formatRiffCardEntryError = (error: unknown, i18n: Record<string, an
     return i18n[key] ?? i18n.editor?.[key] ?? fallback ?? i18n.qualityInvalidMarkup ?? i18n.editor?.qualityInvalidMarkup ?? "卡片结构无效，请先修复后再入组。";
 };
 
-async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDecision[]> {
+async function validateRiffCardEntries(blockIDs: string[], allowLegacyFormat = false): Promise<CardEntryDecision[]> {
     const uniqueIDs = [...new Set(blockIDs.map(id => String(id ?? "")))];
     const queryIDs = uniqueIDs.filter(Boolean);
     const markdownByID = new Map<string, string>();
@@ -389,14 +392,26 @@ async function validateRiffCardEntries(blockIDs: string[]): Promise<CardEntryDec
             markdown: markdownByID.get(blockID) ?? "",
             exists: markdownByID.has(blockID),
             attrs: mergedAttrs,
+            ...(allowLegacyFormat ? { allowLegacyFormat: true } : {}),
         };
     }));
 }
 
-export const addRiffCards = async (deckID: string, blockIDs: string[]) => {
+/**
+ * 经典 Riff 入组（Legacy 轨）。
+ *
+ * `allowLegacyFormat` 必须与调用方的预检口径一致：卡组选择器允许把「无 ==挖空== 的存量块」
+ * 当自由回忆卡加入（allowLegacyFormat: true），这里若仍按严格门禁再判一次，用户就会遇到
+ * 「选组成功 → 入组失败 missing-answer」的假失败。
+ */
+export const addRiffCards = async (
+    deckID: string,
+    blockIDs: string[],
+    options?: { allowLegacyFormat?: boolean },
+) => {
     const uniqueBlockIDs = [...new Set(blockIDs.map(id => String(id ?? "")).filter(Boolean))];
     if (uniqueBlockIDs.length > 0) {
-        const decisions = await validateRiffCardEntries(uniqueBlockIDs);
+        const decisions = await validateRiffCardEntries(uniqueBlockIDs, options?.allowLegacyFormat === true);
         if (decisions.some(decision => !decision.ok)) throw new RiffCardEntryGateError(decisions);
     }
     let r: any;
@@ -432,19 +447,167 @@ export interface EnrollCardsDualTrackOptions {
     v2State?: FlashcardV2State | null;
     deckID: string;
     blockIDs: string[];
+    /**
+     * 卡型。V2 Active 下 `occlusion` 走 3.9 原生高级卡源（imageOcclusion），
+     * 其余卡型仍是 quick 块卡（内核 createQuickSources 固定 legacy-quick 模板）。
+     */
     mode?: "quick" | "basic" | "cloze" | "occlusion";
     /** 兼容测试 mock：允许调用方传入自身作用域内的 addRiffCards 绑定 */
     legacyAddFn?: (deckID: string, blockIDs: string[]) => Promise<unknown>;
+    /**
+     * 允许「无 ==挖空== 的存量/自由回忆块」入组（标记符 `？`/`?` 结尾整块卡、老笔记整段卡）。
+     * 与卡组选择器的门禁口径一致，否则标记符扫描出来的整块卡会在入组阶段被误拦。
+     */
+    allowLegacyFormat?: boolean;
+}
+
+/** V2 卡源探测结果：blockID → 该块在 V2 中已存在的 cardID 列表 */
+export type V2ExistingCardsByBlock = Map<string, string[]>;
+
+/**
+ * 查这些块在 V2 里已经有哪些卡（跨组复用必需）。
+ *
+ * 3.9 坑：`createQuickSources` 对「已经有卡的块」返回 0 source，旧实现据此抛
+ * 「V2 createQuickSources returned 0 sources」——已存在的 V2 卡挂第 2 卡组、Alt+Q 二次保存、
+ * 标记符扫描到旧卡块全部假失败。入组前先取回已有 cardID，只对真正的新块建源。
+ */
+export async function resolveExistingV2Cards(blockIDs: readonly string[]): Promise<V2ExistingCardsByBlock> {
+    const out: V2ExistingCardsByBlock = new Map();
+    const cleanIDs = [...new Set(blockIDs.map(id => String(id ?? "").trim()).filter(Boolean))];
+    if (cleanIDs.length === 0 || !hasV2TransportAvailable()) return out;
+    const options = {
+        now: Date.now(),
+        includeInactive: false,
+        includeSuspended: true,
+        includeBuried: true,
+        includePaused: true,
+        groupBySource: false,
+        limit: Math.max(50, cleanIDs.length * 10),
+        offset: 0,
+    };
+    const record = (items: any[]) => {
+        for (const raw of items) {
+            const card = raw?.card ?? raw;
+            const cardID = String(card?.id ?? raw?.cardID ?? "").trim();
+            if (!cardID) continue;
+            const candidates = new Set<string>();
+            const resolved = resolveV2BlockID(raw);
+            if (resolved) candidates.add(String(resolved).trim());
+            for (const value of [card?.blockID, card?.sourceID, raw?.sourceID, raw?.blockID]) {
+                const clean = String(value ?? "").trim();
+                if (clean) candidates.add(clean);
+            }
+            for (const ref of (Array.isArray(raw?.references) ? raw.references : [])) {
+                const refID = String(ref?.entityID ?? "").trim();
+                if (refID && (!ref?.entityType || ref.entityType === "block")) candidates.add(refID);
+            }
+            const hitIDs = [...candidates].filter(candidate => cleanIDs.includes(candidate));
+            if (hitIDs.length === 0) continue;
+            for (const blockID of hitIDs) {
+                const list = out.get(blockID) ?? [];
+                if (!list.includes(cardID)) list.push(cardID);
+                out.set(blockID, list);
+            }
+        }
+    };
+    for (const field of ["blockID", "primaryBlockID"] as const) {
+        try {
+            const res = await queryFlashcards({
+                query: {
+                    version: 1,
+                    root: cleanIDs.length === 1
+                        ? { operator: "predicate", field, comparator: "equal", value: cleanIDs[0] }
+                        : { operator: "predicate", field, comparator: "in", value: cleanIDs },
+                },
+                options,
+            });
+            if (Array.isArray(res?.cards)) record(res.cards);
+        } catch {
+            // 旧内核不支持该字段：跳过，由 blockID 主查询兜底
+        }
+    }
+    return out;
+}
+
+/**
+ * 把「旧 riff 卡组 id」解析成 3.9 V2 的真实 reviewSet 实体 id。
+ * `setReviewSetMemberships` 只认 V2 实体 id；示例卡组等旧调用方手里是 riff id
+ * （如 20261211002521-s57cir0），直接传会 `flashcard entity was not found`。
+ * 匹配 V2 reviewSet 的 `entityID` 或其 payload.legacyDeckID；解析不到保留原值，
+ * 由调用方把内核错误如实抛出，绝不静默回退 Legacy。
+ */
+export async function resolveV2ReviewSetID(deckID: string): Promise<string> {
+    const clean = String(deckID ?? "").trim();
+    if (!clean || !hasV2TransportAvailable()) return clean;
+    try {
+        const res = await listFlashcardEntities({
+            entityType: "reviewSet",
+            options: { limit: 500, offset: 0 },
+        });
+        for (const entity of res?.entities ?? []) {
+            if (entity?.deleted) continue;
+            const entityID = String(entity?.entityID ?? "").trim();
+            if (!entityID) continue;
+            const legacyDeckID = String((entity?.payload as Record<string, unknown> | undefined)?.legacyDeckID ?? "").trim();
+            if (entityID === clean || legacyDeckID === clean) {
+                // WO-07 P1-2：legacy 映射出来的 reviewSet 往往没有 defaultPresetID，
+                // 不补的话 startSession 会报 scheduler preset []（突击/复习都开不了）。
+                try {
+                    const presetRepair = (await import("./v2-adapter")).ensureV2ReviewSetPreset;
+                    if (typeof presetRepair === "function") await presetRepair(entityID);
+                } catch {
+                    // 预设修复失败不阻断解析：会话启动处还有一层重试与可读提示
+                }
+                return entityID;
+            }
+        }
+    } catch {
+        // 解析失败不改变原值：让后续 membership 调用把真实错误抛给用户。
+    }
+    return clean;
+}
+
+/** 入组后回滚：删掉本次新建的 V2 卡源，绝不留半成品孤儿卡。 */
+async function rollbackCreatedV2Cards(sourceIDs: readonly string[], cardIDs: readonly string[]): Promise<void> {
+    let rolledBack = false;
+    for (const sourceID of sourceIDs) {
+        try {
+            await manageFlashcardSourceLifecycle({
+                operationID: makeEnrollOpId(),
+                sourceID,
+                action: "delete",
+                changedAt: Date.now(),
+            });
+            rolledBack = true;
+        } catch {
+            // 单个源回滚失败继续尝试下一个
+        }
+    }
+    if (!rolledBack && cardIDs.length > 0) {
+        try {
+            await manageFlashcards({
+                operationID: makeEnrollOpId(),
+                action: "remove",
+                cardIDs: [...cardIDs],
+                changedAt: Date.now(),
+            });
+        } catch {
+            // 回滚尽力而为：失败不掩盖原始错误
+        }
+    }
 }
 
 /**
  * 统一双轨制卡入组网关（Alt+Q / AI 制卡 / 外部桥接 / 快捷制卡 / 导入共用）：
  * - Track A（Legacy / null / Unknown）：直走经典 Riff `addRiffCards`，0 次 V2 请求；
  * - Track B（Preparing / LegacyDiverged）：写入保护拦截，防止制造跨端同步分歧；
- * - Track C（Active）：经结构门禁校验后走 V2 `createQuickSources` + `setReviewSetMemberships`（按需回退兼容层）。
+ * - Track C（Active）：经结构门禁校验后，`mode:"occlusion"` 走 3.9 `createAdvancedSource`
+ *   原生遮挡卡源（幂等更新 + setReviewSetMemberships），其余卡型走
+ *   `createQuickSources` + `setReviewSetMemberships`；已存在的 V2 卡直接复用 cardID 入组，
+ *   只有真正的新块才建源——跨组入组不再报「0 sources」。成员关系写入失败会回滚本次新建的卡源。
  */
 export const enrollCardsDualTrack = async (options: EnrollCardsDualTrackOptions): Promise<unknown> => {
-    const { v2State, deckID, blockIDs, legacyAddFn = addRiffCards } = options;
+    const { v2State, deckID, blockIDs, mode = "quick", legacyAddFn = addRiffCards, allowLegacyFormat = false } = options;
     const track = resolveV2Track(v2State);
     if (track === "track-b") {
         const msg = v2State === "LegacyDiverged"
@@ -461,65 +624,104 @@ export const enrollCardsDualTrack = async (options: EnrollCardsDualTrackOptions)
         return null;
     }
 
-    const decisions = await validateRiffCardEntries(uniqueBlockIDs);
+    // 旧 riff 卡组 id（示例卡组/老入口）必须先映射成 3.9 V2 reviewSet 实体 id。
+    const resolvedDeckID = await resolveV2ReviewSetID(deckID);
+
+    const decisions = await validateRiffCardEntries(uniqueBlockIDs, allowLegacyFormat);
     if (decisions.some(decision => !decision.ok)) {
         throw new RiffCardEntryGateError(decisions);
     }
 
+    if (mode === "occlusion") {
+        // 3.9 原生图片遮挡卡只能绑定一张图片块；多块请逐块调用，绝不降级成 quick 块卡。
+        if (uniqueBlockIDs.length !== 1) {
+            throw new Error("图片遮挡卡一次只能对应一张图片块");
+        }
+        const occlusionResult = await enrollImageOcclusionAdvanced({
+            blockID: uniqueBlockIDs[0],
+            deckID: resolvedDeckID,
+        });
+        invalidateDueCache();
+        return occlusionResult;
+    }
+
+    const existingByBlock = await resolveExistingV2Cards(uniqueBlockIDs);
+    const pendingBlockIDs = uniqueBlockIDs.filter(id => (existingByBlock.get(id)?.length ?? 0) === 0);
+    const existingCardIDs: string[] = [];
+    for (const list of existingByBlock.values()) {
+        for (const cardID of list) {
+            if (!existingCardIDs.includes(cardID)) existingCardIDs.push(cardID);
+        }
+    }
+
     try {
-        const createResp: any = await requestWithPolicy(
-            () => (fetchSyncPost as any)("/api/flashcard/createQuickSources", {
-                operationID: makeEnrollOpId(),
-                blockIDs: uniqueBlockIDs,
-                createdAt: Date.now(),
-            }),
-            { timeoutMs: 4000, readOnly: false, retries: 0 },
-        );
-        const createdData = unwrapKernelData<any>(createResp);
+        let createdData: any = null;
         const sourceIDs: string[] = [];
-        if (Array.isArray(createdData?.sourceIDs)) {
-            for (const rawSid of createdData.sourceIDs) {
-                const sid = String(rawSid ?? "").trim();
-                if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
-            }
-        }
-        if (Array.isArray(createdData?.sources)) {
-            for (const s of createdData.sources) {
-                const sid = String(s?.id ?? s?.sourceID ?? s ?? "").trim();
-                if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
-            }
-        }
-        const cardIDs: string[] = [];
-        if (Array.isArray(createdData?.cardIDs)) {
-            for (const rawCid of createdData.cardIDs) {
-                const cid = String(rawCid ?? "").trim();
-                if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
-            }
-        }
-        if (Array.isArray(createdData?.cards)) {
-            for (const c of createdData.cards) {
-                const cid = String(c?.id ?? c?.cardID ?? c ?? "").trim();
-                if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
-            }
-        }
-        if (sourceIDs.length === 0 && cardIDs.length === 0) {
-            throw new Error("V2 createQuickSources returned 0 sources");
-        }
-        if (deckID && cardIDs.length > 0) {
-            const membershipResp: any = await requestWithPolicy(
-                () => (fetchSyncPost as any)("/api/flashcard/setReviewSetMemberships", {
+        const cardIDs: string[] = [...existingCardIDs];
+
+        if (pendingBlockIDs.length > 0) {
+            const createResp: any = await requestWithPolicy(
+                () => (fetchSyncPost as any)("/api/flashcard/createQuickSources", {
                     operationID: makeEnrollOpId(),
-                    reviewSetID: deckID,
-                    cardIDs,
-                    mode: "include",
-                    changedAt: Date.now(),
+                    blockIDs: pendingBlockIDs,
+                    createdAt: Date.now(),
                 }),
                 { timeoutMs: 4000, readOnly: false, retries: 0 },
             );
-            unwrapKernelData<any>(membershipResp);
+            createdData = unwrapKernelData<any>(createResp);
+            if (Array.isArray(createdData?.sourceIDs)) {
+                for (const rawSid of createdData.sourceIDs) {
+                    const sid = String(rawSid ?? "").trim();
+                    if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
+                }
+            }
+            if (Array.isArray(createdData?.sources)) {
+                for (const s of createdData.sources) {
+                    const sid = String(s?.id ?? s?.sourceID ?? s ?? "").trim();
+                    if (sid && !sourceIDs.includes(sid)) sourceIDs.push(sid);
+                }
+            }
+            if (Array.isArray(createdData?.cardIDs)) {
+                for (const rawCid of createdData.cardIDs) {
+                    const cid = String(rawCid ?? "").trim();
+                    if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
+                }
+            }
+            if (Array.isArray(createdData?.cards)) {
+                for (const c of createdData.cards) {
+                    const cid = String(c?.id ?? c?.cardID ?? c ?? "").trim();
+                    if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
+                }
+            }
+            if (sourceIDs.length === 0 && cardIDs.length === 0) {
+                throw new Error("V2 createQuickSources returned 0 sources");
+            }
+        }
+
+        if (deckID && cardIDs.length > 0) {
+            try {
+                const membershipResp: any = await requestWithPolicy(
+                    () => (fetchSyncPost as any)("/api/flashcard/setReviewSetMemberships", {
+                        operationID: makeEnrollOpId(),
+                        reviewSetID: resolvedDeckID,
+                        cardIDs,
+                        mode: "include",
+                        changedAt: Date.now(),
+                    }),
+                    { timeoutMs: 4000, readOnly: false, retries: 0 },
+                );
+                unwrapKernelData<any>(membershipResp);
+            } catch (membershipErr) {
+                // 入组失败回滚：只删本次新建的卡源，已存在的 V2 卡绝不动。
+                await rollbackCreatedV2Cards(sourceIDs, cardIDs.filter(id => !existingCardIDs.includes(id)));
+                throw membershipErr;
+            }
         }
         invalidateDueCache();
-        return createdData;
+        if (createdData && typeof createdData === "object") {
+            return { ...createdData, cardIDs, sourceIDs, existingCardIDs };
+        }
+        return { cardIDs, sourceIDs, existingCardIDs };
     } catch (err) {
         // V2 Active 严禁静默回退到 Classic Riff addRiffCards，否则会直接制造 LegacyDiverged 状态分歧！
         throw err instanceof Error ? err : new Error(String(err ?? "V2 card enrollment failed"));

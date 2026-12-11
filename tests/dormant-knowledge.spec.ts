@@ -12,6 +12,11 @@ describe("沉睡知识挖掘仪（Dormant Knowledge Discovery）引擎", () => {
             expect(isBlockEnrolledAsCard(undefined, "内容 {: custom-riff-decks=\"deck-1\"}")).toBe(true);
             expect(isBlockEnrolledAsCard("普通属性 {: id=\"blk-1\"}")).toBe(false);
         });
+
+        it("3.9 V2 data-flashcard-source='true' 判定已制卡；'false' 仍强制排除", () => {
+            expect(isBlockEnrolledAsCard('{: data-flashcard-source="true"}', "==已制卡==")).toBe(true);
+            expect(isBlockEnrolledAsCard('{: data-flashcard-source="false" custom-riff-decks="d1"}', "==排除==")).toBe(false);
+        });
     });
 
     describe("findDormantKnowledgeBlocks 沉睡高亮知识挖掘", () => {

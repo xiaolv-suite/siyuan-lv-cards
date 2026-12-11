@@ -25,9 +25,14 @@ import {
     manageFlashcardSourceLifecycle,
     setFlashcardEditLater,
     setFlashcardReviewSetMemberships,
+    saveFlashcardTag,
+    setFlashcardTagAssignments,
+    getFlashcardStudyPolicy,
+    saveFlashcardStudyPolicy,
     type FlashcardV2RenderModel,
 } from "./v2-client";
 import { resolveV2BlockID } from "../core/v2-face-renderer";
+import { SET_DUE_MANAGE_ACTION, buildSetDuePayload } from "../core/fsrs-helper";
 import { openTab } from "siyuan";
 
 const V2_RATING_NAMES: Record<Rating, "again" | "hard" | "good" | "easy"> = {
@@ -261,6 +266,12 @@ export async function loadDueQueueDualTrack(params: {
     newLimit?: number;
     reviewLimit?: number;
     detailEnrichDeadlineMs?: number;
+    /**
+     * 多卡组混刷 / 父组子树：显式给出要并集复习的卡组 ID 列表。
+     * 3.9 内核的 `startSession` 支持 `reviewSetIDs[]` 并集，旧实现只发单个
+     * `reviewSetID`，导致「父组（子树）」与「同卡挂多组」的复习范围永远只有一组。
+     */
+    reviewSetIDs?: readonly string[];
 }): Promise<DualTrackDueResult> {
     const { v2State, scopeKey, reviewedIDs = [], isCram = false } = params;
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
@@ -284,12 +295,21 @@ export async function loadDueQueueDualTrack(params: {
         includeSuspended: params.includeSuspended ?? false,
         includePaused: params.includePaused ?? isCram,
     };
-    if (scopeKey.startsWith("deck:")) {
-        payload.reviewSetID = scopeKey.slice(5);
-        if (params.newLimit !== undefined || isCram) {
-            payload.newLimit = params.newLimit ?? 1000;
+    if (scopeKey.startsWith("deck:") || (params.reviewSetIDs?.length ?? 0) > 0) {
+        const scopeDeckID = scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
+        const ids = [...new Set([
+            ...(params.reviewSetIDs ?? []),
+            scopeDeckID,
+        ].map(id => String(id ?? "").trim()).filter(Boolean))];
+        if (ids.length > 1) {
+            // 父组子树 / 同卡多组混刷：内核按数组做并集，重复 cardID 自行去重；
+            // 多值时绝不能同时发单值 reviewSetID（旧内核会只认单值）
+            payload.reviewSetIDs = ids;
+        } else if (ids.length === 1) {
+            payload.reviewSetID = ids[0];
         }
-        if (params.reviewLimit !== undefined || isCram) {
+        if (isCram || params.newLimit !== undefined || params.reviewLimit !== undefined) {
+            payload.newLimit = params.newLimit ?? 1000;
             payload.reviewLimit = params.reviewLimit ?? 1000;
         }
     } else {
@@ -309,7 +329,31 @@ export async function loadDueQueueDualTrack(params: {
         }
     }
 
-    const sessionRes = await startFlashcardSession(payload);
+    // 空预设兜底：legacy 映射出来的 reviewSet 没有 defaultPresetID 时，内核会直接抛
+    // `scheduler preset []`。先补默认预设再重试一次；仍失败则给可读文案，不直出内核原文。
+    const sessionReviewSetIDs = [
+        ...(Array.isArray(payload.reviewSetIDs) ? payload.reviewSetIDs as string[] : []),
+        ...(typeof payload.reviewSetID === "string" ? [payload.reviewSetID] : []),
+    ];
+    let sessionRes: Awaited<ReturnType<typeof startFlashcardSession>>;
+    try {
+        sessionRes = await startFlashcardSession(payload);
+    } catch (err) {
+        if (!isSchedulerPresetError(err) || sessionReviewSetIDs.length === 0) throw err;
+        for (const reviewSetID of sessionReviewSetIDs) {
+            await ensureV2ReviewSetPreset(reviewSetID);
+        }
+        try {
+            sessionRes = await startFlashcardSession(payload);
+        } catch (retryErr) {
+            const friendly = new Error(
+                "该卡组还没有可用的排期预设（内核返回 scheduler preset []）。已尝试自动补默认预设，"
+                + "请在卡组的原生设置里选择一个排期预设后重试。",
+            );
+            (friendly as Error & { cause?: unknown }).cause = retryErr;
+            throw friendly;
+        }
+    }
     const sessionID = String((sessionRes as any)?.session?.id ?? (sessionRes as any)?.sessionID ?? generatedSessionID);
     if (!sessionID) {
         return riffMod.getRiffDueCardsForScope(scopeKey, reviewedIDs);
@@ -351,6 +395,8 @@ export async function loadDueQueueDualTrack(params: {
         }
         const sourceID = String(card?.sourceID ?? (item as any)?.sourceID ?? "");
         const explicitBlockID = resolveV2BlockID(item);
+        // 内部身份契约保持不变（无真实块引用的 V2 卡用卡源实体 ID 站位，v2HasBlockRef=false）；
+        // 真正落库的 revlog.blockID 由 SessionLifecycleService.appendRevlog 的块身份写边界统一收口。
         const blockID = explicitBlockID || sourceID || cardID;
         const v2HasBlockRef = explicitBlockID ? true : (detail ? false : undefined);
         const v2SourceType = String((item as any)?.sourceType ?? (item as any)?.source?.sourceType ?? (card as any)?.sourceType ?? "").trim() || undefined;
@@ -358,7 +404,13 @@ export async function loadDueQueueDualTrack(params: {
         const faceTexts = extractV2FrontBackText(item, card);
         cards.push({
             cardID,
-            deckID: scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "",
+            // 多组混刷/父组子树时 scopeKey 可能是父组 ID 或空串，卡片所属关系以内核 memberships 为准
+            deckID: String(
+                (card as any)?.reviewSetID
+                ?? (card as any)?.deckID
+                ?? ((item as any)?.reviewSetID ?? (item as any)?.deckID)
+                ?? (scopeKey.startsWith("deck:") && !Array.isArray(payload.reviewSetIDs) ? scopeKey.slice(5) : ""),
+            ),
             blockID,
             lapses: Number(rs?.lapses ?? 0),
             reps: Number(rs?.reps ?? 0),
@@ -482,13 +534,27 @@ export async function queryCardsDualTrack(params: {
     rootID?: string;
     sortBy?: "due" | "reps" | "interval" | "difficulty" | "stability";
     includeSuspended?: boolean;
+    /**
+     * 是否按「卡源」折叠（默认 true，与原行为一致：1 个源块 3 张卡 → 1 行）。
+     * `false` 时按 cardID 平铺，1 源 3 卡 → 3 行（管理页「平铺单卡」视图、
+     * .lvcards 导出与卡组合并需要按卡身份处理，不能被同源多卡吞掉）。
+     */
+    groupBySource?: boolean;
+    /**
+     * 请求通道键（`request.latestKey`）：同 key 的旧请求会被新请求取代并抛 StaleRequestError。
+     * 默认按端点共享一条通道，管理页「列表 / 全库筛选 / 标签目录 / 卡组计数」并发时会互相误杀
+     * （被杀的一方被当成空结果 → 首次进明细落 0 张假空态）。调用方应各给一条独立通道。
+     */
+    latestKey?: string;
 }): Promise<RiffCardsData> {
     const deckID = params.deckID ?? "";
     const page = Math.max(1, params.page ?? 1);
     const pageSize = Math.max(1, params.pageSize ?? 20);
+    const flatByCard = params.groupBySource === false;
     if (!isV2Active(params.v2State) || !hasV2TransportAvailable()) {
         return riffMod.getRiffCards(deckID, page, pageSize);
     }
+    const laneOptions = params.latestKey ? { latestKey: params.latestKey } : undefined;
 
     const offset = (page - 1) * pageSize;
     const hasSortBy = Boolean(params.sortBy);
@@ -498,7 +564,7 @@ export async function queryCardsDualTrack(params: {
         includeSuspended: params.includeSuspended ?? true,
         includeBuried: true,
         includePaused: true,
-        groupBySource: !hasSortBy,
+        groupBySource: flatByCard ? false : !hasSortBy,
         limit: pageSize + 1,
         offset,
     };
@@ -533,7 +599,7 @@ export async function queryCardsDualTrack(params: {
                 ...options,
                 returnCards: true,
             },
-        });
+        }, laneOptions);
         const previewCards = Array.isArray(res?.cards) ? res.cards : [];
         const missingDetailCardIDs = previewCards
             .filter((item: any) => !resolveV2BlockID(item))
@@ -554,7 +620,7 @@ export async function queryCardsDualTrack(params: {
         if (query) {
             payload.query = query;
         }
-        res = await queryFlashcards(payload);
+        res = await queryFlashcards(payload, laneOptions);
     }
 
     const rawItems = Array.isArray(res?.cards) ? res.cards : [];
@@ -570,13 +636,18 @@ export async function queryCardsDualTrack(params: {
         const rs = item?.reviewState;
         const explicitBlockID = resolveV2BlockID(item);
         const blockID = String(explicitBlockID || card?.sourceID || item?.sourceID || card?.id || "");
-        if (!blockID || seen.has(blockID)) continue;
-        seen.add(blockID);
+        const cardID = String(card?.id ?? blockID);
+        // 平铺单卡：同一源块的多张卡各自成行，去重键换成 cardID；折叠模式仍在 blockID 上去重。
+        const dedupeKey = flatByCard ? cardID : blockID;
+        if (!blockID || seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
         const tagIDs = Array.isArray(item?.effectiveTagIDs)
             ? item.effectiveTagIDs.map(String)
             : Array.isArray(item?.cardTagIDs)
                 ? item.cardTagIDs.map(String)
                 : [];
+        const cardTagIDs = Array.isArray(item?.cardTagIDs) ? item.cardTagIDs.map(String) : [];
+        const sourceTagIDs = Array.isArray(item?.sourceTagIDs) ? item.sourceTagIDs.map(String) : [];
         blocks.push({
             id: blockID,
             rootID: typeof item?.sourceRootID === "string" ? item.sourceRootID : undefined,
@@ -589,6 +660,7 @@ export async function queryCardsDualTrack(params: {
                 sourceType: String(item?.sourceType ?? item?.source?.sourceType ?? card?.sourceType ?? "block"),
                 ...(explicitBlockID ? { hasBlockRef: true } : {}),
                 deckID,
+                ...(typeof item?.sourceNotebookID === "string" ? { notebookID: item.sourceNotebookID } : {}),
                 state: mapV2StateNumber(rs?.state),
                 reps: Number(rs?.reps ?? 0),
                 lapses: Number(rs?.lapses ?? 0),
@@ -599,8 +671,11 @@ export async function queryCardsDualTrack(params: {
                 suspended: Boolean(rs?.suspended),
                 buriedUntil: typeof rs?.buriedUntil === "number" ? rs.buriedUntil : undefined,
                 flag: typeof card?.flag === "number" ? card.flag : undefined,
+                presetOverrideID: typeof card?.presetOverrideID === "string" ? card.presetOverrideID : undefined,
                 editLater: card?.editLater,
                 tags: tagIDs,
+                cardTagIDs,
+                sourceTagIDs,
             },
         });
     }
@@ -662,9 +737,11 @@ export async function summarizeV2OverviewDualTrack(
     oldCount: number;
     totalCards: number;
     perDeckSummary: Record<string, { cards: number; due: number }>;
+    /** 到期数口径来源：statistics=思源每日限额统计；sum=统计缺失时的 Σ卡组回退 */
+    dueSource: "statistics" | "sum";
 }> {
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
-        return { dueCount: 0, newCount: 0, oldCount: 0, totalCards: 0, perDeckSummary: {} };
+        return { dueCount: 0, newCount: 0, oldCount: 0, totalCards: 0, perDeckSummary: {}, dueSource: "sum" };
     }
     const now = Date.now();
     const deckList = decks ? [...decks] : await listDecksDualTrack(v2State);
@@ -700,6 +777,42 @@ export async function summarizeV2OverviewDualTrack(
     };
     const statTotal = pickNonNeg(overview, "currentCards");
     const statDue = pickNonNeg(dashboard, "pastDue");
+    // 3.9「今日到期」= 已过期(pastDue) + 今天桶(futureDue[0])。pastDue 只含今天之前，
+    // 凌晨时今天稍后到期的卡都在 futureDue[0]，单看 pastDue 会把 24 张压成 0。
+    const futureDueRaw: Array<{ start?: unknown; cards?: unknown }> = Array.isArray((statsRes as any)?.futureDue)
+        ? (statsRes as any).futureDue
+        : [];
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(todayStart.getDate() + 1);
+    let statDueToday: number | undefined;
+    if (futureDueRaw.length > 0) {
+        let matched = false;
+        let todayCards = 0;
+        for (const point of futureDueRaw) {
+            const start = Number(point?.start);
+            const cards = Number(point?.cards);
+            if (!Number.isFinite(start) || !Number.isFinite(cards) || cards < 0) continue;
+            if (start >= todayStart.getTime() && start < tomorrowStart.getTime()) {
+                matched = true;
+                todayCards += cards;
+            }
+        }
+        if (matched) {
+            statDueToday = todayCards;
+        } else {
+            // 兼容内核把今天桶放在首位但不保证 start 精确为本地 00:00 的情况。
+            const firstStart = Number(futureDueRaw[0]?.start);
+            const firstCards = Number(futureDueRaw[0]?.cards);
+            if (Number.isFinite(firstStart) && firstStart < tomorrowStart.getTime() && Number.isFinite(firstCards) && firstCards >= 0) {
+                statDueToday = firstCards;
+            }
+        }
+    }
+    const statDueTotal = statDue !== undefined || statDueToday !== undefined
+        ? (statDue ?? 0) + (statDueToday ?? 0)
+        : undefined;
     const statNew = pickNonNeg(reviewStates, "new");
     const learningCnt = pickNonNeg(reviewStates, "learning");
     const reviewCnt = pickNonNeg(reviewStates, "review");
@@ -709,14 +822,19 @@ export async function summarizeV2OverviewDualTrack(
         ? ((learningCnt ?? 0) + (reviewCnt ?? 0) + (relearningCnt ?? 0))
         : undefined;
 
-    const dueCount = statDue !== undefined ? Math.max(statDue, sumDue) : sumDue;
+    // WO-05 交接（四端对账）：到期数一律以「思源每日限额口径」为准。
+    // 旧实现取 max(statDue, Σ各卡组 due)，同一张卡挂在 2 个自定义卡组时会被
+    // summarizeReviewSets 重复求和，制造 Dashboard > 0、点进复习却落空态。
+    // 现在：getStatistics 的 pastDue + futureDue 今天桶优先；统计缺失才回退 Σ due。
+    const dueCount = statDueTotal !== undefined ? statDueTotal : sumDue;
+    const dueSource: "statistics" | "sum" = statDueTotal !== undefined ? "statistics" : "sum";
     const newCount = statNew !== undefined ? Math.min(dueCount, statNew) : 0;
     const oldCount = statNew !== undefined
         ? Math.max(0, dueCount - newCount)
         : (statReview !== undefined ? Math.min(dueCount, statReview) : Math.max(0, dueCount - newCount));
     const totalCards = statTotal ?? sumCards;
 
-    return { dueCount, newCount, oldCount, totalCards, perDeckSummary };
+    return { dueCount, newCount, oldCount, totalCards, perDeckSummary, dueSource };
 }
 
 function getDefaultReviewSetConfig(): { newLimit: number; reviewLimit: number } {
@@ -1011,6 +1129,335 @@ export async function manageV2CardsSafe(action: string, cardIDs: string[], extra
     return true;
 }
 
+/** 统一卡源探测：V2 Active 下用 queryCards 的 blockID → primaryBlockID 精确判断。 */
+export async function probeV2CardBlock(blockID: string): Promise<boolean | null> {
+    const clean = String(blockID || "").trim();
+    if (!clean || !hasV2TransportAvailable()) return null;
+    const now = Date.now();
+    const options = {
+        now,
+        includeInactive: false,
+        includeSuspended: true,
+        includeBuried: true,
+        includePaused: true,
+        groupBySource: false,
+        limit: 5,
+        offset: 0,
+    };
+    const predicate = (field: string) => ({
+        version: 1,
+        root: { operator: "predicate", field, comparator: "equal", value: clean },
+    });
+    try {
+        const byBlock = await queryFlashcards({ query: predicate("blockID"), options }).catch(() => null);
+        if (Array.isArray(byBlock?.cards) && byBlock.cards.length > 0) return true;
+        const byPrimary = await queryFlashcards({ query: predicate("primaryBlockID"), options }).catch(() => null);
+        return Array.isArray(byPrimary?.cards) && byPrimary.cards.length > 0;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 批量探测块 ID 是否已存在于 V2 卡源（blockID + primaryBlockID 双字段），
+ * 供存量/孤儿扫描、标签目录、迁移判断一次性对齐，避免逐块 N 次请求。
+ */
+export async function fetchV2CardBlockIDs(blockIDs: readonly string[]): Promise<Set<string>> {
+    const cleanIDs = [...new Set(blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
+    const out = new Set<string>();
+    if (cleanIDs.length === 0 || !hasV2TransportAvailable()) return out;
+    const now = Date.now();
+    const options = {
+        now,
+        includeInactive: false,
+        includeSuspended: true,
+        includeBuried: true,
+        includePaused: true,
+        groupBySource: false,
+        limit: 200,
+        offset: 0,
+    };
+    const collect = (items: any[]) => {
+        for (const raw of items) {
+            const card = raw?.card ?? raw;
+            const resolved = resolveV2BlockID(raw);
+            if (resolved) out.add(resolved);
+            for (const candidate of [card?.blockID, card?.sourceID, raw?.sourceID]) {
+                const value = String(candidate || "").trim();
+                if (value) out.add(value);
+            }
+            const refs = Array.isArray(raw?.references) ? raw.references : [];
+            for (const ref of refs) {
+                if (ref?.entityID && (!ref?.entityType || ref.entityType === "block")) {
+                    out.add(String(ref.entityID).trim());
+                }
+            }
+        }
+    };
+    const CHUNK = 100;
+    for (let i = 0; i < cleanIDs.length; i += CHUNK) {
+        const chunk = cleanIDs.slice(i, i + CHUNK);
+        const predicate = (field: string) => ({
+            version: 1,
+            root: {
+                operator: "predicate",
+                field,
+                comparator: chunk.length === 1 ? "equal" : "in",
+                value: chunk.length === 1 ? chunk[0] : chunk,
+            },
+        });
+        for (const field of ["blockID", "primaryBlockID"] as const) {
+            try {
+                const res = await queryFlashcards({ query: predicate(field), options });
+                if (Array.isArray(res?.cards)) collect(res.cards);
+            } catch {
+                // 字段不被旧内核支持时跳过；调用方按 IAL 兜底。
+            }
+        }
+    }
+    return out;
+}
+
+// ---- 3.9 原生管理（暂停/旗标/预设/标签） ----
+
+export type V2NativeFlag = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/** 原生旗标：manageCards setFlag（0 表示清除）。 */
+export async function setV2CardFlag(cardIDs: string[], flag: V2NativeFlag): Promise<boolean> {
+    const value = Number(flag);
+    if (!Number.isInteger(value) || value < 0 || value > 7) {
+        throw new Error("原生旗标必须是 0–7 的整数");
+    }
+    return manageV2CardsSafe("setFlag", cardIDs, { flag: value });
+}
+
+/** 原生排期预设覆盖：manageCards setPreset。 */
+export async function setV2CardPreset(cardIDs: string[], presetID: string): Promise<boolean> {
+    const clean = String(presetID || "").trim();
+    if (!clean) throw new Error("未选择排期预设");
+    return manageV2CardsSafe("setPreset", cardIDs, { presetID: clean });
+}
+
+/**
+ * 清除卡片级原生排期预设覆盖：回落到卡组/笔记本预设。
+ * 3.9 用 `manageCards setPreset` + 空 presetID 表示「删掉这张卡的覆盖」。
+ */
+export async function clearV2CardPreset(cardIDs: string[]): Promise<boolean> {
+    if (!cardIDs.length) return false;
+    return manageV2CardsSafe("setPreset", cardIDs, { presetID: "" });
+}
+
+/**
+ * 解除原生埋藏（buried）：复习页「今天不学」/兄弟卡埋藏后，管理页需要能把卡放回队列。
+ * 内核没有 unbury 动作时返回 false（保持静默，由调用方回落）。
+ */
+export async function unburyV2Cards(cardIDs: string[]): Promise<boolean> {
+    if (!cardIDs.length || !hasV2TransportAvailable()) return false;
+    try {
+        return await manageV2CardsSafe("unbury", cardIDs);
+    } catch {
+        return false;
+    }
+}
+
+export interface V2NativePreset {
+    id: string;
+    name: string;
+}
+
+/** 列出内核 schedulerPreset 实体（含旧版默认预设）。 */
+export async function listV2SchedulerPresets(v2State?: FlashcardV2State | null): Promise<V2NativePreset[]> {
+    if (!isV2Active(v2State) || !hasV2TransportAvailable()) return [];
+    const res = await listFlashcardEntities({
+        entityType: "schedulerPreset",
+        options: { limit: 200, offset: 0 },
+    });
+    const entities = Array.isArray(res?.entities) ? res.entities : [];
+    const presets = entities
+        .filter(e => !e?.deleted)
+        .map(e => ({
+            id: String(e.entityID || e.payload?.id || ""),
+            name: String(e.payload?.name || e.payload?.title || e.entityID || "").trim(),
+        }))
+        .filter(p => p.id && p.name);
+    const defaultPresetID = String(res?.defaultPresetID ?? "").trim();
+    if (defaultPresetID && !presets.some(p => p.id === defaultPresetID)) {
+        presets.unshift({ id: defaultPresetID, name: "默认预设" });
+    }
+    return presets;
+}
+
+/**
+/**
+ * WO-07 P1-2：确保卡组里的卡有可用排期预设（修 `kernel error: scheduler preset []`）。
+ *
+ * 真机结论（6807）：该错误**不是** reviewSet 缺字段——内核直接拒绝
+ * `reviewSet.defaultPresetID`（"json: unknown field \"defaultPresetID\""）；
+ * 真正的载体是 **cardSource.defaultPresetID**（实测 mutate 成功）。
+ * legacy riff 卡组自动映射成 V2 卡源时该字段为空，内核解析出空预设数组才报错。
+ * 所以这里按卡组里的卡反查卡源，只补「空预设」的源（已有值/跟随文档默认的一律不动）。
+ */
+async function resolveDefaultSchedulerPresetID(): Promise<string> {
+    try {
+        const res = await listFlashcardEntities({ entityType: "schedulerPreset", options: { limit: 200, offset: 0 } });
+        const globalDefault = String(res?.defaultPresetID ?? "").trim();
+        if (globalDefault) return globalDefault;
+        const entities = Array.isArray(res?.entities) ? res.entities.filter(item => !item?.deleted) : [];
+        const named = entities.find(item => /^(default|默认预设|默认)$/i.test(String(item?.payload?.name ?? "").trim()));
+        return String(named?.entityID ?? entities[0]?.entityID ?? "").trim();
+    } catch {
+        return "";
+    }
+}
+
+export async function ensureV2ReviewSetPreset(reviewSetID: string): Promise<string> {
+    const clean = String(reviewSetID ?? "").trim();
+    if (!clean || !hasV2TransportAvailable()) return "";
+    const presetID = await resolveDefaultSchedulerPresetID();
+    if (!presetID) return "";
+
+    // 1) 取该卡组的卡 → 2) 反查卡源 → 3) 只给「预设为空」的源补默认预设
+    const sourceIDs = new Set<string>();
+    try {
+        const preview = await previewFlashcardReviewSet({
+            reviewSetID: clean,
+            now: Date.now(),
+            options: { limit: 200 },
+        });
+        const cardIDs = Array.isArray((preview as any)?.cardIDs) ? (preview as any).cardIDs.slice(0, 200) : [];
+        if (cardIDs.length > 0) {
+            const cards = await queryFlashcards({
+                query: { version: 1, root: { operator: "predicate", field: "cardID", comparator: "in", value: cardIDs } },
+                options: { now: Date.now(), includeInactive: true, limit: 500 },
+            });
+            for (const item of (cards?.cards ?? []) as any[]) {
+                const sourceID = String(item?.card?.sourceID ?? item?.sourceID ?? "").trim();
+                if (sourceID) sourceIDs.add(sourceID);
+            }
+        }
+    } catch {
+        // 取不到卡就放弃本次修复：会话启动处会给可读文案
+        return "";
+    }
+    if (sourceIDs.size === 0) return "";
+
+    let repaired = 0;
+    for (const sourceID of [...sourceIDs].slice(0, 200)) {
+        try {
+            const entity = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
+            const revision = entity?.revision;
+            const payload = (revision?.payload ?? {}) as Record<string, unknown>;
+            if (!entity?.found || !revision || revision.deleted) continue;
+            if (String(payload.defaultPresetID ?? "").trim()) continue;
+            await mutateFlashcardEntities({
+                operationID: makeOpId(),
+                mutations: [{
+                    entityType: "cardSource",
+                    entityID: sourceID,
+                    expectedRevisionID: revision.revisionID,
+                    updatedAt: Date.now(),
+                    deleted: false,
+                    payload: { ...payload, defaultPresetID: presetID },
+                }],
+            });
+            repaired += 1;
+        } catch {
+            // 单个源修复失败不阻断：继续修其余源
+        }
+    }
+    return repaired > 0 ? presetID : "";
+}
+function isSchedulerPresetError(err: unknown): boolean {
+    const message = err instanceof Error ? err.message : String(err ?? "");
+    return /scheduler preset|预设/i.test(message) && /\[\]|empty|空/i.test(message);
+}
+
+export interface V2NativeTag {
+    id: string;
+    name: string;
+    parentID?: string;
+}
+
+/** 列出内核原生闪卡标签。 */
+export async function listV2CardTags(v2State?: FlashcardV2State | null): Promise<V2NativeTag[]> {
+    if (!isV2Active(v2State) || !hasV2TransportAvailable()) return [];
+    const res = await listFlashcardEntities({
+        entityType: "tag",
+        options: { limit: 500, offset: 0 },
+    });
+    const entities = Array.isArray(res?.entities) ? res.entities : [];
+    return entities
+        .filter(e => !e?.deleted)
+        .map(e => ({
+            id: String(e.entityID || e.payload?.id || ""),
+            name: String(e.payload?.name || e.payload?.title || e.entityID || "").trim(),
+            ...(typeof e.payload?.parentID === "string" && e.payload.parentID ? { parentID: e.payload.parentID } : {}),
+        }))
+        .filter(t => t.id && t.name);
+}
+
+/** 新建/复用原生闪卡标签；返回 tagID。 */
+export async function saveV2CardTag(name: string, parentID = ""): Promise<V2NativeTag> {
+    const cleanName = String(name || "").trim();
+    if (!cleanName) throw new Error("标签名称不能为空");
+    if (!hasV2TransportAvailable()) throw new Error("当前环境不支持原生闪卡标签");
+    const tagID = `lv-tag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const res = await saveFlashcardTag({
+        operationID: makeOpId(),
+        tagID,
+        name: cleanName,
+        ...(parentID ? { parentID } : {}),
+        updatedAt: Date.now(),
+    });
+    const id = String((res as any)?.entityID ?? (res as any)?.revision?.entityID ?? tagID);
+    return { id, name: cleanName, ...(parentID ? { parentID } : {}) };
+}
+
+/** 原子替换卡片原生标签集合（会覆盖传入卡片的旧标签，调用方须传完整目标集合）。 */
+export async function assignV2CardTags(cardIDs: string[], tagIDs: string[]): Promise<boolean> {
+    const targets = [...new Set(cardIDs.map(id => String(id || "").trim()).filter(Boolean))];
+    if (targets.length === 0) return false;
+    if (!hasV2TransportAvailable()) throw new Error("当前环境不支持原生闪卡标签");
+    await setFlashcardTagAssignments({
+        operationID: makeOpId(),
+        targetType: "card",
+        targetIDs: targets,
+        tagIDs: [...new Set(tagIDs.map(id => String(id || "").trim()).filter(Boolean))],
+        changedAt: Date.now(),
+    });
+    return true;
+}
+
+/**
+ * 为笔记本范围写入默认排期预设（3.9 saveStudyPolicy 仅接受 document/notebook 作用域）。
+ * 会读取当前策略修订号，避免覆盖他人并发修改。
+ */
+export async function saveV2NotebookStudyPolicy(
+    v2State: FlashcardV2State | null | undefined,
+    notebookID: string,
+    defaultPresetID: string,
+): Promise<boolean> {
+    const scopeID = String(notebookID || "").trim();
+    if (!isV2Active(v2State) || !hasV2TransportAvailable()) return false;
+    if (!scopeID) throw new Error("缺少笔记本 ID");
+    const current = await getFlashcardStudyPolicy({ scopeType: "notebook", scopeID }).catch(() => null);
+    const revision = (current as any)?.revision ?? (current as any)?.data?.revision;
+    const payload = (revision?.payload && typeof revision.payload === "object") ? revision.payload : {};
+    const expectedRevisionID = String(revision?.revisionID ?? "").trim();
+    // 保留已有优先级与目标日期，仅替换默认预设。
+    await saveFlashcardStudyPolicy({
+        operationID: makeOpId(),
+        scopeType: "notebook",
+        scopeID,
+        priority: String(payload.priority ?? ""),
+        defaultPresetID: String(defaultPresetID || "").trim(),
+        ...(typeof payload.targetDate === "number" ? { targetDate: payload.targetDate } : {}),
+        ...(expectedRevisionID ? { expectedRevisionID } : {}),
+        updatedAt: Date.now(),
+    });
+    return true;
+}
+
 export async function setV2EditLaterSafe(cardIDs: string[], note?: string, enabled?: boolean): Promise<boolean> {
     const ids = cardIDs.map(id => String(id || "").trim()).filter(Boolean);
     if (!ids.length || !hasV2TransportAvailable()) return false;
@@ -1046,5 +1493,234 @@ export function openNativeV2ReviewTab(options: { cardIDs?: string[]; reviewSetID
         return true;
     } catch {
         return false;
+    }
+}
+
+// ---- WO-10 FSRS Helper：批量改期回执核对 + 原生 StudyPolicy 读写 ----
+
+/**
+ * 3.9 实测确认的管理动作名（6807 / 3.9.0，2026-12-11）：
+ * - `manageCards {action:"setDue", cardIDs, due:<ms int64>, changedAt}` → code 0，data.states 回执改后 due；
+ * - 非法动作 → `unsupported flashcard management action [x]`（不静默成功）。
+ * 内核一次调用只接受一个 due（同一批卡共用），不同目标值必须分组调用。
+ * 动作名与载荷构造来自 core/fsrs-helper（单测锁定），此处不再手写字符串。
+ */
+export const V2_SET_DUE_ACTION = SET_DUE_MANAGE_ACTION;
+
+export interface V2DueWriteResult {
+    /** 内核回执确认落定的卡 */
+    applied: string[];
+    /** 调用失败或回执 due 不匹配的卡（不假装成功） */
+    failed: string[];
+    /** cardID → 回执落定 due（ms） */
+    afterDue: Record<string, number>;
+}
+
+/**
+ * 批量改期（按目标 due 分组，每组一次内核调用）。
+ * 只用回执 `data.states[cardID].due` 判定成功：没有回执就算失败。
+ */
+export async function setV2CardsDueSafe(params: {
+    v2State?: FlashcardV2State | null;
+    changes: Array<{ cardID: string; dueMs: number }>;
+}): Promise<V2DueWriteResult> {
+    const result: V2DueWriteResult = { applied: [], failed: [], afterDue: {} };
+    if (!isV2Active(params.v2State) || !hasV2TransportAvailable()) {
+        return result;
+    }
+    const byDue = new Map<number, string[]>();
+    for (const change of params.changes ?? []) {
+        const cardID = String(change?.cardID ?? "").trim();
+        const dueMs = Math.round(Number(change?.dueMs));
+        if (!cardID || !Number.isFinite(dueMs) || dueMs <= 0) {
+            if (cardID) result.failed.push(cardID);
+            continue;
+        }
+        const list = byDue.get(dueMs) ?? [];
+        if (!list.includes(cardID)) list.push(cardID);
+        byDue.set(dueMs, list);
+    }
+    for (const [dueMs, cardIDs] of [...byDue.entries()].sort((a, b) => a[0] - b[0])) {
+        for (let i = 0; i < cardIDs.length; i += 200) {
+            const chunk = cardIDs.slice(i, i + 200);
+            try {
+                const res = await manageFlashcards(buildSetDuePayload({
+                    operationID: makeOpId(),
+                    cardIDs: chunk,
+                    dueMs,
+                    changedAt: Date.now(),
+                })) as any;
+                for (const cardID of chunk) {
+                    const stateDue = Math.round(Number(res?.states?.[cardID]?.due));
+                    if (Number.isFinite(stateDue) && stateDue === dueMs) {
+                        result.applied.push(cardID);
+                        result.afterDue[cardID] = stateDue;
+                    } else {
+                        result.failed.push(cardID);
+                    }
+                }
+            } catch {
+                result.failed.push(...chunk);
+            }
+        }
+    }
+    return result;
+}
+
+export interface V2HelperCard {
+    cardID: string;
+    /** 同源块 ID（姐妹卡分组用） */
+    sourceBlockID: string;
+    /** 到期毫秒（3.9 reviewState.due） */
+    dueMs: number;
+    /** 生效优先级（effectivePriority：exam / high / normal / low / unset） */
+    priority: string;
+    /** 暂停 / 埋藏 / 稍后编辑：不参与自动重排 */
+    locked: boolean;
+}
+
+/**
+ * WO-10 FSRS Helper 专用卡片快照（只读）：一次拿到 cardID / 同源块 / due(ms) / 优先级 / 锁定态。
+ * 上限 5000 张（10 页 × 500），超过即截断并如实标记 truncated。
+ */
+export async function listV2HelperCards(
+    v2State?: FlashcardV2State | null,
+    opts: { maxCards?: number } = {},
+): Promise<{ cards: V2HelperCard[]; truncated: boolean }> {
+    if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
+        return { cards: [], truncated: false };
+    }
+    const limit = 500;
+    const maxCards = Math.max(limit, Math.min(5000, Math.floor(Number(opts.maxCards) || 5000)));
+    const cards: V2HelperCard[] = [];
+    const seen = new Set<string>();
+    let offset = 0;
+    let fetched = 0;
+    let more = false;
+    for (let page = 0; page * limit < maxCards; page++) {
+        const res = await queryFlashcards({
+            options: {
+                now: Date.now(),
+                includeInactive: false,
+                includeSuspended: true,
+                includeBuried: true,
+                includePaused: true,
+                groupBySource: false,
+                limit,
+                offset,
+            },
+        }).catch(() => null);
+        const items = Array.isArray((res as any)?.cards) ? (res as any).cards as any[] : [];
+        if (items.length === 0) {
+            more = false;
+            break;
+        }
+        for (const item of items) {
+            const card = item?.card ?? item;
+            const cardID = String(card?.id ?? "").trim();
+            const dueMs = Math.round(Number(item?.reviewState?.due ?? 0));
+            if (!cardID || seen.has(cardID)) continue;
+            seen.add(cardID);
+            const sourceBlockID = String(
+                resolveV2BlockID(item) || item?.sourceBlockID || card?.sourceID || "",
+            ).trim();
+            const buriedUntil = Math.round(Number(item?.reviewState?.buriedUntil ?? 0));
+            const editLater = card?.editLater;
+            const editLaterOn = Boolean(editLater && editLater.enabled !== false && (editLater.note || editLater.updatedAt));
+            cards.push({
+                cardID,
+                sourceBlockID,
+                dueMs,
+                priority: String(item?.effectivePriority ?? item?.sourcePriority ?? "").trim() || "unset",
+                locked: Boolean(item?.reviewState?.suspended) || buriedUntil > Date.now() || editLaterOn,
+            });
+        }
+        fetched += items.length;
+        more = items.length >= limit;
+        if (!more) break;
+        offset += limit;
+    }
+    return { cards, truncated: more && fetched >= maxCards };
+}
+
+export interface V2StudyPolicySnapshot {
+    found: boolean;
+    priority: string;
+    targetDate: number | null;
+    revisionID: string;
+}
+
+/** 读原生 StudyPolicy（3.9 只接受 document / notebook 作用域；其他作用域返回 null）。 */
+export async function readV2StudyPolicySafe(
+    v2State: FlashcardV2State | null | undefined,
+    scopeType: "document" | "notebook",
+    scopeID: string,
+): Promise<V2StudyPolicySnapshot | null> {
+    const id = String(scopeID || "").trim();
+    if (!isV2Active(v2State) || !hasV2TransportAvailable() || !id) return null;
+    try {
+        const res = await getFlashcardStudyPolicy({ scopeType, scopeID: id }) as any;
+        const revision = res?.revision ?? res?.data?.revision;
+        if (!revision || typeof revision !== "object") return null;
+        const payload = (revision.payload && typeof revision.payload === "object") ? revision.payload : null;
+        const revisionID = String(revision.revisionID ?? "").trim();
+        return {
+            found: Boolean(revisionID) && res?.found !== false,
+            priority: String(payload?.priority ?? "").trim(),
+            targetDate: Number.isFinite(Number(payload?.targetDate)) ? Number(payload.targetDate) : null,
+            revisionID,
+        };
+    } catch {
+        return null;
+    }
+}
+
+export type V2StudyPolicyWriteOutcome = "written" | "skipped" | "conflict" | "unsupported" | "failed";
+
+/**
+ * 幂等写原生 StudyPolicy：先读现状，值相同 → skipped（3.9 即使同值也会产生新 revision，必须客户端拦截）；
+ * 有 revision 时带 expectedRevisionID 乐观并发；冲突直接返回 conflict，不重试（防循环写）。
+ */
+export async function writeV2StudyPolicySafe(params: {
+    v2State?: FlashcardV2State | null;
+    scopeType: "document" | "notebook";
+    scopeID: string;
+    priority: string;
+    targetDate: number;
+}): Promise<{ outcome: V2StudyPolicyWriteOutcome; revisionID?: string; detail?: string }> {
+    const scopeID = String(params.scopeID || "").trim();
+    const targetDate = Math.round(Number(params.targetDate));
+    if (!isV2Active(params.v2State) || !hasV2TransportAvailable() || !scopeID || !Number.isFinite(targetDate)) {
+        return { outcome: "unsupported" };
+    }
+    const current = await readV2StudyPolicySafe(params.v2State, params.scopeType, scopeID);
+    if (!current) {
+        return { outcome: "unsupported", detail: "当前版本无法读取该范围的原生学习策略" };
+    }
+    const desired = { priority: String(params.priority || "").trim(), targetDate };
+    const same = current.found
+        && current.priority === desired.priority
+        && Math.round(Number(current.targetDate) || 0) === targetDate;
+    if (same) {
+        return { outcome: "skipped", revisionID: current.revisionID };
+    }
+    try {
+        const res = await saveFlashcardStudyPolicy({
+            operationID: makeOpId(),
+            scopeType: params.scopeType,
+            scopeID,
+            priority: desired.priority,
+            targetDate,
+            ...(current.revisionID ? { expectedRevisionID: current.revisionID } : {}),
+            updatedAt: Date.now(),
+        }) as any;
+        const revisionID = String(res?.revisionID ?? res?.revision?.revisionID ?? "").trim() || undefined;
+        return { outcome: "written", revisionID };
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error ?? "");
+        if (/revision conflict/i.test(message)) {
+            return { outcome: "conflict", detail: message };
+        }
+        return { outcome: "failed", detail: message };
     }
 }

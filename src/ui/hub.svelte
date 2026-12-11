@@ -29,7 +29,7 @@
     };
 
     let {
-        i18n, dashboardBase, managerCtx, exam, inbox, goals, maintenance, recovery, uiMode = "advanced", initialTab = "overview", initialBlockID = "", onTabChange, onCloseMobile, modules,
+        i18n, dashboardBase, managerCtx, exam, inbox, progressive, goals, maintenance, recovery, uiMode = "advanced", initialTab = "overview", initialBlockID = "", onTabChange, onCloseMobile, modules,
         openWizard, openDrill, openChallenge, openPairing, openQuickCard, loadWizardView, loadQuickCardView, openSettings, openPalette, getSettingsHealth, presentationPrivacy,
     }: {
         i18n: any;
@@ -86,6 +86,17 @@
             openSource: (blockID: string) => Promise<void>;
             titles: (ids: string[]) => Promise<Map<string, string>>;
         } | null;
+        /** WO-09 渐进阅读队列通道；null/缺省 = 不显示队列面板（旧宿主行为不变） */
+        progressive?: {
+            get: () => import("@/core/incremental-learning").ProgressiveQueueData;
+            subscribe: (cb: () => void) => () => void;
+            setPinned: (id: string, pinned: boolean) => import("@/core/incremental-learning").ProgressiveQueueData;
+            setDemoted: (id: string, demoted: boolean) => import("@/core/incremental-learning").ProgressiveQueueData;
+            setPriority: (id: string, priority: number) => import("@/core/incremental-learning").ProgressiveQueueData;
+            confirm: (id: string) => import("@/core/incremental-learning").ProgressiveQueueData;
+            dismiss: (id: string) => import("@/core/incremental-learning").ProgressiveQueueData;
+            promote: (id: string) => Promise<{ ok: boolean; message?: string; blockID?: string }>;
+        } | null;
         /** BI-1 学习目标通道（只记录目标不强迫建卡） */
         goals: {
             get: () => LearningGoalsData;
@@ -116,6 +127,8 @@
             isSuspendedToday: (blockID: string) => boolean;
             openSource: (blockID: string) => Promise<void>;
             openCard: (blockID: string) => void;
+            /** A3（发版前 P1）：维护页 AI 诊断三段入口的可选宿主回调；不注入时维护页整块不渲染，绝不显示假按钮 */
+            aiDiagnose?: (kind: "leech-split" | "duplicate-merge" | "source-change") => Promise<string> | string | void;
         };
         recovery: { load: () => Promise<RecoverySnapshot> };
         /** BI-14：界面模式（simple=隐藏考试/维护高级入口；纯显示控制） */
@@ -394,6 +407,12 @@
 
     async function prepareInboxCards(blockIDs: string[]) {
         if (!inbox || blockIDs.length === 0) return;
+        // 收件箱 → 制卡工作台：先做 3.9 加密本前置拦截（加密本不支持制卡/入组/温故，
+        // 否则内容会一路走到制卡弹窗才被共享收口拦下，用户已经白填一轮）。
+        if (typeof managerCtx?.encryptedBlocksBlockedText === "function") {
+            const blocked = await managerCtx.encryptedBlocksBlockedText(blockIDs);
+            if (blocked) throw new Error(blocked);
+        }
         const sources = await inbox.loadSourcesForCards(blockIDs);
         if (sources.length === 0) throw new Error(i18n.inboxEmptySource ?? "所选材料没有可用内容");
         studioInboxRequest = {
@@ -468,6 +487,92 @@
 
     const isMac = typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.userAgent || navigator.platform || "");
 
+    /**
+     * 低频入口温和收纳（WO-07 ③）：
+     * 命令面板 / 收件箱 / 上手指南这类「不是每次进来都用」的入口默认收进折叠的「更多」区，
+     * 高频主工作区（一级页签）保持原位。用户可以把某个入口钉回常用区，选择记在本地偏好里。
+     * 路由目标完全不变：钉回/收纳只改变入口位置，不改变 switchTab / openPalette / openOnboarding 的去向。
+     */
+    type HubLowFreqEntryID = "palette" | "inbox" | "onboarding";
+    /** 本地偏好键：与 stats-page 的 lv-cards-smooth-forecast 同一套最小 localStorage 实现。 */
+    const HUB_PINNED_LINKS_STORAGE_KEY = "lv-cards-hub-pinned-links";
+    const HUB_PINNABLE_LINK_IDS: HubLowFreqEntryID[] = ["palette", "inbox", "onboarding"];
+
+    function readPinnedHubLinks(): HubLowFreqEntryID[] {
+        try {
+            if (typeof localStorage === "undefined") return [];
+            const raw = localStorage.getItem(HUB_PINNED_LINKS_STORAGE_KEY);
+            if (!raw) return [];
+            const parsed: unknown = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [];
+            const seen = new Set<HubLowFreqEntryID>();
+            for (const id of parsed) {
+                if (typeof id === "string" && (HUB_PINNABLE_LINK_IDS as string[]).includes(id)) {
+                    seen.add(id as HubLowFreqEntryID);
+                }
+            }
+            // 固定顺序，避免 localStorage 里顺序漂移导致导航位置跳动
+            return HUB_PINNABLE_LINK_IDS.filter(id => seen.has(id));
+        } catch {
+            return [];
+        }
+    }
+
+    // svelte-ignore state_referenced_locally -- 初值只读一次，之后由钉回开关写入。
+    let pinnedHubLinks = $state<HubLowFreqEntryID[]>(readPinnedHubLinks());
+    let hubMoreOpen = $state(false);
+
+    /** 低频入口清单：只在能力存在时出现（不删除任何入口，只决定它默认待在哪里）。 */
+    const lowFreqEntries = $derived([
+        ...(openPalette
+            ? [{
+                id: "palette" as HubLowFreqEntryID,
+                label: i18n.cmdPalette ?? "命令面板",
+                hint: `${i18n.cmdPalette ?? "命令面板"} (${isMac ? "⌘K" : "Ctrl+K"})`,
+                icon: "search" as LvIconName,
+                badge: 0,
+                run: () => openPalette?.(),
+            }]
+            : []),
+        ...(inbox && inboxOpenCount > 0
+            ? [{
+                id: "inbox" as HubLowFreqEntryID,
+                label: i18n.hubInboxOpen ?? "收件箱",
+                hint: `${i18n.hubInboxOpen ?? "打开收件箱"} (${inboxOpenCount})`,
+                icon: "inbox" as LvIconName,
+                badge: inboxOpenCount,
+                run: () => switchTab("inbox"),
+            }]
+            : []),
+        {
+            id: "onboarding" as HubLowFreqEntryID,
+            label: "上手",
+            hint: i18n.hubStudioOnboarding ?? "上手与示例",
+            icon: "question" as LvIconName,
+            badge: 0,
+            run: () => dashboardBase.openOnboarding(),
+        },
+    ]);
+    const pinnedHubEntries = $derived(lowFreqEntries.filter(entry => pinnedHubLinks.includes(entry.id)));
+    const moreHubEntries = $derived(lowFreqEntries.filter(entry => !pinnedHubLinks.includes(entry.id)));
+
+    function isHubLinkPinned(id: HubLowFreqEntryID): boolean {
+        return pinnedHubLinks.includes(id);
+    }
+
+    function togglePinnedHubLink(id: HubLowFreqEntryID): void {
+        pinnedHubLinks = isHubLinkPinned(id)
+            ? pinnedHubLinks.filter(item => item !== id)
+            : HUB_PINNABLE_LINK_IDS.filter(item => item === id || pinnedHubLinks.includes(item));
+        try {
+            if (typeof localStorage !== "undefined") {
+                localStorage.setItem(HUB_PINNED_LINKS_STORAGE_KEY, JSON.stringify(pinnedHubLinks));
+            }
+        } catch {
+            /* ignore：隐私模式/配额失败时保持内存态，不影响本次会话使用 */
+        }
+    }
+
     function onWindowKeydown(e: KeyboardEvent) {
         if (!shouldHandleWindowShortcut(e, hubRoot)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -514,22 +619,74 @@
             </button>
             <LvTabs tabs={primaryTabs} active={primaryFor(active)} onchange={switchTab} panelId={active === "authoring" ? "lv-hub-studio-panel" : "lv-hub-panel"} orientation="vertical" />
             <div class="lv-r54-sidebar-divider"></div>
-            {#if openPalette}
-            <button class="lv-r54-sidebar-link" onclick={() => openPalette?.()} title={`${i18n.cmdPalette ?? "命令面板"} (${isMac ? "⌘K" : "Ctrl+K"})`}>
-                <span class="lv-r54-sidebar-icon"><LvIcon name="search" size={18} /></span>
-                <span class="lv-r54-sidebar-text">{isMac ? "⌘K" : "Ctrl+K"}</span>
-            </button>
+            <!-- 已钉回常用区的低频入口：位置回收，但路由目标不变 -->
+            {#each pinnedHubEntries as entry (entry.id)}
+                <button
+                    type="button"
+                    class="lv-r54-sidebar-link lv-r54-sidebar-link-pinned"
+                    class:lv-r54-sidebar-link-active={active === "inbox" && entry.id === "inbox"}
+                    onclick={entry.run}
+                    title={`${entry.hint} · ${i18n.hubPinnedLinkHint ?? "已钉回常用区"}`}
+                >
+                    <span class="lv-r54-sidebar-icon"><LvIcon name={entry.icon} size={18} /></span>
+                    <span class="lv-r54-sidebar-text">{entry.label}</span>
+                    <span class="lv-r54-sidebar-pinned-star" aria-hidden="true"><LvIcon name="star" size={9} /></span>
+                </button>
+            {/each}
+            {#if lowFreqEntries.length > 0}
+                <button
+                    type="button"
+                    class="lv-r54-sidebar-more"
+                    aria-expanded={hubMoreOpen}
+                    aria-controls="lv-r54-more-links"
+                    title={i18n.hubMoreEntries ?? "更多入口"}
+                    onclick={() => (hubMoreOpen = !hubMoreOpen)}
+                >
+                    <span class="lv-r54-sidebar-icon"><LvIcon name="list" size={18} /></span>
+                    <span class="lv-r54-sidebar-text">{i18n.hubMoreEntries ?? "更多"}</span>
+                    <span class="lv-r54-sidebar-more-caret" aria-hidden="true">
+                        <LvIcon name={hubMoreOpen ? "chevron-up" : "chevron-down"} size={11} />
+                    </span>
+                </button>
+                {#if hubMoreOpen}
+                    <div id="lv-r54-more-links" class="lv-r54-more-links">
+                        {#each moreHubEntries as entry (entry.id)}
+                            <div class="lv-r54-more-item">
+                                <button
+                                    type="button"
+                                    class="lv-r54-more-entry"
+                                    onclick={entry.run}
+                                    title={entry.hint}
+                                >
+                                    <span class="lv-r54-sidebar-icon"><LvIcon name={entry.icon} size={16} /></span>
+                                    <span class="lv-r54-more-label">{entry.label}</span>
+                                    {#if entry.badge > 0}<span class="lv-r54-more-badge">{entry.badge}</span>{/if}
+                                </button>
+                                <button
+                                    type="button"
+                                    class="lv-r54-more-pin"
+                                    aria-pressed={isHubLinkPinned(entry.id)}
+                                    aria-label={`${i18n.hubPinLink ?? "钉回常用区"}：${entry.label}`}
+                                    title={i18n.hubPinLink ?? "钉回常用区"}
+                                    onclick={() => togglePinnedHubLink(entry.id)}
+                                >
+                                    <LvIcon name="star" size={12} />
+                                </button>
+                            </div>
+                        {/each}
+                        {#if moreHubEntries.length === 0}
+                            <p class="lv-r54-more-empty">{i18n.hubMoreEmpty ?? "低频入口都已钉回常用区"}</p>
+                        {/if}
+                        {#if pinnedHubEntries.length > 0}
+                            <button
+                                type="button"
+                                class="lv-r54-more-unpin-all"
+                                onclick={() => pinnedHubEntries.forEach(entry => togglePinnedHubLink(entry.id))}
+                            >{i18n.hubUnpinAll ?? "全部收回「更多」"}</button>
+                        {/if}
+                    </div>
+                {/if}
             {/if}
-            {#if inbox && inboxOpenCount > 0}
-            <button class="lv-r54-sidebar-link" class:lv-r54-sidebar-link-active={active === "inbox"} onclick={() => switchTab("inbox")} title={`${i18n.hubInboxOpen ?? "打开收件箱"} (${inboxOpenCount})`}>
-                <span class="lv-r54-sidebar-icon"><LvIcon name="inbox" size={18} /></span>
-                <span class="lv-r54-sidebar-text">{inboxOpenCount}</span>
-            </button>
-            {/if}
-            <button class="lv-r54-sidebar-link" onclick={() => dashboardBase.openOnboarding()} title={i18n.hubStudioOnboarding ?? "上手与示例"}>
-                <span class="lv-r54-sidebar-icon"><LvIcon name="question" size={18} /></span>
-                <span class="lv-r54-sidebar-text">上手</span>
-            </button>
             {#if !loadQuickCardView}<span id="lv-r54-new-card-hint" class="lv-sr-only">{i18n.hubManualUnavailable ?? "当前宿主未提供手工制卡入口"}</span>{/if}
         </aside>
         <section class="lv-r54-content">
@@ -596,6 +753,7 @@
                         getRevlog={dashboardBase.getRevlog}
                         openQuickCard={dctx.openQuickCard}
                         getV2State={dashboardBase.getV2State}
+                        getV2SourceBlockIDs={dashboardBase.getV2SourceBlockIDs}
                         deckParentMap={managerCtx.deckParentMap}
                         deckOrderMap={managerCtx.deckOrderMap}
                         getDeckTreeLayout={() => ({
@@ -667,6 +825,7 @@
                                 onOpenBlock={(blockID: string) => { managerInitialBlockID = blockID; switchTab("manage"); }}
                                 onTabChange={(tab: string) => onTabChange?.(tab === "plans" ? "goals" : "learning")}
                                 initialTab={learningTabRequest}
+                                getV2State={dashboardBase.getV2State}
                             />
                         {/key}
                     {:else if learningError}
@@ -679,7 +838,7 @@
                     {/if}
                 {:else if active === "maintenance"}
                     {#if MaintComp}
-                        <MaintComp i18n={i18n} maintenance={{ ...maintenance, openCard: openMaintenanceCard }} />
+                        <MaintComp i18n={i18n} maintenance={{ ...maintenance, openCard: openMaintenanceCard }} aiDiagnose={maintenance.aiDiagnose} getV2State={dashboardBase.getV2State} />
                     {:else if maintError}
                         <div style="padding: var(--lv-sp-5); color: var(--lv-color-danger); font-size: var(--lv-type-body-size)">
                             <div style="margin-bottom: calc(var(--lv-space-unit) * 4)">{maintError}</div>
@@ -690,7 +849,7 @@
                     {/if}
                 {:else if active === "inbox"}
                     {#if inbox && InboxComp}
-                        <InboxComp i18n={i18n} inbox={{ ...inbox, makeCards: prepareInboxCards }} />
+                        <InboxComp i18n={i18n} inbox={{ ...inbox, makeCards: prepareInboxCards }} progressive={progressive ?? undefined} />
                     {:else if inbox && inboxError}
                         <div style="padding: var(--lv-sp-5); color: var(--lv-color-danger); font-size: var(--lv-type-body-size)">
                             <div style="margin-bottom: calc(var(--lv-space-unit) * 4)">{inboxError}</div>
@@ -720,6 +879,7 @@
                             onError={exam.onError}
                             getRevlog={exam.getRevlog}
                             getDailyCap={exam.getDailyCap}
+                            getV2State={dashboardBase.getV2State}
                         />
                     {:else if exam && examError}
                         <div style="padding: var(--lv-sp-5); color: var(--lv-color-danger); font-size: var(--lv-type-body-size)">
@@ -1006,6 +1166,143 @@
     .lv-r54-sidebar-link-active { background: var(--lv-primary-softer); color: var(--lv-color-brand); }
     .lv-r54-sidebar-icon { display: grid; width: 20px; height: 20px; flex: none; place-items: center; }
     .lv-r54-sidebar-text { font-size: 10px; line-height: 1.2; }
+
+    /* 低频入口：默认收进折叠的「更多」；钉回后回常用区，路由不变 */
+    .lv-r54-sidebar-link-pinned { position: relative; }
+    .lv-r54-sidebar-pinned-star {
+        position: absolute;
+        top: 2px;
+        right: 4px;
+        display: inline-flex;
+        color: var(--lv-color-warning);
+        pointer-events: none;
+    }
+    .lv-r54-sidebar-more {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        width: 100%;
+        min-height: 44px;
+        padding: 4px 2px;
+        border: 0;
+        border-radius: var(--lv-r-m);
+        background: transparent;
+        color: var(--lv-color-text-muted);
+        font-size: var(--lv-type-meta-size);
+        cursor: pointer;
+        text-align: center;
+        position: relative;
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+
+        &:hover { background: var(--lv-primary-softer); color: var(--lv-color-brand); }
+        &:focus-visible { outline: none; box-shadow: var(--lv-focus-ring); }
+    }
+    .lv-r54-sidebar-more-caret {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: currentColor;
+    }
+    .lv-r54-more-links {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        width: 100%;
+        padding: 2px 0 4px;
+        border-radius: var(--lv-r-m);
+        background: color-mix(in srgb, var(--lv-color-text) 4%, transparent);
+    }
+    .lv-r54-more-item {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        width: 100%;
+        min-width: 0;
+    }
+    .lv-r54-more-entry {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 44px;
+        padding: 4px 2px;
+        border: 0;
+        border-radius: var(--lv-r-s);
+        background: transparent;
+        color: var(--lv-color-text-muted);
+        font-size: 10px;
+        line-height: 1.2;
+        cursor: pointer;
+        text-align: center;
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+
+        &:hover { background: var(--lv-primary-softer); color: var(--lv-color-brand); }
+        &:focus-visible { outline: none; box-shadow: var(--lv-focus-ring); }
+    }
+    .lv-r54-more-label {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .lv-r54-more-badge {
+        font-size: 9px;
+        padding: 0 4px;
+        border-radius: var(--lv-r-pill);
+        background: var(--lv-primary-soft);
+        color: var(--lv-color-brand);
+        font-variant-numeric: tabular-nums;
+    }
+    .lv-r54-more-pin {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--lv-r-s);
+        background: transparent;
+        color: var(--lv-color-text-muted);
+        cursor: pointer;
+
+        &[aria-pressed="true"] { color: var(--lv-color-warning); }
+        &:hover { background: var(--lv-primary-softer); color: var(--lv-color-brand); }
+        &:focus-visible { outline: none; box-shadow: var(--lv-focus-ring); }
+    }
+    .lv-r54-more-empty {
+        margin: 0;
+        padding: 4px 6px;
+        color: var(--lv-color-text-muted);
+        font-size: 10px;
+        line-height: 1.4;
+        text-align: center;
+    }
+    .lv-r54-more-unpin-all {
+        align-self: center;
+        margin: 2px 4px 0;
+        padding: 2px 6px;
+        border: 0;
+        background: transparent;
+        color: var(--lv-color-text-muted);
+        font-size: 9px;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+
+        &:hover { color: var(--lv-color-brand); }
+        &:focus-visible { outline: none; box-shadow: var(--lv-focus-ring); }
+    }
     .lv-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: calc(var(--lv-space-hairline) * -1); overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .lv-r54-content {
         display: flex;

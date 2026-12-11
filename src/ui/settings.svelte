@@ -1,13 +1,14 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
-    import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault, resolveLvAiDestinationLabel } from "@/libs/notice";
+    import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault } from "@/libs/notice";
+    import { describeCardsAiRoute } from "@/core/ai-route";
     import { createLvAiProgressTracker, safeNodeContains, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
     import { MODULE_DEFS } from "@/core/modules";
     import { scopeCustomCardCss } from "@/core/card-face";
     import { PERSONA_PRESETS, type PersonaPreset } from "@/core/personas";
     import { confirmDialog, confirmDialogBool } from "@/libs/dialog";
-    import { trapFocus } from "@/libs/focus-trap";
-    import { defaultSettings, type LvCardsSettings } from "@/core/settings";
+    import { trapFocus, restoreFocusAfterClose, type FocusTrap } from "@/libs/focus-trap";
+    import { defaultSettings, normalizeReviewEngine, type LvCardsSettings } from "@/core/settings";
     import LvSection from "./kit/LvSection.svelte";
     import LvRow from "./kit/LvRow.svelte";
     import LvChip from "./kit/LvChip.svelte";
@@ -17,7 +18,11 @@
     import LvSelect from "./kit/LvSelect.svelte";
     import LvInput from "./kit/LvInput.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
-    import { PROMPT_TEMPLATES } from "@/core/prompt-templates";
+    // WO-06：模板下拉只渲染「可生成制卡」集合（WO-03 注册表契约），不再全量铺 18 个模板
+    import { PROMPT_TEMPLATES, cardsGenerateTemplates, incompatibleCardsTemplateIDs } from "@/core/prompt-templates";
+    // WO-06：3.9 加密本准入——落点/导入目标笔记本一律跳过加密本（跨接口读写语义不稳定）
+    import { isEncryptedNotebookBlocked, type NotebookAccessLike } from "@/core/encrypted-notebook";
+    import { checkAiEgressAllowed } from "@/core/ai/governance/egress-guard";
     // BU-18 模型能力注册表：快选列表 + 登记状态提示 + 端点预设
     import { lookupModel, selectableModelOptions, formatModelContext, ENDPOINT_PRESETS } from "@/core/ai-model-registry";
     // Anki M3：本地 .apkg 导入（docs/39 §3）——宿主适配 + 解析/预览/编排
@@ -34,7 +39,7 @@
     import { validateFlashcardMarkdown } from "@/core/flashcard-quality";
     import { validateCardEntry } from "@/core/card-entry-gate";
     import { parseLvCardsPackage, previewLvCardsImport, normalizeImportedLvCard, sanitizeLvCardsDocTitle } from "@/core/lvcards-package";
-    import { LvCardsImportError, pairLvCardsBlocks, readLvCardsDeckIDs, readLvCardsExisting, sqlString, applyPackageCardMetadata } from "@/core/lvcards-import";
+    import { LvCardsImportError, collapseLvCardsBySource, pairLvCardsRowsByCardMeta, readLvCardsDeckIDs, readLvCardsExisting, sqlString, applyPackageCardMetadata } from "@/core/lvcards-import";
     import { inspectLvCardsImportDiff, buildImportExecutionPlan, type ImportResolveAction } from "@/core/lvcards-diff-inspector";
     // Obsidian SR 导入（v0.202.0）：块级解析 → 计划（去重/剥 tag）→ 一卡一段落落库 → 按序对位
     import { planObsidianImport, composeObsidianImportMarkdown, deckNameFor, groupByDeckHint, partitionByLedger, normalizeObLedger, mergeObLedger, type ObLedgerEntry } from "@/core/obsidian-import";
@@ -50,6 +55,8 @@
         registerBeforeClose?: (fn: (() => boolean | "keep") | null) => void;
         exportRevlog: () => void;
         clearRevlog: () => void;
+        /** WO-11：复习引擎切换的即时落盘钩子（不牵动其它未保存改动；旧宿主不传则保存时落盘） */
+        onReviewEngineChange?: (mode: "plugin" | "native") => void;
         /** 备份与恢复中心（可选——旧宿主不传则不显示） */
         backup?: {
             export: () => void;
@@ -128,15 +135,20 @@
         fallbackNbName: string,
         subCategory: string,
         docTitle: string,
+        options: { excludeEncrypted?: boolean } = {},
     ): Promise<{ nbId: string; hpath: string }> {
         const boxes = await getNotebooks();
+        // WO-06：加密本既不能命中既有导入本，也不能被当成大本营；跳过它才会走「新建普通导入本」。
+        const eligible = options.excludeEncrypted
+            ? boxes.filter((b) => !isEncryptedNotebookBlocked(b as NotebookAccessLike))
+            : boxes;
         for (const name of preferredNames) {
-            const matched = boxes.find((b) => b.name === name);
+            const matched = eligible.find((b) => b.name === name);
             if (matched?.id) {
                 return { nbId: matched.id, hpath: `外部导入/${subCategory}/${docTitle}` };
             }
         }
-        const hubNb = boxes.find((b) => /^(🐴\s*)?小驴(生态|空间|笔记本)/.test(b.name?.trim() || ""));
+        const hubNb = eligible.find((b) => /^(🐴\s*)?小驴(生态|空间|笔记本)/.test(b.name?.trim() || ""));
         if (hubNb?.id) {
             return { nbId: hubNb.id, hpath: `/05-小驴闪卡/外部导入/${subCategory}/${docTitle}` };
         }
@@ -214,10 +226,53 @@
     };
     let draft: LvCardsSettings = $state(JSON.parse(JSON.stringify(initialDraftSnapshot)));
     let clearSecrets = $state<{ aiKey?: boolean; aiFallbackKey?: boolean; ankiClientKey?: boolean }>({});
+    /**
+     * WO-06：清空密钥 = 让宿主删除 setSecrets 槽位（__clearSecrets → bindCardsSecretSlots 删项），
+     * 绝不把空串当密钥写入；清空后用户重新输入则撤销标记，避免新密钥被清空标记吞掉。
+     */
+    function markSecretCleared(field: "aiKey" | "aiFallbackKey" | "ankiClientKey") {
+        if (field === "aiKey") {
+            draft.aiKey = "";
+            draft.aiKeyConfigured = false;
+        } else if (field === "aiFallbackKey") {
+            draft.aiFallbackKey = "";
+            draft.aiFallbackKeyConfigured = false;
+        } else {
+            draft.ankiClientKey = "";
+            draft.ankiClientKeyConfigured = false;
+        }
+        clearSecrets = { ...clearSecrets, [field]: true };
+    }
+    function markSecretTyped(field: "aiKey" | "aiFallbackKey" | "ankiClientKey", value: string) {
+        if (!value.trim() || !clearSecrets[field]) return;
+        clearSecrets = { ...clearSecrets, [field]: false };
+    }
     /** 外观预览里的自定义卡面 CSS，只作用于预览卡片，输错选择器也不会影响设置弹窗本身 */
     const previewCssTag = $derived.by(() => {
         const scoped = scopeCustomCardCss(draft.customCardCss, ".lv-settings-card-preview");
         return scoped ? `<style>${scoped}</style>` : "";
+    });
+
+    /**
+     * WO-06：AI 制卡提示词模板下拉只列「可生成制卡」集合（WO-03 cardsGenerateTemplates 唯一事实源）。
+     * 注册表其余模板属分析/路由/教练任务，暂无执行器与解析器，选中必然返回 0 张卡；
+     * 历史配置若仍指向这些模板，下拉不展示但明确提示「当前值不适用」，不静默丢值。
+     */
+    const cardsPromptTemplates = cardsGenerateTemplates();
+    const incompatiblePromptTemplateCount = incompatibleCardsTemplateIDs().length;
+    const promptTemplateState = $derived.by(() => {
+        const value = String(draft.aiPromptTemplate ?? "").trim();
+        if (!value) return { kind: "empty" as const, id: "", name: "" };
+        const usable = cardsPromptTemplates.find(tpl => tpl.systemPrompt.trim() === value);
+        if (usable) {
+            return { kind: "usable" as const, id: usable.id, name: String((t as any)[usable.nameKey] ?? usable.nameKey) };
+        }
+        const legacy = PROMPT_TEMPLATES.find(tpl => tpl.systemPrompt.trim() === value);
+        return {
+            kind: "incompatible" as const,
+            id: "",
+            name: legacy ? String((t as any)[legacy.nameKey] ?? legacy.nameKey) : "",
+        };
     });
 
     // Anki M3：本地 .apkg 导入（docs/39 §3）——解析/预览/建文档/配对/制卡/台账，幂等重导
@@ -447,6 +502,12 @@
                 retainedLocalMemo = plan.retainedLocalMemoCount;
             }
 
+            // 同源多卡（1 源块 → N 卡）在导入侧无法零丢失重建：只有「同源且同正文」的重复表达才降级为代表卡，
+            // 同源不同正文各自落盘；落盘块数必须与配对结果相等（下一段的行数校验依赖这点）。
+            // 合并数由 pairLvCardsRowsByCardMeta 回传，mergedCount > 0 时在成功文案里如实披露。
+            const collapsedImport = collapseLvCardsBySource(toImportCards);
+            const docCards = collapsedImport.cards;
+
             if (toImportCards.length === 0 && toUpdateMeta.length === 0) {
                 lvcardsStatus = {
                     kind: "info",
@@ -472,7 +533,7 @@
                 lvcardsStatus = { kind: "warn", text: t.settings.lvcardsImportInvalid };
                 return;
             }
-            const values = { deck: pkg.deck.name, total: preview.total, n: toImportCards.length, dup: preview.duplicateCards.length };
+            const values = { deck: pkg.deck.name, total: preview.total, n: docCards.length, dup: preview.duplicateCards.length };
             const summary = t.settings.lvcardsImportConfirm.replace(/\$\{(deck|total|n|dup)\}/g, (_match: string, key: keyof typeof values) => String(values[key]));
             const confirmed = await confirmDialogBool({
                 title: t.settings.lvcardsImportLabel ?? "导入小驴闪卡分享包",
@@ -481,32 +542,42 @@
             if (!confirmed) return;
 
             // 目标笔记本：兼容既有旧本（含历史斜杠名），新建时落入统一目录或纯中文名（不含斜杠）
+            // WO-06：加密本一律跳过——3.9 加密本跨接口读写（建文档/写块属性/入组）语义不稳定。
             const safeDeckTitle = sanitizeLvCardsDocTitle(pkg.deck.name, "分享卡组");
             const { nbId, hpath: lvHPath } = await resolveImportNotebookAndPath(
                 ["小驴闪卡导入", "分享卡组导入", "小驴闪卡/分享导入"],
                 "小驴闪卡导入",
                 "分享包",
                 `${safeDeckTitle} ${localDate(Date.now())}`,
+                { excludeEncrypted: true },
             );
             if (!nbId?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
+            // 兜底校验：老版本可能已经把导入本指向加密本，写文档前再判一次（门禁不可用=放行）。
+            const lvTargetGate = await checkAiEgressAllowed({ notebookIDs: [nbId], label: "分享包导入" }, { i18n: t });
+            if (!lvTargetGate.ok && lvTargetGate.reason === "encrypted") {
+                throw new Error(t.settings.lvcardsImportEncryptedBlocked);
+            }
 
             // 生成 Markdown 文档（标题再次消毒防路径注入/畸形符号）
-            const docMarkdown = toImportCards.map(c => c.markdown).join("\n\n");
+            const docMarkdown = docCards.map(c => c.markdown).join("\n\n");
             docRequested = true;
             const docID = await createDocWithMd(nbId, lvHPath, docMarkdown);
             if (!docID?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
             retainedDocID = docID;
 
             // One extra row detects a multi-block card instead of silently admitting only a prefix.
-            const lvStmt = `SELECT id, markdown, root_id, parent_id, type FROM blocks WHERE root_id=${sqlString(docID)} AND parent_id=${sqlString(docID)} AND type != 'd' ORDER BY sort LIMIT ${toImportCards.length + 1}`;
+            const lvStmt = `SELECT id, markdown, root_id, parent_id, type FROM blocks WHERE root_id=${sqlString(docID)} AND parent_id=${sqlString(docID)} AND type != 'd' ORDER BY sort LIMIT ${docCards.length + 1}`;
             let blockRows = await sqlQuery(lvStmt);
-            if (blockRows.length < toImportCards.length && Boolean((globalThis as any).window?.siyuan?.ws)) {
-                for (let retry = 0; retry < 5 && blockRows.length < toImportCards.length; retry++) {
+            if (blockRows.length < docCards.length && Boolean((globalThis as any).window?.siyuan?.ws)) {
+                for (let retry = 0; retry < 5 && blockRows.length < docCards.length; retry++) {
                     await new Promise(r => setTimeout(r, 250));
                     blockRows = await sqlQuery(lvStmt);
                 }
             }
-            const blockIDs = pairLvCardsBlocks(toImportCards, blockRows, docID);
+            const paired = pairLvCardsRowsByCardMeta(toImportCards, blockRows, docID);
+            const blockIDs = paired.blockIDs;
+            // 落盘卡必须与配对结果一一对应（同源多卡只会保留代表卡，错位会写脏属性）。
+            const landedCards = paired.cards;
 
             if (!deckID) {
                 const newDeck = await createReviewSetOrRiffDeck(v2State, pkg.deck.name) as any;
@@ -516,7 +587,7 @@
             addRequested = true;
             const hasExtraQaAttrs = toImportCards.some(c => c.extraAttrs && Object.keys(c.extraAttrs).length > 0);
             if (hasExtraQaAttrs) {
-                await applyPackageCardMetadata(toImportCards, blockIDs, setBlockAttrs);
+                await applyPackageCardMetadata(landedCards, blockIDs, setBlockAttrs);
             }
             const enrollFn = Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack")
                 ? (dueSharedApi as any).enrollCardsDualTrack
@@ -529,8 +600,8 @@
             const enrolledIDs = new Set(await readLvCardsDeckIDs(deckID, readDualTrackPage));
             if (blockIDs.some(id => !enrolledIDs.has(id))) throw new LvCardsImportError("enrollment-mismatch");
             if (!hasExtraQaAttrs) {
-                // 恢复可选元数据（助记便签 memo、标签 tags）至新块属性，必须与实际落盘的 toImportCards 对齐（TODO-08）
-                await applyPackageCardMetadata(toImportCards, blockIDs, setBlockAttrs);
+                // 恢复可选元数据（助记便签 memo、标签 tags）至新块属性，必须与实际落盘的 landedCards 对齐（TODO-08）
+                await applyPackageCardMetadata(landedCards, blockIDs, setBlockAttrs);
             }
             if (toUpdateMeta.length > 0) {
                 await applyPackageCardMetadata(
@@ -539,11 +610,17 @@
                     setBlockAttrs,
                 );
             }
+            // 同源同正文的重复表达必须对用户可见：文案里如实报告被合并的卡片数，避免「导入成功但少了几张」的错觉。
+            const mergedNotice = paired.mergedCount > 0
+                ? (t.settings.lvcardsImportMerged ?? "其中 ${n} 张同源多卡已合并为 1 张")
+                    .replace("${n}", String(paired.mergedCount))
+                : "";
             lvcardsStatus = {
                 kind: "info",
                 text: (t.settings.lvcardsImportDone ?? "已成功导入 ${n} 张新卡片（自动跳过 ${dup} 张重复项）")
                     .replace("${n}", String(blockIDs.length))
-                    .replace("${dup}", String(preview.duplicateCards.length)),
+                    .replace("${dup}", String(preview.duplicateCards.length))
+                    + (mergedNotice ? ` ${mergedNotice}` : ""),
             };
         } catch (err: any) {
             const message = err instanceof LvCardsImportError
@@ -700,7 +777,7 @@
     const SECTION_KEYWORDS: Record<string, string[]> = {
         persona: ["personaSection", "personaManage", "personaActive", "personaImport", "极客", "应试", "轻量", "极简", "画像"],
         modules: ["modules", "gateway", "review", "stats", "功能模块", "开关", "制卡", "消字", "挖空", "听写", "打字"],
-        studyRhythm: ["studyRhythm", "dailyNewTarget", "dailyReviewTarget", "checkinIntegration", "backlogDays", "exam", "examEnabled", "examDate", "节奏", "目标", "打卡", "积压", "考试"],
+        studyRhythm: ["studyRhythm", "dailyNewTarget", "dailyReviewTarget", "checkinIntegration", "backlogDays", "exam", "examEnabled", "examDate", "reviewEngine", "节奏", "目标", "打卡", "积压", "考试", "复习引擎", "原生复习"],
         studyAnswer: ["studyAnswer", "ratingStyle", "ratingKeyScheme", "timeoutMode", "timeoutForget", "timeoutSeconds", "randomOrder", "burySiblings", "typingEnabled", "typingStrict", "dictationEnabled", "choiceEnabled", "mixedRotation", "requeueAgain", "answerTimeCapSec", "评分", "快捷键", "键盘", "人体工学", "超时", "防剧透", "兄弟卡", "打字", "听写", "选择题", "轮换", "封顶", "jkl"],
         studyVoice: ["studyVoice", "ttsEnabled", "ttsRate", "ttsVoice", "sfxEnabled", "sfxStyle", "语音", "朗读", "语速", "音效", "木鱼", "清音", "铃声"],
         studyNotify: ["studyNotify", "notifyDue", "dailyTipEnabled", "quietStart", "quietEnd", "reminderEnabled", "reminderTime", "提醒", "免打扰", "每日一语", "小贴士", "通知"],
@@ -778,14 +855,12 @@
         } else if (sectionId === "aiSection") {
             draft.aiMode = defaults.aiMode;
             draft.aiEndpoint = defaults.aiEndpoint;
-            draft.aiKey = "";
-            draft.aiKeyConfigured = false;
+            // WO-06：恢复默认同样走「删槽位」语义，不把空串当密钥落库
+            markSecretCleared("aiKey");
             draft.aiModel = defaults.aiModel;
             draft.aiFallbackEndpoint = defaults.aiFallbackEndpoint;
-            draft.aiFallbackKey = "";
-            draft.aiFallbackKeyConfigured = false;
+            markSecretCleared("aiFallbackKey");
             draft.aiFallbackModel = defaults.aiFallbackModel;
-            clearSecrets = { ...clearSecrets, aiKey: true, aiFallbackKey: true };
             draft.aiSensitiveTerms = defaults.aiSensitiveTerms;
             draft.aiCostBudgetEnabled = defaults.aiCostBudgetEnabled;
             draft.aiCostMonthlyCap = defaults.aiCostMonthlyCap;
@@ -818,11 +893,16 @@
     let v2Error = $state("");
     let voices = $state<{ name: string }[]>([]);
     /** 笔记本清单（605） */
-    let notebooks = $state<{ id: string; name: string }[]>([]);
+    let notebooks = $state<{ id: string; name: string; encrypted?: boolean; unlocked?: boolean; state?: string }[]>([]);
     let notebookLoading = $state(true);
     let notebookHasSnapshot = $state(false);
     let notebookError = $state("");
     let notebookRequestSeq = 0;
+    /** WO-06：原落盘本若是加密本，载入时显式取消并提示（不静默保留不可用值） */
+    let notebookEncryptedReset = $state("");
+    /** WO-06：加密本不参与闪卡落盘/导入（3.9 跨接口语义不稳定），下拉只列普通本 */
+    const selectableNotebooks = $derived(notebooks.filter(n => !isEncryptedNotebookBlocked(n as NotebookAccessLike)));
+    const hiddenEncryptedNotebookCount = $derived(notebooks.length - selectableNotebooks.length);
 
     async function loadNotebooks() {
         const seq = ++notebookRequestSeq;
@@ -833,6 +913,16 @@
             notebooks = Array.isArray(result)
                 ? result.filter(n => n && typeof n.id === "string" && n.id.length > 0 && typeof n.name === "string")
                 : [];
+            const current = String(draft.targetNotebookId ?? "");
+            const encryptedCurrent = current
+                ? notebooks.find(n => n.id === current && isEncryptedNotebookBlocked(n as NotebookAccessLike))
+                : undefined;
+            if (encryptedCurrent) {
+                notebookEncryptedReset = encryptedCurrent.name;
+                draft.targetNotebookId = "";
+                // 这是「不可用值被清掉」而不是用户改动：同步基线，避免打开设置就弹未保存确认。
+                initialDraftSnapshot.targetNotebookId = "";
+            }
             notebookHasSnapshot = true;
             notebookError = "";
         } catch (e) {
@@ -1011,11 +1101,8 @@
     let baEnabled = $state(lvBlockAssistant.isEnabled());
     let vaultBusy = $state(false);
     let vaultStatus = $state("");
-    const aiDestInfo = $derived(
-        resolveLvAiDestinationLabel({
-            channel: draft.aiMode === "siyuan" ? "siyuan" : "custom",
-            endpoint: draft.aiMode === "siyuan" ? "/api/ai/chat" : draft.aiEndpoint,
-        }),
+    const aiRouteInfo = $derived(
+        describeCardsAiRoute({ aiMode: draft.aiMode, aiEndpoint: draft.aiEndpoint, aiModel: draft.aiModel }),
     );
 
     async function runVaultBackupNow() {
@@ -1295,6 +1382,45 @@
         return () => ctx.registerBeforeClose?.(null);
     });
 
+    /**
+     * WO-01 交接：全仓最后一条未接浮层栈的「Esc 捕获劫持」。
+     * 传入 surfaceId 后焦点陷阱不再在捕获阶段吞 Esc，改由 lvSurfaceStack 栈顶仲裁
+     * （设置页里再弹出抽屉/弹窗时子层先关，设置页不被一起关掉）；释放后下一轮任务把焦点还给触发按钮。
+     */
+    let settingsRoot = $state<HTMLElement | null>(null);
+    $effect(() => {
+        const el = settingsRoot;
+        if (!el) return;
+        const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const trap: FocusTrap = trapFocus(el, {
+            onEscape: requestClose,
+            restoreOnRelease: false,
+            surfaceId: "lv-settings-panel",
+            surfaceType: "dialog",
+        });
+        return () => {
+            trap.release();
+            restoreFocusAfterClose(prevFocus, el);
+        };
+    });
+
+    /**
+     * WO-11：复习引擎切换即时生效。
+     * 只把这一字段写进宿主（其它未保存改动不跟着落盘），并同步初始快照，
+     * 避免「切了引擎就变成有未保存修改」的假 dirty。
+     */
+    function switchReviewEngine(raw: string) {
+        const next = normalizeReviewEngine(raw);
+        if (next === draft.reviewEngine) return;
+        initialDraftSnapshot.reviewEngine = next;
+        draft.reviewEngine = next;
+        try {
+            ctx.onReviewEngineChange?.(next);
+        } catch {
+            // 旧宿主没有钩子时，随下方保存一起落盘
+        }
+    }
+
     async function save() {
         if (saveBusy) return;
         draft.dailyNewTarget = Math.max(0, Number(draft.dailyNewTarget) || 0);
@@ -1332,7 +1458,7 @@
     class:lv-settings--input-focused={inputFocused}
     onfocusin={syncSettingsInputFocus}
     onfocusout={syncSettingsInputFocus}
-    use:trapFocus={{ onEscape: requestClose }}
+    bind:this={settingsRoot}
 >
 
     <!-- T09 三件套（docs/40）：搜索定位 + 分类胶囊页签独立分行，零重叠裁切 -->
@@ -1483,6 +1609,20 @@
                 <span>恢复本组默认</span>
             </button>
         {/snippet}
+        <LvRow
+            label="复习引擎"
+            hint="小驴沉浸工作台＝插件内复习（默认）；思源原生＝用 3.9 原生复习面板，评分仍回流统计与打卡（伴侣模式，不重复记账）。切换即时生效，首页同一开关。思源原生仅桌面端生效：移动端没有原生复习面板，会自动用小驴工作台并明确提示。"
+        >
+            <LvSegmented
+                ariaLabel="复习引擎"
+                options={[
+                    { value: "plugin", label: "小驴工作台", title: "在小驴闪卡复习页复习（全平台可用）" },
+                    { value: "native", label: "思源原生", title: "用思源 3.9 原生复习面板复习，评分事件回流插件统计与打卡；仅桌面端生效，移动端自动回退小驴工作台" },
+                ]}
+                value={draft.reviewEngine}
+                onchange={switchReviewEngine}
+            />
+        </LvRow>
         <LvRow label={t.settings.dailyNewTarget} hint="推荐默认 10 张，设为 0 则不设每日目标">
             <input class="b3-text-field fn__size-60" type="number" inputmode="numeric" min="0" aria-label={t.settings.dailyNewTarget} bind:value={draft.dailyNewTarget} />
         </LvRow>
@@ -1716,8 +1856,9 @@
             <div style="display:flex;flex-direction:column;align-items:flex-start;gap:var(--lv-sp-1);max-width:320px">
                 <LvSelect
                     bind:value={draft.targetNotebookId}
-                    disabled={notebookLoading && !notebookHasSnapshot || notebooks.length === 0}
-                    options={[{ value: "", label: t.settings.targetNotebookFirst }, ...notebooks.map(n => ({ value: n.id, label: n.name }))]}
+                    disabled={notebookLoading && !notebookHasSnapshot || selectableNotebooks.length === 0}
+                    options={[{ value: "", label: t.settings.targetNotebookFirst }, ...selectableNotebooks.map(n => ({ value: n.id, label: n.name }))]}
+                    onchange={() => { notebookEncryptedReset = ""; }}
                 />
                 {#if notebookLoading}<span class="ft__smaller ft__on-surface" role="status" aria-busy="true">{t.settings.targetNotebookLoading}</span>{/if}
                 {#if notebookError}
@@ -1728,12 +1869,23 @@
                 {:else if notebookHasSnapshot && notebooks.length === 0}
                     <span class="ft__smaller ft__on-surface" role="status">{t.settings.targetNotebookEmpty}</span>
                 {/if}
+                <!-- WO-06：加密本不进下拉，且原值被取消时明确说明，不静默换成“第一个笔记本” -->
+                {#if notebookEncryptedReset}
+                    <span class="ft__smaller" role="status" style="color: var(--lv-color-warning)">
+                        {t.settings.targetNotebookEncryptedCurrent.replace("${name}", notebookEncryptedReset)}
+                    </span>
+                {/if}
+                {#if hiddenEncryptedNotebookCount > 0}
+                    <span class="ft__smaller ft__on-surface" role="status">
+                        {t.settings.targetNotebookEncryptedHidden.replace("${n}", String(hiddenEncryptedNotebookCount))}
+                    </span>
+                {/if}
             </div>
         </LvRow>
         <LvRow label={t.settings.markerEnabled} hint={t.settings.markerEnabledHint}>
             <LvSwitch bind:checked={draft.markerEnabled} />
         </LvRow>
-        <LvRow label={t.settings.aiMode} hint={`当前去向：${aiDestInfo.label}；受小驴生态隐私开关（仅思源内置 AI / 共享密钥授权）统一闸门约束，不静默绕过外发`}>
+        <LvRow label={t.settings.aiMode} hint={`当前去向：${aiRouteInfo.label}${aiRouteInfo.blockedReason ? `；${aiRouteInfo.blockedReason}` : ""}；受小驴生态隐私开关（仅思源内置 AI / 共享密钥授权）统一闸门约束，不静默绕过外发`}>
             {#snippet children()}
                 <LvSelect
                     bind:value={draft.aiMode}
@@ -1742,7 +1894,7 @@
                         { value: "custom", label: t.settings.aiModeCustom },
                     ]}
                 />
-                <LvChip tone={aiDestInfo.kind === "siyuan" ? "primary" : "default"}>{aiDestInfo.label}</LvChip>
+                <LvChip tone={aiRouteInfo.first.includes("思源") ? "primary" : "default"}>{aiRouteInfo.first}</LvChip>
             {/snippet}
         </LvRow>
             {#if draft.aiMode === "custom"}
@@ -1806,13 +1958,14 @@
                             type="password"
                             width="200px"
                             placeholder={draft.aiKeyConfigured && !clearSecrets.aiKey ? "已绑定安全密钥（留空不变）" : "sk-..."}
+                            oninput={(v) => markSecretTyped("aiKey", v)}
                         />
                         {#if draft.aiKeyConfigured && !clearSecrets.aiKey && !draft.aiKey}
                             <LvChip tone="primary">已绑定安全槽位</LvChip>
                             <button
                                 type="button"
                                 class="b3-button b3-button--small b3-button--outline"
-                                onclick={() => { clearSecrets = { ...clearSecrets, aiKey: true }; draft.aiKeyConfigured = false; }}
+                                onclick={() => markSecretCleared("aiKey")}
                             >清除密钥</button>
                         {/if}
                     </div>
@@ -1868,13 +2021,14 @@
                                 type="password"
                                 width="200px"
                                 placeholder={draft.aiFallbackKeyConfigured && !clearSecrets.aiFallbackKey ? "已绑定安全密钥（留空不变）" : "sk-..."}
+                                oninput={(v) => markSecretTyped("aiFallbackKey", v)}
                             />
                             {#if draft.aiFallbackKeyConfigured && !clearSecrets.aiFallbackKey && !draft.aiFallbackKey}
                                 <LvChip tone="primary">已绑定安全槽位</LvChip>
                                 <button
                                     type="button"
                                     class="b3-button b3-button--small b3-button--outline"
-                                    onclick={() => { clearSecrets = { ...clearSecrets, aiFallbackKey: true }; draft.aiFallbackKeyConfigured = false; }}
+                                    onclick={() => markSecretCleared("aiFallbackKey")}
                                 >清除密钥</button>
                             {/if}
                         </div>
@@ -1883,24 +2037,36 @@
             {/if}
             <LvRow label={t.settings.aiPromptTemplate} hint={t.settings.aiPromptTemplateHint}>
                 {#snippet children()}
-                    <!-- BU-5 收口（v0.163.0）：预置模板单一事实源=注册表（10 模板），不再散落 i18n 字符串 -->
+                    <!-- BU-5 收口（v0.163.0）：预置模板单一事实源=注册表；WO-06 起只列可生成制卡的子集 -->
                     <div class="fn__flex fn__flex-wrap" style="gap: calc(var(--lv-space-unit) * 3); margin-bottom: 6px">
                         <select
                             class="b3-select b3-button--small"
                             aria-label={t.settings.aiPromptTemplate}
+                            value={promptTemplateState.id}
                             onchange={(e: Event) => {
                                 const id = (e.target as HTMLSelectElement).value;
-                                const tpl = PROMPT_TEMPLATES.find(x => x.id === id);
-                                if (tpl) { draft.aiPromptTemplate = tpl.systemPrompt; }
+                                const tpl = cardsPromptTemplates.find(x => x.id === id);
+                                draft.aiPromptTemplate = tpl ? tpl.systemPrompt : "";
                             }}
                         >
                             <option value="">{t.settings.aiPromptPick}</option>
-                            {#each PROMPT_TEMPLATES as tpl (tpl.id)}
+                            {#each cardsPromptTemplates as tpl (tpl.id)}
                                 <option value={tpl.id}>{(t as any)[tpl.nameKey] ?? tpl.nameKey}</option>
                             {/each}
                         </select>
                         <button class="b3-button b3-button--small" onclick={() => (draft.aiPromptTemplate = "")}>{t.settings.aiPromptReset}</button>
                     </div>
+                    <!-- 过滤口径对用户可见：为什么只有这几项、历史值为何不适用 -->
+                    <div class="ft__smaller ft__on-surface" style="margin-bottom: 6px">
+                        {t.settings.aiPromptTemplateCardsOnly
+                            .replace("${shown}", String(cardsPromptTemplates.length))
+                            .replace("${total}", String(cardsPromptTemplates.length + incompatiblePromptTemplateCount))}
+                    </div>
+                    {#if promptTemplateState.kind === "incompatible"}
+                        <div class="lv-notice lv-notice--warn" role="status">
+                            <span>{t.settings.aiPromptTemplateIncompatible.replace("${name}", promptTemplateState.name)}</span>
+                        </div>
+                    {/if}
                     <textarea class="b3-text-field fn__size-200" rows="4" style="width: 100%; resize: vertical" bind:value={draft.aiPromptTemplate}></textarea>
                 {/snippet}
             </LvRow>
@@ -1964,13 +2130,14 @@
                         aria-label={t.settings.ankiKey}
                         placeholder={draft.ankiClientKeyConfigured && !clearSecrets.ankiClientKey ? "已绑定安全密钥（留空不变）" : ""}
                         bind:value={draft.ankiClientKey}
+                        oninput={(e) => markSecretTyped("ankiClientKey", (e.target as HTMLInputElement).value)}
                     />
                     {#if draft.ankiClientKeyConfigured && !clearSecrets.ankiClientKey && !draft.ankiClientKey}
                         <LvChip tone="primary">已绑定安全槽位</LvChip>
                         <button
                             type="button"
                             class="b3-button b3-button--small b3-button--outline"
-                            onclick={() => { clearSecrets = { ...clearSecrets, ankiClientKey: true }; draft.ankiClientKeyConfigured = false; }}
+                            onclick={() => markSecretCleared("ankiClientKey")}
                         >清除密钥</button>
                     {/if}
                 </div>
@@ -2135,9 +2302,6 @@
                 <option value={30}>30s</option>
                 <option value={60}>60s</option>
             </select>
-        </LvRow>
-        <LvRow label="文档闪卡序号角标" hint="在思源文档内的闪卡块左上角显示文档级连续序号（#1, #2...），轻量自愈不写脏数据">
-            <LvSwitch bind:checked={draft.docCardBadgeEnabled} />
         </LvRow>
         {#if ctx.presentationPrivacy}
             <LvRow label={t.menuPresentationPrivacy ?? "演示私密模式"} hint="录屏或投屏时对敏感路径、卡组名称和块标识自动脱敏">
@@ -2444,7 +2608,7 @@
             box-sizing: border-box;
             z-index: var(--lv-z-sticky, 100);
             background: var(--lv-color-surface);
-            box-shadow: 0 -2px 10px color-mix(in srgb, black 6%, transparent);
+            box-shadow: 0 -2px 10px color-mix(in srgb, var(--lv-color-text) 6%, transparent);
             margin: 0;
             padding: var(--lv-sp-3) var(--lv-sp-4);
             /* iOS 底部安全区：与键盘弹起时的 static 分支保持同等避让 */

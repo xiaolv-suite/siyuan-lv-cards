@@ -247,6 +247,47 @@
             };
         }
     });
+
+    /**
+     * 超长图识别（3.9 原生遮挡图 / 长截图）：5:1 长图在 max-height 约束下会被等比压成细条，
+     * 遮挡框随之挤成不可点的小方块。这里按自然宽高比打方向标记，交给 CSS 分方向放宽尺寸；
+     * 图片经 {@html} 注入，模板无法绑定，只能在 DOM 更新后标记。
+     */
+    $effect(() => {
+        const root = contentEl;
+        void displayHtml;
+        if (!root) return;
+        markLongImages(root);
+    });
+
+    function markLongImages(root: HTMLElement) {
+        const images = Array.from(root.querySelectorAll("img"));
+        for (const img of images) {
+            const mark = () => {
+                try {
+                    const width = img.naturalWidth;
+                    const height = img.naturalHeight;
+                    if (!width || !height) return;
+                    const ratio = width / height;
+                    const orientation = ratio >= 3 ? "wide" : ratio <= 1 / 3 ? "tall" : "";
+                    if (orientation) {
+                        img.setAttribute("data-lv-image-orientation", orientation);
+                        img.classList.add("lv-long-image");
+                    } else {
+                        img.removeAttribute("data-lv-image-orientation");
+                        img.classList.remove("lv-long-image");
+                    }
+                } catch {
+                    // 未解码/已卸载的图片：保持默认样式
+                }
+            };
+            if (img.complete) {
+                mark();
+            } else {
+                img.addEventListener("load", mark, { once: true });
+            }
+        }
+    }
 </script>
 
 {#if !cardHtml && faceError}
@@ -492,10 +533,31 @@
             display: inline-block;
             vertical-align: middle;
             cursor: zoom-in;
-            transition: transform var(--lv-dur-1) var(--lv-ease);
+            transition: box-shadow var(--lv-dur-1) var(--lv-ease), filter var(--lv-dur-1) var(--lv-ease);
             &:hover {
-                transform: scale(1.01);
+                // 只用不改变几何的悬停反馈：任何 transform/scale 都会让遮挡蒙版
+                // 在 hover 后与原图错位（遮罩几何在载入时按实际绘制矩形算好，不会跟着缩放重算）。
+                box-shadow: var(--lv-shadow-card), 0 0 0 2px color-mix(in srgb, var(--lv-color-brand, #5E59CB) 38%, transparent);
+                filter: brightness(1.02);
             }
+        }
+
+        // 3.9 原生 5:1 超长图/长截图：max-height 会把竖长图等比压成一条细窄的缝，
+        // 横向长图也会被压得看不清遮挡框。按原始方向放开限制：
+        // - 横向长图保持自然宽度，在卡面内横向滚动（遮罩按实际绘制矩形贴合）；
+        // - 纵向长图保持容器宽度、纵向自然排布（页面滚动），不再截成细条。
+        :global(img.lv-long-image[data-lv-image-orientation="wide"]) {
+            max-width: none !important;
+            max-height: none !important;
+            width: auto !important;
+            height: auto !important;
+        }
+
+        :global(img.lv-long-image[data-lv-image-orientation="tall"]) {
+            max-width: 100% !important;
+            max-height: none !important;
+            width: auto !important;
+            height: auto !important;
         }
 
         :global(.language-math),

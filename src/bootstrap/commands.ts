@@ -32,6 +32,14 @@ export interface CommandHost {
     openBlockActionCenter?: () => void;
     /** 块助手总开关状态校验（关闭态 Alt+B 绝不呼出菜单） */
     isBlockAssistantEnabled?: () => boolean;
+    /** WO-13：Anki .apkg 导出（含媒体/标签，只读导出，不改原文） */
+    openAnkiExport?: () => void | Promise<void>;
+    /** WO-13：Markdown 打印复习卷导出 */
+    openPrintSheet?: () => void | Promise<void>;
+    /** WO-13：可视化 CardSchema / Template 设计器 */
+    openTemplateEditor?: () => void | Promise<void>;
+    /** WO-13：RemNote / Readwise 导入（逐条报错，不吞） */
+    openExternalImport?: () => void | Promise<void>;
 }
 
 export const REGISTERED_COMMAND_KEYS = [
@@ -180,6 +188,41 @@ export function registerPluginCommands(host: CommandHost): void {
             langText: host.i18n.cmdDynamicBoard ?? "打开《闪卡动态看板与错题本》",
             hotkey: "",
             callback: () => host.openDynamicBoard!(),
+        });
+    }
+
+    // WO-13 双向导出 / 模板设计器 / 外部导入：按宿主能力注册（老宿主无这些方法时不出现，
+    // 也不写进 REGISTERED_COMMAND_KEYS 这个「核心必备集」，避免把可选能力变成启动硬依赖）。
+    if (typeof host.openAnkiExport === "function") {
+        host.addCommand({
+            langKey: "ankiExport",
+            langText: host.i18n.cmdAnkiExport ?? "导出 Anki 卡包（.apkg，含媒体与标签）",
+            hotkey: "",
+            callback: () => host.openAnkiExport!(),
+        });
+    }
+    if (typeof host.openPrintSheet === "function") {
+        host.addCommand({
+            langKey: "printSheet",
+            langText: host.i18n.cmdPrintSheet ?? "导出 Markdown 打印复习卷",
+            hotkey: "",
+            callback: () => host.openPrintSheet!(),
+        });
+    }
+    if (typeof host.openTemplateEditor === "function") {
+        host.addCommand({
+            langKey: "templateEditor",
+            langText: host.i18n.cmdTemplateEditor ?? "打开卡模板设计器（CardSchema / Template）",
+            hotkey: "",
+            callback: () => host.openTemplateEditor!(),
+        });
+    }
+    if (typeof host.openExternalImport === "function") {
+        host.addCommand({
+            langKey: "externalImport",
+            langText: host.i18n.cmdExternalImport ?? "导入 RemNote / Readwise 导出文件",
+            hotkey: "",
+            callback: () => host.openExternalImport!(),
         });
     }
 

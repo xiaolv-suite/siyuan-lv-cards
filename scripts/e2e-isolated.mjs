@@ -381,33 +381,53 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
             await sleep(400);
 
             // 选择测试卡组
-            const deckSelect = embeddedQc.locator("select.b3-select").first();
-            await deckSelect.waitFor({ state: "attached", timeout: 10000 });
             const refreshDecks = embeddedQc.locator(".lv-qc-deck-refresh").first();
             if (await refreshDecks.count()) {
                 await refreshDecks.click().catch(() => {});
                 await sleep(400);
             }
+            // WO-07 起快速制卡卡组选择器由原生 <select> 换成 DeckTreePicker（tree 浮层）。
+            // E2E 按新 DOM 契约走：触发按钮 [data-testid=lv-qc-deck-picker] → 浮层内按名称点行。
+            const deckTrigger = embeddedQc.locator('[data-testid="lv-qc-deck-picker"]').first();
             const deckChip = embeddedQc.locator(".lv-qc-deck-chip").filter({ hasText: SCRATCH_NB }).first();
-            // V2 Active 时卡组是 reviewSet，选择值/option value 是 V2 entityID，与内核 legacy deck id 不同，
-            // 因此按名称（而非 id）定位目标卡组。
-            const optionByName = deckSelect.locator("option").filter({ hasText: SCRATCH_NB }).first();
-            const chipCount = await deckChip.count();
-            const optionCount = await optionByName.count();
-            const selectVisible = await deckSelect.isVisible();
-            if (selectVisible && optionCount > 0) {
-                const targetValue = await optionByName.getAttribute("value");
-                await deckSelect.selectOption(targetValue ?? { label: SCRATCH_NB });
-            } else if (chipCount > 0) {
-                await deckChip.scrollIntoViewIfNeeded().catch(() => {});
-                await deckChip.click();
-                check("Step 1.2 选卡组胶囊命中 scratch deck", (await deckChip.getAttribute("aria-selected")) === "true");
-            } else if (optionCount > 0) {
-                const targetValue = await optionByName.getAttribute("value");
-                await deckSelect.selectOption(targetValue ?? { label: SCRATCH_NB });
+            const deckSelect = embeddedQc.locator("select.b3-select").first();
+            const hasTreePicker = (await deckTrigger.count()) > 0;
+            if (hasTreePicker) {
+                await deckTrigger.click();
+                await sleep(300);
+                const dtpRow = page.locator('.lv-dtp-panel [data-dtp-row]').filter({ hasText: SCRATCH_NB }).first();
+                const dtpRowCount = await dtpRow.count();
+                if (dtpRowCount === 0) {
+                    const panelText = await page.locator(".lv-dtp-panel").first().innerText().catch(() => "");
+                    throw new Error(`DeckTreePicker 中找不到 scratch deck ${SCRATCH_NB}; panel=${JSON.stringify(panelText)}`);
+                }
+                await dtpRow.scrollIntoViewIfNeeded().catch(() => {});
+                await dtpRow.click();
+                await sleep(250);
+                const pickedName = (await deckTrigger.innerText().catch(() => "")).trim();
+                const pickedID = await deckTrigger.getAttribute("data-deck-id");
+                check("Step 1.2 DeckTreePicker 选中 scratch deck", Boolean(pickedID) && pickedName.includes(SCRATCH_NB));
             } else {
-                const chipLabels = await embeddedQc.locator(".lv-qc-deck-chip").allTextContents();
-                const optionValues = await deckSelect.locator("option").evaluateAll((options) => options.map((option) => ({ value: option.value, text: option.textContent })));
+                await deckSelect.waitFor({ state: "attached", timeout: 10000 });
+                // V2 Active 时卡组是 reviewSet，选择值/option value 是 V2 entityID，与内核 legacy deck id 不同，
+                // 因此按名称（而非 id）定位目标卡组。
+                const optionByName = deckSelect.locator("option").filter({ hasText: SCRATCH_NB }).first();
+                const chipCount = await deckChip.count();
+                const optionCount = await optionByName.count();
+                const selectVisible = await deckSelect.isVisible();
+                if (selectVisible && optionCount > 0) {
+                    const targetValue = await optionByName.getAttribute("value");
+                    await deckSelect.selectOption(targetValue ?? { label: SCRATCH_NB });
+                } else if (chipCount > 0) {
+                    await deckChip.scrollIntoViewIfNeeded().catch(() => {});
+                    await deckChip.click();
+                    check("Step 1.2 选卡组胶囊命中 scratch deck", (await deckChip.getAttribute("aria-selected")) === "true");
+                } else if (optionCount > 0) {
+                    const targetValue = await optionByName.getAttribute("value");
+                    await deckSelect.selectOption(targetValue ?? { label: SCRATCH_NB });
+                } else {
+                    const chipLabels = await embeddedQc.locator(".lv-qc-deck-chip").allTextContents();
+                    const optionValues = await deckSelect.locator("option").evaluateAll((options) => options.map((option) => ({ value: option.value, text: option.textContent })));
                 const riffDecksRaw = await api("/api/riff/getRiffDecks", {});
                 const v2ListRaw = await api("/api/flashcard/listEntities", { entityType: "reviewSet", options: { limit: 500, offset: 0 } });
                 const v2StateInPage = await page.evaluate(() => {
@@ -418,6 +438,7 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                     };
                 });
                 throw new Error(`快速制卡卡组列表找不到 scratch deck ${scratchDeckId}; chips=${JSON.stringify(chipLabels)}; options=${JSON.stringify(optionValues)}; v2State=${JSON.stringify(v2StateInPage)}; riffDecks=${JSON.stringify(riffDecksRaw?.data)}; v2ReviewSets=${JSON.stringify(v2ListRaw?.data)}`);
+                }
             }
 
             const dueBefore = await api("/api/riff/getRiffDueCards", { deckID: scratchDeckId, reviewedCards: [] });

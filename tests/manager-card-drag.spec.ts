@@ -5,12 +5,14 @@ import { describe, expect, it } from "vitest";
 const read = (file: string) => readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
 const manager = read("src/ui/manager.svelte");
 const panel = read("src/ui/deck-tree-panel.svelte");
+const engine = read("src/ui/kit/DeckTreeList.svelte");
 
 describe("manager 拖拽入组接线（topic#89）", () => {
     it("卡片行可拖拽，dragstart 写入选中集或单张 + sourceDeckID", () => {
         expect(manager).toContain('draggable={batchBusy === null && cardDropBusy === false ? "true" : undefined}');
         expect(manager).toContain("ondragstart={(event) => onCardDragStart(event, b)}");
-        expect(manager).toContain("const blockIDs = selected.includes(b.id) ? [...selected] : [b.id]");
+        // WO-06：选中集以行键（折叠=blockID / 平铺=cardID）记录，拖拽载荷仍按块 ID 折算
+        expect(manager).toContain("const keys = selected.includes(rowKeyOf(b)) ? [...selected] : [rowKeyOf(b)]");
         expect(manager).toContain('buildCardDragPayload(blockIDs, deckScope?.id ?? "")');
     });
 
@@ -47,7 +49,9 @@ describe("manager 拖拽入组接线（topic#89）", () => {
         expect(manager).toContain("onDeckDrop={(targetID, zone, event) => void handleDeckDrop(targetID, zone, event)}");
         expect(panel).toContain("onCardDrop?: (deckID: string, event: DragEvent) => void");
         expect(panel).toContain("onDeckDrop?: (targetDeckID: string | null, zone: DeckDropZone, event: DragEvent) => void");
-        expect(panel).toContain("is-drag-over");
-        expect(panel).toContain("is-drag-after");
+        // WO-07：拖拽命中态类名随渲染迁入共享引擎，面板只做 zone 收敛与回调转发
+        expect(engine).toContain("is-drag-over");
+        expect(engine).toContain("is-drag-after");
+        expect(panel).toContain("toDeckDropZone");
     });
 });

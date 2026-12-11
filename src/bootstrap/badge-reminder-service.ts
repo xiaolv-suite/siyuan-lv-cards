@@ -15,8 +15,16 @@ import {
     shouldTriggerDailyReminder,
 } from "@/core/badge-reminder";
 import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-registrars";
+import { presentationShouldSuppressNotification } from "@/core/presentation-privacy";
 
 const todayDate = () => localDate(Date.now());
+
+/** 积压阈值：与设置项一致（1-90 天），非法值回 3 天；避免把 0/NaN 当成「天天提醒」或「永不提醒」 */
+function normalizeBacklogDays(value: unknown): number {
+    const n = typeof value === "number" ? value : Number(value);
+    if (!Number.isFinite(n)) return 3;
+    return Math.min(90, Math.max(1, Math.round(n)));
+}
 
 export class BadgeReminderService {
     private readonly plugin: any;
@@ -91,9 +99,15 @@ export class BadgeReminderService {
             today: todayDate(),
             alreadyWarnedToday: this.backlogWarnedFor === todayDate(),
         });
-        if (decision.shouldWarn) {
+        // backlogDays 过去是假开关：判定函数把阈值硬编码成 3 天，设置页填 7 天也仍按 3 天弹。
+        // 这里用判定函数返回的 days（任一前置条件不满足时为 0）与用户阈值比较，阈值即用户所见。
+        const threshold = normalizeBacklogDays(this.plugin.settings.backlogDays);
+        if (decision.days > 0 && decision.days >= threshold) {
             this.backlogWarnedFor = todayDate();
-            this.plugin.showNotice(this.plugin.i18n.backlogWarn.replace("${n}", String(decision.days)), 4000, "info");
+            // 自动旁路提醒：演示私密模式下收敛（投屏/录屏时不把学习节奏弹到屏幕上）
+            if (!presentationShouldSuppressNotification()) {
+                this.plugin.showNotice(this.plugin.i18n.backlogWarn.replace("${n}", String(decision.days)), 4000, "info");
+            }
         }
     }
 

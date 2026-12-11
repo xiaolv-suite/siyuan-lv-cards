@@ -4,7 +4,10 @@
 
 import { getBlockAttrs, updateBlock, sqlQuery, setBlockAttrs, probeAssetRefs } from "@/api/siyuan";
 import { getRiffCardsByBlockIDs } from "@/api/riff";
+import { fetchV2CardBlockIDs, hasV2TransportAvailable, isV2Active } from "@/api/v2-adapter";
+import { resolveDueV2State } from "@/api/due-shared";
 import { validateCardEntry } from "@/core/card-entry-gate";
+import { runDualTrackSource } from "@/core/maintenance-v2-sources";
 import { appendVersion, versionsOf } from "@/core/content-versions";
 import { CONTENT_VERSIONS_DATA, ERROR_TAGS_DATA } from "@/bootstrap/storage-keys";
 import { tagError, normalizeErrorTags, type ErrorReason } from "@/core/error-reasons";
@@ -22,11 +25,37 @@ import {
 
 function cloneStore<T>(v: T): T { return JSON.parse(JSON.stringify(v)); }
 
+/**
+ * 双轨探测「这些块当前是否仍是卡片来源」：
+ * - V2 Active 且 transport 可用：用已有能力反查（`queryCards` 的 blockID/primaryBlockID），
+ *   避免 3.9 原生闪卡环境再去问已不再维护的 riff 卡面；
+ * - 其余情况（未 Active / 无 transport / V2 抛错）：原样走 `getRiffCardsByBlockIDs`。
+ *
+ * 返回结构与 V1 调用一致（`{ blocks: [{ id }] }`），调用方无需分支。
+ */
+export async function probeExistingCardBlocks(blockIDs: string[]): Promise<{ blocks: Array<{ id: string }> }> {
+    const cleanIDs = [...new Set(blockIDs.map(id => String(id ?? "").trim()).filter(Boolean))];
+    if (cleanIDs.length === 0) return { blocks: [] };
+    const v2State = resolveDueV2State();
+    return runDualTrackSource({
+        v2Active: isV2Active(v2State) && hasV2TransportAvailable(),
+        v2: async () => {
+            const existing = await fetchV2CardBlockIDs(cleanIDs);
+            return { blocks: cleanIDs.filter(id => existing.has(id)).map(id => ({ id })) };
+        },
+        v1: async () => {
+            const res = await getRiffCardsByBlockIDs(cleanIDs);
+            return { blocks: (res?.blocks ?? []).map((block: any) => ({ id: String(block?.id ?? "") })) };
+        },
+        onFallback: (error) => lvLog("warn", `[v2-probe] card source probe degraded to riff: ${error instanceof Error ? error.message : String(error)}`),
+    });
+}
+
 export async function doFallbackSaveBlockContentVersion(host: any, blockID: string, md: string, recovery?: any): Promise<boolean | string> {
     const queue = host.contentVersionQueue ?? Promise.resolve();
     const operation = queue.then(async () => {
         const restoring = recovery?.blockID === blockID && recovery.markdown === md;
-        const riff = restoring ? null : await getRiffCardsByBlockIDs([blockID]);
+        const riff = restoring ? null : await probeExistingCardBlocks([blockID]);
         if (!restoring && (!riff?.blocks || riff.blocks.length === 0 || riff.blocks.some((b: any) => b.id === blockID))) {
             const attrs = await getBlockAttrs(blockID).catch(() => ({}));
             const decision = validateCardEntry({ blockID, markdown: md, attrs, exists: true, occlusionValid: await host.hasValidOcclusionCard?.(blockID, md) });

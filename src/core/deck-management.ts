@@ -13,6 +13,7 @@
  */
 
 import type { RiffDeck } from "@/api/riff";
+import { hasCardSourceMarker } from "./card-source";
 
 export type DeckBadgeIcon = "graduation" | "book" | "home" | "check" | "flag" | "cards";
 
@@ -113,7 +114,9 @@ export interface RawScannedBlock {
 export function discoverLegacyDecks(
     blocks: RawScannedBlock[],
     activeRiffDecks: RiffDeck[],
+    options?: { v2CardBlockIDs?: ReadonlySet<string> | null },
 ): DiscoveredLegacyDeck[] {
+    const v2CardBlockIDs = options?.v2CardBlockIDs ?? null;
     const activeDeckIdSet = new Set(activeRiffDecks.flatMap(d => [d.id.trim(), d.legacyDeckID?.trim() ?? ""].filter(Boolean)));
     const activeDeckNameSet = new Set(activeRiffDecks.map(d => d.name.trim().toLowerCase()));
 
@@ -130,6 +133,10 @@ export function discoverLegacyDecks(
     const orphanBlockIDs: string[] = [];
 
     for (const b of blocks) {
+        // 3.9 V2 新卡不写 custom-riff-decks，已入 V2 卡源的块不再参与条件未知的存量/孤儿扫描。
+        if (v2CardBlockIDs?.has(b.id)) {
+            continue;
+        }
         const ialDecks = extractDecksFromIal(b.ial);
         const tagDeck = extractDeckFromTags(b.markdown);
 
@@ -185,7 +192,7 @@ export function discoverLegacyDecks(
                     source: "标签卡组 (#deck/...)",
                 });
             }
-        } else if (/(?<!=)==(?!=)/.test(b.markdown) && !(typeof b.ial === "string" ? b.ial : (b.ial ? JSON.stringify(b.ial) : "")).includes("custom-riff-decks")) {
+        } else if (/(?<!=)==(?!=)/.test(b.markdown) && !hasCardSourceMarker(b.ial)) {
             // 未归组的孤儿闪卡（正文带挖空但无任何卡组关联）
             orphanBlockIDs.push(b.id);
         }
@@ -342,6 +349,105 @@ export async function mergeRiffDecks(
     }
 
     return { mergedCount, ...(truncated ? { truncated: true } : {}) };
+}
+
+/**
+ * V2 卡组合并的双轨辅助（不经制卡网关）
+ */
+export interface DeckMergeV2Helpers {
+    /** 读取源卡组一页的卡片身份：一张卡一行（同源多卡各自一行，cardID 必填） */
+    readCardsPage: (deckID: string, page: number, pageSize: number) => Promise<{
+        cards: { cardID: string; blockID?: string }[];
+        total: number;
+        pageCount?: number;
+    }>;
+    /** 直调原生成员关系写入（include/exclude），绝不经过 createQuickSources 制卡网关 */
+    setMemberships: (deckID: string, cardIDs: string[], mode: "include" | "exclude") => Promise<unknown>;
+    removeDeck?: (deckID: string) => Promise<unknown>;
+}
+
+export interface MergeV2Result {
+    /** 并入目标卡组的卡片数（按 cardID 计） */
+    mergedCount: number;
+    /** 源卡组被读取到的卡片总数（含同源兄弟卡） */
+    sourceCardCount: number;
+    /** 涉及的不同源块数（用于向用户说明「同源多卡」） */
+    sourceBlockCount: number;
+    truncated?: boolean;
+}
+
+/**
+ * V2 合并卡组：把源卡组的**每一张卡**（按 cardID，不按 blockID 折叠）直调
+ * `setReviewSetMemberships` 并入目标卡组。
+ *
+ * 为什么不再走 `enrollCardsDualTrack` 制卡网关：
+ * 1. 网关会先跑 `validateRiffCardEntries` 结构门禁，合并一个含图片遮挡/属性问答/选择/超块的
+ *    卡组时会被判「格式不合格」整单失败——这些卡本来就已经存在，根本不需要再校验建源；
+ * 2. 网关按 blockID 建源，同源多卡（1 源 3 卡）会只保住 1 张，其余卡在源卡组被解散后变成孤儿；
+ * 3. 已存在的卡再走一次制卡链路有概率被重建 cardID，排期与旗标随之丢失。
+ *
+ * 纯编排：所有 IO 经 helpers 注入，node 可单测；分页未读尽（truncated）时**绝不删除源卡组**。
+ */
+export async function mergeV2ReviewSets(
+    sourceDeckID: string,
+    targetDeckID: string,
+    helpers: DeckMergeV2Helpers,
+    options?: { deleteSourceDeck?: boolean; maxPages?: number; pageSize?: number },
+): Promise<MergeV2Result> {
+    if (!sourceDeckID || !targetDeckID || sourceDeckID === targetDeckID) {
+        return { mergedCount: 0, sourceCardCount: 0, sourceBlockCount: 0 };
+    }
+
+    const PAGE_SIZE = Math.max(1, options?.pageSize ?? 100);
+    const MAX_PAGES = Math.max(1, options?.maxPages ?? 10000);
+    const cardIDs: string[] = [];
+    const seenCards = new Set<string>();
+    const blockIDs = new Set<string>();
+    let truncated = false;
+
+    for (let page = 1; page <= MAX_PAGES; page++) {
+        const resp = await helpers.readCardsPage(sourceDeckID, page, PAGE_SIZE);
+        const rows = Array.isArray(resp?.cards) ? resp.cards : [];
+        if (rows.length === 0) break;
+        let added = 0;
+        for (const row of rows) {
+            const cardID = String(row?.cardID ?? "").trim();
+            const blockID = String(row?.blockID ?? "").trim();
+            if (blockID) blockIDs.add(blockID);
+            if (!cardID || seenCards.has(cardID)) continue;
+            seenCards.add(cardID);
+            cardIDs.push(cardID);
+            added++;
+        }
+        const total = Number(resp?.total);
+        const pageCount = Number(resp?.pageCount);
+        const knownPages = Number.isFinite(pageCount) && pageCount > 0 ? pageCount : Infinity;
+        if (page >= knownPages) break;
+        if (Number.isFinite(total) && total > 0) {
+            if (seenCards.size >= total) break;
+        } else if (rows.length < PAGE_SIZE) {
+            break;
+        }
+        if (added === 0) break; // 内核返回重复页：视为已读到末尾，避免死循环
+        if (page === MAX_PAGES) truncated = true;
+    }
+
+    let mergedCount = 0;
+    if (cardIDs.length > 0) {
+        await helpers.setMemberships(targetDeckID, cardIDs, "include");
+        mergedCount = cardIDs.length;
+    }
+
+    if (options?.deleteSourceDeck && helpers.removeDeck && !truncated && mergedCount === cardIDs.length) {
+        await helpers.removeDeck(sourceDeckID);
+    }
+
+    return {
+        mergedCount,
+        sourceCardCount: cardIDs.length,
+        sourceBlockCount: blockIDs.size,
+        ...(truncated ? { truncated: true } : {}),
+    };
 }
 
 /**

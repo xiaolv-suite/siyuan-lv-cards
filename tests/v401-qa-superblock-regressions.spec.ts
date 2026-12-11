@@ -704,8 +704,11 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             // 填写背面答案并切换卡组
             const backInput = screen.getByLabelText("背面答案（超级块第 2 块）") as HTMLTextAreaElement;
             await fireEvent.input(backInput, { target: { value: "按记忆曲线动态调整间隔。" } });
-            const deckSelect = screen.getByLabelText("选择超级块闪卡加入的卡组") as HTMLSelectElement;
-            await fireEvent.change(deckSelect, { target: { value: "d-2" } });
+            const deckTrigger = screen.getByTestId("lv-sb-deck-picker");
+            await fireEvent.click(deckTrigger);
+            const deckRow = document.querySelector('[data-dtp-row="d-2"]') as HTMLElement | null;
+            expect(deckRow).toBeTruthy();
+            await fireEvent.click(deckRow!);
 
             // onWrapWithAnswer 返回 false 时保持弹窗不关闭
             await fireEvent.click(screen.getByText("包裹超级块并入组"));

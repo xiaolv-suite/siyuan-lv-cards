@@ -40,6 +40,17 @@
         createReviewSetOrRiffDeck,
         setV2ReviewSetMembershipsSafe,
         hasV2TransportAvailable,
+        setV2CardFlag,
+        setV2CardPreset,
+        clearV2CardPreset,
+        unburyV2Cards,
+        listV2SchedulerPresets,
+        listV2CardTags,
+        saveV2CardTag,
+        assignV2CardTags,
+        saveV2NotebookStudyPolicy,
+        type V2NativePreset,
+        type V2NativeTag,
     } from "@/api/v2-adapter";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import * as dueSharedApi from "@/api/due-shared";
@@ -162,6 +173,8 @@
         /** 维护页定点打开的卡片；只读导航参数，不改变筛选或调度。 */
         initialBlockID?: string;
         onInitialBlockConsumed?: () => void;
+        /** 3.9 加密本准入：批量块被拒时返回提示文案（"" = 放行）。旧宿主不传则不拦。 */
+        encryptedBlocksBlockedText?: (blockIDs: readonly string[]) => Promise<string>;
     }
 
     let { ctx }: { ctx: ManagerCtx } = $props();
@@ -220,9 +233,121 @@
     let leechOnly = $state(false);
     let starredOnly = $state(false);
     let statusFilter = $state<"all" | "new" | "review" | "due" | "suspended">("all");
-    let cardTypeFilter = $state<"all" | "outline-cloze" | "superblock" | "attr-qa" | "sequence" | "doc-review">("all");
+    let cardTypeFilter = $state<"all" | "outline-cloze" | "superblock" | "attr-qa" | "sequence" | "doc-review" | "occlusion" | "choice" | "typed-answer">("all");
     let tagFilter = $state("");
-    let catalogTags = $state<string[]>([]);
+    /**
+     * WO-06：V2「1 个源块 N 张卡」的呈现方式。
+     * - `source`（默认）：按卡源折叠，一块一行（旧行为，键盘/拖拽/详情都以块为单位）；
+     * - `card`：平铺单卡，一张卡一行，同源兄弟卡不再被吞，可分别暂停/旗标/删除。
+     * 只有 V2 Active 且拿到 cardID 的行才可能平铺，V1 永远等价于折叠。
+     */
+    let groupMode = $state<"source" | "card">("source");
+    /** 3.9 原生标签 ID → 名称；queryCards 只返回 tagID，展示/筛选统一转名称。 */
+    let nativeTagNameByID = $state<Record<string, string>>({});
+
+    /** 当前页里同一个源块的行数（平铺模式下列表就是「卡」的粒度，用户需要知道同源有几张）。 */
+    function siblingCardCount(b: SearchBlock): number {
+        const bid = String(b.id ?? "");
+        if (!bid) return 1;
+        return (blocks as SearchBlock[]).filter(x => String(x.id ?? "") === bid).length;
+    }
+
+    function resolveTagFilterID(): string {
+        const name = tagFilter.trim();
+        if (!name) return "";
+        for (const [id, tagName] of Object.entries(nativeTagNameByID)) {
+            if (tagName === name) return id;
+        }
+        return tagFilter;
+    }
+
+    /** 行内 cardID（V2 才有；V1 行没有）。 */
+    function rowCardID(b: SearchBlock | null | undefined): string {
+        const rc = (b as any)?.riffCard;
+        return String(rc?.cardID ?? rc?.id ?? "").trim();
+    }
+
+    /**
+     * 列表行身份（选择/React key/批量操作的唯一键）。
+     * 折叠模式恒等于 blockID（与历史行为 100% 一致）；平铺模式用 cardID，
+     * 这样同源多卡可以各自被选中、各自被操作。
+     */
+    function rowKeyOf(b: SearchBlock): string {
+        if (groupMode === "card") {
+            const cid = rowCardID(b);
+            if (cid) return cid;
+        }
+        return String(b.id ?? "");
+    }
+
+    /** 行键 → 当前页的行对象（平铺模式同一块可能有多行，必须按行取）。 */
+    function selectedRow(key: string): SearchBlock | null {
+        for (const b of blocks as SearchBlock[]) {
+            if (rowKeyOf(b) === key) return b;
+        }
+        return null;
+    }
+
+    /** 把行键还原成块 ID（V1 操作、拖拽载荷、detachCards 仍以块为单位）。 */
+    function rowKeysToBlockIDs(keys: readonly string[]): string[] {
+        const blockByKey = new Map<string, string>();
+        for (const b of blocks as SearchBlock[]) {
+            const key = rowKeyOf(b);
+            const id = String(b.id ?? "");
+            if (key && id) blockByKey.set(key, id);
+        }
+        const out: string[] = [];
+        for (const key of keys) {
+            const id = blockByKey.get(key) ?? key;
+            if (id && !out.includes(id)) out.push(id);
+        }
+        return out;
+    }
+
+    /**
+     * WO-06 空态根因 1：切换卡组作用域（含宿主 deckScope 变化）时必须清掉上一个作用域的
+     * 结果型筛选（搜索词/状态/卡型/标签/易混淆/星标），否则新卡组会被旧筛选过滤成 0 张假空态。
+     */
+    function resetResultFilters(): void {
+        filterText = "";
+        deferredFilter = "";
+        filterDirty = false;
+        if (filterTimer) { clearTimeout(filterTimer); filterTimer = null; }
+        statusFilter = "all";
+        cardTypeFilter = "all";
+        tagFilter = "";
+        leechOnly = false;
+        starredOnly = false;
+        pickedSaved = "";
+        page = 1;
+    }
+
+    /** 卡源类型（V2 原生 sourceType）：卡型筛选的主依据，含图片遮挡等原生高级卡源。 */
+    function rowSourceType(b: SearchBlock): string {
+        const rc = (b as any)?.riffCard;
+        return String(rc?.sourceType ?? (b as any)?.sourceType ?? "").trim().toLowerCase();
+    }
+
+    function matchesCardType(b: SearchBlock, type: string): boolean {
+        const st = rowSourceType(b);
+        switch (type) {
+            case "occlusion":
+                return /^(image-)?occlusion$/.test(st)
+                    || blockMatchesAttr(b, "custom-lv-card-type", "occlusion")
+                    || blockMatchesAttr(b, "custom-lv-occlusion", "true")
+                    || /lv-occlusion=/.test(String((b as any).ial ?? ""));
+            case "choice":
+                return /^(single|multi|multiple)?-?choice$/.test(st)
+                    || st.includes("choice")
+                    || blockMatchesAttr(b, "custom-lv-card-type", "choice")
+                    || blockMatchesAttr(b, "custom-exam-type", "choice");
+            case "typed-answer":
+                return st.includes("typed") || st.includes("input-answer")
+                    || blockMatchesAttr(b, "custom-lv-card-type", "typed-answer");
+            default:
+                return false;
+        }
+    }    let catalogTags = $state<string[]>([]);
     let tagCatalogScopeKey = "";
     let tagCatalogSeq = 0;
     let dueSet = $state(new Set<string>());
@@ -401,7 +526,10 @@
         const out = new Set<string>();
         const rcTags = (b as any)?.riffCard?.tags;
         if (Array.isArray(rcTags)) {
-            for (const tag of rcTags) if (typeof tag === "string" && tag.trim()) parseTagText(tag, out);
+            for (const tag of rcTags) {
+                if (typeof tag !== "string" || !tag.trim()) continue;
+                parseTagText(nativeTagNameByID[tag] ?? tag, out);
+            }
         } else if (typeof rcTags === "string") {
             parseTagText(rcTags, out);
         }
@@ -500,6 +628,10 @@
         }
         if (isV2) {
             try {
+                const nativeTags = await listV2CardTags(v2State).catch(() => [] as V2NativeTag[]);
+                if (nativeTags.length > 0) {
+                    nativeTagNameByID = Object.fromEntries(nativeTags.map(tag => [tag.id, tag.name]));
+                }
                 const maxSafePages = 2000;
                 const batchSize = 100;
                 const v2Blocks: SearchBlock[] = [];
@@ -507,7 +639,7 @@
                 const v2DeckIDs = deckIDs.length > 0 ? deckIDs : [""];
                 for (const v2DeckID of v2DeckIDs) {
                     for (let p = 1; p <= maxSafePages; p++) {
-                        const res = await runV2Query(() => queryCardsDualTrack({ v2State: v2State!, deckID: v2DeckID, page: p, pageSize: batchSize }));
+                        const res = await runV2Query(() => queryCardsDualTrack({ v2State: v2State!, deckID: v2DeckID, page: p, pageSize: batchSize, latestKey: "v2:manager:tags" }));
                         if (disposed || seq !== tagCatalogSeq) return;
                         for (const b of res?.blocks ?? []) {
                             if (b.id && seenV2.has(b.id)) continue;
@@ -595,6 +727,10 @@
             arr = arr.filter(b => (b as any).type === "l" || blockMatchesAttr(b, "custom-lv-card-type", "sequence") || b.content?.includes("NodeList") || b.content?.includes("NodeListItem") || isSequenceCard(b.content));
         } else if (cardTypeFilter === "doc-review") {
             arr = arr.filter(b => (b as any).type === "d" || blockMatchesAttr(b, "custom-lv-note-review", "true"));
+        } else if (cardTypeFilter === "occlusion" || cardTypeFilter === "choice" || cardTypeFilter === "typed-answer") {
+            // 原生高级卡源的卡型筛选只能靠 sourceType（图片遮挡/选择/打字答案），
+            // 旧实现只认块内容特征，V2 原生卡一律筛不出来。
+            arr = arr.filter(b => matchesCardType(b, cardTypeFilter));
         }
         if (sortMode === "path") {
             return [...arr].sort((a, b) => ((a.hPath as string) ?? "").localeCompare((b.hPath as string) ?? ""));
@@ -644,7 +780,7 @@
         }
     }
 
-    async function fetchAllV2CardsForLibrary(v2State: FlashcardV2State, deckID: string): Promise<SearchBlock[]> {
+    async function fetchAllV2CardsForLibrary(v2State: FlashcardV2State, deckID: string, flatByCard = false): Promise<SearchBlock[]> {
         const queryPages = async (useTagPredicate: boolean): Promise<SearchBlock[]> => {
             const out: SearchBlock[] = [];
             const seen = new Set<string>();
@@ -656,13 +792,16 @@
                     deckID,
                     page: p,
                     pageSize: batchSize,
+                    latestKey: "v2:manager:library",
+                    ...(flatByCard ? { groupBySource: false } : {}),
                     ...(statusFilter === "suspended" ? { suspended: true } : {}),
-                    ...(useTagPredicate && tagFilter ? { tagID: tagFilter } : {}),
+                    ...(useTagPredicate && tagFilter ? { tagID: resolveTagFilterID() } : {}),
                 }));
                 const prevSize = seen.size;
                 for (const b of res?.blocks ?? []) {
-                    if (!b.id || seen.has(b.id)) continue;
-                    seen.add(b.id);
+                    const key = flatByCard ? (rowCardID(b) || b.id) : b.id;
+                    if (!b.id || seen.has(key)) continue;
+                    seen.add(key);
                     out.push(b);
                 }
                 if (!res || p >= Math.max(1, res.pageCount ?? 1) || (res.blocks?.length ?? 0) === 0) break;
@@ -767,7 +906,7 @@
             const maxSafePages = 2000;
             for (let p = 1; p <= maxSafePages; p++) {
                 const res = isV2
-                    ? await runV2Query(() => queryCardsDualTrack({ v2State: v2State!, deckID, page: p, pageSize: DECK_COUNT_PAGE_SIZE }))
+                    ? await runV2Query(() => queryCardsDualTrack({ v2State: v2State!, deckID, page: p, pageSize: DECK_COUNT_PAGE_SIZE, latestKey: "v2:manager:deckcounts" }))
                     : await getRiffCards(deckID, p, DECK_COUNT_PAGE_SIZE);
                 const rows = res?.blocks ?? [];
                 const prevSize = seen.size;
@@ -862,7 +1001,8 @@
         if (!deckID) {
             if (deckScope === null) return;
             deckScope = null;
-            page = 1;
+            // 作用域切换必须清掉上一个作用域的结果型筛选，否则新范围会被旧筛选过滤成 0 张假空态
+            resetResultFilters();
             selected = [];
             resetScrollPosition();
             ctx.clearDeckScope?.();
@@ -873,7 +1013,9 @@
         }
         const node = deckTree.byID.get(deckID);
         if (!node) return;
+        const changedScope = deckScope?.id !== node.id;
         deckScope = { id: node.id, name: node.deck.name };
+        if (changedScope) resetResultFilters();
         page = 1;
         selected = [];
         treeDrawerOpen = false;
@@ -1027,7 +1169,22 @@
         return deck?.isDynamic ? "exclude" : "automatic";
     }
 
+    /** 3.9 加密本准入：批量块被拒时返回提示（"" 放行）。 */
+    async function encryptedBlockedTextFor(blockIDs: readonly string[]): Promise<string> {
+        if (typeof ctx.encryptedBlocksBlockedText !== "function" || blockIDs.length === 0) return "";
+        try {
+            return await ctx.encryptedBlocksBlockedText(blockIDs);
+        } catch {
+            return "";
+        }
+    }
+
     async function addCardsToDeck(deckID: string, blockIDs: string[]): Promise<void> {
+        const blocked = await encryptedBlockedTextFor(blockIDs);
+        if (blocked) {
+            showMessage(blocked, 3400, "error");
+            throw new Error(blocked);
+        }
         const v2State = ctx.getV2State?.() ?? null;
         if (v2State === "Active" && hasV2TransportAvailable()) {
             await setV2ReviewSetMembershipsSafe(deckID, resolveSelectedV2CardIDs(blockIDs), "include");
@@ -1056,7 +1213,10 @@
             event.preventDefault();
             return;
         }
-        const blockIDs = selected.includes(b.id) ? [...selected] : [b.id];
+        // 拖拽载荷仍以块 ID 为单位（跨卡组移动/复制的既有语义），
+        // 平铺模式下把选中行键折算回块 ID 并去重，避免把 cardID 当块 ID 传出去。
+        const keys = selected.includes(rowKeyOf(b)) ? [...selected] : [rowKeyOf(b)];
+        const blockIDs = rowKeysToBlockIDs(keys);
         const payload = buildCardDragPayload(blockIDs, deckScope?.id ?? "");
         event.dataTransfer.setData(CARD_DRAG_MIME, encodeDragPayload(payload));
         event.dataTransfer.effectAllowed = "copyMove";
@@ -1319,7 +1479,10 @@
                 deferredFilter.trim()
                 || tagFilter
                 || statusFilter === "suspended"
-                || (typeof sqlFn === "function" && (statusFilter !== "all" || cardTypeFilter !== "all" || leechOnly || starredOnly || sortMode === "lapses")),
+                // WO-06 空态根因 3：卡型/排序只是「当前页的呈现筛选」，不再触发全库重拉。
+                // 旧实现把 cardTypeFilter/sortMode 也算进来，切一次卡型就把整库拉一遍，
+                // 失败或被杀就落 0 张假空态；现在卡型筛选走 applyFilterAndSort（当前页）。
+                || (typeof sqlFn === "function" && (statusFilter !== "all" || leechOnly || starredOnly)),
             );
             if (isSubtreeScope) {
                 // 父组作用域：先取整棵子树的 blockID 并集，再在内存里筛选/分页。
@@ -1341,7 +1504,7 @@
                 pageCount = nextPageCount;
             } else if (needsFullLibrarySearch && (isV2 || typeof sqlFn === "function" || tagFilter || statusFilter === "suspended")) {
                 const pool = isV2
-                    ? await fetchAllV2CardsForLibrary(v2State!, deckScope?.id ?? "")
+                    ? await fetchAllV2CardsForLibrary(v2State!, deckScope?.id ?? "", groupMode === "card")
                     : await fetchAllRiffCardsForLibrary(deckScope?.id ?? "");
                 if (seq !== loadSeq) return;
                 for (const b of pool) {
@@ -1362,7 +1525,14 @@
             } else {
                 libraryQueryActive = false;
                 const cards = isV2
-                    ? await runV2Query(() => queryCardsDualTrack({ v2State, deckID: deckScope?.id ?? "", page, pageSize: PAGE_SIZE }))
+                    ? await runV2Query(() => queryCardsDualTrack({
+                        v2State,
+                        deckID: deckScope?.id ?? "",
+                        page,
+                        pageSize: PAGE_SIZE,
+                        latestKey: "v2:manager:list",
+                        ...(groupMode === "card" ? { groupBySource: false } : {}),
+                    }))
                     : await getRiffCards(deckScope?.id ?? "", page, PAGE_SIZE);
                 if (seq !== loadSeq) {
                     return; // 旧页响应不覆盖筛选、页码与选择
@@ -1373,11 +1543,14 @@
                     void load(false);
                     return;
                 }
-                // 同一块可同时属于内置卡组与自定义卡组（Svelte each 键不可重复）——按块 ID 去重，一行一内容
+                // 同一块可同时属于内置卡组与自定义卡组（Svelte each 键不可重复）。
+                // 折叠模式按块 ID 去重（一行一内容）；平铺模式按 cardID 去重（同源多卡各自一行）。
                 const seen = new Set<string>();
                 blocks = (cards.blocks ?? []).filter(b => {
-                    if (!b.id || seen.has(b.id)) return false;
-                    seen.add(b.id);
+                    if (!b.id) return false;
+                    const key = groupMode === "card" ? (rowCardID(b) || b.id) : b.id;
+                    if (seen.has(key)) return false;
+                    seen.add(key);
                     plainTextCache.set(b.id, stripHtml(b.content));
                     return true;
                 });
@@ -1474,8 +1647,9 @@
 
     function clearDeckScope() {
         deckScope = null;
+        resetResultFilters();
+        selected = [];
         ctx.clearDeckScope?.();
-        page = 1;
         resetScrollPosition();
         void load();
     }
@@ -1488,7 +1662,7 @@
             const found = availableDecks.find(d => d.id === val);
             if (found) {
                 deckScope = { id: found.id, name: found.name };
-                page = 1;
+                resetResultFilters();
                 selected = [];
                 expandDeckPath(found.id);
                 resetScrollPosition();
@@ -1501,13 +1675,14 @@
         selected = selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id];
     }
 
-    const isAllSelected = $derived(filteredBlocks.length > 0 && filteredBlocks.every(b => selected.includes(b.id)));
+    const isAllSelected = $derived(filteredBlocks.length > 0 && filteredBlocks.every(b => selected.includes(rowKeyOf(b))));
 
     function toggleSelectAll() {
         if (isAllSelected) {
             selected = [];
         } else {
-            selected = filteredBlocks.map(b => b.id);
+            // 平铺模式下同源多卡的行键各不相同，这里按行键去重后全选
+            selected = [...new Set(filteredBlocks.map(b => rowKeyOf(b)))];
         }
     }
 
@@ -1611,7 +1786,7 @@
     /** 选中卡导出 CSV（274）：blockID,路径,内容（引号转义，BOM 便于 Excel） */
     function exportSelected() {
         if (selected.length === 0) { return; }
-        const picked = blocks.filter(b => selected.includes(b.id));
+        const picked = blocks.filter(b => selected.includes(rowKeyOf(b)));
         const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
         const rows = ["blockID,path,content"];
         for (const b of picked) {
@@ -1629,7 +1804,7 @@
     /** W3：选中卡导出 Obsidian SR markdown（qa→「问 :: 答 #flashcards」；多挖空/无标记→cloze 原样） */
     function exportObsidianSr() {
         if (selected.length === 0) { return; }
-        const picked = blocks.filter(b => selected.includes(b.id));
+        const picked = blocks.filter(b => selected.includes(rowKeyOf(b)));
         const lines = picked.map(b => srExportLine(stripHtml(b.content)));
         const md = composeSrExport(lines);
         const blob = new Blob([md], { type: "text/markdown" });
@@ -1675,12 +1850,34 @@
     }
 
     function resolveSelectedV2CardIDs(blockIDs: string[]): string[] {
+        const byKey = new Map<string, any>();
         const blockById = new Map(blocks.map(b => [b.id, b]));
+        for (const b of blocks as SearchBlock[]) {
+            const key = rowKeyOf(b);
+            if (key) byKey.set(key, b);
+        }
         return blockIDs.map(id => {
-            const blk = blockById.get(id) as any;
+            // 平铺模式传来的是 cardID 行键；折叠模式行键就是 blockID，两者都能命中
+            const blk = byKey.get(id) ?? blockById.get(id) as any;
             return String(blk?.riffCard?.cardID ?? blk?.riffCard?.id ?? blk?.riffCardID ?? id);
         }).filter(Boolean);
     }
+
+    /** 当前作用域是否动态卡组（按查询条件自动收卡）：徽章提示 + 移出走 exclude 语义。 */
+    const scopeIsDynamic = $derived.by(() => {
+        if (!deckScope) return false;
+        const matched = availableDecks.find(d => d.id === deckScope?.id) as any;
+        return Boolean((deckScope as any)?.isDynamic ?? matched?.isDynamic);
+    });
+
+    /** 选中卡里同时挂在多个卡组的数量：原生排期是一张卡一份，需要提示用户「改排期会连坐」。 */
+    const sharedScheduleCount = $derived(
+        (selected as string[]).filter((key) => {
+            const blk = selectedRow(key);
+            if (!blk) return false;
+            return getCardDeckNames(blk.id).length > 1;
+        }).length,
+    );
 
     function resolveV2MembershipRemoveMode(): "automatic" | "exclude" {
         const matched = availableDecks.find(d => d.id === deckScope?.id) as any;
@@ -1690,19 +1887,21 @@
 
     function batchRemove() {
         if (selected.length === 0 || batchBusy) return;
-        const blockIDs = [...selected];
+        // 平铺单卡视图下行键是 cardID：V2 批量操作按行键解析 cardID，V1 操作回退到块 ID
+        const keys = [...selected];
+        const blockIDs = rowKeysToBlockIDs(keys);
         confirmDialog({
             title: t.manager.batchRemove,
             content: `<div class="b3-typography">${t.manager.batchConfirm.replace("${n}", String(selected.length))}</div>`,
             confirm: async () => {
                 if (batchBusy) return;
-                const count = blockIDs.length;
+                const count = keys.length;
                 batchBusy = "remove";
                 batchError = "";
                 try {
                     const v2State = ctx.getV2State?.() ?? null;
                     if (v2State === "Active" && hasV2TransportAvailable()) {
-                        const cardIDs = resolveSelectedV2CardIDs(blockIDs);
+                        const cardIDs = resolveSelectedV2CardIDs(keys);
                         if (deckScope?.id) {
                             await setV2ReviewSetMembershipsSafe(deckScope.id, cardIDs, resolveV2MembershipRemoveMode());
                         } else {
@@ -1737,19 +1936,20 @@
 
     function batchReset() {
         if (selected.length === 0 || batchBusy) return;
-        const blockIDs = [...selected];
+        const keys = [...selected];
+        const blockIDs = rowKeysToBlockIDs(keys);
         confirmDialog({
             title: t.manager.batchReset,
             content: `<div class="b3-typography">${t.manager.batchConfirm.replace("${n}", String(selected.length))}</div>`,
             confirm: async () => {
                 if (batchBusy) return;
-                const count = blockIDs.length;
+                const count = keys.length;
                 batchBusy = "reset";
                 batchError = "";
                 try {
                     const v2State = ctx.getV2State?.() ?? null;
                     if (v2State === "Active" && hasV2TransportAvailable()) {
-                        await manageV2CardsSafe("reset", resolveSelectedV2CardIDs(blockIDs));
+                        await manageV2CardsSafe("reset", resolveSelectedV2CardIDs(keys));
                     } else {
                         await resetRiffCards("0", "", "", blockIDs);
                         // SiYuan v3.8.12 ResetFlashcards 会先删后建并生成全新 cardID，回读最新 riffCardID 同步更新本地引用
@@ -1783,8 +1983,9 @@
 
     async function batchSuspend(suspend: boolean) {
         if (selected.length === 0 || batchBusy) return;
-        const blockIDs = [...selected];
-        const cardIDs = resolveSelectedV2CardIDs(blockIDs);
+        const keys = [...selected];
+        const blockIDs = rowKeysToBlockIDs(keys);
+        const cardIDs = resolveSelectedV2CardIDs(keys);
         batchBusy = suspend ? "suspend" : "unsuspend";
         batchError = "";
         try {
@@ -1818,6 +2019,242 @@
             showMessage(batchError, 3500, "error");
         } finally {
             batchBusy = null;
+        }
+    }
+
+    /**
+     * WO-06：解除原生埋藏。复习页「今天不学」/兄弟卡埋藏把卡推进 buried 状态后，
+     * 管理页需要一个显式出口把卡放回队列（不再只能等次日）。
+     */
+    async function batchUnbury() {
+        if (selected.length === 0 || batchBusy) return;
+        const cardIDs = resolveSelectedV2CardIDs([...selected]);
+        if (cardIDs.length === 0) return;
+        batchBusy = "suspend";
+        batchError = "";
+        try {
+            const ok = await unburyV2Cards(cardIDs);
+            if (!ok) throw new Error("当前内核不支持解除埋藏");
+            invalidateDueCache();
+            showMessage(`已解除 ${cardIDs.length} 张卡片的埋藏`, 2200, "info");
+            selected = [];
+            await load();
+        } catch (e: any) {
+            batchError = friendlyError(e, t);
+            showMessage(batchError, 3500, "error");
+        } finally {
+            batchBusy = null;
+        }
+    }
+
+    // ---- 3.9 原生管理（暂停/旗标/排期预设/标签）----
+    type NativeManageKind = "flag" | "preset" | "tag";
+    let nativeManageKind = $state<NativeManageKind | null>(null);
+    let nativeBusy = $state(false);
+    let nativeError = $state("");
+    let nativePresets = $state<V2NativePreset[]>([]);
+    let nativeTags = $state<V2NativeTag[]>([]);
+    let nativeSelectedPresetID = $state("");
+    let nativePresetScope = $state<"card" | "notebook">("card");
+    let nativeSelectedTagIDs = $state<string[]>([]);
+    let nativeNewTagName = $state("");
+
+    function isV2NativeManageAvailable(): boolean {
+        return (ctx.getV2State?.() ?? null) === "Active" && hasV2TransportAvailable();
+    }
+
+    async function openNativeManage(kind: NativeManageKind) {
+        if (!isV2NativeManageAvailable()) {
+            showMessage("当前思源未启用 3.9 原生闪卡 V2，无法执行原生管理操作。", 3200, "info");
+            return;
+        }
+        nativeManageKind = kind;
+        nativeError = "";
+        nativeNewTagName = "";
+        nativeBusy = true;
+        try {
+            if (kind === "preset") {
+                nativePresets = await listV2SchedulerPresets("Active");
+                nativeSelectedPresetID = nativePresets[0]?.id ?? "";
+                nativePresetScope = "card";
+            } else if (kind === "tag") {
+                nativeTags = await listV2CardTags("Active");
+                nativeSelectedTagIDs = [];
+            }
+        } catch (e: any) {
+            nativeError = friendlyError(e, t);
+        } finally {
+            nativeBusy = false;
+        }
+    }
+
+    function closeNativeManage() {
+        if (nativeBusy) return;
+        nativeManageKind = null;
+        nativeError = "";
+    }
+
+    async function applyNativeFlag(flag: number) {
+        if (nativeBusy || selected.length === 0) return;
+        nativeBusy = true;
+        nativeError = "";
+        try {
+            const cardIDs = resolveSelectedV2CardIDs([...selected]);
+            if (cardIDs.length === 0) throw new Error("未找到可写入的原生卡片 ID");
+            await setV2CardFlag(cardIDs, flag as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7);
+            showMessage(flag === 0 ? `已清除 ${cardIDs.length} 张卡片的原生旗标` : `已将 ${cardIDs.length} 张卡片标记为原生旗标 ${flag}`, 2400, "info");
+            nativeManageKind = null;
+            selected = [];
+            await load();
+        } catch (e: any) {
+            nativeError = friendlyError(e, t);
+            showMessage(nativeError, 3600, "error");
+        } finally {
+            nativeBusy = false;
+        }
+    }
+
+    async function applyNativePreset() {
+        if (nativeBusy || selected.length === 0) return;
+        const presetID = nativeSelectedPresetID.trim();
+        if (!presetID) {
+            nativeError = "请选择一个排期预设";
+            return;
+        }
+        nativeBusy = true;
+        nativeError = "";
+        try {
+            if (nativePresetScope === "card") {
+                const cardIDs = resolveSelectedV2CardIDs([...selected]);
+                if (cardIDs.length === 0) throw new Error("未找到可写入的原生卡片 ID");
+                await setV2CardPreset(cardIDs, presetID);
+                showMessage(`已为 ${cardIDs.length} 张卡片应用原生排期预设`, 2400, "info");
+            } else {
+                const selectedSet = new Set(selected);
+                const notebookIDs = new Set<string>();
+                for (const blk of blocks as any[]) {
+                    if (!selectedSet.has(blk.id)) continue;
+                    const notebookID = String(blk?.riffCard?.notebookID ?? "").trim();
+                    if (notebookID) notebookIDs.add(notebookID);
+                }
+                if (notebookIDs.size === 0) {
+                    throw new Error("选中的卡片未返回笔记本信息，无法写入笔记本学习策略");
+                }
+                for (const notebookID of notebookIDs) {
+                    await saveV2NotebookStudyPolicy("Active", notebookID, presetID);
+                }
+                showMessage(`已更新 ${notebookIDs.size} 个笔记本的默认排期预设`, 2400, "info");
+            }
+            nativeManageKind = null;
+            selected = [];
+            await load();
+        } catch (e: any) {
+            nativeError = friendlyError(e, t);
+            showMessage(nativeError, 3600, "error");
+        } finally {
+            nativeBusy = false;
+        }
+    }
+
+    async function applyNativeTags() {
+        if (nativeBusy || selected.length === 0) return;
+        nativeBusy = true;
+        nativeError = "";
+        try {
+            const tagIDs = [...nativeSelectedTagIDs];
+            const newName = nativeNewTagName.trim();
+            if (newName) {
+                const existing = nativeTags.find(tag => tag.name.trim().toLowerCase() === newName.toLowerCase());
+                if (existing) {
+                    tagIDs.push(existing.id);
+                } else {
+                    const saved = await saveV2CardTag(newName);
+                    tagIDs.push(saved.id);
+                    nativeTags = [...nativeTags, saved];
+                }
+            }
+            const uniqueTagIDs = [...new Set(tagIDs)];
+            if (uniqueTagIDs.length === 0) throw new Error("请选择或输入至少一个原生标签");
+            let updated = 0;
+            for (const rowKey of selected) {
+                const blk = selectedRow(rowKey);
+                const cardID = rowCardID(blk) || String(blk?.riffCardID ?? "");
+                if (!blk || !cardID) continue;
+                // setTagAssignments 会原子替换每张卡片的标签集合，先保留原有 cardTagIDs 再追加。
+                const current = Array.isArray((blk as any)?.riffCard?.cardTagIDs) ? (blk as any).riffCard.cardTagIDs.map(String) : [];
+                const next = [...new Set([...current, ...uniqueTagIDs])];
+                await assignV2CardTags([cardID], next);
+                updated += 1;
+            }
+            showMessage(`已为 ${updated} 张卡片追加原生标签`, 2400, "info");
+            nativeManageKind = null;
+            nativeNewTagName = "";
+            nativeSelectedTagIDs = [];
+            selected = [];
+            await load();
+        } catch (e: any) {
+            nativeError = friendlyError(e, t);
+            showMessage(nativeError, 3600, "error");
+        } finally {
+            nativeBusy = false;
+        }
+    }
+
+    /**
+     * WO-06：从选中卡片上移除原生标签（其余标签保留）。
+     * setTagAssignments 是原子替换，所以必须「当前标签 − 要移除的标签」后再整体写回。
+     */
+    async function removeNativeTags() {
+        if (nativeBusy || selected.length === 0) return;
+        const removed = [...nativeSelectedTagIDs];
+        if (removed.length === 0) return;
+        nativeBusy = true;
+        nativeError = "";
+        try {
+            let updated = 0;
+            for (const rowKey of selected) {
+                const blk = selectedRow(rowKey);
+                const cardID = rowCardID(blk) || String(blk?.riffCardID ?? "");
+                if (!blk || !cardID) continue;
+                const current: string[] = Array.isArray((blk as any)?.riffCard?.cardTagIDs)
+                    ? (blk as any).riffCard.cardTagIDs.map(String)
+                    : [];
+                const next = current.filter(id => !removed.includes(id));
+                if (next.length === current.length) continue; // 没有该标签，跳过无谓写入
+                await assignV2CardTags([cardID], next);
+                updated += 1;
+            }
+            showMessage(updated > 0 ? `已从 ${updated} 张卡片移除所选原生标签` : "选中卡片上都没有这些标签", 2400, "info");
+            nativeManageKind = null;
+            nativeSelectedTagIDs = [];
+            selected = [];
+            await load();
+        } catch (e: any) {
+            nativeError = friendlyError(e, t);
+            showMessage(nativeError, 3600, "error");
+        } finally {
+            nativeBusy = false;
+        }
+    }
+
+    /** WO-06：清除单卡预设覆盖（回落到卡组/笔记本预设），保留卡型与排期。 */
+    async function clearNativePreset() {
+        if (nativeBusy || selected.length === 0) return;
+        nativeBusy = true;
+        nativeError = "";
+        try {
+            const cardIDs = resolveSelectedV2CardIDs([...selected]);
+            if (cardIDs.length === 0) throw new Error("未找到可写入的原生卡片 ID");
+            await clearV2CardPreset(cardIDs);
+            showMessage(`已清除 ${cardIDs.length} 张卡片的单卡预设覆盖`, 2400, "info");
+            nativeManageKind = null;
+            selected = [];
+            await load();
+        } catch (e: any) {
+            nativeError = friendlyError(e, t);
+            showMessage(nativeError, 3600, "error");
+        } finally {
+            nativeBusy = false;
         }
     }
 
@@ -1879,6 +2316,13 @@
         deckActionBusy = true;
         batchError = "";
         const blockIDs = [...selected];
+        const encryptedBlocked = await encryptedBlockedTextFor(blockIDs);
+        if (encryptedBlocked) {
+            deckActionBusy = false;
+            batchError = encryptedBlocked;
+            showMessage(encryptedBlocked, 3400, "error");
+            return;
+        }
         try {
             if (v2State === "Active" && hasV2TransportAvailable()) {
                 const cardIDs = resolveSelectedV2CardIDs(blockIDs);
@@ -2385,7 +2829,22 @@
             <option value="doc-review">📄 文档温故</option>
             <option value="outline-cloze">{t.manager.cardTypeOutlineCloze ?? "卡型：大纲挖空"}</option>
             <option value="superblock">{t.manager.cardTypeSuperBlock ?? "卡型：超级块"}</option>
+            <option value="occlusion">{t.manager.cardTypeOcclusion ?? "卡型：图片遮挡"}</option>
+            <option value="choice">{t.manager.cardTypeChoice ?? "卡型：选择/多选"}</option>
+            <option value="typed-answer">{t.manager.cardTypeTypedAnswer ?? "卡型：打字作答"}</option>
         </select>
+        {#if ctx.uiMode !== "simple"}
+            <button
+                type="button"
+                class="lv-chipbtn"
+                class:lv-chipbtn-active={groupMode === "card"}
+                title={t.manager.groupByCardHint ?? "1 个源块的多张卡分别成行（可分别暂停/旗标/删除）"}
+                aria-pressed={groupMode === "card"}
+                onclick={() => { groupMode = groupMode === "card" ? "source" : "card"; selected = []; page = 1; void load(); }}
+            ><LvIcon name="cards" size={12} /> {groupMode === "card"
+                ? (t.manager.groupByCardOn ?? "平铺单卡")
+                : (t.manager.groupBySource ?? "按卡源折叠")}</button>
+        {/if}
         {#if ctx.uiMode !== "simple"}
             <button
                 class="lv-chipbtn"
@@ -2467,6 +2926,9 @@
                     <span class="lv-deck-scope-icon"><LvIcon name="book" size={15} /></span>
                     <span>{t.manager.deckScopeLabel ?? "当前卡组"}：<strong class="lv-deck-scope-name">{deckScope.name}</strong></span>
                     <span class="ft__smaller ft__on-surface">({total} 张闪卡)</span>
+                    {#if scopeIsDynamic}
+                        <span class="lv-chip2 lv-chip2--primary" title="动态卡组：按查询条件自动收卡，移出时写 exclude 而非直接解绑">动态卡组</span>
+                    {/if}
                 </div>
             </div>
             <div class="lv-deck-scope-actions">
@@ -2518,6 +2980,25 @@
                 <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={() => void batchSuspend(false)}>
                     <LvIcon name="play" size={14} /> <span>{batchBusy === "unsuspend" ? t.dashboard.loading : (t.manager.batchUnsuspend ?? "恢复")}</span>
                 </button>
+                {#if isV2NativeManageAvailable()}
+                    <button
+                        class="b3-button b3-button--outline lv-btn-tool"
+                        disabled={batchBusy !== null}
+                        title="解除原生埋藏（今天不学/兄弟卡埋藏后放回队列）"
+                        onclick={() => void batchUnbury()}
+                    >
+                        <LvIcon name="play" size={14} /> <span>解除埋藏</span>
+                    </button>
+                    <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} title="写入思源 3.9 原生卡片旗标" onclick={() => void openNativeManage("flag")}>
+                        <LvIcon name="flag" size={14} /> <span>旗标</span>
+                    </button>
+                    <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} title="应用原生排期预设（卡片或笔记本）" onclick={() => void openNativeManage("preset")}>
+                        <LvIcon name="calendar" size={14} /> <span>预设</span>
+                    </button>
+                    <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} title="追加思源 3.9 原生闪卡标签" onclick={() => void openNativeManage("tag")}>
+                        <LvIcon name="list" size={14} /> <span>原生标签</span>
+                    </button>
+                {/if}
                 <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={exportSelected}><LvIcon name="book" size={14} /> <span>{t.manager.exportCsv}</span></button>
                 <!-- W3：导出 Obsidian SR markdown（qa/挖空自动分型；可用我们的导入器回导） -->
                 <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} title={t.manager.obExportHint} onclick={exportObsidianSr}><LvIcon name="cards" size={14} /> <span>{t.manager.obExport}</span></button>
@@ -2525,6 +3006,124 @@
             {/if}
             <button class="b3-button b3-button--outline lv-btn-tool lv-menu-danger" disabled={batchBusy !== null} onclick={batchRemove}><LvIcon name="trash" size={14} /> <span>{batchBusy === "remove" ? t.dashboard.loading : t.manager.batchRemove}</span></button>
             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={() => (selected = [])}><span>{t.manager.batchCancel}</span></button>
+        </div>
+    {/if}
+
+    {#if nativeManageKind}
+        <!-- 3.9 原生管理：暂停/恢复已直连 manageCards；旗标/预设/标签在此写入内核。 -->
+        <div class="lv-modal-backdrop" role="presentation">
+            <div
+                class="lv-deck-modal lv-card2 b3-typography"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="lv-native-manage-title"
+                use:trapFocus={{ onEscape: () => { if (nativeBusy) return "keep"; closeNativeManage(); }, surfaceId: "lv-manager-native-manage" }}
+            >
+                <div class="lv-deck-modal-head">
+                    <span id="lv-native-manage-title" style="font-weight: var(--lv-fw-bold); font-size: var(--lv-type-label-size)">
+                        {nativeManageKind === "flag" ? "原生旗标" : nativeManageKind === "preset" ? "原生排期预设" : "原生闪卡标签"}
+                    </span>
+                    <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={nativeBusy} aria-label={t.common?.close ?? "关闭"} onclick={closeNativeManage}><LvIcon name="close" size={13} /></button>
+                </div>
+                <p class="ft__smaller ft__on-surface" style="margin: var(--lv-sp-2) 0">
+                    将对已选的 {selected.length} 张卡片写入思源 3.9 原生闪卡数据（与原生复习面板保持一致）。
+                </p>
+                {#if nativeError}<p class="lv-batch-error" role="alert" aria-live="assertive" style="margin: var(--lv-sp-2) 0">{nativeError}</p>{/if}
+                {#if nativeBusy && nativeManageKind !== "flag"}
+                    <div class="lv-loading"><LvSkeleton shape="row" count={2} height={36} /></div>
+                {:else if nativeManageKind === "flag"}
+                    <div class="fn__flex-wrap" style="display: flex; flex-wrap: wrap; gap: var(--lv-sp-2); margin: var(--lv-sp-3) 0">
+                        {#each [1, 2, 3, 4, 5, 6, 7] as flag (flag)}
+                            <button type="button" class="b3-button b3-button--outline lv-btn-tool" disabled={nativeBusy} onclick={() => void applyNativeFlag(flag)}>
+                                <LvIcon name="flag" size={13} /> <span>旗标 {flag}</span>
+                            </button>
+                        {/each}
+                        <button type="button" class="b3-button b3-button--outline lv-btn-tool" disabled={nativeBusy} onclick={() => void applyNativeFlag(0)}>
+                            <LvIcon name="ban" size={13} /> <span>清除旗标</span>
+                        </button>
+                    </div>
+                {:else if nativeManageKind === "preset"}
+                    <div style="margin: var(--lv-sp-3) 0">
+                        <div class="ft__smaller" style="margin-bottom: calc(var(--lv-space-unit) * 2); color: var(--lv-color-text-muted)">排期预设</div>
+                        <select class="b3-select fn__block" bind:value={nativeSelectedPresetID} disabled={nativeBusy}>
+                            {#each nativePresets as preset (preset.id)}
+                                <option value={preset.id}>{preset.name}</option>
+                            {/each}
+                        </select>
+                        {#if nativePresets.length === 0}
+                            <p class="ft__smaller ft__on-surface" style="margin-top: var(--lv-sp-2)">尚未在思源原生闪卡中创建排期预设。</p>
+                        {/if}
+                        {#if sharedScheduleCount > 0}
+                            <p class="ft__smaller ft__on-surface" style="margin-top: var(--lv-sp-2)">
+                                其中 {sharedScheduleCount} 张卡同时挂在多个卡组：思源原生排期是「一张卡一份」，改这里会同时影响它所在的所有卡组。
+                            </p>
+                        {/if}
+                    </div>
+                    <div style="margin: var(--lv-sp-3) 0">
+                        <label class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; margin-bottom: var(--lv-sp-2)">
+                            <input type="radio" bind:group={nativePresetScope} value="card" disabled={nativeBusy} />
+                            <span>仅选中卡片（单卡预设覆盖）</span>
+                        </label>
+                        <label class="fn__flex" style="gap: var(--lv-sp-2); align-items: center">
+                            <input type="radio" bind:group={nativePresetScope} value="notebook" disabled={nativeBusy} />
+                            <span>所在笔记本默认（写入学习策略）</span>
+                        </label>
+                    </div>
+                {:else}
+                    <div style="max-height: 220px; overflow: auto; margin: var(--lv-sp-3) 0; border: 1px solid var(--lv-border-subtle, rgba(0,0,0,.08)); border-radius: var(--lv-r-s); padding: var(--lv-sp-2)">
+                        {#if nativeTags.length === 0}
+                            <p class="ft__smaller ft__on-surface" style="margin: 0">暂无原生标签，可在下方输入新标签名创建。</p>
+                        {:else}
+                            {#each nativeTags as tag (tag.id)}
+                                <label class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; margin-bottom: var(--lv-sp-2)">
+                                    <input
+                                        type="checkbox"
+                                        checked={nativeSelectedTagIDs.includes(tag.id)}
+                                        disabled={nativeBusy}
+                                        onchange={(e) => {
+                                            const checked = (e.currentTarget as HTMLInputElement).checked;
+                                            nativeSelectedTagIDs = checked
+                                                ? [...nativeSelectedTagIDs, tag.id]
+                                                : nativeSelectedTagIDs.filter(id => id !== tag.id);
+                                        }}
+                                    />
+                                    <span>#{tag.name}</span>
+                                </label>
+                            {/each}
+                        {/if}
+                    </div>
+                    <div style="margin: var(--lv-sp-3) 0">
+                        <div class="ft__smaller" style="margin-bottom: calc(var(--lv-space-unit) * 2); color: var(--lv-color-text-muted)">或新建标签</div>
+                        <input class="b3-text-field fn__block" placeholder="输入新标签名称" bind:value={nativeNewTagName} disabled={nativeBusy} />
+                    </div>
+                {/if}
+                <div class="fn__flex" style="justify-content: flex-end; gap: var(--lv-sp-2); margin-top: var(--lv-sp-4)">
+                    <button class="b3-button b3-button--cancel" disabled={nativeBusy} onclick={closeNativeManage}>{window.siyuan?.languages?.cancel ?? "取消"}</button>
+                    {#if nativeManageKind === "preset"}
+                        {#if nativePresetScope === "card"}
+                            <button
+                                class="b3-button b3-button--outline"
+                                disabled={nativeBusy}
+                                title={t.manager.clearPresetHint ?? "清除这几张卡片的单卡预设覆盖，回落到卡组/笔记本预设"}
+                                onclick={() => void clearNativePreset()}
+                            >{t.manager.clearPreset ?? "清除覆盖"}</button>
+                        {/if}
+                        <button class="b3-button lv-btn-primary" disabled={nativeBusy || nativePresets.length === 0} onclick={() => void applyNativePreset()}>
+                            {nativeBusy ? "…" : (window.siyuan?.languages?.confirm ?? "确认")}
+                        </button>
+                    {:else if nativeManageKind === "tag"}
+                        <button
+                            class="b3-button b3-button--outline"
+                            disabled={nativeBusy || nativeSelectedTagIDs.length === 0}
+                            title={t.manager.removeTagHint ?? "从选中卡片上移除这些原生标签（其余标签保留）"}
+                            onclick={() => void removeNativeTags()}
+                        >{t.manager.removeTag ?? "移除标签"}</button>
+                        <button class="b3-button lv-btn-primary" disabled={nativeBusy} onclick={() => void applyNativeTags()}>
+                            {nativeBusy ? "…" : (window.siyuan?.languages?.confirm ?? "确认")}
+                        </button>
+                    {/if}
+                </div>
+            </div>
         </div>
     {/if}
 
@@ -2623,10 +3222,10 @@
         {/if}
     {:else}
         <div class="lv-list" role="list" aria-label={t.manager.title}>
-            {#each filteredBlocks as b, rowIndex (b.id)}
+            {#each filteredBlocks as b, rowIndex (rowKeyOf(b))}
                 <div
                     class="lv-row"
-                    class:lv-row--selected={selected.includes(b.id)}
+                    class:lv-row--selected={selected.includes(rowKeyOf(b))}
                     role="listitem"
                     draggable={batchBusy === null && cardDropBusy === false ? "true" : undefined}
                     ondragstart={(event) => onCardDragStart(event, b)}
@@ -2635,8 +3234,8 @@
                         type="checkbox"
                         class="lv-check"
                         aria-label={(t.manager.selectCard ?? "Select card ${id}").replace("${id}", b.id)}
-                        checked={selected.includes(b.id)}
-                        onclick={(e: Event) => { e.stopPropagation(); toggleSelect(b.id); }}
+                        checked={selected.includes(rowKeyOf(b))}
+                        onclick={(e: Event) => { e.stopPropagation(); toggleSelect(rowKeyOf(b)); }}
                     />
                     <button
                         type="button"
@@ -2655,6 +3254,25 @@
                             <span class="lv-meta ft__smaller ft__on-surface">
                                 {#if (ctx.getStarredCardIDs?.() ?? []).includes(b.id)}
                                     <span class="lv-chip2 lv-chip2--warn" title="星标重点卡"><LvIcon name="star" size={11} /> 星标</span>
+                                {/if}
+                                {#if typeof (b as any).riffCard?.flag === "number" && (b as any).riffCard.flag > 0}
+                                    <span class="lv-chip2 lv-chip2--warn" title="思源原生旗标"><LvIcon name="flag" size={11} /> 原生旗标 {(b as any).riffCard.flag}</span>
+                                {/if}
+                                {#if String((b as any).riffCard?.presetOverrideID ?? "").trim()}
+                                    <span class="lv-chip2 lv-chip2--default" title="思源原生排期预设覆盖"><LvIcon name="calendar" size={11} /> 原生预设</span>
+                                {/if}
+                                {#if groupMode === "card"}
+                                    <span class="lv-chip2 lv-chip2--default" title={`原生卡片 ID：${rowCardID(b) || "未知"}`}>
+                                        <LvIcon name="cards" size={10} />
+                                        {#if String((b as any).riffCard?.variantKey ?? "").trim()}
+                                            {String((b as any).riffCard?.variantKey)}
+                                            {#if siblingCardCount(b) > 1}· 同源 {siblingCardCount(b)} 张{/if}
+                                        {:else if siblingCardCount(b) > 1}
+                                            同源 {siblingCardCount(b)} 张
+                                        {:else}
+                                            单卡
+                                        {/if}
+                                    </span>
                                 {/if}
                                 {#if isAttrQaBlock(b)}
                                     <span class="lv-chip2 lv-chip2--default" style="color: var(--lv-color-brand); border-color: color-mix(in srgb, var(--lv-color-brand) 30%, transparent); background: color-mix(in srgb, var(--lv-color-brand) 8%, var(--lv-color-surface));" title={getAttrQaQuestion(b) ? `属性提问：${getAttrQaQuestion(b)}` : `属性答案：${getAttrQaAnswer(b)}`}>
@@ -3446,12 +4064,16 @@
             min-width: 0;
             height: 36px;
         }
+        /* 移动端可点区域 ≥44px（真机验收 P2）：只放大触达，不改视觉密度 */
+        .lv-mgr-toolbar :global(.lv-chipbtn) {
+            min-height: 44px;
+        }
         .lv-mgr-filter-toggle {
             display: inline-flex;
             align-items: center;
             gap: var(--lv-sp-1);
-            min-height: 38px !important;
-            height: 38px !important;
+            min-height: 44px !important;
+            height: 44px !important;
             padding: 0 var(--lv-sp-3);
             flex-shrink: 0;
             white-space: nowrap;
@@ -3464,9 +4086,9 @@
             }
         }
         .lv-mgr-refresh-btn {
-            min-height: 38px !important;
-            min-width: 38px !important;
-            height: 38px !important;
+            min-height: 44px !important;
+            min-width: 44px !important;
+            height: 44px !important;
             padding: 0 var(--lv-sp-2);
             flex-shrink: 0;
             justify-content: center;
@@ -3550,12 +4172,16 @@
             min-width: 0;
             height: 36px;
         }
+        /* 移动端可点区域 ≥44px（真机验收 P2）：只放大触达，不改视觉密度 */
+        .lv-mgr-toolbar :global(.lv-chipbtn) {
+            min-height: 44px;
+        }
         .lv-mgr-filter-toggle {
             display: inline-flex;
             align-items: center;
             gap: var(--lv-sp-1);
-            min-height: 38px !important;
-            height: 38px !important;
+            min-height: 44px !important;
+            height: 44px !important;
             padding: 0 var(--lv-sp-3);
             flex-shrink: 0;
             white-space: nowrap;
@@ -3568,9 +4194,9 @@
             }
         }
         .lv-mgr-refresh-btn {
-            min-height: 38px !important;
-            min-width: 38px !important;
-            height: 38px !important;
+            min-height: 44px !important;
+            min-width: 44px !important;
+            height: 44px !important;
             padding: 0 var(--lv-sp-2);
             flex-shrink: 0;
             justify-content: center;

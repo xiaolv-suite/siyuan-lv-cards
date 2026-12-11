@@ -41,12 +41,32 @@
     const targetGroups = $derived(getOcclusionTargetGroups(occl));
     const currentGroup = $derived(resolveActiveOcclusionGroup(occl, activeGroup));
 
-    // 切卡时复位遮挡 2.0 组别，防止上一张卡停留的 G2 串到下一张卡
+    /**
+     * 3.9 原生 visibleRegion（裁剪/局部显示）：形状坐标已按可视子区归一化，
+     * 遮罩定位盒也必须收缩到同一子区，否则遮罩会整体偏移、盖不住答案。
+     */
+    const effectiveBox = $derived.by(() => {
+        if (!occlBox) return null;
+        const region = occl?.visibleRegion;
+        if (!region || !(region.w > 0) || !(region.h > 0)) return occlBox;
+        return {
+            l: occlBox.l + region.x * occlBox.w,
+            t: occlBox.t + region.y * occlBox.h,
+            w: occlBox.w * region.w,
+            h: occlBox.h * region.h,
+        };
+    });
+
+    // 切卡时复位遮挡 2.0 组别，防止上一张卡停留的 G2 串到下一张卡。
+    // 注意：只有当父级传入的组别在新卡数据里不存在时才清空——原生卡 variantData.groupID
+    // 映射出的考核组（如 G2）就在新数据里，无条件清空会把考核组错置成 G1，提前揭晓别的组。
     let lastOcclRef: OcclusionData | null | undefined = undefined;
     $effect(() => {
         if (occl !== lastOcclRef) {
             lastOcclRef = occl;
-            activeGroup = undefined;
+            if (activeGroup !== undefined && activeGroup !== null && !targetGroups.includes(activeGroup)) {
+                activeGroup = undefined;
+            }
         }
     });
 
@@ -117,10 +137,10 @@
 </script>
 
 <!-- 未揭晓的遮挡框必须完全不透明：半透明会让框下的文字/标注透出来，等于提前看到答案 -->
-{#if occl && occlBox}
+{#if occl && effectiveBox}
     <svg
         class="lv-occl-overlay"
-        style={`left:${occlBox.l}px;top:${occlBox.t}px;width:${occlBox.w}px;height:${occlBox.h}px;pointer-events:${showAnswer ? "none" : "auto"};`}
+        style={`left:${effectiveBox.l}px;top:${effectiveBox.t}px;width:${effectiveBox.w}px;height:${effectiveBox.h}px;pointer-events:${showAnswer ? "none" : "auto"};`}
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
         data-testid="review-occl-overlay"
@@ -132,6 +152,21 @@
             {@const isTarget = role === "target"}
             {@const isOtherOpen = isV2 && role === "other-open"}
             {@const isNeutral = isV2 && role === "other"}
+            {@const shapeKind = r.shape === "polygon" && (r.points?.length ?? 0) >= 3
+                ? "polygon"
+                : r.shape === "ellipse"
+                    ? "ellipse"
+                    : "rect"}
+            {@const shapeAttrs = shapeKind === "polygon"
+                ? { points: (r.points ?? []).map(p => `${(p.x * 100).toFixed(3)},${(p.y * 100).toFixed(3)}`).join(" ") }
+                : shapeKind === "ellipse"
+                    ? {
+                        cx: (r.x + r.w / 2) * 100,
+                        cy: (r.y + r.h / 2) * 100,
+                        rx: (r.w / 2) * 100,
+                        ry: (r.h / 2) * 100,
+                    }
+                    : { x: r.x * 100, y: r.y * 100, width: r.w * 100, height: r.h * 100 }}
             {@const rectOpacity = showAnswer
                 ? (!isV2 ? 0.12 : isTarget ? 0.12 : 0.04)
                 : isOtherOpen
@@ -145,20 +180,22 @@
                 : isV2 && isTarget
                     ? (showAnswer ? "var(--lv-color-success, var(--lv-color-brand))" : "var(--lv-color-on-brand)")
                     : "var(--lv-primary-border)"}
+            {@const shapeClass = [
+                isV2 && isTarget ? "lv-occl-rect--target" : "",
+                isNeutral ? "lv-occl-rect--neutral" : "",
+                isOtherOpen ? "lv-occl-rect--open" : "",
+                revealed ? "lv-occl-rect--revealed" : "",
+            ].filter(Boolean).join(" ")}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <rect
-                x={r.x * 100}
-                y={r.y * 100}
-                width={r.w * 100}
-                height={r.h * 100}
-                class:lv-occl-rect--target={isV2 && isTarget}
-                class:lv-occl-rect--neutral={isNeutral}
-                class:lv-occl-rect--open={isOtherOpen}
-                class:lv-occl-rect--revealed={revealed}
+            <svelte:element
+                this={shapeKind}
+                {...(shapeAttrs as any)}
+                class={shapeClass}
                 fill={rectFill}
                 opacity={rectOpacity}
                 stroke={rectStroke}
-                stroke-width={isV2 && isTarget ? "0.6" : "0.3"}
+                stroke-width={isV2 && isTarget ? "1.5" : "1.25"}
+                vector-effect="non-scaling-stroke"
                 stroke-dasharray={isV2 && !isTarget && showAnswer ? "1.4 1" : undefined}
                 role={isOtherOpen ? undefined : "button"}
                 tabindex={showAnswer || isOtherOpen ? -1 : 0}
@@ -169,6 +206,7 @@
                 data-testid={`review-occl-rect-${i}`}
                 data-revealed={revealed}
                 data-occl-role={isV2 ? role : undefined}
+                data-occl-shape={shapeKind}
             />
             {#if isV2 && isTarget && !revealed && !showAnswer}
                 <text
@@ -281,8 +319,12 @@
     .lv-occl-overlay {
         position: absolute;
         z-index: var(--lv-z-card-control);
+        overflow: hidden;
+        border-radius: var(--lv-r-s, 4px);
 
-        rect {
+        rect,
+        ellipse,
+        polygon {
             touch-action: manipulation;
             transition: opacity var(--lv-dur-1) var(--lv-ease), stroke var(--lv-dur-1) var(--lv-ease), stroke-width var(--lv-dur-1) var(--lv-ease);
 

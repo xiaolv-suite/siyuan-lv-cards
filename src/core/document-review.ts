@@ -8,6 +8,8 @@
  * 4. 辅助顺延与退出：支持延期（Snooze 7天）与彻底移出温故流。
  */
 
+import { resolveReadingResume } from "./incremental-learning";
+
 export interface DocReviewItem {
     docId: string;
     title: string;
@@ -170,13 +172,18 @@ export function extractAttrFromIal(ial: unknown, attrName: string): string {
 /**
  * 将数据库查询行解析为 DocReviewItem 对象
  */
-export function parseDocReviewItem(row: any, today: Date = new Date()): DocReviewItem {
+export function parseDocReviewItem(
+    row: any,
+    today: Date = new Date(),
+    options?: { deckIdHint?: string },
+): DocReviewItem {
     const ial = row?.ial;
     const lastReviewDate = extractAttrFromIal(ial, "custom-lv-note-last-review") || formatCompactDate(today);
     const intervalDays = parseInt(extractAttrFromIal(ial, "custom-lv-note-interval") || "1", 10) || 1;
     const reps = parseInt(extractAttrFromIal(ial, "custom-lv-note-reps") || "0", 10) || 0;
     const ease = parseFloat(extractAttrFromIal(ial, "custom-lv-note-ease") || "2.5") || 2.5;
-    const deckId = extractAttrFromIal(ial, "custom-riff-decks") || "default";
+    // 3.9 V2 卡不写 custom-riff-decks：调用方可注入 reviewSet 解析结果（deckIdHint），否则回退旧 IAL。
+    const deckId = String(options?.deckIdHint ?? "").trim() || extractAttrFromIal(ial, "custom-riff-decks") || "default";
 
     // 计算到期日：全部归一化到本地零点再取整日差。
     // 旧实现拿"现在墙钟时间"直接减"正午到期时刻"再 floor——上午（00:00~12:00）打开时
@@ -271,4 +278,115 @@ export function buildDocInitialAttrs(today: Date = new Date(), initialInterval: 
         "custom-lv-note-reps": "0",
         "custom-lv-note-ease": "2.5",
     };
+}
+
+/* =========================================================================
+ * 长文温故的阅读断点衔接（WO-09）
+ *
+ * 断点本体存在插件独立数据文件（PROGRESSIVE_POSITION_STORAGE_KEY），
+ * 绝不写进用户 Markdown，也不占用块属性；本模块只负责把「断点 + 文档形态」
+ * 解释成复习页可直接执行的恢复目标：
+ *   - 普通长文 → 滚动比例（scroll）
+ *   - 选中块定位 → 块锚点（block）
+ *   - PDF       → 页码（page），并给出带 #page 的恢复地址
+ * 断点缺失/损坏 → 安全回退到开头（degraded=true，不抛错、不白屏）。
+ * ========================================================================= */
+
+export type DocReadingKind = "scroll" | "pdf";
+
+export interface DocReadingResume {
+    docId: string;
+    /** 复习页可执行动作：start 从头 / scroll 滚动比例 / block 块锚点 / pdf-page 页码 */
+    kind: "start" | "scroll" | "block" | "pdf-page";
+    scrollRatio: number;
+    page?: number;
+    blockId?: string;
+    /** PDF 恢复地址（含 #page=N）；非 PDF 为空 */
+    href?: string;
+    degraded: boolean;
+    reason?: "missing" | "corrupt";
+}
+
+/** 判断目标是否是 PDF（localPath / hpath / 资源地址均可，允许已带 #page 或 ?page 片段） */
+export function isPdfReadingTarget(source?: string | null): boolean {
+    const text = String(source ?? "").trim();
+    if (!text) return false;
+    return /\.pdf(?:[?#].*)?$/i.test(text) || /[?&]page=\d+/i.test(text) || /#page=\d+/i.test(text);
+}
+
+export function detectDocReadingKind(source?: string | null): DocReadingKind {
+    return isPdfReadingTarget(source) ? "pdf" : "scroll";
+}
+
+/**
+ * 生成 PDF 页码恢复地址：保留原有 query，用标准 #page=N 片段定位。
+ * 已带 #page 的地址会被替换，避免出现 `#page=3#page=5`。
+ */
+export function buildPdfResumeHref(src: string, page: number): string {
+    const base = String(src ?? "").trim();
+    if (!base) return "";
+    const target = Math.max(1, Math.floor(Number(page) || 1));
+    const [withoutHash] = base.split("#");
+    return `${withoutHash}#page=${target}`;
+}
+
+/**
+ * 把文献条目 + 断点合成为恢复计划。
+ * options.pdfSrc：PDF 资源地址（条目本身只存文档 hpath 时由调用方补全）。
+ */
+export function buildDocReadingResume(
+    item: { docId?: string; hpath?: string; title?: string },
+    position: unknown,
+    options?: { pdfSrc?: string | null },
+): DocReadingResume {
+    const docId = String(item?.docId ?? "").trim();
+    const pdfSrc = String(options?.pdfSrc ?? "").trim();
+    const pdfTarget = isPdfReadingTarget(pdfSrc) || isPdfReadingTarget(item?.hpath);
+    const plan = resolveReadingResume(position);
+
+    if (pdfTarget) {
+        const page = plan.mode === "page" && plan.page ? plan.page : 1;
+        return {
+            docId,
+            kind: "pdf-page",
+            scrollRatio: plan.scrollRatio,
+            page,
+            href: buildPdfResumeHref(pdfSrc || String(item?.hpath ?? ""), page),
+            degraded: plan.degraded,
+            ...(plan.reason ? { reason: plan.reason } : {}),
+        };
+    }
+
+    if (plan.mode === "block") {
+        return {
+            docId,
+            kind: "block",
+            scrollRatio: plan.scrollRatio,
+            ...(plan.blockId ? { blockId: plan.blockId } : {}),
+            degraded: plan.degraded,
+            ...(plan.reason ? { reason: plan.reason } : {}),
+        };
+    }
+
+    return {
+        docId,
+        kind: plan.mode === "start" ? "start" : "scroll",
+        scrollRatio: plan.scrollRatio,
+        degraded: plan.degraded,
+        ...(plan.reason ? { reason: plan.reason } : {}),
+    };
+}
+
+/** 复习页顶部提示文案：损坏断点要明确告诉用户「已回到开头」，而不是静默丢位置 */
+export function describeDocReadingResume(resume: DocReadingResume): string {
+    if (resume.kind === "pdf-page") {
+        return resume.degraded ? "断点不可用，已从第 1 页开始" : `从第 ${resume.page ?? 1} 页继续`;
+    }
+    if (resume.kind === "block") return resume.degraded ? "断点不可用，已回到开头" : "从上次标注的段落继续";
+    if (resume.kind === "scroll") {
+        if (resume.degraded) return "断点不可用，已回到开头";
+        const percent = Math.round((resume.scrollRatio ?? 0) * 100);
+        return `从上次阅读位置继续（${percent}%）`;
+    }
+    return resume.degraded ? "断点不可用，已回到开头" : "从头开始阅读";
 }

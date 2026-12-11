@@ -6,7 +6,7 @@
  */
 
 import { lvBlockAssistant, isBlockOrProtyleReadOnly } from "../libs/lv-notice-kit";
-import { isBlockFlashcardExcluded, isBlockV2FlashcardSource } from "./block-attributes";
+import { resolveCardSourceSync } from "./card-source";
 
 const PLUGIN_REVIEW_OR_PREVIEW_SELECTOR = ".lv-review, .lv-cards-root, .lv-card-content, .lv-peek-body, .lv-detail-preview, .lv-cards-dialog, .lv-bam";
 
@@ -39,15 +39,7 @@ export function isBlockElementReadOnly(blockEl: Element | null | undefined): boo
 
 export function isCardEditorBlock(blockEl: HTMLElement): boolean {
     if (!blockEl) return false;
-    if (isBlockFlashcardExcluded(blockEl)) return false;
-    if (isBlockV2FlashcardSource(blockEl)) return true;
-    const title = (blockEl.getAttribute("custom-riff-title") || blockEl.getAttribute("custom-lv-question") || "").trim();
-    return blockEl.hasAttribute("custom-riff-decks")
-        || Boolean(title)
-        || blockEl.hasAttribute("custom-lv-answer")
-        || blockEl.hasAttribute("custom-card-answer")
-        || blockEl.hasAttribute("custom-riff-answer")
-        || blockEl.hasAttribute("custom-lv-attr-subtype");
+    return resolveCardSourceSync({ element: blockEl }).isCard;
 }
 
 export function refreshFloatingPill(blockID?: string): boolean {

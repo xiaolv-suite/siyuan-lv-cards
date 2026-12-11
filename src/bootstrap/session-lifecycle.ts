@@ -10,6 +10,7 @@ import {
     compactOwnRevlogShards,
     legacyFallbackDedupKey,
     loadAndMergeRevlogWithShards,
+    purgeRevlogShards,
     resolveRevlogDeviceId,
     type RevlogMigrationReport,
     type RevlogShardStorage,
@@ -22,18 +23,25 @@ import { invalidateDueCache } from "@/api/due-shared";
 import { detectFlashcardV2Result } from "@/api/v2-detect";
 import { dispatchCardReviewedEvent } from "@/api/external-bridge";
 import { syncReviewCheckinProgress } from "@/core/checkin-sync";
+import { logCheckinEventSafely } from "@/libs/ecosystem-bridge-kit";
+import { getCardsBridgeCallerProof } from "@/core/bridge-caller-proof";
 import {
     normalizeNativeCardAction,
     normalizeFlashcardV2CardShown,
     normalizeFlashcardV2RatingCompleted,
     normalizeFlashcardV2Undone,
+    sanitizeRevlogBlockID,
     NativeEventDeduper,
+    type CardBlockLookup,
 } from "@/core/native-events";
 import { LV_EVENTS, reviewedEvent, streakChangedEvent, storesChangedEvent } from "@/libs/events";
 import { loadHubServices } from "@/bootstrap/chunk-loaders";
 import { confirmDialogBool } from "@/libs/dialog";
 import { applyRestoreTransaction } from "@/core/data-transfer";
 import { REVLOG_DATA } from "@/bootstrap/storage-keys";
+
+/** 墓碑压缩周期：每 6 小时折叠一次本机分片中的已撤销条目（只在有降维空间时改写落盘） */
+const REVLOG_COMPACT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 function cloneStore<T>(value: T): T {
     return JSON.parse(JSON.stringify(value));
@@ -45,15 +53,21 @@ export class SessionLifecycleService {
     private readonly plugin: any;
     private readonly nativeDeduper = new NativeEventDeduper();
     private readonly v2SourceIdByCard = new Map<string, string>();
+    /** 懒建的 V2 卡源索引 cardID→blockID 查询口（见 getCardBlockLookup） */
+    private cardBlockLookup: CardBlockLookup | null = null;
     private revlogShardStorage: RevlogShardStorage | null = null;
     private revlogShardWriter: RevlogShardBatchWriter | null = null;
     private revlogDeviceId = "";
     private knownShardKeys = new Set<string>();
+    private revlogCompactTimer: ReturnType<typeof setInterval> | null = null;
     private revlogMetaMarkedSharded = false;
     private revlogDirty = false;
     private revlogRetryTimer: ReturnType<typeof setTimeout> | null = null;
     private revlogRetryCount = 0;
     private eventIdByEntryKey = new Map<string, string>();
+    /** 后台窗口攒下的 syncMergeResult：可见时补刷角标与仓储广播 */
+    private pendingForegroundRefresh = false;
+    private foregroundUnsub: (() => void) | null = null;
 
     constructor(plugin: any) {
         this.plugin = plugin;
@@ -138,6 +152,7 @@ export class SessionLifecycleService {
                 this.revlogMetaMarkedSharded = true;
                 void this.plugin.storageCoordinator.save(REVLOG_DATA, metaPayload).catch(() => {});
             }
+            this.scheduleShardCompaction();
             return res.report;
         } catch (err) {
             lvLog("warn", `[revlog-shards] hydrate failed, fallback to normalized revlog: ${err instanceof Error ? err.message : String(err)}`);
@@ -147,6 +162,34 @@ export class SessionLifecycleService {
 
     public async compactOwnShards(): Promise<{ compactedKeys: string[]; removedRecords: number }> {
         return compactOwnRevlogShards(this.getShardStorage(), this.getDeviceId());
+    }
+
+    /**
+     * 定期墓碑压缩：只折叠本机分片里「已撤销 append + 其 rollback」死对与重复事件，
+     * 绝不改写他端设备分片。启动期首轮水合成功后挂一个 6 小时定时器，插件卸载时注销。
+     */
+    private scheduleShardCompaction(): void {
+        if (this.revlogCompactTimer !== null) return;
+        if (typeof setInterval !== "function") return;
+        try {
+            const timer = setInterval(() => {
+                if (this.plugin?.isUnloading) return;
+                void this.compactOwnShards().catch(() => {});
+            }, REVLOG_COMPACT_INTERVAL_MS);
+            (timer as { unref?: () => void }).unref?.();
+            this.revlogCompactTimer = timer;
+            this.plugin?.disposerRegistry?.register?.(() => this.disposeShardCompaction());
+        } catch {
+            this.revlogCompactTimer = null;
+        }
+    }
+
+    public disposeShardCompaction(): void {
+        if (this.revlogCompactTimer === null) return;
+        try {
+            clearInterval(this.revlogCompactTimer as unknown as number);
+        } catch { /* 旁路 */ }
+        this.revlogCompactTimer = null;
     }
 
     public isCardRelatedWsEvent(detail: any): boolean {
@@ -189,39 +232,86 @@ export class SessionLifecycleService {
             const cmd = event?.detail?.cmd;
             if (cmd === "transactions" || cmd === "savedoc" || cmd === "syncMergeResult") {
                 if (!this.isCardRelatedWsEvent(event.detail)) return;
-                if (typeof document !== "undefined" && document.hidden) return;
-
-                if (this.plugin.docSyncTimer) {
-                    clearTimeout(this.plugin.docSyncTimer);
+                const hidden = typeof document !== "undefined" && document.hidden;
+                if (hidden && cmd !== "syncMergeResult") return;
+                // 后台窗口不丢 syncMergeResult：它会改变 V2 状态与全局到期口径，跳过就只能等下次启动才发现；
+                // 后台只做状态重探与缓存失效（无 UI 开销），角标/事件广播推迟到回到前台补刷。
+                if (hidden) {
+                    this.pendingForegroundRefresh = true;
+                    this.ensureForegroundRefreshHook();
                 }
-                this.plugin.docSyncTimer = setTimeout(() => {
-                    this.plugin.docSyncTimer = null;
-                    try {
-                        invalidateDueCache();
-                        this.plugin.refreshDueBadge();
-                        if (cmd === "syncMergeResult") {
-                            void detectFlashcardV2Result({ force: true, attempts: 2 }).then((result) => {
-                                // 同步合并后宿主可能仍在后台加载闪卡：transient 时保留旧状态，等下一轮事件/启动重探。
-                                if (result.transient) return;
-                                if (!this.plugin.isUnloading && !this.plugin.isUnloaded) {
-                                    const prevState = this.plugin.flashcardV2?.state ?? null;
-                                    this.plugin.flashcardV2 = result.status;
-                                    if ((result.status?.state ?? null) !== prevState) {
-                                        invalidateDueCache();
-                                        this.plugin.refreshDueBadge?.();
-                                    }
-                                    if (result.status?.state === "Active") {
-                                        void this.plugin.refreshV2SourceIndexSoon?.();
-                                    }
-                                }
-                            }).catch(() => {});
-                        }
-                        (this.plugin.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent());
-                    } catch {}
-                }, 1500);
+                this.scheduleCardDataRefresh(cmd, hidden);
             }
         } catch {}
     };
+
+    /** 前台补刷：后台攒下的 syncMergeResult 在可见时一次性兑现（缓存失效 + 角标 + 仓储广播） */
+    private flushPendingForegroundRefresh(): void {
+        if (!this.pendingForegroundRefresh) return;
+        this.pendingForegroundRefresh = false;
+        try {
+            invalidateDueCache();
+            this.plugin.refreshDueBadge?.();
+            (this.plugin.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent());
+        } catch {}
+    }
+
+    private ensureForegroundRefreshHook(): void {
+        if (this.foregroundUnsub || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+        const onVisible = () => {
+            if (typeof document !== "undefined" && document.hidden) return;
+            this.flushPendingForegroundRefresh();
+        };
+        document.addEventListener("visibilitychange", onVisible);
+        this.foregroundUnsub = () => {
+            try {
+                document.removeEventListener("visibilitychange", onVisible);
+            } catch {}
+        };
+        this.plugin?.disposerRegistry?.register?.(() => this.disposeForegroundRefreshHook());
+    }
+
+    public disposeForegroundRefreshHook(): void {
+        this.foregroundUnsub?.();
+        this.foregroundUnsub = null;
+        this.pendingForegroundRefresh = false;
+    }
+
+    private scheduleCardDataRefresh(cmd: string, background: boolean): void {
+        if (this.plugin.docSyncTimer) {
+            clearTimeout(this.plugin.docSyncTimer);
+        }
+        this.plugin.docSyncTimer = setTimeout(() => {
+            this.plugin.docSyncTimer = null;
+            try {
+                if (!background) {
+                    invalidateDueCache();
+                    this.plugin.refreshDueBadge();
+                }
+                if (cmd === "syncMergeResult") {
+                    void detectFlashcardV2Result({ force: true, attempts: 2 }).then((result) => {
+                        // 同步合并后宿主可能仍在后台加载闪卡：transient 时保留旧状态，等下一轮事件/启动重探。
+                        if (result.transient) return;
+                        if (!this.plugin.isUnloading && !this.plugin.isUnloaded) {
+                            const prevState = this.plugin.flashcardV2?.state ?? null;
+                            this.plugin.flashcardV2 = result.status;
+                            if ((result.status?.state ?? null) !== prevState) {
+                                invalidateDueCache();
+                                if (!background) this.plugin.refreshDueBadge?.();
+                                else this.pendingForegroundRefresh = true;
+                            }
+                            if (result.status?.state === "Active") {
+                                void this.plugin.refreshV2SourceIndexSoon?.();
+                            }
+                        }
+                    }).catch(() => {});
+                }
+                if (!background) {
+                    (this.plugin.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent());
+                }
+            } catch {}
+        }, 1500);
+    }
 
     public onNativeCardAction = (event: CustomEvent): void => {
         try {
@@ -264,9 +354,29 @@ export class SessionLifecycleService {
         this.nativeDeduper.markSeen(keys, cardID, ts);
     }
 
+    /**
+     * V2 卡源索引的 cardID→blockID 反向查询（懒建、无状态）：
+     * 原生评分事件常常只带 cardID + sourceID，索引里已有真实块身份时用来补全；
+     * 索引未就绪/没有该卡、或索引给回实体 UUID 时都返回 undefined，由 native-events 的形状校验兜住。
+     */
+    private getCardBlockLookup(): CardBlockLookup {
+        if (!this.cardBlockLookup) {
+            this.cardBlockLookup = {
+                get: (cardID: string): string | undefined => {
+                    const index = this.plugin?.v2SourceIndex;
+                    if (!index || typeof index.getBlockIDByCardID !== "function") return undefined;
+                    const mapped = String(index.getBlockIDByCardID(cardID) ?? "").trim();
+                    return mapped || undefined;
+                },
+            };
+        }
+        return this.cardBlockLookup;
+    }
+
     public onV2RatingCompleted = (event: CustomEvent): void => {
         try {
-            const ev = normalizeFlashcardV2RatingCompleted(event?.detail, this.v2SourceIdByCard, Date.now());
+            // cardID→blockID 第二来源：V2 卡源索引（shown 事件/复习页登记之外的一条补全路径）。
+            const ev = normalizeFlashcardV2RatingCompleted(event?.detail, this.v2SourceIdByCard, Date.now(), this.getCardBlockLookup());
             if (!ev) return;
             if (this.nativeDeduper.seenKeys([ev.operationID, ev.eventID], ev.cardID, ev.ts)) {
                 return;
@@ -344,7 +454,12 @@ export class SessionLifecycleService {
         if (operationID || eventID) {
             this.nativeDeduper.markSeen([operationID, eventID], entry.cardID, entry.ts ?? Date.now());
         }
-        const fullEntry = { ts: entry.ts ?? Date.now(), ...revlogFields } as RevlogEntry;
+        // 块身份写边界：实体 UUID / lv- 合成卡源绝不落进 revlog.blockID。
+        // V2 到期卡把「卡源实体 UUID」当内部身份站位（v2HasBlockRef=false），复习页评分会把
+        // 该值原样回传；若照单落库，水蛭属性/文档温故就会写到不存在的块上（P1 原生评分污染）。
+        // 这里是所有 revlog 写入（插件评分 + 原生事件回流）的唯一收口，拦一次即全场干净。
+        const safeBlockID = sanitizeRevlogBlockID(revlogFields.blockID);
+        const fullEntry = { ts: entry.ts ?? Date.now(), ...revlogFields, blockID: safeBlockID } as RevlogEntry;
         doAppendRevlog(this.plugin.revlog, fullEntry);
         this.revlogDirty = true;
         const shardEid = this.getShardWriter().enqueueAppend(fullEntry, {
@@ -354,7 +469,7 @@ export class SessionLifecycleService {
         const streakAfter = calcStreak(this.plugin.revlog);
         this.scheduleRevlogSave();
 
-        const entryBlockID = entry.blockID;
+        const entryBlockID = safeBlockID;
         if (entryBlockID) {
             const { lapsesMap } = this.plugin.getRevlogBlockIndex();
             const lapses = lapsesMap[entryBlockID] ?? 0;
@@ -370,7 +485,7 @@ export class SessionLifecycleService {
         try {
             const resolvedQid = explicitQid || (entryBlockID ? this.plugin.blockQidCache?.get?.(entryBlockID) : undefined);
             (this.plugin.eventBus as any).emit(LV_EVENTS.reviewed, reviewedEvent({
-                cardID: entry.cardID, deckID: entry.deckID, blockID: entry.blockID,
+                cardID: entry.cardID, deckID: entry.deckID, blockID: safeBlockID,
                 rating: entry.rating, source: entry.source,
             }));
             if (streakAfter !== streakBefore) {
@@ -380,7 +495,7 @@ export class SessionLifecycleService {
             dispatchCardReviewedEvent({
                 cardID: entry.cardID,
                 deckID: entry.deckID,
-                blockID: entry.blockID,
+                blockID: safeBlockID,
                 rating: entry.rating,
                 source: entry.source,
                 ts: entry.ts,
@@ -403,8 +518,37 @@ export class SessionLifecycleService {
             this.scheduleRevlogSave();
             invalidateDueCache();
             this.plugin.refreshDueBadge();
+            // 撤销回撤打卡：评分时每张卡单独 +1 打卡增量，撤销后必须记一条等额冲销，
+            // 否则「评 2 张撤 1 张」会让打卡比实际复习数多 1。
+            this.rollbackCheckinForRevlog(removed);
         }
         return removed;
+    }
+
+    /**
+     * 打卡增量冲销：打卡桥没有删除接口，用一条独立 externalRef 的 -1 事件抵扣，
+     * 重试幂等（同卡片同时间戳只冲一次）。桥未安装/未配置/拒收时只记诊断，绝不阻断撤销。
+     */
+    private rollbackCheckinForRevlog(entry: RevlogEntry): void {
+        try {
+            const itemId = String(this.plugin?.settings?.checkinItemId ?? "").trim();
+            if (!itemId) return;
+            if (!Number.isFinite(entry.rating) || entry.rating <= 0) return;
+            const day = localDate(entry.ts);
+            const ref = `cards:${itemId}:${day}:rollback:${entry.cardID}:${entry.ts}`;
+            void logCheckinEventSafely({
+                itemId,
+                value: -1,
+                externalRef: ref,
+                note: "闪卡评分已撤销，回撤 1 次打卡增量",
+                occurredAt: new Date(entry.ts).toISOString(),
+                callerProof: getCardsBridgeCallerProof(),
+            }).then(ok => {
+                if (!ok) lvLog("info", "[checkin] rollback event not accepted by bridge");
+            }).catch(() => {});
+        } catch {
+            // 旁路
+        }
     }
 
     public scheduleRevlogSave(): void {
@@ -594,26 +738,27 @@ export class SessionLifecycleService {
         this.plugin.refreshDueBadge();
         try {
             const storage = this.getShardStorage();
-            const devId = this.getDeviceId();
-            const shardKeys = await storage.listKeys("revlog-shards/").catch(() => [] as string[]);
-            for (const sk of shardKeys) {
-                if (sk.startsWith(`revlog-shards/${devId}-`)) {
-                    await storage.writeJson(sk, { v: 1, deviceId: devId, month: sk.match(/(\d{4}-\d{2})\.json$/)?.[1] || "", records: [] });
-                }
+            // 清空复习记录必须连他端设备分片与冲突副本一起物理删净，否则重启水合会把旧分片重新合并回来。
+            const purged = await purgeRevlogShards(storage);
+            if (purged.failedKeys.length > 0) {
+                throw new Error(`[revlog-shards] purge incomplete: ${purged.failedKeys.join(", ")}`);
             }
+            this.knownShardKeys.clear();
             const metaPayload: ShardedRevlogMeta = {
                 version: 2,
                 sharded: true,
                 entries: [],
                 days: {},
                 knownCards: [],
-                shardKeys: [...this.knownShardKeys].sort(),
+                shardKeys: [],
             };
             this.revlogMetaMarkedSharded = true;
             await this.plugin.storageCoordinator.save(REVLOG_DATA, metaPayload);
             if (version === this.plugin.revlogMutationVersion) this.plugin.persistedRevlogSnapshot = next;
             this.plugin.showNotice(this.plugin.i18n.settingsSaved, 2000, "info");
-        } catch {
+            lvLog("info", `[revlog-shards] cleared ${purged.removedKeys.length + purged.emptiedKeys.length} shard file(s)`);
+        } catch (err) {
+            lvLog("error", `[revlog-shards] clear failed: ${err instanceof Error ? err.message : String(err)}`);
             if (version === this.plugin.revlogMutationVersion) {
                 this.plugin.revlog = cloneStore(this.plugin.persistedRevlogSnapshot ?? previous);
                 this.plugin.refreshDueBadge();
@@ -660,10 +805,20 @@ export class SessionLifecycleService {
             logError: (msg) => lvLog("error", msg),
         });
         this.discardPendingSaveTimers();
+        // 还原已写入磁盘后，必须同步删净旧的分片目录（含他端分片/冲突副本）：
+        // 否则下次启动 loadAndMergeRevlogWithShards 会把还原前的旧记录重新合并回来。
+        const purged = await purgeRevlogShards(this.getShardStorage());
+        if (purged.failedKeys.length > 0) {
+            throw new Error(`[backup] restore applied but revlog shard purge incomplete: ${purged.failedKeys.join(", ")}`);
+        }
+        this.knownShardKeys.clear();
+        this.revlogMetaMarkedSharded = false;
         await this.plugin.applyLoadedStores(await this.plugin.readAllStores());
+        // 还原后的复习记录已按新元数据重新水合/迁移，顺手折叠一次本机墓碑（他端分片不碰）。
+        await this.compactOwnShards().catch(() => undefined);
         this.plugin.refreshDueBadge();
         this.plugin.showNotice(dict.restoreDone ?? "restored", 2500, "info");
-        lvLog("info", "[backup] restored");
+        lvLog("info", `[backup] restored; purged ${purged.removedKeys.length + purged.emptiedKeys.length} stale revlog shard(s)`);
     }
 }
 

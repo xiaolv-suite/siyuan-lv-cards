@@ -170,6 +170,119 @@ export function dynamicPlanAdvice(
     return { todayTarget, baseDaily, behind, observed, capacityUnknown: false, infeasible, daysNeededAtCap };
 }
 
+// ---- 备考倒排器（WO-10）：剩余量 × 剩余天数 × 每日配额 → 每日新卡/复习反推 ----
+
+/** 注入时钟版的剩余天数（考试日当天 = 0；解析失败 null） */
+export function daysLeftAt(examDate: string, now: number): number | null {
+    const [y, m, d] = String(examDate ?? "").split("-").map(Number);
+    if (!y || !m || !d) {
+        return null;
+    }
+    const exam = new Date(y, m - 1, d);
+    if (exam.getFullYear() !== y || exam.getMonth() !== m - 1 || exam.getDate() !== d) {
+        return null;
+    }
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    return Math.round((exam.getTime() - today.getTime()) / 86400000);
+}
+
+/** 原生 StudyPolicy.targetDate 口径：考试日当地 00:00（= 考前最后一刻）；非法日期 null */
+export function examTargetDateMs(examDate: string): number | null {
+    const [y, m, d] = String(examDate ?? "").split("-").map(Number);
+    if (!y || !m || !d) {
+        return null;
+    }
+    const dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+        return null;
+    }
+    return dt.getTime();
+}
+
+export type ExamQuotaReason = "ok" | "expired" | "done" | "no-capacity" | "over-capacity";
+
+export interface ExamQuotaInput {
+    /** YYYY-MM-DD */
+    examDate: string;
+    now?: number;
+    /** 范围剩余待学量（= 容量 − 已观察；调用方保证 >=0） */
+    remaining: number;
+    /** 每日复习上限（设置项） */
+    dailyReviewCap: number;
+    /** 每日新卡上限（缺省跟复习上限同口径，避免凭空放宽） */
+    dailyNewCap?: number;
+}
+
+export interface ExamQuotaPlan {
+    daysLeft: number | null;
+    /** 可用于学习的天数（含今天、不含考试当天之后的空想；下限 1） */
+    studyDays: number;
+    remaining: number;
+    /** 剩余量摊到每天需要多少张 */
+    requiredPerDay: number;
+    /** 反推：每日复习配额（先吃复习上限） */
+    reviewPerDay: number;
+    /** 反推：每日新卡配额（复习上限吃不下、必须每天新学的那部分） */
+    newPerDay: number;
+    feasible: boolean;
+    reason: ExamQuotaReason;
+    /** 按当前双上限至少要几天（over-capacity 时给出） */
+    daysNeeded: number | null;
+}
+
+/**
+ * 备考倒排配额（只算不写）：
+ * - studyDays = 距考试天数（考试日当天仍算 1 个学习日）；
+ * - requiredPerDay = ceil(remaining / studyDays)；
+ * - 先用每日复习上限吸收，剩余部分作为每日新卡配额（新卡也必须受 dailyNewCap 约束）；
+ * - 双上限之和不够 → over-capacity，并给出按上限所需天数。
+ */
+export function planExamQuota(input: ExamQuotaInput): ExamQuotaPlan {
+    const now = Number(input?.now ?? Date.now());
+    const left = daysLeftAt(input?.examDate ?? "", now);
+    const empty: ExamQuotaPlan = {
+        daysLeft: left,
+        studyDays: 0,
+        remaining: 0,
+        requiredPerDay: 0,
+        reviewPerDay: 0,
+        newPerDay: 0,
+        feasible: false,
+        reason: "expired",
+        daysNeeded: null,
+    };
+    if (left === null || left < 0) {
+        return empty;
+    }
+    const studyDays = Math.max(1, left);
+    const remaining = Math.max(0, Math.round(Number(input?.remaining) || 0));
+    if (remaining === 0) {
+        return { ...empty, studyDays, reason: "done", feasible: true };
+    }
+    const reviewCap = Math.max(0, Math.floor(Number(input?.dailyReviewCap) || 0));
+    const newCap = Math.max(0, Math.floor(Number(input?.dailyNewCap ?? input?.dailyReviewCap) || 0));
+    if (reviewCap + newCap <= 0) {
+        return { ...empty, studyDays, remaining, reason: "no-capacity" };
+    }
+    const requiredPerDay = Math.ceil(remaining / studyDays);
+    const reviewPerDay = Math.min(reviewCap, requiredPerDay);
+    const newPerDay = Math.min(newCap, Math.max(0, requiredPerDay - reviewPerDay));
+    const capacityPerDay = reviewCap + newCap;
+    const feasible = requiredPerDay <= capacityPerDay;
+    return {
+        daysLeft: left,
+        studyDays,
+        remaining,
+        requiredPerDay,
+        reviewPerDay,
+        newPerDay,
+        feasible,
+        reason: feasible ? "ok" : "over-capacity",
+        daysNeeded: feasible ? null : Math.ceil(remaining / capacityPerDay),
+    };
+}
+
 // ---- 考后复盘统计（AR-11）----
 
 export interface ExamReportStats {

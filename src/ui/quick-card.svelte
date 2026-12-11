@@ -10,10 +10,11 @@
     import { buildCreationMaskPreview } from "@/core/card-face";
     import { parsePastedQuestionText } from "@/core/question-splitter";
     import { extractDroppedBlockText } from "@/core/drag-drop";
-    import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
+    import { type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import { compressImageFile } from "@/core/image-compress";
     import { showMessage, lvLaunchpad, lvSurfaceStack } from "@/libs/notice";
     import { safeNodeContains } from "@/libs/lv-notice-kit";
+    import DeckTreePicker from "./deck-tree-picker.svelte";
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
 
@@ -107,7 +108,6 @@
     let q = $state(initialQ.trim());
     let a = $state("");
     let decks: RiffDeck[] = $state([]);
-    const deckOptions = $derived(buildDeckOptionList(decks, deckParentMap, deckOrderMap));
     // svelte-ignore state_referenced_locally -- 上次卡组为打开时快照
     let selected = $state(initialDeckID);
     let newName = $state("");
@@ -792,6 +792,7 @@
         formula: { q: "爱因斯坦质能方程的数学表达式是什么？", a: "E = mc^2" },
     };
     const CHOICE_SAMPLE = {
+        stem: SAMPLE_DRAFTS.choice.q,
         mode: "single" as ChoiceMode,
         options: ["1 天", "30 天", "365 天", "10 年"],
         correctKeys: ["C"],
@@ -801,6 +802,9 @@
     function fillSample() {
         if (!canFillSample) return;
         if (template === "choice") {
+            // 选择题示例必须同时填题干：只填选项/正确答案会让「填入示例」后仍是空题干，
+            // 用户直接提交就被「必须填写题干内容」拦下（roadmap WO-04 选择题示例漏题干）。
+            q = CHOICE_SAMPLE.stem;
             choiceMode = CHOICE_SAMPLE.mode;
             optionTexts = CHOICE_SAMPLE.options.map(text => ({ text }));
             correctKeys = [...CHOICE_SAMPLE.correctKeys];
@@ -1163,11 +1167,20 @@
             </div>
             {#if decks.length > 0}
                 <div class="lv-qc-deck-inputs lv-qc-deck-inputs--pick">
-                    <select class="b3-select" aria-label={t.deckPickerTitle} bind:value={selected} disabled={busy}>
-                        {#each deckOptions as d (d.id)}
-                            <option value={d.id}>{d.label}</option>
-                        {/each}
-                    </select>
+                    <div class="lv-qc-deck-picker">
+                        <DeckTreePicker
+                            decks={decks}
+                            value={selected}
+                            onSelect={(deckID) => (selected = deckID)}
+                            deckParentMap={deckParentMap}
+                            deckOrderMap={deckOrderMap}
+                            i18n={i18n}
+                            ariaLabel={t.deckPickerTitle}
+                            placeholder={t.quickCardNeedDeck}
+                            disabled={busy}
+                            testid="lv-qc-deck-picker"
+                        />
+                    </div>
                     <input class="b3-text-field lv-qc-new" aria-label={t.deckNewName} placeholder={t.deckNewName} bind:value={newName} bind:this={newNameInputEl} disabled={busy} />
                     <button
                         type="button"
@@ -1179,23 +1192,6 @@
                     >
                         <LvIcon name="refresh" size={12} />
                     </button>
-                </div>
-                <!-- Mobile Spec v1：牌组 chips 选择（手机端替代下拉直选，桌面端隐藏） -->
-                <div class="lv-qc-deck-chips" role="listbox" aria-label={t.deckPickerTitle} data-prevent-swipe="true">
-                    {#each deckOptions as d (d.id)}
-                        <button
-                            type="button"
-                            class="lv-qc-deck-chip"
-                            class:lv-qc-deck-chip-active={selected === d.id}
-                            role="option"
-                            aria-selected={selected === d.id}
-                            disabled={busy}
-                            title={d.name}
-                            onclick={() => (selected = d.id)}
-                        >
-                            {d.label}
-                        </button>
-                    {/each}
                 </div>
             {:else if deckLoadBusy}
                 <div class="ft__smaller ft__on-surface" role="status" aria-busy="true">{t.quickCardDeckLoading ?? "正在读取卡组…"}</div>
@@ -2380,7 +2376,7 @@
         flex-wrap: wrap;
         align-items: center;
         gap: var(--lv-sp-2);
-        select { flex: 1 1 150px; min-width: 0; }
+        .lv-qc-deck-picker { flex: 1 1 180px; min-width: 0; }
         .lv-qc-new { flex: 1 1 160px; min-width: 0; margin: 0; }
         .lv-qc-deck-refresh { flex: 0 0 auto; margin-left: auto; }
     }
@@ -2599,8 +2595,6 @@
     @media (prefers-reduced-motion: reduce) {
         .lv-qc-success { animation: none; }
     }
-    /* Mobile Spec v1：牌组 chips（桌面隐藏，≤780px 容器内启用） */
-    .lv-qc-deck-chips { display: none; }
     .lv-qc-success-text { color: var(--lv-color-success); }
     .lv-qc-success-hint {
         margin-left: auto;
@@ -2648,45 +2642,7 @@
             margin-bottom: 2px;
             .lv-qc-label { font-size: 12px; margin-bottom: 0; }
         }
-        .lv-qc-deck-inputs--pick { display: none; }
-        .lv-qc-deck-chips {
-            display: flex;
-            flex-wrap: nowrap;
-            gap: 6px;
-            margin: 2px 0 4px;
-            padding-bottom: 2px;
-            overflow-x: auto;
-            overscroll-behavior-x: contain;
-            scrollbar-width: none;
-            -webkit-overflow-scrolling: touch;
-        }
-        .lv-qc-deck-chips::-webkit-scrollbar { display: none; }
-        .lv-qc-deck-chip {
-            flex: none;
-            max-width: 48%;
-            min-height: 32px;
-            display: inline-flex;
-            align-items: center;
-            padding: 0 10px;
-            border: 1px solid var(--lv-border);
-            border-radius: 999px;
-            background: var(--lv-color-surface);
-            color: var(--lv-color-text);
-            font-size: 12px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            cursor: pointer;
-            touch-action: manipulation;
-            user-select: none;
-            -webkit-user-select: none;
-        }
-        .lv-qc-deck-chip-active {
-            border-color: var(--lv-primary-border);
-            background: var(--lv-primary-soft);
-            color: var(--lv-color-brand);
-            font-weight: var(--lv-fw-semibold);
-        }
+        .lv-qc-deck-picker { flex: 1 1 100%; }
         .lv-qc-source {
             padding: 6px 8px;
             margin-bottom: 6px;
@@ -2795,50 +2751,7 @@
             margin-bottom: 2px;
             .lv-qc-label { font-size: 12px; margin-bottom: 0; }
         }
-        .lv-qc-deck-inputs--pick { display: none; }
-        .lv-qc-deck-chips {
-            display: flex;
-            flex-wrap: nowrap;
-            gap: 6px;
-            margin: 2px 0 4px;
-            padding-bottom: 2px;
-            overflow-x: auto;
-            overscroll-behavior-x: contain;
-            scrollbar-width: none;
-            -webkit-overflow-scrolling: touch;
-        }
-        .lv-qc-deck-chips::-webkit-scrollbar { display: none; }
-        .lv-qc-deck-chip {
-            flex: none;
-            max-width: 48%;
-            min-height: 32px;
-            display: inline-flex;
-            align-items: center;
-            padding: 0 10px;
-            border: 1px solid var(--lv-border);
-            border-radius: 999px;
-            background: var(--lv-color-surface);
-            color: var(--lv-color-text);
-            font-size: 12px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            cursor: pointer;
-            touch-action: manipulation;
-            user-select: none;
-            -webkit-user-select: none;
-            -webkit-tap-highlight-color: transparent;
-            transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
-
-            &:active { transform: scale(0.96); }
-            &:focus-visible { outline: none; box-shadow: var(--lv-focus-ring); }
-        }
-        .lv-qc-deck-chip-active {
-            border-color: var(--lv-primary-border);
-            background: var(--lv-primary-soft);
-            color: var(--lv-color-brand);
-            font-weight: var(--lv-fw-semibold);
-        }
+        .lv-qc-deck-picker { flex: 1 1 100%; }
         .lv-qc-source {
             padding: 6px 8px;
             margin-bottom: 6px;

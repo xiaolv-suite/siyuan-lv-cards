@@ -441,6 +441,47 @@ async function appendRecordsToShard(
     return key;
 }
 
+export interface PurgeRevlogShardsResult {
+    /** 已物理删除的分片/冲突副本键 */
+    removedKeys: string[];
+    /** 无 removeKey 实现时被就地清空的分片键（降级路径） */
+    emptiedKeys: string[];
+    /** 删除失败仍需人工关注的键 */
+    failedKeys: string[];
+}
+
+/**
+ * 还原 / 清空复习记录时物理删除全部 revlog 分片（含他端设备分片与冲突副本）。
+ * 只删分片目录内的 .json，绝不触碰 revlog.json 元数据、.bak 快照等其它槽位；
+ * 若存储适配器未实现 removeKey，则降级为把分片内容就地写空（仍可阻断重启后旧分片复活）。
+ */
+export async function purgeRevlogShards(storage: RevlogShardStorage): Promise<PurgeRevlogShardsResult> {
+    const result: PurgeRevlogShardsResult = { removedKeys: [], emptiedKeys: [], failedKeys: [] };
+    if (!storage || typeof storage.listKeys !== "function") return result;
+    const keys = await storage.listKeys(`${REVLOG_SHARD_DIR}/`).catch(() => [] as string[]);
+    const shardKeys = [...new Set(keys)].filter(
+        (k) => k.startsWith(`${REVLOG_SHARD_DIR}/`) && k.endsWith(".json"),
+    );
+    for (const key of shardKeys) {
+        if (storage.removeKey) {
+            try {
+                await storage.removeKey(key);
+                result.removedKeys.push(key);
+            } catch {
+                result.failedKeys.push(key);
+            }
+            continue;
+        }
+        try {
+            await storage.writeJson(key, { v: 1, deviceId: "", month: "", records: [] } satisfies RevlogShardFile);
+            result.emptiedKeys.push(key);
+        } catch {
+            result.failedKeys.push(key);
+        }
+    }
+    return result;
+}
+
 export async function pruneExpiredRevlogBackups(
     storage: RevlogShardStorage,
     now = Date.now(),

@@ -159,8 +159,8 @@ export const getFlashcardRenderModel = (payload: { cardID: string; includeRating
 
 // ---- 查询与管理 ----
 
-export const previewFlashcardReviewSet = (payload: Record<string, unknown>) =>
-    v2Post<{ cardIDs?: string[]; cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("previewReviewSet", payload);
+export const previewFlashcardReviewSet = (payload: Record<string, unknown>, options: RequestOptions = {}) =>
+    v2Post<{ cardIDs?: string[]; cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("previewReviewSet", payload, options);
 
 export const queryFlashcards = (payload: Record<string, unknown>, options: RequestOptions = {}) =>
     v2Post<{ cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("queryCards", payload, options);
@@ -176,11 +176,17 @@ export const manageFlashcardSourceLifecycle = (payload: {
     changedAt: number;
 }) => v2Post<Record<string, unknown>>("manageSourceLifecycle", payload as unknown as Record<string, unknown>);
 
-export const listFlashcardEntities = (payload: Record<string, unknown>) =>
-    v2Post<{ entities?: Array<{ entityID: string; entityType: string; deleted?: boolean; revisionID?: string; updatedAt?: number; payload?: Record<string, unknown> }>; total?: number }>("listEntities", payload);
+/**
+ * 列实体（读）。
+ * `options` 允许调用方覆盖默认的 `latestKey`：默认 `v2:listEntities` 是「同一逻辑键最新者胜」，
+ * 两个**不同** entityType 的并发列表请求会互相 supersede（表现为 `request superseded by a
+ * newer request: v2:listEntities`）。需要并发读多种实体时，必须各给独立 latestKey。
+ */
+export const listFlashcardEntities = (payload: Record<string, unknown>, options: RequestOptions = {}) =>
+    v2Post<{ entities?: Array<{ entityID: string; entityType: string; deleted?: boolean; revisionID?: string; updatedAt?: number; payload?: Record<string, unknown> }>; total?: number; defaultPresetID?: string }>("listEntities", payload, options);
 
-export const getFlashcardEntity = (payload: { entityType: string; entityID: string }) =>
-    v2Post<{ found?: boolean; revision?: { entityID: string; entityType: string; revisionID?: string; updatedAt?: number; deleted?: boolean; payload?: Record<string, unknown> } }>("getEntity", payload);
+export const getFlashcardEntity = (payload: { entityType: string; entityID: string }, options: RequestOptions = {}) =>
+    v2Post<{ found?: boolean; revision?: { entityID: string; entityType: string; revisionID?: string; updatedAt?: number; deleted?: boolean; payload?: Record<string, unknown> } }>("getEntity", payload, options);
 
 export const mutateFlashcardEntities = (payload: {
     operationID: string;
@@ -213,8 +219,45 @@ export const createQuickFlashcardSources = (payload: Record<string, unknown>) =>
 export const createBasicFlashcardSource = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("createBasicSource", payload);
 
-export const createAdvancedFlashcardSource = (payload: Record<string, unknown>) =>
-    v2Post<Record<string, unknown>>("createAdvancedSource", payload);
+export interface FlashcardV2ReconcileResult {
+    batch?: Record<string, unknown>;
+    created?: string[];
+    updated?: string[];
+    unchanged?: string[];
+}
+
+export interface FlashcardV2AdvancedSourceResult {
+    sourceRevision?: { entityID?: string; revisionID?: string };
+    cards?: FlashcardV2ReconcileResult;
+    memberships?: string[];
+}
+
+/** 3.9 createAdvancedSource：分组挖空 / 有序 / 图片遮挡 / 选择题 / 多行 / 打字卡统一入口。 */
+export const createAdvancedFlashcardSource = (
+    payload: Record<string, unknown>,
+    options: RequestOptions = {},
+) => v2Post<FlashcardV2AdvancedSourceResult>("createAdvancedSource", payload, options);
+
+/**
+ * 3.9 reconcileSource：按卡源当前启用的 static 模板生成/回收卡片。
+ * 插件卡源（`plugin:*`）不能走 mutateEntities 建卡（内核："flashcard entity type [card] must
+ * use its dedicated API"），必须由本接口落卡：一条 static 模板 → 一张卡。
+ */
+export const reconcileFlashcardSource = (
+    payload: { operationID: string; sourceID: string; expectedRevisionID?: string; updatedAt: number },
+    options: RequestOptions = {},
+) => v2Post<{
+    batch?: { changes?: Array<{ revision?: { entityType?: string; entityID?: string; revisionID?: string } }> };
+    created?: string[];
+    updated?: string[];
+    unchanged?: string[];
+}>("reconcileSource", payload as unknown as Record<string, unknown>, options);
+
+/** 3.9 updateAdvancedSource：按 expectedRevisionID 原子更新内置高级卡源（保留稳定卡排期）。 */
+export const updateAdvancedFlashcardSource = (
+    payload: Record<string, unknown>,
+    options: RequestOptions = {},
+) => v2Post<FlashcardV2AdvancedSourceResult>("updateAdvancedSource", payload, options);
 
 export const setFlashcardEditLater = (payload: {
     operationID?: string;
@@ -224,8 +267,8 @@ export const setFlashcardEditLater = (payload: {
     changedAt: number;
 }) => v2Post<Record<string, unknown>>("setCardEditLater", payload);
 
-export const setFlashcardReviewSetMemberships = (payload: Record<string, unknown>) =>
-    v2Post<Record<string, unknown>>("setReviewSetMemberships", payload);
+export const setFlashcardReviewSetMemberships = (payload: Record<string, unknown>, options: RequestOptions = {}) =>
+    v2Post<Record<string, unknown>>("setReviewSetMemberships", payload, options);
 
 export const saveFlashcardTag = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("saveTag", payload);

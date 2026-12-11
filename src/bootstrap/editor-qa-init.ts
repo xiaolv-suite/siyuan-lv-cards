@@ -135,6 +135,33 @@ function isBlockActionPluginAlive(plugin: any): boolean {
         && !plugin.disposerRegistry?.isDisposed;
 }
 
+/**
+ * 3.9 加密本准入（块级前置拦截）。
+ *
+ * Alt+Q 属性问答、合并属性问答、挖空、超级块、图片遮挡、AI 拟题全部从编辑器块出发：
+ * 加密本的块属性/资源/块索引读写都不稳定，必须在打开弹窗、写入任何属性之前拦掉，
+ * 否则用户会先看到弹窗、点保存后才失败，甚至留下半成品属性。
+ */
+async function blockEncryptionBlocked(plugin: any, blockIDs: readonly string[]): Promise<boolean> {
+    const ids = [...new Set(blockIDs.map(id => String(id ?? "").trim()).filter(Boolean))];
+    if (ids.length === 0) return false;
+    let result: { ok: boolean } | null = null;
+    try {
+        result = await plugin?.checkEncryptedBlocks?.(ids) ?? null;
+    } catch {
+        // 预检失败放行：交给内核最终校验，不能因一次读失败让用户完全无法制卡
+        return false;
+    }
+    if (!result || result.ok) return false;
+    plugin.showNotice(
+        plugin.encryptedNotebookBlockedText?.(result)
+        || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。",
+        3400,
+        "error",
+    );
+    return true;
+}
+
 async function loadAvailableDecks(v2State: any): Promise<RiffDeck[]> {
     try {
         const list = v2State === "Active"
@@ -508,6 +535,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         plugin.showNotice(tip, 3600, "error");
         return;
     }
+    if (await blockEncryptionBlocked(plugin, [targetId])) return;
 
     lvLog("info", `[attr-qa] opening question dialog for block: ${targetId}`);
 
@@ -638,6 +666,9 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     aiEndpoint: plugin.settings.aiEndpoint,
                     aiKey: plugin.settings.aiKey || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey),
                     aiModel: plugin.settings.aiModel,
+                    aiFallbackEndpoint: plugin.settings.aiFallbackEndpoint,
+                    aiFallbackKey: plugin.settings.aiFallbackKey || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiFallbackKey),
+                    aiFallbackModel: plugin.settings.aiFallbackModel,
                     aiSensitiveTerms: plugin.settings.aiSensitiveTerms,
                     killSwitch: plugin.killSwitch,
                     aiTargets: typeof plugin.aiProviderTargets === "function" ? plugin.aiProviderTargets() : [],
@@ -854,6 +885,166 @@ export function openPluginActiveBlockActionCenter(plugin: any): void {
     void openPluginBlockActionCenter(plugin, blockID, anchor);
 }
 
+// ---------------------------------------------------------------------------
+// WO-11：划词挖空的 Selection/Range 原生实现（替代已废弃的 document.execCommand）
+//
+// 历史实现用 `document.execCommand("insertText", false, "==选区==")`：
+//   1. 该 API 已废弃，各内核行为不一致，且不保证触发 Protyle 的事务落盘；
+//   2. 先包 == 再弹选组，用户取消时正文里留下脏 `==`（"取消 0 残留"不成立）。
+// 现在拆成「纯校验（0 副作用） → 延后写入 → 失败/取消回滚」三段：
+//   · planClozeWrap：只读校验，明确拒绝跨块/折叠/已含标记的选区；
+//   · applyClozeWrap：Range 原生 deleteContents + insertNode，再派发 input 交给 Protyle 落盘；
+//   · revertClozeWrap：把选区快照原样放回，保证失败路径 0 残留。
+// ---------------------------------------------------------------------------
+
+export interface ClozeWrapPlanOk {
+    ok: true;
+    /** 判别联合的补位字段：让 `plan.reason` 在两支上都可读（成功时恒为 undefined） */
+    reason?: undefined;
+    /** 选区纯文本（不含 == 标记） */
+    text: string;
+    /** 选区所在内容块 ID（单块内才允许包裹） */
+    blockID: string;
+    /** 选区所在内容块元素 */
+    blockEl: HTMLElement;
+    /** 编辑器可编辑根（.protyle-wysiwyg），派发 input 用 */
+    root: HTMLElement | null;
+    /** 选区本身已经是 ==…==（无需再包一层，避免 ====…==== 脏标记） */
+    alreadyWrapped: boolean;
+}
+
+export interface ClozeWrapPlanFail {
+    ok: false;
+    reason:
+        | "no-range"
+        | "collapsed"
+        | "detached"
+        | "empty-selection"
+        | "outside-editor"
+        | "cross-block"
+        | "contains-cloze-mark";
+}
+
+export type ClozeWrapPlan = ClozeWrapPlanOk | ClozeWrapPlanFail;
+
+export interface ClozeWrapHandle {
+    /** 写入的纯文本（不含 == 标记） */
+    text: string;
+    /** 新插入的文本节点（内容为 ==文本==） */
+    node: Text;
+    /** 选区原始内容的克隆快照（回滚用；保留行内标记结构） */
+    snapshot: DocumentFragment;
+    /** 编辑器可编辑根（回滚时再派发一次 input） */
+    root: HTMLElement | null;
+}
+
+/** 只读校验：能否把当前选区包成 ==…==。绝不修改 DOM。 */
+export function planClozeWrap(range: Range | null | undefined): ClozeWrapPlan {
+    if (!range) return { ok: false, reason: "no-range" };
+    if (range.collapsed) return { ok: false, reason: "collapsed" };
+    const startNode = range.startContainer;
+    const endNode = range.endContainer;
+    if (!startNode || !endNode || !startNode.isConnected || !endNode.isConnected) {
+        return { ok: false, reason: "detached" };
+    }
+    const blockEl = findContentBlockFromNode(startNode);
+    const endBlockEl = findContentBlockFromNode(endNode);
+    if (!blockEl || !endBlockEl) return { ok: false, reason: "outside-editor" };
+    if (blockEl !== endBlockEl) return { ok: false, reason: "cross-block" };
+    const text = range.toString().trim();
+    if (!text) return { ok: false, reason: "empty-selection" };
+    const alreadyWrapped = text.length > 4 && text.startsWith("==") && text.endsWith("==");
+    // 选区里已含挖空标记却又不完整包裹：再包一层会产出 ==== 脏标记，直接拒绝（原文 0 改动）
+    if (!alreadyWrapped && text.includes("==")) return { ok: false, reason: "contains-cloze-mark" };
+    const root = (blockEl.closest?.(".protyle-wysiwyg") as HTMLElement | null) ?? null;
+    return { ok: true, text, blockID: blockEl.getAttribute("data-node-id") || "", blockEl, root, alreadyWrapped };
+}
+
+function dispatchEditorInput(root: HTMLElement | null, data: string): void {
+    if (!root) return;
+    try {
+        root.dispatchEvent(new InputEvent("input", { bubbles: true, cancelable: false, inputType: "insertText", data }));
+    } catch {
+        try {
+            root.dispatchEvent(new Event("input", { bubbles: true }));
+        } catch {
+            // 派发失败由调用方的持久化校验兜底
+        }
+    }
+}
+
+/**
+ * 用 Range 原生 API 把选区包成 ==文本==（不调用 execCommand）。
+ * 返回 null 表示校验未通过或写入失败——此时 DOM 与用户 Markdown 均保持原样。
+ */
+export function applyClozeWrap(
+    range: Range,
+    options: { text?: string; dispatch?: boolean; root?: HTMLElement | null } = {},
+): ClozeWrapHandle | null {
+    const plan = planClozeWrap(range);
+    if (!plan.ok) return null;
+    if (plan.alreadyWrapped) return null;
+    const text = String(options.text ?? plan.text).trim();
+    if (!text) return null;
+    if (typeof document === "undefined") return null;
+    const root = options.root ?? plan.root;
+    // 快照必须在改 DOM 之前取：失败时用它把原内容原样放回
+    let snapshot: DocumentFragment;
+    try {
+        snapshot = range.cloneContents();
+    } catch {
+        return null;
+    }
+    const node = document.createTextNode(`==${text}==`);
+    try {
+        range.deleteContents();
+        range.insertNode(node);
+    } catch {
+        // 半途失败：能定位到已插入节点就撤回，否则把快照塞回选区起点（两条路都不留脏 ==）
+        try {
+            if (node.parentNode) {
+                node.remove();
+                range.insertNode(snapshot.cloneNode(true));
+            }
+        } catch {}
+        return null;
+    }
+    if (options.dispatch !== false) dispatchEditorInput(root, text);
+    return { text, node, snapshot, root };
+}
+
+/** 回滚一次包裹：把快照按原结构放回并派发 input，让内核把这次回滚也落盘。0 残留。 */
+export function revertClozeWrap(handle: ClozeWrapHandle | null): boolean {
+    if (!handle) return false;
+    const { node, snapshot, root, text } = handle;
+    const parent = node.parentNode;
+    if (!parent) return false;
+    try {
+        parent.insertBefore(snapshot.cloneNode(true), node);
+        node.remove();
+    } catch {
+        return false;
+    }
+    dispatchEditorInput(root, text);
+    return true;
+}
+
+/**
+ * 写入后核对正文是否真的落盘（防止「输入事件没被 Protyle 接住」造成 DOM 有、库里没有）。
+ * 只对纯文本选区做核对：含 Markdown 特殊字符时 kramdown 转义会让包含判断失真，此时跳过。
+ */
+async function clozeWrapPersisted(blockID: string, text: string): Promise<boolean | null> {
+    if (!blockID || !text) return null;
+    if (/[\\`*_[\]()#+!|<>~$%^{}]/.test(text)) return null;
+    try {
+        const md = String((await getBlockMarkdown(blockID)) ?? "");
+        if (!md) return null;
+        return md.includes(`==${text}==`);
+    } catch {
+        return null;
+    }
+}
+
 export async function makePluginClozeCard(
     plugin: any,
     blockID: string,
@@ -890,6 +1081,9 @@ export async function makePluginClozeCard(
         plugin.showNotice(tip, 3600, "error");
         return { ok: false, reason: "v2-protected" };
     }
+    if (await blockEncryptionBlocked(plugin, targetIDs)) {
+        return { ok: false, reason: "encrypted-notebook" };
+    }
 
     let useRange = range ?? null;
     let useText = (text ?? "").trim();
@@ -905,25 +1099,8 @@ export async function makePluginClozeCard(
         }
     }
 
-    // 场景 C：单块且已有编辑器划词选区 -> 保持极速原地包裹 ==选区== 并选卡组入卡
-    if (targetIDs.length <= 1 && useRange && useText) {
-        const sel = document.getSelection();
-        sel?.removeAllRanges();
-        sel?.addRange(useRange);
-        let ok = false;
-        try {
-            ok = document.execCommand("insertText", false, `==${useText}==`);
-        } catch {
-            ok = false;
-        }
-        if (!ok) {
-            plugin.showNotice(plugin.i18n.clozeFail, 2500, "error");
-            return { ok: false, reason: "execCommand-failed" };
-        }
-        plugin.openDeckPicker([primaryId]);
-        lvBlockAssistant.refreshCapsule(primaryId);
-        return { ok: true, blockID: primaryId };
-    }
+    // 场景 C 已改为「先选卡组、再用 Range 写入」的零残留实现，见下方 ── 场景 C ──。
+    // 旧实现在这里先 execCommand 包 ==、再弹选组，取消时正文会留下脏 `==`，已废弃。
 
     for (const id of targetIDs) {
         try {
@@ -1048,6 +1225,55 @@ export async function makePluginClozeCard(
             } catch {}
         }
     };
+
+    // ── 场景 C：单块 + 划词选区 → 先定卡组，再用 Selection/Range 原生 API 写 == == ──
+    // 写入延后到卡组确认之后：取消选组 = 一个字节都没写（0 残留、不建空卡）；
+    // 写入失败或被内核拒收（正文没落盘）就地把选区回滚，同样 0 残留。
+    if (targetIDs.length <= 1 && useRange) {
+        const liveRange = useRange.cloneRange();
+        const plan = planClozeWrap(liveRange);
+        if (!plan.ok) {
+            if (plan.reason === "contains-cloze-mark") {
+                plugin.showNotice("选区里已经含有挖空标记（==），请重新选择要挖空的文字", 3000, "info");
+                return { ok: false, reason: "contains-cloze-mark" };
+            }
+        }
+        if (plan.ok) {
+            return pickDeckForCloze(async (deck) => {
+                // 卡组确认后再取一次新 Range：期间用户可能切换了页签/滚动，旧 Range 由 planClozeWrap 判 detached 拒绝
+                const freshRange = liveRange.cloneRange();
+                const handle = plan.alreadyWrapped
+                    ? null
+                    : applyClozeWrap(freshRange, { text: plan.text });
+                if (!plan.alreadyWrapped && !handle) {
+                    plugin.showNotice(plugin.i18n?.clozeFail ?? "划词挖空写入失败，已保持原文不变", 2800, "error");
+                    return { ok: false, reason: "selection-wrap-failed" };
+                }
+                try {
+                    await flushTransaction().catch(() => {});
+                    const persisted = handle ? await clozeWrapPersisted(primaryId, plan.text) : null;
+                    if (persisted === false) {
+                        revertClozeWrap(handle);
+                        plugin.showNotice("划词挖空未能写入正文，已回滚（正文保持原样）", 3000, "error");
+                        return { ok: false, reason: "selection-not-persisted" };
+                    }
+                    await enrollClozeBlock(primaryId, deck);
+                } catch (e: any) {
+                    revertClozeWrap(handle);
+                    const msg = formatRiffCardEntryError(e, plugin.i18n ?? {}, e?.message || "挖空闪卡入组失败");
+                    plugin.showNotice(msg, 3000, "error");
+                    return { ok: false, reason: "enroll-failed" };
+                }
+                lvBlockAssistant.refreshCapsule(primaryId);
+                // 统一制卡回执条：挖空卡挂在用户自己的现成块上，撤销只回滚卡片与归属
+                // （deleteBlockOnUndo:false），绝不删用户正文。懒加载避免把对话框 chunk 拖进外壳。
+                void import("@/bootstrap/dialog-actions")
+                    .then(m => m.showCardReceipt?.(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false }))
+                    .catch(() => {});
+                return { ok: true, blockID: primaryId };
+            });
+        }
+    }
 
     // ── 场景 A：多块框选挖空制卡（>= 2 块） ───────────────────────────
     if (targetIDs.length >= 2) {
@@ -1201,6 +1427,8 @@ export async function makePluginClozeCard(
                     isMultiBlock: true,
                     decks: resolvedDecks,
                     decksLoading: true,
+                    deckParentMap: plugin.settings?.deckParentMap,
+                    deckOrderMap: plugin.settings?.deckOrderMap,
                     t: plugin.i18n ?? {},
                     onConfirm: async (payload: { blocks: string[]; deckID?: string }) => {
                         const decks = resolvedDecks.length > 0 ? resolvedDecks : await loadDecksPromise;
@@ -1296,6 +1524,8 @@ export async function makePluginClozeCard(
                 isMultiBlock: false,
                 decks: resolvedDecks,
                 decksLoading: true,
+                deckParentMap: plugin.settings?.deckParentMap,
+                deckOrderMap: plugin.settings?.deckOrderMap,
                 t: plugin.i18n ?? {},
                 onConfirm: async (payload: { blocks: string[]; deckID?: string }) => {
                     const editedMd = (payload.blocks[0] ?? "").trim();
@@ -1359,20 +1589,57 @@ export async function openPluginOcclusionEditor(plugin: any, blockID: string, de
         plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
         return;
     }
+    // 3.9 加密本准入：遮挡卡要写 lv-occlusion 属性与原生高级卡源，加密本一律前置拦。
+    if (await blockEncryptionBlocked(plugin, [blockID])) return;
     const OcclusionEditor = await loadOcclusionEditor();
-    svelteDialog(buildOcclusionEditorDialogArgs(plugin.i18n, OcclusionEditor, blockID, async () => {
-        await enrollCardsDualTrack({
-            v2State: plugin?.flashcardV2?.state ?? null,
-            deckID,
-            blockIDs: [blockID],
-            mode: "occlusion",
-            legacyAddFn: addRiffCards,
-        });
+    // 移动端 390×844：遮挡编辑器与其他制卡弹窗统一走底部 sheet（保留画布可滚动）
+    let unbindOcclusionVv: (() => void) | null = null;
+    const occlusionHandle = svelteDialog(buildOcclusionEditorDialogArgs(plugin.i18n, OcclusionEditor, blockID, async () => {
+        let enrollResult: unknown;
+        try {
+            enrollResult = await enrollCardsDualTrack({
+                v2State: plugin?.flashcardV2?.state ?? null,
+                deckID,
+                blockIDs: [blockID],
+                mode: "occlusion",
+                legacyAddFn: addRiffCards,
+            });
+        } catch (err: any) {
+            const raw = String(err?.message || "");
+            // SVG 兼容口径：内联 SVG/Canvas 没有资源 ID，3.9 原生遮挡卡源只能绑定图片资源。
+            // 旧实现会抛「未找到图片资源（assetID）」后直接关窗，用户只看到一句天书。
+            const svgHint = /assetID|未找到图片资源/.test(raw)
+                ? "\n当前块没有图片资源 ID（内联 SVG / Canvas / 已裁剪图片）：思源原生遮挡卡只能绑定图片资源，请改用普通图片块，或把图案导出为 PNG 后重新制卡。"
+                : "";
+            const msg = formatRiffCardEntryError(err, plugin.i18n ?? {}, raw || "遮挡卡入组失败") + svgHint;
+            plugin.showNotice(msg, 4200, "error");
+            // 绝不吞错关窗：入组失败必须把错误抛回弹窗，让用户保留已画的框并就地重试。
+            // （旧实现只提示后正常返回，弹窗随即 onClose，用户刚画的遮挡框全部丢失。）
+            throw new Error(msg);
+        }
         await plugin.rememberSourceFingerprint(blockID);
-        plugin?.v2SourceIndex?.markBlockAdded?.(blockID, "", "image-occlusion", deckID);
+        // 3.9 原生遮挡卡源会生成一张（或每组一张）真卡：优先把真实 cardID 记入 V2 索引。
+        const firstCardID = Array.isArray((enrollResult as any)?.cardIDs)
+            ? String((enrollResult as any).cardIDs[0] ?? "")
+            : "";
+        plugin?.v2SourceIndex?.markBlockAdded?.(blockID, firstCardID, "image-occlusion", deckID);
         lvBlockAssistant.refreshCapsule(blockID);
         plugin.showNotice((plugin.i18n as any).occlusion?.occlusionSaved ?? "遮挡卡保存成功", 2000, "info");
     }));
+    const mobileHost = typeof plugin?.isMobileHost === "function"
+        ? Boolean(plugin.isMobileHost())
+        : (typeof window !== "undefined" && (window.innerWidth || 1200) <= 640);
+    const occlusionEl = (occlusionHandle as any)?.dialog?.element as HTMLElement | undefined;
+    if (mobileHost && occlusionEl) {
+        occlusionEl.classList.add("lv-mobile-sheet-dialog");
+        occlusionEl.querySelector(".b3-dialog")?.classList.add("lv-mobile-sheet-dialog");
+        unbindOcclusionVv = bindMobileVisualViewport(occlusionEl);
+        // 弹窗被关闭/插件卸载时解绑 visualViewport 监听，避免移动端残留监听器
+        plugin.disposerRegistry?.register?.(() => {
+            unbindOcclusionVv?.();
+            unbindOcclusionVv = null;
+        });
+    }
 }
 
 export async function removePluginCardsFromDeck(
@@ -1481,6 +1748,9 @@ export async function makePluginSuperblockCard(
             : "思源闪卡 V2 正在迁移准备中（Preparing），暂受写保护，请稍后再试";
         plugin.showNotice(tip, 3600, "error");
         return { ok: false, reason: "v2-protected" };
+    }
+    if (await blockEncryptionBlocked(plugin, targetIDs)) {
+        return { ok: false, reason: "encrypted-notebook" };
     }
 
     // 补充核查内核 attrs 中的排除标记（防 DOM 未渲染属性漏判）
@@ -1857,6 +2127,8 @@ export async function makePluginSuperblockCard(
             nextSibling,
             decks: [],
             decksLoading: true,
+            deckParentMap: plugin.settings?.deckParentMap,
+            deckOrderMap: plugin.settings?.deckOrderMap,
             t: plugin.i18n ?? {},
             onWrapWithAnswer: async (payload: { frontText: string; backAnswer: string; deckID?: string }) => {
                 try {
@@ -1908,6 +2180,10 @@ export async function makePluginSuperblockCard(
                         try { await updateBlock("markdown", primaryMarkdown, primaryId); } catch {}
                         throw enrollErr;
                     }
+                    // 并入前先清掉被吞块的旧卡关系：删块后内核会删卡，但插件侧 V2 索引与
+                    // 关系图端点会留下来，形成「有卡片引用、无块」的悬空孤儿。
+                    try { await removePluginCardsFromDeck(plugin, [nextSibling.id]); } catch {}
+                    plugin?.v2SourceIndex?.markBlockRemoved?.(nextSibling.id);
                     await deleteBlock(nextSibling.id).catch(() => {});
                     plugin.showNotice(`已并入下一相邻块合成超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
                     return true;
@@ -1973,6 +2249,9 @@ export async function makePluginMergedAttrQaCard(
             : "思源闪卡 V2 正在迁移准备中（Preparing），暂受写保护，请稍后再试";
         plugin.showNotice(tip, 3600, "error");
         return { ok: false, reason: "v2-protected" };
+    }
+    if (await blockEncryptionBlocked(plugin, targetIDs)) {
+        return { ok: false, reason: "encrypted-notebook" };
     }
 
     const compat = validateMultiBlockSelectionCompatibility(
@@ -2095,6 +2374,9 @@ export async function makePluginMergedAttrQaCard(
                 aiEndpoint: plugin.settings?.aiEndpoint,
                 aiKey: plugin.settings?.aiKey || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey),
                 aiModel: plugin.settings?.aiModel,
+                aiFallbackEndpoint: plugin.settings?.aiFallbackEndpoint,
+                aiFallbackKey: plugin.settings?.aiFallbackKey || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiFallbackKey),
+                aiFallbackModel: plugin.settings?.aiFallbackModel,
                 aiSensitiveTerms: plugin.settings?.aiSensitiveTerms,
                 killSwitch: plugin.killSwitch,
                 aiTargets: typeof plugin.aiProviderTargets === "function" ? plugin.aiProviderTargets() : [],

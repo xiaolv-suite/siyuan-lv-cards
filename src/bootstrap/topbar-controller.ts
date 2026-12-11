@@ -15,6 +15,14 @@ export interface TopbarHost {
     };
     revlog: { days: Record<string, { new?: number; review?: number }> };
     examPlans: { plans: any[] };
+    /**
+     * 活引用注入（首选）：插件会在启动 Tier1 加载、设置保存回滚、撤销等时机整体替换
+     * `plugin.settings` / `plugin.revlog` / `plugin.examPlans`。控制器若只捕获构造时的初始对象，
+     * `doneToday` 会恒 0、`activePlan` 恒 undefined、`topbarDirectReview` 永远读不到用户选择。
+     */
+    getSettings?: () => TopbarHost["settings"];
+    getRevlog?: () => TopbarHost["revlog"];
+    getExamPlans?: () => TopbarHost["examPlans"];
     addIcons: (svg: string) => void;
     addTopBar: (options: {
         id: string;
@@ -26,6 +34,10 @@ export interface TopbarHost {
     }) => HTMLElement;
     removeTopBar: (id: string) => void;
     openTabOf: (tab: string) => void;
+    /** 顶栏直达复习（topbarDirectReview 开关）；缺省时退回打开闪卡主页 */
+    openReviewTab?: () => void;
+    /** 顶栏右键菜单里的「开始复习」等入口复用同一判定 */
+    hasDueCards?: () => boolean;
     /** 官方 addTopBar contextMenu 通道：把顶栏右键菜单条目追加进思源原生 subMenu */
     showTopbarMenu: (menu: subMenu) => void;
     showMessage?: (msg: string, timeout?: number, type?: "info" | "error") => void;
@@ -48,6 +60,49 @@ export class TopbarController {
     constructor(host: TopbarHost, iconSvg: string) {
         this.host = host;
         this.iconSvg = iconSvg;
+    }
+
+    /** 每次读取都走活引用：插件替换 settings/revlog/examPlans 后无需重建控制器 */
+    private liveSettings(): TopbarHost["settings"] {
+        try {
+            return this.host.getSettings ? this.host.getSettings() : this.host.settings;
+        } catch {
+            return this.host.settings;
+        }
+    }
+
+    private liveRevlog(): TopbarHost["revlog"] {
+        try {
+            return this.host.getRevlog ? this.host.getRevlog() : this.host.revlog;
+        } catch {
+            return this.host.revlog;
+        }
+    }
+
+    private liveExamPlans(): TopbarHost["examPlans"] {
+        try {
+            return this.host.getExamPlans ? this.host.getExamPlans() : this.host.examPlans;
+        } catch {
+            return this.host.examPlans;
+        }
+    }
+
+    /** 顶栏点击：topbarDirectReview 开启且有到期卡时直达复习，否则打开闪卡主页 */
+    private handleIconClick(): void {
+        try {
+            if (!this.liveSettings().topbarDirectReview || !this.host.openReviewTab) {
+                this.host.openTabOf("lv-cards-dashboard");
+                return;
+            }
+            const hasDue = this.host.hasDueCards ? this.host.hasDueCards() : this.lastDue > 0;
+            if (hasDue) {
+                this.host.openReviewTab();
+                return;
+            }
+            this.host.openTabOf("lv-cards-dashboard");
+        } catch {
+            this.host.openTabOf("lv-cards-dashboard");
+        }
     }
 
     public getLastDue(): number {
@@ -117,9 +172,7 @@ export class TopbarController {
                 icon: "iconLvCards",
                 title: this.host.i18n.topbarTitle || "小驴闪卡",
                 position: "right",
-                callback: () => {
-                    this.host.openTabOf("lv-cards-dashboard");
-                },
+                callback: () => this.handleIconClick(),
                 // 官方 contextMenu 通道：右键菜单并入思源原生顶栏条目菜单，不再 preventDefault 拦截
                 contextMenu: (menu) => this.host.showTopbarMenu(menu),
             });
@@ -141,14 +194,17 @@ export class TopbarController {
             if (seq !== this.badgeSeq) return;
             const prevDue = this.lastDue;
             this.lastDue = count;
-            const activePlan = this.host.examPlans.plans.find(p => p.enabled && p.examDate);
+            const settings = this.liveSettings();
+            const revlog = this.liveRevlog();
+            const plans = this.liveExamPlans()?.plans ?? [];
+            const activePlan = plans.find((p: any) => p.enabled && p.examDate);
             const today = todayDateStr ?? todayKey();
-            const todayStat = this.host.revlog.days[today];
+            const todayStat = revlog?.days?.[today];
             const descriptor = computeBadgeDescriptor({
-                reviewEnabled: !!this.host.settings.modules.review,
+                reviewEnabled: !!settings?.modules?.review,
                 count,
                 activeExamPlan: activePlan,
-                dailyReviewTarget: this.host.settings.dailyReviewTarget,
+                dailyReviewTarget: settings?.dailyReviewTarget ?? 0,
                 doneToday: (todayStat?.new ?? 0) + (todayStat?.review ?? 0),
                 i18n: this.host.i18n,
             });

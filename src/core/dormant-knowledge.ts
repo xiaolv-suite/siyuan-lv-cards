@@ -6,7 +6,8 @@
  * 提取核心重点提炼为沉睡知识候选集，引导用户一键收纳进闪卡库，打破“只画线不复习”的知识沉睡孤岛。
  */
 
-import { isBlockFlashcardExcluded, isBlockV2FlashcardSource } from "./block-attributes";
+import { isBlockFlashcardExcluded } from "./block-attributes";
+import { hasCardSourceMarker, resolveCardSourceSync } from "./card-source";
 
 export interface DormantKnowledgeCandidate {
     blockID: string;
@@ -45,30 +46,8 @@ export function isBlockEnrolledAsCard(ial?: any, markdown?: string): boolean {
     if (isBlockFlashcardExcluded(ialStr) || isBlockFlashcardExcluded(mdStr)) {
         return false;
     }
-    if (isBlockV2FlashcardSource(ialStr) || isBlockV2FlashcardSource(mdStr)) {
-        return true;
-    }
-    if (
-        ialStr.includes("custom-riff-decks") ||
-        ialStr.includes("custom-flashcard") ||
-        ialStr.includes("custom-riff-title") ||
-        ialStr.includes("custom-lv-question") ||
-        ialStr.includes("custom-lv-answer") ||
-        ialStr.includes("custom-riff-answer") ||
-        ialStr.includes("custom-lv-card-type")
-    ) {
-        return true;
-    }
-    if (
-        mdStr.includes("custom-riff-decks") ||
-        mdStr.includes("custom-riff-title") ||
-        mdStr.includes("custom-lv-question") ||
-        mdStr.includes("custom-lv-answer") ||
-        mdStr.includes("custom-riff-answer")
-    ) {
-        return true;
-    }
-    return false;
+    // 统一判定顺序：V2/dynamic 标记 → 旧 IAL 属性；V2 queryCards 由调用方通过 v2SourceBlockIDs 注入。
+    return resolveCardSourceSync({ ial: ialStr }).isCard || hasCardSourceMarker(mdStr);
 }
 
 /**

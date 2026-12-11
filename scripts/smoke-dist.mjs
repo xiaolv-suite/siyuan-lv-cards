@@ -136,7 +136,9 @@ if (checks.hub(win.__lvChunks)) {
             { blockID: "b", md: "如何使用间隔重复？ ==按间隔复习记忆==" },
         ]).length, 1);
         assert.match(services.helpMarkdown("zh_CN"), /使用帮助/);
-        assert.match(services.helpMarkdown("en_US"), /Quick start/);
+        // Wave 1 重写了英文帮助（src/help.ts），旧标题 “Quick start” 已不存在；
+        // 断言改为新帮助的首节标题，保持“英文帮助可生成且结构完整”的原意。
+        assert.match(services.helpMarkdown("en_US"), /## 1\. The 12 card families/);
         const report = services.renderExamReportMarkdown({
             plan: { id: "p", name: "Smoke", examDate: "2026-11-15", scopeKind: "deck", scopeId: "d",
                 cramDays: 7, enabled: true, archived: false, createdAt: 1 },

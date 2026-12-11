@@ -1,9 +1,9 @@
 /**
- * 小驴闪卡 23 槽持久化存储中枢（StorageCoordinator）
+ * 小驴闪卡 25 槽持久化存储中枢（StorageCoordinator）
  *
  * 核心职责：
  * 1. Tier 1（4 槽）与 Tier 2（19 槽）分级加载与按需就绪守卫（ensureTier2Loaded）；
- * 2. 全生态 23 槽持久化数据导出与原子恢复灾备签名（dumpData / restoreData）；
+ * 2. 全生态 25 槽持久化数据导出与原子恢复灾备签名（dumpData / restoreData）；
  * 3. 卸载与灾备前的循环排空冲刷（flush）：
  *    采用 Promise.allSettled 循环全排空慢链、失败链与并发新写，限轮（50 轮）显式报错，杜绝数据静默丢失。
  */
@@ -11,6 +11,8 @@
 import { lvLog } from "@/libs/log";
 import { withExternalIntakeLock } from "@/libs/external-intake-lock";
 import { readPluginJsonFile, writePluginJsonFile } from "@/api/plugin-json-file";
+import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
+import { purgeRevlogShards, type RevlogShardStorage } from "@/core/revlog-shards";
 import { INTAKE_JOURNAL, assertSafeIntakeRestore } from "@/core/external-card-intake";
 import { applyRestoreTransaction } from "@/core/data-transfer";
 import { ALL_STORE_KEYS, REVLOG_DATA, SETTINGS_DATA, TIER1_STORE_KEYS } from "@/bootstrap/storage-keys";
@@ -48,6 +50,12 @@ export interface StorageCoordinatorOptions {
     discardPendingTimers?: () => void;
     hasPendingTimers?: () => boolean;
     loadHubServices?: () => Promise<any>;
+    /**
+     * Revlog 分片存储（测试注入或宿主复用同一实例）。
+     * 未提供时按 pluginName + loadData/saveData 自建：真实思源走内核 /api/file 直读直写，
+     * 纯 plugin-data 环境退化为同实例已知键集合。
+     */
+    revlogShardStorage?: RevlogShardStorage;
 }
 
 export class StorageCoordinator {
@@ -66,6 +74,8 @@ export class StorageCoordinator {
     private isFlushing = false;
     /** Tier 1 读取失败的只读保护槽位（key -> 失败原因），阻断以空默认值覆写原数据 */
     private readonly readOnlySlots = new Map<string, string>();
+    /** 懒创建的分片存储（宿主未注入时使用） */
+    private fallbackShardStorage: RevlogShardStorage | null = null;
 
     constructor(options: StorageCoordinatorOptions) {
         this.options = options;
@@ -106,6 +116,19 @@ export class StorageCoordinator {
 
     public getReadOnlySlots(): string[] {
         return Array.from(this.readOnlySlots.keys());
+    }
+
+    /** 还原/清空后要删净的 revlog 分片存储（只碰 revlog-shards/ 目录，不碰其它槽位）。 */
+    private resolveRevlogShardStorage(): RevlogShardStorage {
+        if (this.options.revlogShardStorage) return this.options.revlogShardStorage;
+        if (!this.fallbackShardStorage) {
+            this.fallbackShardStorage = createPluginRevlogShardStorage({
+                name: this.pluginName,
+                loadData: (key) => this.options.loadData(key),
+                saveData: (key, data) => this.options.saveData(key, data),
+            });
+        }
+        return this.fallbackShardStorage;
     }
 
     // =========================================================================
@@ -339,7 +362,7 @@ export class StorageCoordinator {
     }
 
     // =========================================================================
-    // 4. 23 槽联合灾备切面 (dumpData / restoreData)
+    // 4. 25 槽联合灾备切面 (dumpData / restoreData)
     // =========================================================================
 
     public async dumpData(): Promise<Record<string, unknown>> {
@@ -427,10 +450,25 @@ export class StorageCoordinator {
                 this.clearSlotReadOnly(key);
             }
             this.options.discardPendingTimers?.();
+            // 快照还原已落盘：同步删净 revlog 分片目录（含他端分片/冲突副本），
+            // 否则下一次启动 loadAndMergeRevlogWithShards 会把还原前的旧复习明细重新合并复活。
+            let shardPurgeOk = true;
+            try {
+                const purged = await purgeRevlogShards(this.resolveRevlogShardStorage());
+                if (purged.failedKeys.length > 0) {
+                    shardPurgeOk = false;
+                    lvLog("error", `[lvBackup] revlog shard purge incomplete: ${purged.failedKeys.join(", ")}`);
+                } else if (purged.removedKeys.length + purged.emptiedKeys.length > 0) {
+                    lvLog("info", `[storage] purged ${purged.removedKeys.length + purged.emptiedKeys.length} stale revlog shard(s) after restore`);
+                }
+            } catch (purgeErr) {
+                shardPurgeOk = false;
+                lvLog("error", `[lvBackup] revlog shard purge failed: ${purgeErr instanceof Error ? purgeErr.message : String(purgeErr)}`);
+            }
             if (this.options.reloadLocalStoresBounded) {
                 await this.options.reloadLocalStoresBounded(Object.keys(restoreFiles), { discardPending: true });
             }
-            return true;
+            return shardPurgeOk;
         } catch (e) {
             lvLog("error", `[lvBackup] restore failed: ${e instanceof Error ? e.message : String(e)}`);
             return false;

@@ -1,15 +1,21 @@
 <script lang="ts">
     import { onMount } from "svelte";
+    import { getAllEditor } from "siyuan";
     import { getRiffDecks, type RiffDeck } from "@/api/riff";
+    import { hasV2TransportAvailable, isV2Active, listDecksDualTrack, readV2StudyPolicySafe, writeV2StudyPolicySafe } from "@/api/v2-adapter";
+    import type { FlashcardV2State } from "@/api/v2-contract";
+    import { runDualTrackSource } from "@/core/maintenance-v2-sources";
     import { getNotebooks, type Notebook } from "@/api/siyuan";
     import { friendlyError } from "@/api/errors";
     import {
-        dailyTarget, daysLeft, dynamicPlanAdvice, examReportStats, isCramActive,
+        dailyTarget, daysLeft, dynamicPlanAdvice, examReportStats, examTargetDateMs, isCramActive, planExamQuota,
         type ExamPlan, type ExamPlansData, type ExamScopeKind, type DynamicPlanAdvice,
     } from "@/core/exam";
+    import { createExamPlansChangedNotice, resolveNativePolicyScope, type NativePolicyScope, type PolicyScopeChoice } from "@/core/exam-plan-sync";
+    import { createPolicyWriteGuard, studyPolicySignature, studyPolicySyncDecision } from "@/core/fsrs-helper";
     import { validateExamPlanInput } from "@/core/exam-plan-validation";
     import type { RevlogData } from "@/core/revlog";
-    import { trapFocus } from "@/libs/focus-trap";
+    import { trapFocus, restoreFocusAfterClose } from "@/libs/focus-trap";
     import LvChip from "./kit/LvChip.svelte";
     import LvEmpty from "./kit/LvEmpty.svelte";
     import LvError from "./kit/LvError.svelte";
@@ -20,7 +26,7 @@
 
     let pageRootEl = $state<HTMLElement | null>(null);
 
-    let { i18n, plans, onSavePlan, onDeletePlan, onReviewScope, onReport, onWriteReport, onError, getRevlog, getDailyCap }: {
+    let { i18n, plans, onSavePlan, onDeletePlan, onReviewScope, onReport, onWriteReport, onError, getRevlog, getDailyCap, getV2State }: {
         i18n: any;
         plans: ExamPlansData;
         onSavePlan: (plan: ExamPlan) => Promise<ExamPlansData>;
@@ -36,9 +42,30 @@
         getRevlog: () => RevlogData;
         /** 每日复习上限设置（不可行判定用） */
         getDailyCap: () => number;
+        /** 闪卡轨道状态（V2 Active 时范围下拉改读原生卡组）；缺省时回退宿主全局状态。 */
+        getV2State?: () => FlashcardV2State | null;
     } = $props();
     const t = $derived(i18n);
     const isChinese = $derived(t.exam.needName === "请填写计划名称");
+
+    function resolveV2(): FlashcardV2State | null {
+        if (getV2State) return getV2State();
+        try {
+            return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** 范围下拉的卡组来源（双轨）：V2 Active 读原生卡组，其余保持原 Riff 行为。 */
+    function loadDecks(): Promise<RiffDeck[]> {
+        const v2State = resolveV2();
+        return runDualTrackSource({
+            v2Active: isV2Active(v2State) && hasV2TransportAvailable(),
+            v2: () => listDecksDualTrack(v2State),
+            v1: () => getRiffDecks(),
+        });
+    }
 
     let decks: RiffDeck[] = $state([]);
     let notebooks: Notebook[] = $state([]);
@@ -52,6 +79,7 @@
     let loadError = $state(false);
     let loadBusy = $state(false);
     let loadSeq = 0;
+    let notebookRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
     function closeEditor() {
         if (!savingPlan) editing = null;
@@ -59,8 +87,18 @@
 
     $effect(() => {
         if (!editing || !editorEl) return;
-        const trap = trapFocus(editorEl, { onEscape: closeEditor });
-        return () => trap.release();
+        const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        // Esc 由 lvSurfaceStack 栈顶仲裁（嵌套子层先关），关闭后延时回焦“新建/编辑”按钮。
+        const trap = trapFocus(editorEl, {
+            onEscape: closeEditor,
+            restoreOnRelease: false,
+            surfaceId: "lv-exam-plan-editor",
+            surfaceType: "dialog",
+        });
+        return () => {
+            trap.release();
+            restoreFocusAfterClose(prevFocus, editorEl);
+        };
     });
 
     async function load() {
@@ -71,7 +109,7 @@
         // 两路并行，且只接受最后一轮结果，避免重试时迟到响应覆盖当前范围。
         try {
             const [deckResult, notebookResult] = await Promise.allSettled([
-                Promise.resolve().then(getRiffDecks),
+                Promise.resolve().then(loadDecks),
                 Promise.resolve().then(getNotebooks),
             ]);
             if (seq !== loadSeq) return;
@@ -85,6 +123,14 @@
                 ok++;
             }
             loadError = ok === 0;
+            // 笔记本列表是「原生学习策略」作用域的下拉来源：首次挂载时内核元数据常未就绪，
+            // 失败会让下拉悄悄只剩「全部/卡包」（真机 P2 就是这个表现），这里补一次重试。
+            if (notebookResult.status === "rejected" && !notebookRetryTimer) {
+                notebookRetryTimer = setTimeout(() => {
+                    notebookRetryTimer = null;
+                    if (notebooks.length === 0) void load();
+                }, 1500);
+            }
         } finally {
             if (seq === loadSeq) loadBusy = false;
         }
@@ -92,6 +138,12 @@
 
     onMount(() => {
         void load();
+        return () => {
+            if (notebookRetryTimer) {
+                clearTimeout(notebookRetryTimer);
+                notebookRetryTimer = null;
+            }
+        };
     });
 
     /** AR-5：复盘文档写入闭环——busy 防重复、失败 toast 原因 */
@@ -168,6 +220,187 @@
             return { advice: dynamicPlanAdvice(plan, { capacity: plan.totalCards, observed, dailyCap: getDailyCap() }), capacity: plan.totalCards };
         }
         return null; // notebook：范围归属需内核查询，保持简单日均展示
+    }
+
+    // ---- 备考倒排器（WO-10）：剩余量 / 剩余天数 / 每日上限 → 每日新卡+复习配额；写入 3.9 原生 StudyPolicy ----
+
+    /** 倒排配额：容量口径与 AQ-8 一致（deck 实时规模 / all 手填总量），notebook 无容量则如实返回 null。 */
+    function quotaFor(plan: ExamPlan): ReturnType<typeof planExamQuota> | null {
+        if (!plan.enabled || plan.archived) {
+            return null;
+        }
+        const capacity = plan.scopeKind === "deck"
+            ? decks.find(d => d.id === plan.scopeId)?.size
+            : plan.scopeKind === "all"
+                ? plan.totalCards
+                : undefined;
+        if (!capacity || capacity <= 0) {
+            return null;
+        }
+        const observed = examReportStats(plan, getRevlog().entries).reviews;
+        return planExamQuota({
+            examDate: plan.examDate,
+            remaining: Math.max(0, capacity - observed),
+            dailyReviewCap: getDailyCap(),
+        });
+    }
+
+    type PolicyNote = { text: string; tone: "ok" | "warn" | "muted" };
+    /** 会话级防循环写守卫：同 scope + 同签名（priority|targetDate）只成功写一次 */
+    const policyWriteGuard = createPolicyWriteGuard();
+    let policyBusyId = $state("");
+    let policyNotes = $state<Record<string, PolicyNote>>({});
+    /** 每个计划选择的「原生学习策略作用域」口径（plan / document / notebook） */
+    let policyScopeChoices = $state<Record<string, PolicyScopeChoice>>({});
+    /** choice=notebook 时用户选中的笔记本 */
+    let policyNotebookIDs = $state<Record<string, string>>({});
+
+    function setPolicyNote(planID: string, text: string, tone: PolicyNote["tone"]) {
+        policyNotes = { ...policyNotes, [planID]: { text, tone } };
+    }
+
+    /**
+     * 当前编辑器里的文档 ID（「当前文档」作用域用）。
+     * 走思源自己的编辑器列表（getAllEditor）而不是扫 DOM：只读 Protyle 预览（复习来源预览、文档画布）
+     * 不在编辑器列表里，所以不会被误当成「当前文档」把策略写到隔壁文档。
+     * 口径与 dialog-actions 的「当前文档」一致：优先聚焦编辑器，其次最后一个编辑器；取不到就返回空串。
+     */
+    function currentDocumentID(): string {
+        try {
+            const editors: any[] = (getAllEditor() as any) ?? [];
+            const active = editors.find((item: any) => item?.protyle?.element?.classList?.contains("protyle--focus"))
+                ?? editors[editors.length - 1];
+            return String(active?.protyle?.block?.rootID ?? "").trim();
+        } catch {
+            return "";
+        }
+    }
+
+    /** 默认口径：笔记本计划跟随计划范围；其余优先「当前文档」，没有打开文档时退到「指定笔记本」 */
+    function policyChoiceFor(plan: ExamPlan): PolicyScopeChoice {
+        const chosen = policyScopeChoices[plan.id];
+        if (chosen) return chosen;
+        if (plan.scopeKind === "notebook") return "plan";
+        return currentDocumentID() ? "document" : "notebook";
+    }
+
+    function policyNotebookFor(plan: ExamPlan): string {
+        const chosen = policyNotebookIDs[plan.id];
+        if (chosen) return chosen;
+        return plan.scopeKind === "notebook" ? plan.scopeId : "";
+    }
+
+    /** 计划 + 用户选择 → 最终作用域（口径在 exam-plan-sync 的纯函数里，单测覆盖） */
+    function resolvePolicyScope(plan: ExamPlan): NativePolicyScope | null {
+        return resolveNativePolicyScope({
+            plan,
+            choice: policyChoiceFor(plan),
+            documentID: currentDocumentID(),
+            notebookID: policyNotebookFor(plan),
+        });
+    }
+
+    /** 按钮禁用原因：如实说明当前选择为什么不可写，而不是笼统「不支持」 */
+    function policyDisabledReason(plan: ExamPlan): string {
+        if (!isV2Active(resolveV2()) || !hasV2TransportAvailable()) return t.exam.policyUnsupported;
+        const choice = policyChoiceFor(plan);
+        if (choice === "plan") return t.exam.policyUnsupported;
+        if (choice === "document") return t.exam.policyNoDocument;
+        return t.exam.policyPickNotebook;
+    }
+
+    function choosePolicyScope(planID: string, choice: PolicyScopeChoice) {
+        policyScopeChoices = { ...policyScopeChoices, [planID]: choice };
+    }
+
+    function choosePolicyNotebook(planID: string, notebookID: string) {
+        policyNotebookIDs = { ...policyNotebookIDs, [planID]: notebookID };
+    }
+
+    /** 复用现有回执通道广播「计划相关数据已变」；best-effort，失败不影响已落定的内核写入。 */
+    function notifyPlansChanged() {
+        try {
+            const plugin: any = (globalThis as any).__lvCardsPlugin;
+            const rpc: any = plugin?.kernel?.rpc;
+            if (!rpc?.call) return;
+            const sourceID = String(plugin?.examPlansSourceID ?? "lv-cards-exam-plan");
+            const sequence = Number(plugin?.examPlansSequence ?? 0) + 1;
+            const notice = createExamPlansChangedNotice(sourceID, sequence);
+            void Promise.resolve(rpc.call["siyuan-lv-cards.publish-exam-plans-changed"](notice)).catch(() => undefined);
+        } catch {
+            /* 通知失败不回滚已写入的原生策略 */
+        }
+    }
+
+    async function syncPlanPolicy(plan: ExamPlan) {
+        if (policyBusyId) return;
+        const scope = resolvePolicyScope(plan);
+        if (!scope) {
+            setPolicyNote(plan.id, t.exam.policyUnsupported, "warn");
+            return;
+        }
+        const v2State = resolveV2();
+        if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
+            setPolicyNote(plan.id, t.exam.policyUnsupported, "warn");
+            return;
+        }
+        const targetDate = examTargetDateMs(plan.examDate);
+        if (targetDate === null) {
+            setPolicyNote(plan.id, t.exam.policyUnsupported, "warn");
+            return;
+        }
+        policyBusyId = plan.id;
+        setPolicyNote(plan.id, t.exam.policyReading, "muted");
+        try {
+            const desired = { priority: "exam", targetDate };
+            const signature = studyPolicySignature(desired);
+            const guardKey = `${scope.scopeType}:${scope.scopeID}`;
+            if (!policyWriteGuard.shouldWrite(guardKey, signature)) {
+                setPolicyNote(plan.id, t.exam.policySkipped, "muted");
+                return;
+            }
+            const snapshot = await readV2StudyPolicySafe(v2State, scope.scopeType, scope.scopeID);
+            if (!snapshot) {
+                setPolicyNote(plan.id, t.exam.policyUnsupported, "warn");
+                return;
+            }
+            const decision = studyPolicySyncDecision(
+                snapshot.found
+                    ? { priority: snapshot.priority, targetDate: snapshot.targetDate ?? 0, revisionID: snapshot.revisionID }
+                    : null,
+                desired,
+            );
+            if (decision.action === "skip") {
+                policyWriteGuard.commit(guardKey, signature);
+                setPolicyNote(plan.id, t.exam.policySkipped, "muted");
+                return;
+            }
+            const result = await writeV2StudyPolicySafe({
+                v2State,
+                scopeType: scope.scopeType,
+                scopeID: scope.scopeID,
+                priority: desired.priority,
+                targetDate,
+            });
+            if (result.outcome === "written") {
+                policyWriteGuard.commit(guardKey, signature);
+                setPolicyNote(plan.id, t.exam.policySynced, "ok");
+                notifyPlansChanged();
+            } else if (result.outcome === "skipped") {
+                policyWriteGuard.commit(guardKey, signature);
+                setPolicyNote(plan.id, t.exam.policySkipped, "muted");
+            } else if (result.outcome === "conflict") {
+                setPolicyNote(plan.id, t.exam.policyConflict, "warn");
+            } else if (result.outcome === "unsupported") {
+                setPolicyNote(plan.id, t.exam.policyUnsupported, "warn");
+            } else {
+                setPolicyNote(plan.id, `${t.exam.policyFailed}${result.detail ?? ""}`, "warn");
+            }
+        } catch (error: unknown) {
+            setPolicyNote(plan.id, `${t.exam.policyFailed}${friendlyError(error, i18n)}`, "warn");
+        } finally {
+            policyBusyId = "";
+        }
     }
 
     let formError = $state("");
@@ -310,6 +543,9 @@
             {@const left = daysLeft(plan.examDate)}
             {@const cram = plan.enabled && isCramActive(plan)}
             {@const target = plan.enabled ? targetFor(plan) : null}
+            {@const quota = quotaFor(plan)}
+            {@const policyNote = policyNotes[plan.id]}
+            {@const policyScopeResolved = resolvePolicyScope(plan)}
             <div class="lv-card2 lv-plan" class:lv-plan-cram={cram}>
                 <div class="fn__flex lv-plan-head">
                     <span class="lv-plan-name">{plan.name || t.exam.untitled}</span>
@@ -370,6 +606,67 @@
                         {/if}
                     </div>
                 {/if}
+                {#if quota}
+                    <div class="lv-plan-quota ft__smaller" data-testid="exam-plan-quota">
+                        <span>{t.exam.quotaLine
+                            .replace("${review}", String(quota.reviewPerDay))
+                            .replace("${new}", String(quota.newPerDay))
+                            .replace("${left}", String(quota.studyDays))}</span>
+                        {#if quota.reason === "over-capacity" && quota.daysNeeded !== null}
+                            <span class="lv-plan-quota-warn"> · {t.exam.quotaInfeasible.replace("${days}", String(quota.daysNeeded))}</span>
+                        {:else if quota.reason === "done"}
+                            <span class="lv-plan-quota-ok"> · {t.exam.quotaDone}</span>
+                        {/if}
+                    </div>
+                {/if}
+                <!-- WO-10 补：原生学习策略作用域选择器——卡包/全部计划也能把目标日写进文档或笔记本 -->
+                <div class="lv-plan-policyrow" data-testid="exam-plan-policy-scope">
+                    <label class="lv-plan-policyfield">
+                        <span class="ft__smaller ft__on-surface">{t.exam.policyScopeLabel}</span>
+                        <select
+                            class="b3-select lv-plan-policyselect"
+                            aria-label={t.exam.policyScopeLabel}
+                            value={policyChoiceFor(plan)}
+                            onchange={(e) => choosePolicyScope(plan.id, (e.currentTarget as HTMLSelectElement).value as PolicyScopeChoice)}
+                        >
+                            {#if plan.scopeKind === "notebook"}
+                                <option value="plan">{t.exam.policyScopePlan}</option>
+                            {/if}
+                            <option value="document">{t.exam.policyScopeDocument}</option>
+                            <option value="notebook">{t.exam.policyScopeNotebook}</option>
+                        </select>
+                    </label>
+                    {#if policyChoiceFor(plan) === "document"}
+                        <span class="lv-plan-policytarget ft__smaller ft__on-surface">
+                            {currentDocumentID() ? t.exam.policyScopeDocumentReady : t.exam.policyNoDocument}
+                        </span>
+                    {:else if policyChoiceFor(plan) === "notebook"}
+                        <select
+                            class="b3-select lv-plan-policyselect"
+                            aria-label={t.exam.policyScopeNotebook}
+                            value={policyNotebookFor(plan)}
+                            onchange={(e) => choosePolicyNotebook(plan.id, (e.currentTarget as HTMLSelectElement).value)}
+                        >
+                            <option value="">{t.exam.policyPickNotebook}</option>
+                            {#each notebooks as nb (nb.id)}
+                                <option value={nb.id}>{nb.name}</option>
+                            {/each}
+                        </select>
+                    {/if}
+                    <button
+                        class="b3-button b3-button--small b3-button--outline lv-btn-plan-action"
+                        disabled={actionBusy || savingPlan || policyBusyId === plan.id || !policyScopeResolved}
+                        title={policyScopeResolved ? t.exam.syncPolicy : policyDisabledReason(plan)}
+                        data-testid="exam-plan-sync-policy"
+                        onclick={() => void syncPlanPolicy(plan)}
+                    >
+                        <LvIcon name="check" size={12} />
+                        <span>{policyBusyId === plan.id ? "…" : t.exam.syncPolicy}</span>
+                    </button>
+                    {#if !policyScopeResolved}
+                        <span class="lv-plan-policywhy ft__smaller ft__on-surface">{policyDisabledReason(plan)}</span>
+                    {/if}
+                </div>
                 <div class="fn__flex lv-plan-actions">
                     <button class="b3-button b3-button--small b3-button--outline lv-btn-plan-action" disabled={actionBusy || savingPlan} onclick={() => { editing = { ...plan }; formError = ""; fieldErrors = {}; }}>
                         <LvIcon name="edit" size={12} />
@@ -388,6 +685,7 @@
                         <LvIcon name="inbox" size={12} />
                         <span>{t.exam.archive}</span>
                     </button>
+                    <!-- WO-10：写原生学习策略已移到上方「原生学习策略作用域」行（卡包/全部计划也能写文档或笔记本） -->
                     <button class="b3-button b3-button--small b3-button--outline lv-btn-plan-action" disabled={actionBusy || savingPlan} onclick={() => void runPlanAction(() => onSavePlan({ ...plan, enabled: !plan.enabled, archived: false }))}>
                         <LvIcon name="moon" size={12} />
                         <span>{plan.enabled ? t.exam.pause : t.exam.enable}</span>
@@ -397,6 +695,11 @@
                         <span>{t.exam.delete}</span>
                     </button>
                 </div>
+                {#if policyNote}
+                    <div class="lv-plan-policy ft__smaller" class:is-warn={policyNote.tone === "warn"} class:is-ok={policyNote.tone === "ok"} role="status">
+                        {policyNote.text}
+                    </div>
+                {/if}
             </div>
         {/each}
     {/if}
@@ -608,6 +911,66 @@
         margin-top: var(--lv-sp-3);
     }
     .lv-plan-advice-warn { color: var(--lv-color-warning); }
+    /* WO-10 备考倒排配额 + 原生策略回执 */
+    .lv-plan-quota {
+        margin: var(--lv-sp-2) 0 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-1);
+        align-items: baseline;
+        color: var(--lv-color-text-muted);
+        font-variant-numeric: tabular-nums;
+        text-wrap: pretty;
+    }
+    .lv-plan-quota-warn { color: var(--lv-color-warning); }
+    .lv-plan-quota-ok { color: var(--lv-color-success); }
+    .lv-plan-policy {
+        margin: var(--lv-sp-2) 0 0;
+        color: var(--lv-color-text-muted);
+        text-wrap: pretty;
+    }
+    .lv-plan-policy.is-ok { color: var(--lv-color-success); }
+    .lv-plan-policy.is-warn { color: var(--lv-color-warning); }
+    /* WO-10 原生学习策略作用域选择器（桌面 + 390，热区 ≥44px 在移动断点） */
+    .lv-plan-policyrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--lv-sp-2);
+        margin: var(--lv-sp-2) 0 0;
+    }
+    .lv-plan-policyfield {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--lv-sp-1);
+        min-width: 0;
+    }
+    .lv-plan-policyselect {
+        max-width: min(46vw, 220px);
+        min-height: 30px;
+        padding: 2px 6px;
+        border-radius: var(--lv-input-radius);
+        border: 1px solid var(--lv-border);
+        background: var(--lv-color-surface-subtle);
+        color: var(--lv-color-text);
+    }
+    .lv-plan-policytarget,
+    .lv-plan-policywhy {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    @media (max-width: 430px) {
+        .lv-plan-policyrow {
+            gap: var(--lv-sp-1);
+        }
+        .lv-plan-policyselect {
+            max-width: 100%;
+            min-height: 44px;
+        }
+        .lv-plan-policyrow .b3-button {
+            min-height: 44px;
+        }
+    }
     .lv-editmask {
         position: fixed; inset: 0; z-index: var(--lv-z-host-overlay);
         background: color-mix(in srgb, black 38%, transparent);

@@ -14,13 +14,35 @@
     import LvIcon from "./kit/LvIcon.svelte";
     import LvLive from "./kit/LvLive.svelte";
     import type { InboxData, InboxItem, InboxStatus } from "@/core/inbox";
+    import {
+        PROGRESSIVE_SOURCE_WEIGHT,
+        progressiveQueueStats,
+        rankProgressiveQueue,
+        type ProgressiveExtract,
+        type ProgressiveQueueData,
+    } from "@/core/incremental-learning";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+
+    // WO-09 渐进阅读队列适配器（可选注入）：队列与 FSRS 物理隔离，粗摘录只在这里轮转，
+    // 未确认前不产生 V2 卡、不占到期待办。宿主未注入时整块面板自动隐藏，收件箱行为不变。
+    type ProgressiveQueueAdapter = {
+        get: () => ProgressiveQueueData;
+        subscribe?: (cb: () => void) => () => void;
+        setPinned?: (id: string, pinned: boolean) => ProgressiveQueueData;
+        setDemoted?: (id: string, demoted: boolean) => ProgressiveQueueData;
+        setPriority?: (id: string, priority: number) => ProgressiveQueueData;
+        confirm?: (id: string) => ProgressiveQueueData;
+        dismiss?: (id: string) => ProgressiveQueueData;
+        /** 只有用户确认后才允许生成标准 V2 卡并进入 FSRS */
+        promote?: (id: string) => Promise<{ ok: boolean; message?: string }>;
+    };
 
     let pageRootEl = $state<HTMLElement | null>(null);
 
     let {
         i18n,
         inbox,
+        progressive,
     }: {
         i18n: any;
         inbox: {
@@ -34,6 +56,7 @@
             openSource: (blockID: string) => Promise<void>;
             titles: (ids: string[]) => Promise<Map<string, string>>;
         };
+        progressive?: ProgressiveQueueAdapter;
     } = $props();
 
     const t = $derived(i18n.inbox);
@@ -66,6 +89,116 @@
     let sourceError = $state("");
     let sourceErrorId = $state("");
     let live = $state("");
+
+    // ---- WO-09 渐进阅读队列 ----
+    let progressiveSnapshot = $state<ProgressiveQueueData | null>(null);
+    let queueOpen = $state(false);
+    let queueBusyId = $state("");
+    let queueError = $state("");
+    let queueNow = $state(Date.now());
+
+    $effect(() => {
+        if (!progressive) {
+            progressiveSnapshot = null;
+            return;
+        }
+        progressiveSnapshot = progressive.get();
+        queueNow = Date.now();
+        const unsub = progressive.subscribe?.(() => {
+            progressiveSnapshot = progressive!.get();
+            queueNow = Date.now();
+        });
+        // 队列按「到期 + 优先级」排序：面板停留时每分钟重算一次，避免过期条目一直沉底
+        const ticker = setInterval(() => { queueNow = Date.now(); }, 60_000);
+        return () => {
+            clearInterval(ticker);
+            unsub?.();
+        };
+    });
+
+    const progressiveRows = $derived(
+        progressiveSnapshot ? rankProgressiveQueue(progressiveSnapshot.extracts, queueNow) : [],
+    );
+    const progressiveStats = $derived(
+        progressiveSnapshot
+            ? progressiveQueueStats(progressiveSnapshot, queueNow)
+            : { rough: 0, confirmed: 0, dueNow: 0, pinned: 0 },
+    );
+
+    const SOURCE_LABELS: Record<string, string> = {
+        glean: "拾遗摘录",
+        inbox: "收件箱材料",
+        "document-review": "文档温故",
+        manual: "手动摘录",
+    };
+
+    function sourceLabel(extract: ProgressiveExtract): string {
+        return SOURCE_LABELS[extract.source] ?? "摘录";
+    }
+
+    function priorityLabel(extract: ProgressiveExtract): string {
+        const weight = extract.sourceWeight ?? PROGRESSIVE_SOURCE_WEIGHT[extract.source] ?? 1;
+        return `优先级 ${extract.manualPriority > 0 ? `+${extract.manualPriority}` : extract.manualPriority} · 来源权重 ${weight}`;
+    }
+
+    function togglePinned(extract: ProgressiveExtract) {
+        if (!progressive?.setPinned) return;
+        progressiveSnapshot = progressive.setPinned(extract.id, !extract.pinned);
+        announce(extract.pinned ? "已取消置顶" : "已置顶，排在队列最前");
+    }
+
+    function toggleDemoted(extract: ProgressiveExtract) {
+        if (!progressive?.setDemoted) return;
+        progressiveSnapshot = progressive.setDemoted(extract.id, !extract.demoted);
+        announce(extract.demoted ? "已恢复排队" : "已降权，排到队列末尾");
+    }
+
+    function bumpPriority(extract: ProgressiveExtract, delta: number) {
+        if (!progressive?.setPriority) return;
+        progressiveSnapshot = progressive.setPriority(extract.id, extract.manualPriority + delta);
+        announce(`手动优先级已调整为 ${extract.manualPriority + delta}`);
+    }
+
+    function confirmExtract(extract: ProgressiveExtract) {
+        if (!progressive?.confirm) return;
+        progressiveSnapshot = progressive.confirm(extract.id);
+        announce("已确认可转卡；确认不等于入组，仍需点「转标准卡」");
+    }
+
+    function dismissExtract(extract: ProgressiveExtract) {
+        if (!progressive?.dismiss) return;
+        progressiveSnapshot = progressive.dismiss(extract.id);
+        announce("已移出渐进阅读队列");
+    }
+
+    function promoteExtract(extract: ProgressiveExtract) {
+        const promote = progressive?.promote;
+        if (!promote || queueBusyId) return;
+        queueError = "";
+        confirmDialog({
+            title: "转成标准复习卡？",
+            content: `<div class="b3-typography">将把这条摘录生成为标准 V2 卡并进入 3.9 FSRS 排期，同时保留原文来源引用。摘录本身在此之前一直不占到期数。</div>`,
+            confirm: async () => {
+                queueBusyId = extract.id;
+                try {
+                    const result = await promote(extract.id);
+                    progressiveSnapshot = progressive.get();
+                    const msg = result.ok ? "已生成标准复习卡" : (result.message ?? "转卡未完成");
+                    if (result.ok) showMessage(msg, 2200, "info");
+                    else {
+                        queueError = msg;
+                        showMessage(msg, 3500, "error");
+                    }
+                    announce(msg);
+                } catch (e: any) {
+                    queueError = e?.message ?? "转卡失败";
+                    showMessage(queueError, 3500, "error");
+                } finally {
+                    queueBusyId = "";
+                }
+            },
+        });
+    }
 
     const visible = $derived(
         snapshot.items
@@ -134,6 +267,16 @@
     function snippetOf(item: InboxItem): string {
         const s = titleOf(item);
         return s.length > 80 ? `${s.slice(0, 80)}…` : s;
+    }
+
+    function plainSnippet(text: string, max = 80): string {
+        const clean = String(text ?? "")
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+            .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+            .replace(/[*_`>#]/g, "")
+            .replace(/\s+/g, " ")
+            .trim();
+        return clean.length > max ? `${clean.slice(0, max)}…` : clean;
     }
 
     function announce(msg: string) {
@@ -296,10 +439,132 @@
             {/if}
         </div>
     {/if}
+    {#if progressive && progressiveSnapshot && progressiveRows.length === 0}
+        <section class="lv-progressive lv-progressive--empty" aria-label="渐进阅读队列">
+            <div class="lv-progressive-empty">
+                <LvIcon name="book" size={13} />
+                <span class="lv-progressive-empty-title">渐进阅读队列</span>
+                <span class="ft__smaller ft__on-surface">暂无摘录：在「文档温故」里选中文字点「摘录选中」，或在小驴拾遗里高亮摘录，都会排进这里；未确认前不占到期待办。</span>
+            </div>
+        </section>
+    {/if}
+    {#if progressive && progressiveSnapshot && progressiveRows.length > 0}
+        <section class="lv-progressive" aria-label="渐进阅读队列">
+            <button
+                type="button"
+                class="lv-progressive-head"
+                aria-expanded={queueOpen}
+                onclick={() => (queueOpen = !queueOpen)}
+            >
+                <LvIcon name="book" size={13} />
+                <span class="lv-progressive-title">渐进阅读队列</span>
+                <LvChip tone="primary">{progressiveRows.length} 条待读</LvChip>
+                {#if progressiveStats.pinned > 0}<LvChip tone="warn">置顶 {progressiveStats.pinned}</LvChip>{/if}
+                {#if progressiveStats.confirmed > 0}<LvChip>已确认 {progressiveStats.confirmed}</LvChip>{/if}
+                <span class="lv-progressive-hint ft__smaller ft__on-surface">与 FSRS 隔离 · 粗摘录不占到期待办</span>
+                <span class="lv-progressive-caret" aria-hidden="true">{queueOpen ? "收起" : "展开"}</span>
+            </button>
+            {#if queueError}<div class="lv-inbox-error" role="alert" aria-live="assertive">{queueError}</div>{/if}
+            {#if queueOpen}
+                <ul class="lv-progressive-list">
+                    {#each progressiveRows as entry (entry.extract.id)}
+                        <li class="lv-progressive-row" class:is-confirmed={entry.extract.status === "confirmed"}>
+                            <div class="lv-progressive-main">
+                                <div class="lv-progressive-text" title={entry.extract.content}>{plainSnippet(entry.extract.content)}</div>
+                                <div class="lv-progressive-meta ft__smaller ft__on-surface">
+                                    <span>{sourceLabel(entry.extract)}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span>{priorityLabel(entry.extract)}</span>
+                                    {#if entry.overdueDays > 0}<span>· 已放置 {entry.overdueDays} 天</span>{/if}
+                                    {#if entry.extract.sourceTitle}<span>· {entry.extract.sourceTitle}</span>{/if}
+                                    {#if entry.extract.status === "confirmed"}<span>· 已确认可转卡</span>{/if}
+                                </div>
+                            </div>
+                            <div class="lv-progressive-actions">
+                                {#if progressive.setPinned}
+                                    <button
+                                        class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
+                                        class:is-on={entry.extract.pinned}
+                                        aria-pressed={entry.extract.pinned}
+                                        title={entry.extract.pinned ? "取消置顶" : "置顶（排到最前）"}
+                                        onclick={() => togglePinned(entry.extract)}
+                                    >
+                                        <LvIcon name="star" size={12} />
+                                        <span>{entry.extract.pinned ? "已置顶" : "置顶"}</span>
+                                    </button>
+                                {/if}
+                                {#if progressive.setDemoted}
+                                    <button
+                                        class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
+                                        class:is-off={entry.extract.demoted}
+                                        aria-pressed={entry.extract.demoted}
+                                        title={entry.extract.demoted ? "恢复排队" : "降权（排到末尾）"}
+                                        onclick={() => toggleDemoted(entry.extract)}
+                                    >
+                                        <LvIcon name="swap" size={12} />
+                                        <span>{entry.extract.demoted ? "已降权" : "降权"}</span>
+                                    </button>
+                                {/if}
+                                {#if progressive.setPriority}
+                                    <button
+                                        class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
+                                        title="手动优先级 +1"
+                                        disabled={entry.extract.manualPriority >= 5}
+                                        onclick={() => bumpPriority(entry.extract, 1)}
+                                    >
+                                        <span>优先级 +</span>
+                                    </button>
+                                    <button
+                                        class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
+                                        title="手动优先级 -1"
+                                        disabled={entry.extract.manualPriority <= -5}
+                                        onclick={() => bumpPriority(entry.extract, -1)}
+                                    >
+                                        <span>优先级 −</span>
+                                    </button>
+                                {/if}
+                                {#if progressive.confirm && entry.extract.status === "rough"}
+                                    <button
+                                        class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                                        title="确认这条摘录可以转成复习卡（确认本身不入组）"
+                                        onclick={() => confirmExtract(entry.extract)}
+                                    >
+                                        <LvIcon name="check" size={12} />
+                                        <span>确认可转卡</span>
+                                    </button>
+                                {/if}
+                                {#if progressive.promote}
+                                    <button
+                                        class="b3-button b3-button--small lv-btn-primary lv-btn-tool"
+                                        title="生成标准 V2 卡并进入 3.9 FSRS（保留来源引用）"
+                                        disabled={queueBusyId === entry.extract.id || entry.extract.status === "rough"}
+                                        onclick={() => promoteExtract(entry.extract)}
+                                    >
+                                        <LvIcon name="cards" size={12} />
+                                        <span>{queueBusyId === entry.extract.id ? "转卡中…" : "转标准卡"}</span>
+                                    </button>
+                                {/if}
+                                {#if progressive.dismiss}
+                                    <button
+                                        class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
+                                        title="移出渐进阅读队列"
+                                        onclick={() => dismissExtract(entry.extract)}
+                                    >
+                                        <LvIcon name="ban" size={12} />
+                                        <span>移出</span>
+                                    </button>
+                                {/if}
+                            </div>
+                        </li>
+                    {/each}
+                </ul>
+            {/if}
+        </section>
+    {/if}
+
     {#if visible.length === 0}
         <LvEmpty text={t.empty} />
-    {:else}
-        {#if checked.length > 0}
+    {:else}        {#if checked.length > 0}
             <div class="lv-glass lv-batchbar">
                 <LvChip tone="primary">{t.selectedCount.replace("${n}", String(checked.length))}</LvChip>
                 <div class="fn__flex-1"></div>
@@ -397,6 +662,117 @@
         text-wrap: pretty;
         line-height: var(--lv-lh-reading, 1.65);
     }
+    /* ---- WO-09 渐进阅读队列（与 FSRS 隔离的独立轮转） ---- */
+    .lv-progressive {
+        margin-bottom: var(--lv-sp-3);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-m);
+        background: var(--lv-color-surface);
+        box-shadow: var(--lv-shadow-1);
+        overflow: hidden;
+    }
+    .lv-progressive-head {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-2);
+        min-height: 44px;
+        padding: var(--lv-sp-2) var(--lv-sp-3);
+        border: 0;
+        border-radius: var(--lv-r-m) var(--lv-r-m) 0 0;
+        background: color-mix(in srgb, var(--lv-primary-soft) 42%, var(--lv-color-surface));
+        color: var(--lv-color-text);
+        font-size: var(--lv-type-body-size);
+        font-weight: var(--lv-fw-emphasis);
+        text-align: left;
+        cursor: pointer;
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+        &:focus-visible {
+            outline: none;
+            box-shadow: var(--lv-focus-ring);
+        }
+    }
+    .lv-progressive-title { flex: 0 0 auto; }
+    /* 空态：入口要看得见，否则用户永远不知道摘录去哪了 */
+    .lv-progressive-empty {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-2);
+        min-height: 44px;
+        padding: var(--lv-sp-2) var(--lv-sp-3);
+        color: var(--lv-color-text-muted);
+        line-height: var(--lv-lh-reading, 1.65);
+        text-wrap: pretty;
+    }
+    .lv-progressive-empty-title {
+        flex: 0 0 auto;
+        color: var(--lv-color-text);
+        font-size: var(--lv-type-body-size);
+        font-weight: var(--lv-fw-emphasis);
+    }
+    .lv-progressive-hint { flex: 1 1 12em; min-width: 0; font-weight: var(--lv-fw-normal); }
+    .lv-progressive-caret {
+        flex: 0 0 auto;
+        color: var(--lv-color-text-muted);
+        font-size: var(--lv-type-meta-size);
+        font-weight: var(--lv-fw-normal);
+    }
+    .lv-progressive-list {
+        list-style: none;
+        margin: 0;
+        padding: var(--lv-sp-2) var(--lv-sp-3) var(--lv-sp-3);
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-sp-2);
+    }
+    .lv-progressive-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-2);
+        padding: var(--lv-sp-2) var(--lv-sp-3);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-s);
+        background: var(--lv-color-surface);
+        transition: border-color var(--lv-dur-2) var(--lv-ease), box-shadow var(--lv-dur-2) var(--lv-ease);
+        &:hover {
+            border-color: var(--lv-border-strong);
+            box-shadow: var(--lv-shadow-1);
+        }
+    }
+    .lv-progressive-row.is-confirmed {
+        border-color: var(--lv-primary-border);
+        background: color-mix(in srgb, var(--lv-primary-soft) 24%, var(--lv-color-surface));
+    }
+    .lv-progressive-main { flex: 1 1 18em; min-width: 0; }
+    .lv-progressive-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        line-height: var(--lv-lh-reading, 1.65);
+    }
+    .lv-progressive-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: calc(var(--lv-space-unit) * 1.5);
+        margin-top: calc(var(--lv-space-unit) * 1);
+        font-variant-numeric: tabular-nums;
+    }
+    .lv-progressive-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: calc(var(--lv-space-unit) * 1.5);
+    }
+    .lv-progressive-actions .b3-button { min-height: 32px; }
+    .lv-progressive-actions .is-on { color: var(--lv-color-brand); }
+    .lv-progressive-actions .is-off { color: var(--lv-color-text-muted); }
+
     .lv-batchbar {
         position: sticky;
         top: var(--lv-sp-2);
@@ -497,6 +873,18 @@
         }
         .lv-row { flex-wrap: wrap; }
         .lv-row > .b3-button { margin-left: calc(var(--lv-space-unit) * 14); }
+        /* 移动端：队列说明让位给操作按钮；按钮换行而不是横向裁切，触控区 ≥44px */
+        .lv-progressive-hint { display: none; }
+        .lv-progressive-main { flex-basis: 100%; }
+        .lv-progressive-actions {
+            width: 100%;
+            flex-wrap: wrap;
+            overflow: visible;
+        }
+        .lv-progressive-actions .b3-button {
+            min-height: 44px;
+            flex: 1 1 auto;
+        }
     }
     @media (max-width: 420px) {
         .lv-row {
@@ -507,3 +895,4 @@
         }
     }
 </style>
+

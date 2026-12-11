@@ -78,6 +78,8 @@ describe("occlusion editor pointer lifecycle", () => {
             expect(element).toBeTruthy();
             return element as SVGSVGElement;
         });
+        // 加载完成前画布不接受绘图（rects 会被载入结果覆盖），先等 loading 结束
+        await waitFor(() => expect(container.querySelector(".lv-occed-stage")?.classList.contains("lv-occed-hidden")).toBe(false));
         vi.spyOn(overlay, "getBoundingClientRect").mockReturnValue({
             x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, toJSON: () => ({}),
         });
@@ -132,6 +134,8 @@ describe("occlusion editor pointer lifecycle", () => {
             expect(element).toBeTruthy();
             return element as SVGSVGElement;
         });
+        // 加载完成前画布不接受绘图（rects 会被载入结果覆盖），先等 loading 结束
+        await waitFor(() => expect(container.querySelector(".lv-occed-stage")?.classList.contains("lv-occed-hidden")).toBe(false));
         vi.spyOn(overlay, "getBoundingClientRect").mockReturnValue({
             x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, toJSON: () => ({}),
         });
@@ -168,6 +172,7 @@ describe("occlusion editor pointer lifecycle", () => {
         expect(svg).toBeTruthy();
         const overlay = container.querySelector("svg.lv-occed-overlay") as SVGSVGElement;
         expect(overlay).toBeTruthy();
+        await waitFor(() => expect(container.querySelector(".lv-occed-stage")?.classList.contains("lv-occed-hidden")).toBe(false));
         vi.spyOn(overlay, "getBoundingClientRect").mockReturnValue({
             x: 0, y: 0, left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200, toJSON: () => ({}),
         });

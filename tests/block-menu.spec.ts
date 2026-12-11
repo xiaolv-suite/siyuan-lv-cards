@@ -161,23 +161,82 @@ describe("block-menu 块图标与选区制卡菜单", () => {
             expect(computeBlockMenuItems(config)).toEqual([]);
         });
 
-        it("将每项以原生图标 ID 与局部尺寸类交给宿主，保留文字与动作", () => {
+        it("按插件归并为两级子菜单：宿主「插件」下每个小驴插件只出现一个入口，动作在三级", () => {
             const config = createConfig(["b-1"]);
             const items = computeBlockMenuItems(config);
             const addItem = vi.fn();
 
             addBlockMenuItems({ addItem }, items);
 
-            expect(addItem).toHaveBeenCalledTimes(5);
-            for (const [option] of addItem.mock.calls) {
+            // 五条动作全部收进「小驴闪卡」一个子菜单，不再平铺塞满宿主菜单
+            expect(addItem).toHaveBeenCalledTimes(1);
+            const [entry] = addItem.mock.calls[0];
+            expect(entry.type).toBe("submenu");
+            expect(entry.label).toBe("小驴闪卡");
+            expect(entry.icon).toBe("iconLvCards");
+            expect(entry.iconClass).toBe(BLOCK_MENU_ICON_CLASS);
+            expect(entry.submenu).toHaveLength(5);
+            for (const option of entry.submenu) {
                 expect(option.icon).toBe("iconLvCards");
                 expect(option.iconClass).toBe(BLOCK_MENU_ICON_CLASS);
                 expect(option.iconHTML).toBeUndefined();
                 expect(option.label).toBeTypeOf("string");
+                // 只展开一层：三级动作自身不再带 submenu
+                expect(option.submenu).toBeUndefined();
             }
-            const cloze = addItem.mock.calls[2][0];
+            // 父级已写插件名，三级条目去掉重复前缀
+            expect(entry.submenu.map((i: any) => i.label)).toEqual([
+                "添加到卡组",
+                "加入材料收件箱",
+                "挖空并制卡",
+                "图片遮挡制卡",
+                "从卡组移除",
+            ]);
+            const cloze = entry.submenu[2];
             cloze.click();
             expect(config.actions.makeCloze).toHaveBeenCalledWith("b-1");
+        });
+
+        it("块助手动作单独成「小驴块助手」子菜单，不混进「小驴闪卡」", () => {
+            const addFound = vi.fn();
+            const config: BlockMenuConfig = {
+                ...createConfig(["b-1"]),
+                actions: {
+                    ...createConfig(["b-1"]).actions,
+                    openBlockActionCenter: addFound,
+                    morphBlockType: vi.fn(),
+                },
+            };
+            const addItem = vi.fn();
+            addBlockMenuItems({ addItem }, computeBlockMenuItems(config));
+
+            expect(addItem).toHaveBeenCalledTimes(2);
+            const [cards, assistant] = addItem.mock.calls.map((c: any[]) => c[0]);
+            expect(cards.label).toBe("小驴闪卡");
+            expect(cards.submenu.map((i: any) => i.label)).not.toContain("展开块操作中心");
+            expect(assistant.type).toBe("submenu");
+            expect(assistant.label).toBe("小驴块助手");
+            expect(assistant.submenu).toHaveLength(2);
+            expect(assistant.submenu[0].label).toBe("展开块操作中心");
+            expect(assistant.submenu[1].label).toContain("快捷转换块类型");
+
+            assistant.submenu[0].click();
+            expect(addFound).toHaveBeenCalledWith(["b-1"]);
+        });
+
+        it("子菜单名与文案走 i18n，缺省回退中文", () => {
+            const addItem = vi.fn();
+            addBlockMenuItems({ addItem }, computeBlockMenuItems(createConfig(["b-1"])), {
+                flashcards: "Flashcards",
+                blockAssistant: "Block Assistant",
+            });
+            expect(addItem.mock.calls[0][0].label).toBe("Flashcards");
+        });
+
+        it("空动作列表不注入任何条目（不出现空子菜单）", () => {
+            const addItem = vi.fn();
+            addBlockMenuItems({ addItem }, []);
+            expect(addItem).not.toHaveBeenCalled();
         });
     });
 

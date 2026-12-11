@@ -96,6 +96,16 @@ describe("deck-management 卡包管理与存量/第三方插件卡包同步引�
             .toEqual([expect.objectContaining({ name: "思源默认内置卡组", blockIDs: ["migrated-card"] })]);
     });
 
+    it("V2 卡源集合排除已入组块：V2 新卡不会被误报为未归组孤儿", () => {
+        const blocks: RawScannedBlock[] = [
+            { id: "v2-new", markdown: "V2 新卡的 ==挖空== 内容", ial: '{: id="v2-new"}' },
+            { id: "plain-orphan", markdown: "普通孤儿 ==高亮==", ial: '{: id="plain-orphan"}' },
+        ];
+        const discovered = discoverLegacyDecks(blocks, [], { v2CardBlockIDs: new Set(["v2-new"]) });
+        const orphan = discovered.find(d => d.category === "orphan");
+        expect(orphan?.blockIDs).toEqual(["plain-orphan"]);
+    });
+
     it("syncDiscoveredDeckToRiff 将发现的卡包接入或创建为原生 RiffDeck", async () => {
         const getRiffDecks = vi.fn().mockResolvedValue([
             { id: "deck-exist", name: "已存在同名卡包", size: 5, created: "", updated: "" },

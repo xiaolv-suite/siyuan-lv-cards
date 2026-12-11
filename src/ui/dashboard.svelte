@@ -2,11 +2,13 @@
     import { onMount } from "svelte";
     import type { App } from "siyuan";
     import { getRiffDecks, getRiffCards, type RiffDeck } from "@/api/riff";
-    import { listDecksDualTrack, summarizeV2OverviewDualTrack, getV2MigrationNotice, hasV2TransportAvailable } from "@/api/v2-adapter";
+    import { listDecksDualTrack, summarizeV2OverviewDualTrack, getV2MigrationNotice, hasV2TransportAvailable, fetchV2CardBlockIDs } from "@/api/v2-adapter";
+    import { normalizeReviewEngine, type ReviewEngineMode } from "@/core/settings";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { dueCache } from "@/api/due-shared";
     import { isSessionLive, type EndReason } from "@/core/session-state";
     import { requestDocReview } from "@/core/doc-review-intent";
+import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTargetName } from "@/core/presentation-privacy";
     import { decideTodayAction } from "@/core/today-decision";
     import { sqlQuery } from "@/api/siyuan";
     import { buildDocReviewQuerySql, parseDocReviewItem } from "@/core/document-review";
@@ -25,6 +27,7 @@
     import LvChip from "./kit/LvChip.svelte";
     import LvError from "./kit/LvError.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
+    import LvSegmented from "./kit/LvSegmented.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
 
@@ -95,6 +98,10 @@
         enrollDormantBlocks?: (blockIDs: string[]) => Promise<number>;
         /** 把可信的今日到期数同步给 Hub 导航；读取开始/失败时传 null，避免显示过期数字。 */
         onDueCount?: (count: number | null) => void;
+        /** WO-11：复习引擎形态（缺省时回落到宿主 settings.reviewEngine，再回落到 plugin） */
+        getReviewEngine?: () => ReviewEngineMode | string | null | undefined;
+        /** WO-11：引擎切换的宿主落盘钩子；缺省时由宿主单例 settings 直接持久化 */
+        onReviewEngineChange?: (mode: ReviewEngineMode) => void;
     }
 
     let { ctx }: { ctx: DashboardCtx } = $props();
@@ -134,6 +141,89 @@
     // T01 可用时间（docs/40）：hero 选择，落偏好并在复习开场生效
     let sessionBudget = $state(15);
     const BUDGET_CHOICES = [0, 5, 15, 30, 60] as const;
+    // WO-11：复习引擎双形态（小驴沉浸工作台 / 思源 3.9 原生复习伴侣）。
+    // 事实源是宿主 settings.reviewEngine（设置页与首页共用同一字段），切换即时落盘、即时生效。
+    let reviewEngine = $state<ReviewEngineMode>("plugin");
+    const REVIEW_ENGINE_OPTIONS: { value: string; label: string; title?: string }[] = [
+        { value: "plugin", label: "小驴工作台", title: "小驴沉浸工作台复习：卡片、统计与打卡都在插件内完成" },
+        { value: "native", label: "思源原生", title: "思源 3.9 原生复习：评分事件仍回流插件统计与打卡（伴侣模式）" },
+    ];
+
+    /** 宿主插件单例（index.ts onload 挂在 window.__lvCardsPlugin）；测试/独立挂载时可能不存在 */
+    function hostPlugin(): any {
+        try {
+            return (globalThis as any)?.__lvCardsPlugin ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    function readReviewEngine(): ReviewEngineMode {
+        try {
+            const fromCtx = ctx.getReviewEngine?.();
+            if (fromCtx != null) return normalizeReviewEngine(fromCtx);
+        } catch {}
+        return normalizeReviewEngine(hostPlugin()?.settings?.reviewEngine);
+    }
+
+    /**
+     * 切换复习引擎：先落本地（即时生效），再持久化到宿主 settings。
+     * 持久化失败只提示不阻断——下次进入仍读到旧值，用户可重试。
+     */
+    function switchReviewEngine(raw: string): void {
+        const next = normalizeReviewEngine(raw);
+        if (next === reviewEngine) return;
+        reviewEngine = next;
+        let persisted = false;
+        try {
+            if (typeof ctx.onReviewEngineChange === "function") {
+                ctx.onReviewEngineChange(next);
+                persisted = true;
+            } else {
+                const host = hostPlugin();
+                if (host?.settings) {
+                    host.settings.reviewEngine = next;
+                    if (typeof host.saveSettingsSoon === "function") {
+                        host.saveSettingsSoon();
+                        persisted = true;
+                    } else if (typeof host.saveSettingsNow === "function") {
+                        void Promise.resolve(host.saveSettingsNow()).catch(() => {});
+                        persisted = true;
+                    }
+                }
+            }
+        } catch {
+            persisted = false;
+        }
+        const text = next === "native"
+            ? "复习引擎已切换到「思源 3.9 原生复习」：评分会回流小驴统计与打卡，不重复记账"
+            : "复习引擎已切换到「小驴沉浸工作台」";
+        showMessage(persisted ? text : `${text}（设置未能保存，请重试）`, persisted ? 2400 : 3600, "info");
+    }
+
+    /**
+     * 复习开场统一入口。
+     * 引擎分流只有一处：宿主 `openTabOf`（WO-11 中央入口，按 settings.reviewEngine 决定
+     * 原生复习面板还是插件工作台，并在打不开/范围不支持时回退并提示）。
+     * 首页只负责把范围传对该入口，同时把 UI 状态对齐到宿主事实源。
+     */
+    function startReview(options: { deckID?: string; cram?: boolean } = {}): void {
+        const { deckID, cram = false } = options;
+        // 以宿主 settings 为唯一事实源：设置页刚改过、本页还没重挂载时也不会用旧的形态开场
+        const engine = readReviewEngine();
+        if (engine !== reviewEngine) reviewEngine = engine;
+        if (deckID) {
+            if (ctx.openReviewScope) ctx.openReviewScope(`deck:${deckID}`, cram);
+            else ctx.openReview({ scope: `deck:${deckID}`, cram });
+            return;
+        }
+        if (cram) {
+            if (ctx.openReviewScope) ctx.openReviewScope("all", true);
+            else ctx.openReview({ scope: "all", cram: true });
+            return;
+        }
+        ctx.openReview();
+    }
     // 本地日期跨午夜后驱动页眉与本周视图重算；避免长时间驻留时“今日”停在前一天。
     let dayTick = $state(Date.now());
     let dayBoundaryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -162,7 +252,7 @@
             // 若前 30 条均为代码块/行内代码等号或已制卡块，最多顺延 3 批继续探测，防止代码块饿死休眠扫描
             for (let attempt = 0; attempt < 3; attempt++) {
                 const rows = await sqlQuery(
-                    `SELECT id, type, markdown, ial FROM blocks WHERE type != 'c' AND markdown GLOB '*==*==*' AND ial NOT LIKE '%custom-riff-decks%' AND ial NOT LIKE '%custom-lv-question%' AND ial NOT LIKE '%data-flashcard-source="false"%' ORDER BY updated DESC LIMIT ${sqlBatch} OFFSET ${offset}`,
+                    `SELECT id, type, markdown, ial FROM blocks WHERE type != 'c' AND markdown GLOB '*==*==*' AND ial NOT LIKE '%custom-riff-decks%' AND ial NOT LIKE '%custom-lv-question%' ORDER BY updated DESC LIMIT ${sqlBatch} OFFSET ${offset}`,
                 );
                 if (seq !== dormantSeq) return;
                 if (!Array.isArray(rows) || rows.length === 0) {
@@ -175,7 +265,17 @@
                     markdown: String(r.markdown ?? ""),
                     ial: typeof r.ial === "string" ? r.ial : (r.ial ? JSON.stringify(r.ial) : ""),
                 }));
-                const candidates = findDormantKnowledgeBlocks(mapped, pageLimit, ctx.getV2SourceBlockIDs?.());
+                // 3.9 V2 新卡不写旧 IAL：索引之外再用 queryCards(blockID) 精确补齐。
+                let v2SourceBlockIDs = ctx.getV2SourceBlockIDs?.();
+                if (ctx.getV2State?.() === "Active") {
+                    const queried = await fetchV2CardBlockIDs(mapped.map(b => b.id)).catch(() => new Set<string>());
+                    if (queried.size > 0) {
+                        const merged = new Set(v2SourceBlockIDs ?? []);
+                        for (const id of queried) merged.add(id);
+                        v2SourceBlockIDs = merged;
+                    }
+                }
+                const candidates = findDormantKnowledgeBlocks(mapped, pageLimit, v2SourceBlockIDs);
                 if (candidates.length > 0 || rows.length < sqlBatch) {
                     foundCandidates = candidates;
                     hasMore = rows.length >= sqlBatch;
@@ -301,27 +401,15 @@
     const hasExamBridge = $derived(Boolean(getBridgeSafely("exam")));
 
     function startReviewDeck(deckID: string) {
-        if (ctx.openReviewScope) {
-            ctx.openReviewScope(`deck:${deckID}`);
-        } else {
-            ctx.openReview();
-        }
+        startReview({ deckID });
     }
 
     function startCramDeck(deckID: string) {
-        if (ctx.openReviewScope) {
-            ctx.openReviewScope(`deck:${deckID}`, true);
-        } else {
-            ctx.openReview({ scope: `deck:${deckID}`, cram: true });
-        }
+        startReview({ deckID, cram: true });
     }
 
     function startGlobalCram() {
-        if (ctx.openReviewScope) {
-            ctx.openReviewScope("all", true);
-        } else {
-            ctx.openReview({ scope: "all", cram: true });
-        }
+        startReview({ cram: true });
     }
 
     function heroAction(): void {
@@ -331,7 +419,7 @@
             return;
         }
         if (todayDecision.primaryAction === "continue-review" || todayDecision.primaryAction === "start-review") {
-            ctx.openReview();
+            startReview();
         } else if (todayDecision.primaryAction === "open-inbox") {
             if (ctx.openHubTab) ctx.openHubTab("inbox");
             else ctx.openManager();
@@ -506,7 +594,20 @@
         }
     }
 
+    // ---- 演示私密模式：卡组名/来源路径/日期在投屏与录屏时按单例状态脱敏 ----
+    let privacyRev = $state(0);
+    const privacyActive = $derived.by(() => {
+        privacyRev;
+        return presentationPrivacy.getState().enabled;
+    });
+    function presentDeckName(name: string): string {
+        if (!privacyActive) return name;
+        return presentationFilterTargetName(name);
+    }
+
     onMount(() => {
+        const unsubPrivacy = subscribePresentationPrivacy(() => { privacyRev += 1; });
+        reviewEngine = readReviewEngine();
         refresh();
         const scheduleDayBoundary = () => {
             const now = new Date();
@@ -525,6 +626,7 @@
         const offReviewed = ctx.onReviewed?.(() => scheduleRefresh());
         const offStores = ctx.onStoresChanged?.(() => scheduleRefresh());
         return () => {
+            unsubPrivacy();
             refreshSeq += 1;
             offFinished?.();
             offReviewed?.();
@@ -697,6 +799,16 @@
                                 {/each}
                             </select>
                         </div>
+                        <!-- WO-11：复习引擎双形态开关（切换即时落盘、即时生效；桌面与 390 都可操作） -->
+                        <div class="lv-hero-engine-pill" title="选择复习引擎：小驴沉浸工作台 或 思源 3.9 原生复习（伴侣模式）">
+                            <span class="lv-hero-budget-label"><LvIcon name="cards" size={13} /> 复习引擎</span>
+                            <LvSegmented
+                                ariaLabel="复习引擎"
+                                options={REVIEW_ENGINE_OPTIONS}
+                                value={reviewEngine}
+                                onchange={switchReviewEngine}
+                            />
+                        </div>
                     </div>
                 </div>
                 <div class="lv-hero-title">
@@ -753,7 +865,7 @@
                         <button
                             type="button"
                             class="b3-button b3-button--outline lv-btn-tool"
-                            onclick={() => ctx.openReview()}
+                            onclick={() => startReview()}
                         >
                             <LvIcon name="cards" size={13} />
                             <span>自由复习</span>
@@ -851,17 +963,18 @@
 
         {#snippet deckItem(deck: RiffDeck, nested: boolean)}
             {@const eco = getDeckEcosystemBadge(deck.name)}
+            {@const shownDeckName = presentDeckName(nested ? deck.name.replace(/^[^/]+\//, "") : deck.name)}
             <div class="lv-today-deck" class:lv-today-deck--nested={nested} class:lv-today-deck--has-cards={(deck.size ?? 0) > 0} class:lv-today-deck--pinned={pinnedDeckIds.includes(deck.id)}>
                 <button
                     type="button"
                     class="lv-today-deck-main-btn"
-                    aria-label={`${deck.name}, ${t.dashboard.deckCardCount.replace("${n}", String(deck.size ?? 0))}`}
+                    aria-label={`${shownDeckName}, ${t.dashboard.deckCardCount.replace("${n}", String(deck.size ?? 0))}`}
                     onclick={() => ctx.openManagerDeck?.(deck.id, deck.name)}
                 >
                     <span class="lv-deck-icon-badge" aria-hidden="true">
                         <LvIcon name={pinnedDeckIds.includes(deck.id) ? "star" : "book"} size={15} />
                     </span>
-                    <span class="lv-today-deck-name">{nested ? deck.name.replace(/^[^/]+\//, "") : deck.name}</span>
+                    <span class="lv-today-deck-name">{shownDeckName}</span>
                     {#if eco}
                         <span class="lv-tag lv-tag--{eco.colorTone}" style="font-size: 10px; padding: 1px 5px; margin-left: 6px; border-radius: 4px;">
                             <LvIcon name={eco.icon} size={10} /> <span>{eco.label}</span>
@@ -885,7 +998,7 @@
                         type="button"
                         class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
                         disabled={(deck.size ?? 0) === 0}
-                        title={(deck.size ?? 0) === 0 ? "卡组暂无可复习卡片" : `开始复习卡组「${deck.name}」`}
+                        title={(deck.size ?? 0) === 0 ? "卡组暂无可复习卡片" : `开始复习卡组「${shownDeckName}」`}
                         onclick={() => startReviewDeck(deck.id)}
                     >
                         <LvIcon name="cards" size={13} /> {(deck.size ?? 0) === 0 ? "暂无卡片" : (t.dashboard.openReview ?? "复习")}
@@ -894,7 +1007,7 @@
                     <button
                         type="button"
                         class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
-                        title={t.dashboard.manageDeckTip ?? `进入卡组「${deck.name}」管理与卡片明细`}
+                        title={t.dashboard.manageDeckTip ?? `进入卡组「${shownDeckName}」管理与卡片明细`}
                         onclick={() => ctx.openManagerDeck ? ctx.openManagerDeck(deck.id, deck.name) : ctx.openHubTab?.("decks")}
                     >
                         <LvIcon name="edit" size={13} /> {t.dashboard.manageDeck ?? "管理"}
@@ -1421,6 +1534,45 @@
                 outline-offset: 2px !important;
                 border-radius: var(--lv-r-xs) !important;
             }
+        }
+    }
+    /* WO-11：复习引擎开关——与可用时间胶囊同排、可换行；390 下整行铺满且保持 44px 触达 */
+    .lv-hero-engine-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: calc(var(--lv-space-unit) * 2);
+        min-height: 30px;
+        padding: calc(var(--lv-space-unit) * 1) calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline));
+        border-radius: var(--lv-r-pill);
+        background: color-mix(in srgb, var(--lv-color-text) 5%, transparent);
+        border: 1px solid var(--lv-border);
+        font-size: var(--lv-type-meta-size);
+        color: var(--lv-color-text-muted);
+        box-sizing: border-box;
+        max-width: 100%;
+        flex-wrap: wrap;
+        row-gap: calc(var(--lv-space-unit) * 1);
+
+        .lv-hero-budget-label {
+            display: inline-flex;
+            align-items: center;
+            gap: calc(var(--lv-space-unit) * 1 + var(--lv-space-hairline));
+            white-space: nowrap;
+            padding-inline-start: calc(var(--lv-space-unit) * 2);
+        }
+        :global(.lv-seg) {
+            background: transparent;
+            border-color: transparent;
+            padding: 0;
+        }
+    }
+    @media (max-width: 780px) {
+        .lv-hero-engine-pill {
+            width: 100%;
+            justify-content: space-between;
+        }
+        .lv-hero-engine-pill :global(.lv-seg-item) {
+            min-height: 44px;
         }
     }
     .lv-first-use-steps p {

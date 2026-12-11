@@ -6,6 +6,7 @@
     import LvRow from "./kit/LvRow.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { formatRiffCardEntryError } from "@/api/due-shared";
+    import { allTypeSampleCards } from "@/core/sample-cards";
 
     let { i18n, applyPersona, createSampleCards, openReview, openHelp, openSampleDoc, onClose }: {
         i18n: any;
@@ -17,6 +18,25 @@
         onClose: () => void;
     } = $props();
     const t = $derived(i18n);
+
+    /** 示例库真实条数（单一事实源）：文案里的卡型数量一律按它归一，避免与示例库漂移。 */
+    const SAMPLE_TOTAL = allTypeSampleCards().length;
+
+    /**
+     * 存量 i18n 文案仍写着「13 类卡面 / 13 类示例卡」：渲染时按示例库实际条数归一为
+     * 「${N} 张全类型示例卡」。示例卡是卡片，数量词用「张」，不再用「类」——
+     * 否则会被读成「N 种卡型」（实际卡型只有 12 大类，24 是张数）。
+     * 不新增 i18n 键，也不让界面数字与示例卡清单对不上。
+     */
+    function sampleCopy(text: unknown, fallback: string): string {
+        const base = String(text ?? "").trim() || fallback;
+        return base
+            .replace(/(\d+)\s*类卡面/g, `${SAMPLE_TOTAL} 张全类型示例卡`)
+            .replace(/(\d+)\s*类示例卡/g, `${SAMPLE_TOTAL} 张全类型示例卡`)
+            .replace(/(\d+)\s*张示例卡/g, `${SAMPLE_TOTAL} 张全类型示例卡`)
+            .replace(/(\d+)\s*card faces/gi, `${SAMPLE_TOTAL} sample cards covering all types`)
+            .replace(/(\d+)\s*card types/gi, `${SAMPLE_TOTAL} sample cards covering all types`);
+    }
 
     let step = $state(1);
     let persona = $state<"exam" | "notes" | "language" | "">("");
@@ -139,7 +159,7 @@
             </div>
             <div class="lv-ob-create-status" role="status" aria-live="polite">
                 {#if busy}
-                    <span aria-busy="true">{t.onboardingCreatingSamples ?? "正在为您创建全类型示例卡组（13 类卡面）…"}</span>
+                    <span aria-busy="true">{sampleCopy(t.onboardingCreatingSamples, `正在为您创建全类型示例卡组（${SAMPLE_TOTAL} 张全类型示例卡）…`)}</span>
                 {:else if notebookLoading}
                     <span aria-busy="true">{t.dashboard.loading}</span>
                 {:else if notebookError}
@@ -148,7 +168,7 @@
                 {:else if errorMsg}
                     <span class="lv-ob-create-warn" role="alert">{errorMsg}</span>
                 {:else}
-                    <span>{t.onboardingOneClickHint ?? "点击任一画像，自动创建「示例卡组」（含问答 / 挖空 / 选择题 / 判断题 / 填空 / 公式等 13 类示例卡）并进入完成页。"}</span>
+                    <span>{sampleCopy(t.onboardingOneClickHint, `点击任一画像，自动创建「示例卡组」（含 ${SAMPLE_TOTAL} 张全类型示例卡，覆盖问答 / 挖空 / 属性问答 / 客观题 / 超级块 / 阶梯 / 图片遮挡等卡型）并进入完成页。`)}</span>
                 {/if}
             </div>
             <details class="lv-ob-advanced">
@@ -173,6 +193,11 @@
                     <span><b><LvIcon name="code" size={14} /> {t.onboardingTypeFormula}</b>{t.onboardingTypeFormulaDesc}</span>
                     <span><b><LvIcon name="book" size={14} /> {t.onboardingTypeList}</b>{t.onboardingTypeListDesc}</span>
                     <span><b><LvIcon name="target" size={14} /> {t.onboardingTypeConcept}</b>{t.onboardingTypeConceptDesc}</span>
+                    <span><b><LvIcon name="check" size={14} /> {t.onboardingTypeChoice ?? "选择题卡"}</b>{t.onboardingTypeChoiceDesc ?? "单选、多选、判断与填空，点选项即作答"}</span>
+                    <span><b><LvIcon name="eye" size={14} /> {t.onboardingTypeAttr ?? "属性问答卡"}</b>{t.onboardingTypeAttrDesc ?? "答案存进块属性，正文零涂黄零改动"}</span>
+                    <span><b><LvIcon name="list" size={14} /> {t.onboardingTypeSequence ?? "阶梯卡"}</b>{t.onboardingTypeSequenceDesc ?? "按顺序逐条回忆，一条条揭开"}</span>
+                    <span><b><LvIcon name="cards" size={14} /> {t.onboardingTypeSuperblock ?? "超级块卡"}</b>{t.onboardingTypeSuperblockDesc ?? "一块材料拆成多段问答，题干答案同块"}</span>
+                    <span><b><LvIcon name="image" size={14} /> {t.onboardingTypeOcclusion ?? "图片遮挡卡"}</b>{t.onboardingTypeOcclusionDesc ?? "在图片或 SVG 上画框，按框逐个揭晓"}</span>
                 </div>
             </div>
             <div class="fn__flex" style="justify-content: flex-end; margin-top: var(--lv-sp-2)">

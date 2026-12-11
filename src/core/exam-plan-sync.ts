@@ -54,3 +54,62 @@ export function persistThenNotify<T>(
         return result;
     });
 }
+
+// ---- 备考倒排 ↔ 原生 StudyPolicy 作用域（WO-10） ----
+
+export type NativePolicyScopeType = "document" | "notebook";
+
+export interface NativePolicyScope {
+    scopeType: NativePolicyScopeType;
+    scopeID: string;
+}
+
+/**
+ * 考试计划 → 3.9 原生 StudyPolicy 作用域。
+ * 3.9 的 get/saveStudyPolicy 只接受 document / notebook（global 会被内核判为非法作用域），
+ * 而考试计划只有 all / deck / notebook 三种范围：只有 notebook 能一一对上。
+ * deck / all 返回 null —— 调用方必须如实告诉用户「该范围没有对应的原生作用域」，不得偷偷写到别的笔记本。
+ */
+export function nativePolicyScopeForPlan(
+    plan: { scopeKind?: string; scopeId?: string } | null | undefined,
+): NativePolicyScope | null {
+    if (!plan || plan.scopeKind !== "notebook") return null;
+    const scopeID = String(plan.scopeId ?? "").trim();
+    return scopeID ? { scopeType: "notebook", scopeID } : null;
+}
+
+/** 用户为某个计划选择的「原生学习策略作用域」口径（UI 选择器 ↔ 纯逻辑共用） */
+export type PolicyScopeChoice = "plan" | "document" | "notebook";
+
+export interface NativePolicyScopeResolution {
+    plan: { scopeKind?: string; scopeId?: string } | null | undefined;
+    /** plan = 跟随计划范围（只有 notebook 计划能对上）；document = 当前文档；notebook = 指定笔记本 */
+    choice: PolicyScopeChoice;
+    /** choice=document 时传入当前编辑器文档 ID（取不到就传空串） */
+    documentID?: string;
+    /** choice=notebook 时传入用户选中的笔记本 ID */
+    notebookID?: string;
+}
+
+/**
+ * 解析「原生学习策略」最终作用域（纯函数，UI 与单测共用一套口径）：
+ * - plan：只有 notebook 计划能映射，deck/all 返回 null（不偷写别的本子）；
+ * - document：需要当前编辑器文档 ID，缺了返回 null（UI 必须禁用按钮并说明原因）；
+ * - notebook：需要用户选中的笔记本 ID，缺了返回 null。
+ * 任何情况下都不猜：解析不出就禁用写按钮，而不是写到一个「看起来差不多」的作用域。
+ */
+export function resolveNativePolicyScope(input: NativePolicyScopeResolution): NativePolicyScope | null {
+    if (!input) return null;
+    if (input.choice === "plan") {
+        return nativePolicyScopeForPlan(input.plan);
+    }
+    if (input.choice === "document") {
+        const documentID = String(input.documentID ?? "").trim();
+        return documentID ? { scopeType: "document", scopeID: documentID } : null;
+    }
+    if (input.choice === "notebook") {
+        const notebookID = String(input.notebookID ?? "").trim();
+        return notebookID ? { scopeType: "notebook", scopeID: notebookID } : null;
+    }
+    return null;
+}

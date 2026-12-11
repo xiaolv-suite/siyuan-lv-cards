@@ -35,7 +35,7 @@
         scopeKey?: string;
         purpose?: SessionPurpose;
         decks?: RiffDeck[];
-        notebooks?: { id: string; name: string }[];
+        notebooks?: { id: string; name: string; encrypted?: boolean }[];
         answerVariant?: "normal" | "choice" | "typing";
         ratingStyle?: "four" | "three";
         reverseOrder?: boolean;
@@ -118,7 +118,7 @@
                     {#if notebooks.length > 0}
                         <optgroup label={t.review?.scopeNotebooks ?? "笔记本"}>
                             {#each notebooks as n (n.id)}
-                                <option value={`notebook:${n.id}`}>{n.name}</option>
+                                <option value={`notebook:${n.id}`} disabled={n.encrypted === true}>{n.encrypted ? `🔒 ${n.name}（${t.review?.encryptedNotebookTag ?? "加密本不支持"}）` : n.name}</option>
                             {/each}
                         </optgroup>
                     {/if}

@@ -3,6 +3,20 @@
  * 当一个原笔记块包含多个挖空或正反双向卡时，同一会话中同日出现会产生即时语境剧透。
  * 本模块提供纯函数，用于同源兄弟卡识别、安全分散与推迟，确保每一次提取努力（Desirable Difficulty）真实有效。
  */
+import {
+    DEFAULT_HORIZON_DAYS,
+    DEFAULT_PROTECTED_PRIORITIES,
+    addDaysMs,
+    buildLoadPreview,
+    dayKeyFromMs,
+    dayOffsetFrom,
+    priorityWeight,
+    shiftToDay,
+    startOfDayMs,
+    type DueMove,
+    type HelperCardInput,
+    type LoadPreview,
+} from "./fsrs-helper";
 
 export interface SiblingCardLike {
     blockID?: string;
@@ -161,4 +175,194 @@ export function disperseSiblings<T extends SiblingCardLike>(cards: readonly T[])
     }
 
     return dispersed;
+}
+
+// ---- 跨天打散（WO-10）：同源多卡不落在同一天 ----
+
+export interface CrossDaySiblingOptions {
+    now?: number;
+    horizonDays?: number;
+    /** 同源卡之间至少间隔的天数（默认 1 = 不同一天；2 = 至少隔一天） */
+    minGapDays?: number;
+    /** 可选：落位日单日上限 */
+    capPerDay?: number;
+    /** 受保护优先级（默认 ["exam"]，这些卡不搬） */
+    protectPriorities?: readonly string[];
+}
+
+export interface CrossDaySiblingGroup {
+    sourceBlockID: string;
+    cardIDs: string[];
+    /** 打散后每张卡所在本地日期（顺序同 cardIDs） */
+    days: string[];
+}
+
+export interface CrossDaySiblingPlan {
+    kind: "sibling";
+    moves: DueMove[];
+    groups: CrossDaySiblingGroup[];
+    before: LoadPreview;
+    after: LoadPreview;
+    /** 窗口内找不到合规落位（或被保护）的卡数 */
+    skipped: number;
+    movedCards: number;
+}
+
+interface CrossDaySlot {
+    cardID: string;
+    sourceBlockID: string;
+    dueMs: number;
+    priority: string;
+    locked: boolean;
+    day: number;
+    effectiveDue: number;
+}
+
+/**
+ * 跨天打散同源姐妹卡：
+ * - 同源（sourceBlockID 相同）的卡不再落在同一天（可配置 minGapDays）；
+ * - 每组里「优先级高 / 到期早」的卡留在原地，其余只向后推迟到最近的合规日；
+ * - 重复执行幂等：已打散的输入不再产生 moves；
+ * - 逾期卡与受保护优先级（exam）/锁定卡不动，计入 skipped，不假装成功。
+ */
+export function planSiblingCrossDayDispersion(
+    cards: readonly HelperCardInput[] | null | undefined,
+    opts: CrossDaySiblingOptions = {},
+): CrossDaySiblingPlan {
+    const now = Number(opts.now ?? Date.now());
+    const horizon = clampInt(opts.horizonDays ?? DEFAULT_HORIZON_DAYS, 1, 365);
+    const minGap = clampInt(opts.minGapDays ?? 1, 1, 30);
+    const cap = Number.isFinite(Number(opts.capPerDay)) && Number(opts.capPerDay) > 0 ? Math.floor(Number(opts.capPerDay)) : 0;
+    const protectedSet = new Set((opts.protectPriorities ?? DEFAULT_PROTECTED_PRIORITIES).map(p => String(p).trim().toLowerCase()));
+
+    const slots: CrossDaySlot[] = [];
+    const seen = new Set<string>();
+    let skipped = 0;
+    for (const raw of cards ?? []) {
+        const cardID = String(raw?.cardID ?? "").trim();
+        const dueMs = Number(raw?.dueMs);
+        if (!cardID || !Number.isFinite(dueMs) || dueMs <= 0 || seen.has(cardID)) {
+            skipped += 1;
+            continue;
+        }
+        seen.add(cardID);
+        slots.push({
+            cardID,
+            sourceBlockID: String(raw?.sourceBlockID ?? "").trim(),
+            dueMs,
+            priority: String(raw?.priority ?? "").trim() || "unset",
+            locked: raw?.locked === true,
+            day: 0,
+            effectiveDue: dueMs,
+        });
+    }
+
+    const counts: number[] = new Array(horizon).fill(0);
+    const inHorizon: CrossDaySlot[] = [];
+    for (const slot of slots) {
+        const offset = dayOffsetFrom(now, slot.dueMs);
+        if (offset >= horizon) continue; // 窗口外不参与
+        slot.day = Math.max(0, offset);
+        counts[slot.day] += 1;
+        inHorizon.push(slot);
+    }
+
+    const bySource = new Map<string, CrossDaySlot[]>();
+    for (const slot of inHorizon) {
+        if (!slot.sourceBlockID) continue;
+        const bucket = bySource.get(slot.sourceBlockID) ?? [];
+        bucket.push(slot);
+        bySource.set(slot.sourceBlockID, bucket);
+    }
+
+    const moves: DueMove[] = [];
+    const groups: CrossDaySiblingGroup[] = [];
+    const sourceKeys = [...bySource.keys()].sort((a, b) => a.localeCompare(b));
+    for (const sourceKey of sourceKeys) {
+        const bucket = bySource.get(sourceKey)!;
+        if (bucket.length < 2) continue;
+        const ordered = [...bucket].sort((a, b) => {
+            const w = priorityWeight(a.priority) - priorityWeight(b.priority);
+            if (w !== 0) return w; // 高优先级先占位
+            if (a.dueMs !== b.dueMs) return a.dueMs - b.dueMs;
+            return a.cardID.localeCompare(b.cardID);
+        });
+        const keptDays: number[] = [];
+        for (const slot of ordered) {
+            const priority = slot.priority.trim().toLowerCase();
+            const movable = !slot.locked
+                && dayOffsetFrom(now, slot.dueMs) >= 0
+                && !protectedSet.has(priority)
+                && !protectedSet.has("*");
+            const conflicts = keptDays.some(day => Math.abs(day - slot.day) < minGap);
+            if (!conflicts) {
+                keptDays.push(slot.day);
+                continue;
+            }
+            if (!movable) {
+                skipped += 1;
+                keptDays.push(slot.day);
+                continue;
+            }
+            let target: number | null = null;
+            for (let day = slot.day + 1; day < horizon; day++) {
+                if (keptDays.some(kept => Math.abs(kept - day) < minGap)) continue;
+                if (cap > 0 && counts[day] >= cap) continue;
+                target = day;
+                break;
+            }
+            if (target === null) {
+                skipped += 1;
+                keptDays.push(slot.day);
+                continue;
+            }
+            const toDue = shiftToDay(slot.dueMs, addDaysMs(startOfDayMs(now), target));
+            counts[slot.day] -= 1;
+            counts[target] += 1;
+            slot.day = target;
+            slot.effectiveDue = toDue;
+            keptDays.push(target);
+            moves.push({
+                cardID: slot.cardID,
+                fromDue: slot.dueMs,
+                toDue,
+                fromDate: dayKeyFromMs(slot.dueMs),
+                toDate: dayKeyFromMs(toDue),
+                shiftDays: target - dayOffsetFrom(now, slot.dueMs),
+                reason: "sibling",
+            });
+        }
+        groups.push({
+            sourceBlockID: sourceKey,
+            cardIDs: ordered.map(slot => slot.cardID),
+            days: ordered.map(slot => dayKeyFromMs(slot.effectiveDue)),
+        });
+    }
+
+    moves.sort((a, b) => (a.toDue !== b.toDue ? a.toDue - b.toDue : a.cardID.localeCompare(b.cardID)));
+    const effectiveDueByCard = new Map(slots.map(slot => [slot.cardID, slot.effectiveDue]));
+    return {
+        kind: "sibling",
+        moves,
+        groups,
+        before: buildLoadPreview(cards, { now, horizonDays: horizon, capPerDay: cap || undefined }),
+        after: buildLoadPreview(
+            slots.map(slot => ({
+                cardID: slot.cardID,
+                sourceBlockID: slot.sourceBlockID,
+                dueMs: effectiveDueByCard.get(slot.cardID) ?? slot.dueMs,
+                priority: slot.priority,
+                locked: slot.locked,
+            })),
+            { now, horizonDays: horizon, capPerDay: cap || undefined },
+        ),
+        skipped,
+        movedCards: moves.length,
+    };
+}
+
+function clampInt(value: number, min: number, max: number): number {
+    const n = Math.floor(Number(value));
+    if (!Number.isFinite(n)) return min;
+    return Math.min(max, Math.max(min, n));
 }

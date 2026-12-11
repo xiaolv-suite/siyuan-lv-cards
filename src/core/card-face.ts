@@ -992,6 +992,35 @@ export {
 };
 
 /**
+ * 3.9 输入答案卡（typed-answer）的可接受答案载体属性。
+ * 独立 V2 卡的答案面由 buildV2FallbackFaceHtml 写入，判分只用属性里的 JSON，不依赖可见文本。
+ */
+export const V2_ACCEPTED_ANSWERS_ATTR = "data-v2-accepted-answers";
+
+/** 读取答案面里的 3.9 多可接受答案（typed-answer）；没有则返回空数组。 */
+export function extractV2AcceptedAnswers(cardHtml: string | null | undefined): string[] {
+    const raw = String(cardHtml ?? "");
+    if (!raw || typeof document === "undefined") return [];
+    const holder = document.createElement("div");
+    holder.innerHTML = raw;
+    const carrier = holder.querySelector(`[${V2_ACCEPTED_ANSWERS_ATTR}]`);
+    const encoded = carrier?.getAttribute(V2_ACCEPTED_ANSWERS_ATTR) ?? "";
+    if (!encoded) return [];
+    try {
+        const parsed = JSON.parse(encoded);
+        if (!Array.isArray(parsed)) return [];
+        const out: string[] = [];
+        for (const item of parsed) {
+            const text = String(item ?? "").trim();
+            if (text && !out.includes(text)) out.push(text);
+        }
+        return out;
+    } catch {
+        return [];
+    }
+}
+
+/**
  * 提取卡片期望参考答案（按挖空标记 > 超级块背面 > 存量问答语法 > 纯文本回退顺序提取）
  */
 export function extractExpectedCardAnswer(
@@ -1001,6 +1030,11 @@ export function extractExpectedCardAnswer(
 ): string {
     if (!cardHtml) return "";
     if (typeof document === "undefined") return "";
+    // 原生输入答案卡：多个可接受答案由 TypedAnswerConfig 承载，优先作为期望答案（全部保留，供拟合判分）。
+    const acceptedAnswers = extractV2AcceptedAnswers(cardHtml);
+    if (acceptedAnswers.length > 0) {
+        return acceptedAnswers.join(" / ");
+    }
     const holder = document.createElement("div");
     holder.innerHTML = cardHtml;
     const dataAns = Array.from(holder.querySelectorAll("[data-real-answer]"))

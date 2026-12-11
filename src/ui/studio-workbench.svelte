@@ -15,6 +15,7 @@
         openDrill,
         openOnboarding,
         inboxRequest,
+        extractRequest = null,
         isActive = false,
         manualRequest = 0,
         aiRequest = 0,
@@ -28,6 +29,8 @@
         openDrill?: () => void;
         openOnboarding: () => void;
         inboxRequest?: InboxRequest | null;
+        /** WO-09：用户确认过的粗摘录 → 送 AI 精炼再制卡（未注入时行为与旧版一致） */
+        extractRequest?: InboxRequest | null;
         isActive?: boolean;
         manualRequest?: number;
         aiRequest?: number;
@@ -49,6 +52,7 @@
     let pendingRequest = $state<InboxRequest | null>(null);
     let pendingRecoveryJobId = $state("");
     let handledInboxRequest = 0;
+    let handledExtractRequest = 0;
     let wizardRun = $state(0);
     let handledManualRequest = 0;
     let handledAiRequest = 0;
@@ -247,6 +251,21 @@
         const request = inboxRequest;
         if (!request || request.id === handledInboxRequest) return;
         handledInboxRequest = request.id;
+        error = "";
+        mode = "ai";
+        if (AIWizard || loading) {
+            pendingRequest = request;
+        } else {
+            void startAI(request.sources, request.onImportComplete);
+        }
+    });
+
+    // WO-09：渐进阅读里「确认过的粗摘录」由宿主转成精炼请求，复用同一套 AI 制卡通道；
+    // 未注入 extractRequest 时完全不改变工作台行为。
+    $effect(() => {
+        const request = extractRequest;
+        if (!request || request.id === handledExtractRequest) return;
+        handledExtractRequest = request.id;
         error = "";
         mode = "ai";
         if (AIWizard || loading) {

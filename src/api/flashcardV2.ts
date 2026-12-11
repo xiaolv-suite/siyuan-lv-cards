@@ -31,6 +31,7 @@ export {
     createQuickFlashcardSources,
     createBasicFlashcardSource,
     createAdvancedFlashcardSource,
+    updateAdvancedFlashcardSource,
     setFlashcardEditLater,
     saveFlashcardTag,
     setFlashcardTagAssignments,
@@ -43,4 +44,5 @@ export {
     type FlashcardV2SearchResult,
     type FlashcardV2SessionQueueCard,
     type FlashcardV2RenderModel,
+    type FlashcardV2AdvancedSourceResult,
 } from "./v2-client";

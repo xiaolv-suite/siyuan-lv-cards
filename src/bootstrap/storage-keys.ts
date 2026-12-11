@@ -1,5 +1,5 @@
 /**
- * 小驴闪卡 22 槽持久化存储键名常量单一事实源
+ * 小驴闪卡 25 槽持久化存储键名常量单一事实源
  */
 
 export const SETTINGS_DATA = "settings.json";
@@ -31,6 +31,10 @@ export const OB_LEDGER_DATA = "ob-import-ledger.json";
 /** 批量修复持久化事务日志（成功写入后落盘，供重启后审计与撤销） */
 export const MAINTENANCE_REPAIR_JOURNAL_DATA = "maintenance-repair-journal.json";
 export const EXTERNAL_CARD_INTAKE_DATA = "external-card-intake-v1.json";
+/** WO-09：渐进阅读队列（粗摘录；与 FSRS 排期物理隔离） */
+export const PROGRESSIVE_QUEUE_DATA = "incremental-reading-queue.json";
+/** WO-09：阅读断点（滚动比例/PDF 页码/块锚点；绝不写用户 Markdown） */
+export const READING_POSITIONS_DATA = "incremental-reading-positions.json";
 
 export const TIER1_STORE_KEYS = [
     SETTINGS_DATA,
@@ -59,6 +63,8 @@ export const TIER2_STORE_KEYS = [
     OB_LEDGER_DATA,
     MAINTENANCE_REPAIR_JOURNAL_DATA,
     EXTERNAL_CARD_INTAKE_DATA,
+    PROGRESSIVE_QUEUE_DATA,
+    READING_POSITIONS_DATA,
 ] as const;
 
 export const ALL_STORE_KEYS = [

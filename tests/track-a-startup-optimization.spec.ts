@@ -25,7 +25,7 @@ describe("轨道 A 启动优化与存储分级（小驴闪卡）", () => {
     const indexSource = fs.readFileSync(path.join(rootDir, "src", "index.ts"), "utf-8");
 
     describe("一、静态与架构守门测试", () => {
-        it("Tier 1 与 Tier 2 键名拆分严格符合 4 + 19 = 23 槽定义", () => {
+        it("Tier 1 与 Tier 2 键名拆分严格符合 4 + 21 = 25 槽定义", () => {
             expect(TIER1_STORE_KEYS).toHaveLength(4);
             expect(TIER1_STORE_KEYS).toEqual([
                 SETTINGS_DATA,
@@ -34,8 +34,8 @@ describe("轨道 A 启动优化与存储分级（小驴闪卡）", () => {
                 EXAM_PLANS_DATA,
             ]);
 
-            expect(TIER2_STORE_KEYS).toHaveLength(19);
-            expect(ALL_STORE_KEYS).toHaveLength(23);
+            expect(TIER2_STORE_KEYS).toHaveLength(21);
+            expect(ALL_STORE_KEYS).toHaveLength(25);
             expect(ALL_STORE_KEYS).toEqual([...TIER1_STORE_KEYS, ...TIER2_STORE_KEYS]);
             expect(LvCardsPlugin.TIER1_KEYS).toEqual(TIER1_STORE_KEYS);
             expect(LvCardsPlugin.TIER2_KEYS).toEqual(TIER2_STORE_KEYS);

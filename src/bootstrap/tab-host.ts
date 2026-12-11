@@ -121,6 +121,8 @@ export interface TabRegistrarHost extends TabOpenerHost {
     openRepairDrill(): Promise<void>;
     openChallenge(): Promise<void>;
     openPairing(): Promise<void>;
+    /** WO-12 制卡增强面板（公式局部挖空 / ::: 双向双卡）：只允许 shell 侧打开（需要 dialogs chunk 的 mounter） */
+    openFormulaDualTool?(mode?: "formula" | "dual"): Promise<void> | void;
     openQuickCard(prefillQ?: string): Promise<void>;
     openSettingsDialog(onSaved?: () => void, initialSection?: "imports"): Promise<void>;
     openPalette(): Promise<void>;

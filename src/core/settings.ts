@@ -5,6 +5,21 @@ import { MODULE_DEFS, MODULE_IDS, LEGACY_MODULE_IDS } from "./modules";
 import type { PersonaId } from "./personas";
 import { DEFAULT_LEECH_THRESHOLD } from "./revlog";
 import { normalizeDeckParentMap, normalizeDeckOrderMap, type DeckOrderMap, type DeckParentMap } from "./deck-tree";
+import { resolveSiyuanAiConfig } from "@/libs/lv-ai-router";
+
+/**
+ * WO-11：复习引擎形态。
+ * - `plugin`：小驴沉浸工作台（插件自己的复习页，默认，保持既有行为）
+ * - `native`：思源 3.9 原生复习（伴侣模式）——用 `openNativeV2ReviewTab` 打开原生面板，
+ *   评分事件经 `flashcard-review-*` 事件回流到插件统计/打卡；两条链路共用同一份
+ *   session 生命周期与幂等器，绝不重复记账。
+ */
+export type ReviewEngineMode = "plugin" | "native";
+
+/** 宽容解析：脏值/旧版本一律回落到 `plugin`（默认行为不变）。 */
+export function normalizeReviewEngine(raw: unknown): ReviewEngineMode {
+    return raw === "native" ? "native" : "plugin";
+}
 
 export interface LvCardsSettings {
     version: number;
@@ -64,6 +79,8 @@ export interface LvCardsSettings {
     badgeRefreshSec: number;
     /** 评分按钮密度（441）：cozy 舒适 / compact 紧凑 */
     ratingDensity: "cozy" | "compact";
+    /** WO-11：复习引擎形态（plugin=小驴沉浸工作台；native=思源 3.9 原生复习伴侣） */
+    reviewEngine: ReviewEngineMode;
     /** 答案揭示前隐藏卡面元信息（442）：新卡章/复习次数/卡组名 */
     hideMetaUntilAnswer: boolean;
     /** 队列倒序（431）：内核到期顺序反转（最新到期优先） */
@@ -231,6 +248,7 @@ export function defaultSettings(): LvCardsSettings {
         sessionBudgetMin: 15,
         badgeRefreshSec: 60,
         ratingDensity: "cozy",
+        reviewEngine: "plugin",
         hideMetaUntilAnswer: false,
         reverseOrder: false,
         leechThreshold: DEFAULT_LEECH_THRESHOLD,
@@ -309,6 +327,7 @@ const ENUM_FIELDS: [keyof LvCardsSettings, readonly string[], string][] = [
     ["ratingKeyScheme", ["number", "jkl", "both"], "both"],
     ["timeoutMode", ["off", "reveal", "forget"], "off"],
     ["ratingDensity", ["cozy", "compact"], "cozy"],
+    ["reviewEngine", ["plugin", "native"], "plugin"],
     ["sfxStyle", ["chime", "wood", "bell"], "chime"],
     ["uiMode", ["simple", "advanced"], "advanced"],
     ["aiMode", ["siyuan", "custom"], "siyuan"],
@@ -318,6 +337,9 @@ const BOOL_FIELDS: (keyof LvCardsSettings)[] = [
     "randomOrder", "burySiblings", "typingEnabled", "typingStrict", "dictationEnabled", "choiceEnabled", "shuffleChoiceOptions", "mixedRotation", "requeueAgain",
     "xpEnabled", "markerEnabled", "hideMetaUntilAnswer", "reverseOrder", "ttsEnabled", "reminderEnabled",
     "sfxEnabled", "examEnabled", "dailyTipEnabled", "onboarded", "aiCostBudgetEnabled", "weeklyReportEnabled",
+    // 假开关修复：这两键过去漏在 BOOL_FIELDS 外，脏值（"false"/1/null）会原样穿过 normalize 落盘，
+    // UI 显示与实际行为就此分叉；docCardBadgeEnabled 现已被逐出设置页（功能从未实现，见下方强制 false）。
+    "docCardBadgeEnabled", "topbarDirectReview",
     "aiKeyConfigured", "aiFallbackKeyConfigured", "ankiClientKeyConfigured",
 ];
 const STR_FIELDS: (keyof LvCardsSettings)[] = [
@@ -326,10 +348,26 @@ const STR_FIELDS: (keyof LvCardsSettings)[] = [
     "aiFallbackModel", "aiSensitiveTerms", "aiPromptTemplate", "targetNotebookId", "ankiClientKey", "lastHubTab", "lastReviewScope", "lastManagerView", "lastQuickCardDeck",
 ];
 
+/**
+ * 思源本体 AI 是否可用（3.9 多 Provider 架构）。
+ *
+ * 旧实现只看 `config.ai.openAI.apiKey`：3.9 把模型配置迁到 `ai.providers[].models[].enabled` 后
+ * 该字段恒为空，向导/健康状态/生成守卫会被永久锁在「未配置」，这是 AI 死锁的主因。
+ * 现按内核真实配置判定（与 AI 路由 Tier1 探测同一口径），并保留旧版单配置/代理的兼容判定。
+ */
 export function hasSiyuanAiApiKey(): boolean {
     if (typeof window === "undefined") return false;
-    const apiKey = (window as any)?.siyuan?.config?.ai?.openAI?.apiKey;
-    return typeof apiKey === "string" && apiKey.trim().length > 0;
+    const aiConf = (window as any)?.siyuan?.config?.ai;
+    if (!aiConf) return false;
+    try {
+        if (resolveSiyuanAiConfig({ ai: aiConf }).available) return true;
+    } catch {
+        // 探测失败不阻断后续旧口径判定
+    }
+    const apiKey = aiConf?.openAI?.apiKey;
+    if (typeof apiKey === "string" && apiKey.trim().length > 0) return true;
+    const proxy = aiConf?.apiProxy;
+    return typeof proxy === "string" && proxy.trim().length > 0;
 }
 
 export function extractLegacyStarredCards(raw: unknown): string[] {
@@ -390,11 +428,73 @@ export function normalizeSettings(raw: unknown): LvCardsSettings {
     if (merged.aiKey) merged.aiKeyConfigured = true;
     if (merged.aiFallbackKey) merged.aiFallbackKeyConfigured = true;
     if (merged.ankiClientKey) merged.ankiClientKeyConfigured = true;
+    // 处置（WO-05）：文档内闪卡序号角标从来没有实现——没有 DOM 标记、没有计数器，
+    // 设置页却显示「已启用」的假承诺。字段保留以兼容旧 settings.json，但一律收敛为 false；
+    // 设置页那一行由 WO-06 的 settings.svelte 写集移除。
+    merged.docCardBadgeEnabled = false;
     return merged;
 }
 
-export interface StripSecretsOptions {
-    /**
+/** 块操作中心仓储键（与 lv-kit 块助手共用同一份 localStorage 仓储） */
+const BLOCK_ACTION_STORE_KEY = "lv_block_assistant_store_v1";
+const BLOCK_ACTION_STORE_LEGACY_KEY = "lv_block_action_store_v1";
+export const BLOCK_ACTION_STORE_UPDATED_EVENT = "lv-block-action-store-updated";
+
+/**
+ * 把插件设置里的块动作偏好真正落到块助手仓储（disabledActionIds 过去 0 处消费＝假开关）。
+ *
+ * 语义：`disabledActionIds` 里的动作从 `enabledActionIds` 移除并从置顶里剔除；`pinnedActionIds` 只保留
+ * 仍在启用集合里的项。仓储不存在时**不凭空造**（否则会把用户还没打开过块助手的默认菜单清空），
+ * 返回 false 由调用方在下次仓储出现时再同步。
+ */
+export function applyBlockActionPreferences(prefs?: {
+    disabledActionIds?: string[];
+    pinnedActionIds?: string[];
+}): boolean {
+    if (!prefs || typeof localStorage === "undefined") return false;
+    let raw: string | null = null;
+    try {
+        raw = localStorage.getItem(BLOCK_ACTION_STORE_KEY) ?? localStorage.getItem(BLOCK_ACTION_STORE_LEGACY_KEY);
+    } catch {
+        return false;
+    }
+    if (!raw) return false;
+    let cfg: any;
+    try {
+        cfg = JSON.parse(raw);
+    } catch {
+        return false;
+    }
+    if (!cfg || !Array.isArray(cfg.enabledActionIds)) return false;
+    const disabled = new Set((prefs.disabledActionIds ?? []).map(id => String(id ?? "").trim()).filter(Boolean));
+    const enabled: string[] = cfg.enabledActionIds
+        .map((id: unknown) => String(id ?? "").trim())
+        .filter((id: string) => id && !disabled.has(id));
+    const pinnedRaw = Array.isArray(prefs.pinnedActionIds) && prefs.pinnedActionIds.length > 0
+        ? prefs.pinnedActionIds
+        : Array.isArray(cfg.pinnedActionIds) ? cfg.pinnedActionIds : [];
+    const pinned = pinnedRaw
+        .map((id: unknown) => String(id ?? "").trim())
+        .filter((id: string, index: number, arr: string[]) => id && enabled.includes(id) && arr.indexOf(id) === index);
+    const sameEnabled = enabled.length === cfg.enabledActionIds.length
+        && enabled.every((id: string, i: number) => id === String(cfg.enabledActionIds[i] ?? "").trim());
+    const samePinned = Array.isArray(cfg.pinnedActionIds)
+        && cfg.pinnedActionIds.length === pinned.length
+        && pinned.every((id: string, i: number) => id === String(cfg.pinnedActionIds[i] ?? "").trim());
+    if (sameEnabled && samePinned) return false;
+    const next = { ...cfg, enabledActionIds: enabled, pinnedActionIds: pinned };
+    try {
+        localStorage.setItem(BLOCK_ACTION_STORE_KEY, JSON.stringify(next));
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+            window.dispatchEvent(new CustomEvent(BLOCK_ACTION_STORE_UPDATED_EVENT, { detail: next }));
+        }
+    } catch {
+        return false;
+    }
+    return true;
+}
+
+export interface StripSecretsOptions {    /**
      * 显式指定各密钥槽是否已确认成功写入思源 setSecrets。
      * 仅当对应槽位确认为 true 时才剥离明文并置 *Configured = true；
      * 若明确为 false 且仍存在明文（写入 setSecrets 失败），保留明文且不假报已绑定。

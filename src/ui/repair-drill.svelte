@@ -114,6 +114,8 @@
 
     function onKeydown(e: KeyboardEvent) {
         if (e.isComposing || e.keyCode === 229) return;
+        // 已被上层浮层（lvSurfaceStack 栈顶 / 输入法 / 其他捕获者）消费的 Esc 不再重复关窗
+        if (e.defaultPrevented) return;
         if (e.key === "Escape") {
             e.preventDefault();
             onClose();

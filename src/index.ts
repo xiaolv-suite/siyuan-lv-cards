@@ -11,12 +11,14 @@ import { TAB_DASHBOARD, TAB_REVIEW, registerDashboardTab, registerReviewTab } fr
 import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback } from "@/bootstrap/chunk-loaders";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
 import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, makePluginSuperblockCard, makePluginMergedAttrQaCard, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
-import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, openPluginQuickCardFromSelection, openPluginOnboarding, openPluginPalette, openPluginAIWizard, openPluginMarkerCards, openPluginChallenge, openPluginPairing, openPluginRepairDrill, openPluginHelpDoc, createSampleWorkspace, openOrCreateDynamicBoardDoc, copyDiagnostics, reportDialogOpenFailure } from "@/bootstrap/dialog-actions";
+import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, openPluginQuickCardFromSelection, openPluginOnboarding, openPluginPalette, openPluginAIWizard, openPluginMarkerCards, openPluginFormulaDualTool, openPluginChallenge, openPluginPairing, openPluginRepairDrill, openPluginHelpDoc, createSampleWorkspace, openOrCreateDynamicBoardDoc, copyDiagnostics, reportDialogOpenFailure } from "@/bootstrap/dialog-actions";
+// WO-13：双向导出 / 模板设计器 / 外部导入（只读导出 + V2 实体写入，绝不改用户 Markdown）
+import { openPluginAnkiExport, openPluginPrintSheet, openPluginTemplateEditor, openPluginExternalImport } from "@/bootstrap/export-actions";
 import { createBadgeReminderService, type BadgeReminderService } from "@/bootstrap/badge-reminder-service"; import { createSessionLifecycleService, type SessionLifecycleService } from "@/bootstrap/session-lifecycle";
 import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAction, receiveCardsExtract, createCardsExternalAtomicCard, setupPluginMenusAndCommands, buildPluginTopbarMenuProps } from "@/bootstrap/ecosystem-setup";
 import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { TopbarController } from "@/bootstrap/topbar-controller"; import { appendPluginTopbarMenuItems } from "@/bootstrap/topbar-menu";
 import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex, reconcilePluginSourceHealthForScan, acknowledgePluginSourceHealth } from "@/bootstrap/maintenance-fallback";
-import { defaultSettings, normalizeSettings, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
+import { applyBlockActionPreferences, defaultSettings, normalizeSettings, normalizeReviewEngine, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
 import type { RevlogMigrationReport } from "@/core/revlog-shards";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
 import { type SuspendTodayData } from "@/core/suspend-today"; import { type ExamPlansData } from "@/core/exam";
@@ -28,6 +30,8 @@ import { type SourceHealthData, emptySourceHealth } from "@/core/source-health-s
 import { type AIBatchesData } from "@/core/ai-batches"; import { type ContentVersionsData, emptyContentVersions, appendVersion } from "@/core/content-versions";
 import { type MaintenanceRepairJournal } from "@/core/maintenance-repair"; import { type MigrationStatus, detectFlashcardV2Result, type V2DetectResult } from "@/api/v2-detect";
 import { invalidateDueCache, setDueV2StateProvider } from "@/api/due-shared";
+// WO-11：复习引擎双形态的中央分流——native 形态下所有「打开复习」统一走 3.9 原生复习面板
+import { listDecksDualTrack, openNativeV2ReviewTab } from "@/api/v2-adapter";
 import { V2SourceIndex } from "@/core/v2-source-index";
 import { type SessionState } from "@/core/session-state"; import { type CostLedgerData, emptyCostLedger } from "@/core/ai-cost-ledger";
 import { type DenyListData, emptyDenyList } from "@/core/ai-source-deny"; import { type LedgerEntry, type ObLedgerEntry } from "@/core/import-ledgers";
@@ -38,9 +42,12 @@ import { createHostBridge, type HostBridge } from "@/api/host-bridge";
 import { createPluginContext, type IPluginContext } from "@/core/plugin-context"; import { createAICardService, type AICardService } from "@/core/ai-card-service";
 import { createMaintenanceService, type MaintenanceService } from "@/core/maintenance-service"; import { createReviewCoordinator, type ReviewCoordinator } from "@/core/review-coordinator";
 import { createDeckExamSyncService, type DeckExamSyncService } from "@/core/deck-exam-sync-service"; import { createMobileDialogController, type MobileDialogController } from "@/bootstrap/mobile-dialog-controller";
-import { createPresentationPrivacyController } from "@/core/presentation-privacy"; import { createSnapshotMutationQueue } from "@/core/snapshot-mutation-queue";
+import { presentationPrivacy } from "@/core/presentation-privacy"; import { createSnapshotMutationQueue } from "@/core/snapshot-mutation-queue";
+import { maybeWriteWeeklyReport } from "@/features/weekly-report-service";
 import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad, lvNotify, lvSnapshotVault } from "@/libs/notice";
-import { getNotebooks, getBlockDOM, setBlockAttrs, sqlQuery } from "@/api/siyuan"; import { resolveTargetNotebook } from "@/core/report-writer";
+import { setupPluginFlashcardTypes } from "@/bootstrap/plugin-types-setup";
+import { getNotebooks, getBlockDOM, setBlockAttrs, sqlQuery, getBlockDocMap } from "@/api/siyuan"; import { resolveTargetNotebook } from "@/core/report-writer";
+import { createEncryptedNotebookGate, encryptedNotebookBlockedMessage, type EncryptedCheckResult } from "@/core/encrypted-notebook";
 import { buildStarredAttrs } from "@/core/block-attributes"; import { hasImageContent } from "@/core/flashcard-quality";
 import { LV_EVENTS, settingsChangedEvent, storesChangedEvent } from "@/libs/events"; import { applyTier1PluginStores, applyTier2PluginStores, applyAllPluginStores } from "@/bootstrap/storage-loader";
 import type { ExtractEnvelope } from "@/core/incremental-learning"; import type { IntakeInput } from "@/core/external-card-intake";
@@ -49,6 +56,42 @@ import { clearCardsBridgeCallerProof, initCardsBridgeCallerProof } from "@/core/
 function safePerfMark(name: string): void { if (typeof performance !== "undefined" && typeof performance.mark === "function") { try { performance.mark(name); } catch {} } }
 function safePerfMeasure(name: string, startMark: string, endMark: string): void { if (typeof performance !== "undefined" && typeof performance.measure === "function") { try { performance.measure(name, startMark, endMark); } catch {} } }
 function cloneStore<T>(v: T): T { return JSON.parse(JSON.stringify(v)); }
+
+/**
+ * WO-11：一次「打开复习」的引擎分流结果。
+ * native = 交给思源 3.9 原生复习面板（评分事件仍回流插件统计/打卡）；
+ * plugin = 插件沉浸工作台（默认，也是所有无法无损映射到原生语义时的回退）。
+ */
+export type ReviewEngineLaunch =
+    | { kind: "native"; reviewSetIDs?: string[]; reviewMode: "normal" | "practice" }
+    | { kind: "plugin"; reason: "engine-plugin" | "mobile" | "entry-context" | "unsupported-scope" };
+
+/**
+ * 解析复习引擎分流（纯函数，零副作用，单测与 `openTabOf` 共用）。
+ *
+ * 只有「全部范围」与「单个卡组」能无损映射到原生复习（`reviewSetIDs`）：
+ *  - 笔记本范围 / 单卡范围在 3.9 原生面板没有对应过滤条件，硬送过去会静默变全库复习；
+ *  - 带入口上下文（`entry`，要回跳到来源文档/hub）必须留在插件页，否则返回点丢失；
+ *  - 移动端沿用插件全屏复习弹窗（`openReviewMobileDialog`）的既有形态，不改 390 交互。
+ * 这几种情况都返回 plugin 并由调用方给出明确提示，绝不「假装切换成功」。
+ */
+export function resolveReviewEngineLaunch(
+    rawEngine: unknown,
+    options?: Record<string, unknown> | null,
+    env?: { isMobile?: boolean },
+): ReviewEngineLaunch {
+    if (normalizeReviewEngine(rawEngine) !== "native") return { kind: "plugin", reason: "engine-plugin" };
+    if (env?.isMobile) return { kind: "plugin", reason: "mobile" };
+    if (options && options.entry) return { kind: "plugin", reason: "entry-context" };
+    const scope = typeof options?.scope === "string" ? options.scope.trim() : "";
+    const reviewMode: "normal" | "practice" = options?.cram === true ? "practice" : "normal";
+    if (!scope || scope === "all") return { kind: "native", reviewMode };
+    if (scope.startsWith("deck:")) {
+        const deckID = scope.slice("deck:".length).trim();
+        return deckID ? { kind: "native", reviewSetIDs: [deckID], reviewMode } : { kind: "plugin", reason: "unsupported-scope" };
+    }
+    return { kind: "plugin", reason: "unsupported-scope" };
+}
 
 export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public static readonly TIER1_KEYS = TIER1_STORE_KEYS; public static readonly TIER2_KEYS = TIER2_STORE_KEYS;
@@ -109,10 +152,22 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public saveRevlogTimer: ReturnType<typeof setTimeout> | null = null; public flashcardV2: MigrationStatus | null = null;
     public v2DetectTimer: ReturnType<typeof setTimeout> | null = null; private v2StartupRetryRounds = 0;
     public readonly v2SourceIndex = new V2SourceIndex();
+    /** 3.9 加密笔记本准入：块/笔记本 → 加密本统一拦截（IO 注入，便于单测）。 */
+    public readonly encryptedNotebooks = createEncryptedNotebookGate({
+        listNotebooks: () => getNotebooks(),
+        blockNotebooks: async (blockIDs) => {
+            const docMap = await getBlockDocMap([...blockIDs]);
+            const out = new Map<string, string>();
+            for (const [id, info] of docMap) {
+                if (info.notebookID) out.set(id, info.notebookID);
+            }
+            return out;
+        },
+    });
     public readonly blockQidCache = new Map<string, string>();
     public readonly wrongQuestionBlockMap = new Map<string, string>();
     public topbarController: TopbarController | null = null; public badgeTimer: ReturnType<typeof setInterval> | null = null;
-    public badgeTimerUnsub: (() => void) | null = null; public presentationPrivacyController = createPresentationPrivacyController();
+    public badgeTimerUnsub: (() => void) | null = null; public presentationPrivacyController = presentationPrivacy;
     public onboardingTimer: ReturnType<typeof setTimeout> | null = null;
     public paletteState: { close?: () => void; element?: HTMLElement } | null | undefined = null;
     public docSyncTimer: ReturnType<typeof setTimeout> | null = null; public settingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -130,6 +185,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public examPlans: ExamPlansData = { version: 1, plans: [] }; public readonly examPlansSourceID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     public examPlansSequence = 0; public cachedExamLinkage: { name: string; days: number; source: string } | null = null;
     public isEditorQaServiceStarted = false; public editorQaService?: { dispose: () => void };
+    /** 3.9 插件卡型是否注册成功（验收断言 / 启动日志用；<3.9 恒 false） */
+    public nativeTypesRegistered = false;
     public aiBatches: AIBatchesData = { version: 1, batches: [] }; public aiJobs: AIJobsData = emptyAIJobs();
     public aiDenyList: DenyListData = emptyDenyList(); public costLedger: CostLedgerData = emptyCostLedger();
     public obLedger: ObLedgerEntry[] = []; public ankiLedger: LedgerEntry[] = [];
@@ -169,7 +226,11 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         });
     }
 
-    public showNotice(message: string, timeout = 2500, icon?: "info" | "error"): void { this.hostBridge.showNotice(message, timeout, icon); }
+    public showNotice(message: string, timeout = 2500, icon?: "info" | "error"): void {
+        // 注意：用户触发的业务回执一律照常送达（hostBridge 是唯一出口）；
+        // `suppressNotifications` 只收敛「自动旁路提示」（兄弟卡埋藏、积压预警等），见各调用点的判定。
+        this.hostBridge.showNotice(message, timeout, icon);
+    }
 
     public async onload(): Promise<void> {
         safePerfMark("siyuan-lv-cards-onload-start");
@@ -186,10 +247,21 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             this.isUnloading = true;
             this.isUnloaded = true;
         });
+        const self = this;
         this.topbarController = new TopbarController({
-            i18n: this.i18n, settings: this.settings, revlog: this.revlog, examPlans: this.examPlans,
+            i18n: this.i18n,
+            // 活引用注入：settings/revlog/examPlans 会在 Tier1 加载、设置保存回滚、撤销等时机被整体替换，
+            // 构造时捕获初始对象会导致 doneToday 恒 0、activePlan 恒 undefined、开关读不到用户选择。
+            get settings() { return self.settings; },
+            get revlog() { return self.revlog; },
+            get examPlans() { return self.examPlans; },
+            getSettings: () => this.settings,
+            getRevlog: () => this.revlog,
+            getExamPlans: () => this.examPlans,
             addIcons: (svg) => this.addIcons(svg), addTopBar: (opts) => this.addTopBar(opts),
             removeTopBar: (id) => (this as any).removeTopBar(id), openTabOf: (tab) => this.openTabOf(tab),
+            openReviewTab: () => this.openTabOf(TAB_REVIEW),
+            hasDueCards: () => this.lastDue > 0,
             showTopbarMenu: (menu) => this.showTopbarMenu(menu), showMessage: (msg, timeout, type) => this.showNotice(msg, timeout, type),
             onDueCountChanged: (newDue) => { this.lastDue = newDue; try { this.registerLaunchpadEntry(); } catch {} },
             getV2State: () => this.flashcardV2?.state ?? null,
@@ -216,6 +288,14 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         safePerfMeasure("siyuan-lv-cards-tier1-load", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-tier1-ready");
 
         setupEcosystemIntegrations(this);
+        // 3.9 一等公民卡型（attr-qa / exam-quiz / sequence）：宿主缺 registerFlashcardType 时静默跳过，
+        // 注册 disposer 由 disposerRegistry 在 onunload/uninstall 统一反注册，绝不残留半注册状态。
+        try {
+            this.nativeTypesRegistered = setupPluginFlashcardTypes(this);
+        } catch (err) {
+            lvLog("error", `[plugin-types] setup failed: ${err instanceof Error ? err.message : String(err)}`);
+            this.nativeTypesRegistered = false;
+        }
         this.bindExamPlansSync();
 
         if (typeof window !== "undefined") (window as any).__lvCardsPlugin = this;
@@ -227,14 +307,118 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         this.scheduleTier2Load();
     }
 
+    /** 把设置里的块动作偏好同步进块助手仓储（disabledActionIds 过去 0 处消费） */
+    public syncBlockActionPreferences(): void {
+        try {
+            applyBlockActionPreferences(this.settings?.blockActionPreferences);
+        } catch (e) {
+            lvLog("warn", `[block-actions] preference sync skipped: ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }
+
     public onLayoutReady(): void {
         safePerfMark("siyuan-lv-cards-layoutready-start");
-        this.refreshDueBadge(); this.setupBadgeTimer();
+        // 启动竞态：过去先 refreshDueBadge() 再探 V2，首刷必然在 V2 状态未知时发一次无意义的 V1 请求，
+        // 拿到旧口径角标后再被探测结果覆盖（顶栏闪一下两位数）。改为等 V2 探测落定再首刷，
+        // 探测异常/超时用兜底定时器保证角标最终一定刷出来。
+        this.setupBadgeTimer();
+        this.paintFirstBadgeAfterV2Probe();
         void this.refreshStarredCardIDsFromAttrs().catch(() => {});
-        void this.refreshV2StateOnStartup();
+        // 加密本缓存先预热一份，块菜单/块助手可用同步判定即时置灰；读失败时下一次入口再试。
+        void getNotebooks().then(list => this.encryptedNotebooks.prime(list)).catch(() => {});
+        const refreshEncryptedNotebooks = () => {
+            this.encryptedNotebooks.invalidate();
+            void getNotebooks().then(list => this.encryptedNotebooks.prime(list)).catch(() => {});
+        };
+        for (const ev of ["opened-notebook", "closed-notebook", "sync-end"] as const) {
+            this.eventBus.on(ev, refreshEncryptedNotebooks);
+            this.disposerRegistry.register(() => this.eventBus.off(ev, refreshEncryptedNotebooks));
+        }
+        void this.maybeWriteWeeklyReportOnStartup();
+        this.syncBlockActionPreferences();
         safePerfMark("siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-layoutready", "siyuan-lv-cards-layoutready-start", "siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-startup-total", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-layoutready-end");
+    }
+
+    /** 首刷角标：V2 探测落定后（或兜底 4s 到点）只刷一次，避免发无意义 V1 请求与顶栏数字闪变 */
+    private paintFirstBadgeAfterV2Probe(): void {
+        let painted = false;
+        const paint = () => {
+            if (painted || this.isUnloading || this.isUnloaded) return;
+            painted = true;
+            this.refreshDueBadge();
+        };
+        const fallback = setTimeout(paint, 4000);
+        this.disposerRegistry.register(() => clearTimeout(fallback));
+        void this.refreshV2StateOnStartup().then(() => {
+            clearTimeout(fallback);
+            paint();
+        }).catch(() => {
+            paint();
+        });
+    }
+
+    /**
+     * 周报调度：`weeklyReportEnabled` 过去只有设置项与写文档服务、0 处调用（假开关）。
+     * 启动 Tier1 就绪后补一次幂等写入（幂等键 = 上周一，失败不推进、次周随本轮一起补）；
+     * 常驻期间每 6 小时重试一次，跨天/跨周不依赖用户手动操作。
+     */
+    private weeklyReportTimer: ReturnType<typeof setTimeout> | null = null;
+    private async maybeWriteWeeklyReportOnStartup(): Promise<void> {
+        // onLayoutReady 时 Tier1（settings/revlog）已在 onload 内加载完毕，直接尝试一次幂等写入
+        try {
+            await this.tryWriteWeeklyReport();
+        } catch {
+            // 周报是旁路：任何失败都不能影响启动
+        }
+        this.scheduleWeeklyReportRetry();
+    }
+
+    private scheduleWeeklyReportRetry(): void {
+        if (this.weeklyReportTimer) clearTimeout(this.weeklyReportTimer);
+        if (typeof setTimeout !== "function" || this.isUnloading || this.isUnloaded) return;
+        this.weeklyReportTimer = setTimeout(() => {
+            this.weeklyReportTimer = null;
+            if (this.isUnloading || this.isUnloaded) return;
+            void this.tryWriteWeeklyReport().catch(() => {}).finally(() => this.scheduleWeeklyReportRetry());
+        }, 6 * 60 * 60 * 1000);
+        this.disposerRegistry.register(() => {
+            if (this.weeklyReportTimer) {
+                clearTimeout(this.weeklyReportTimer);
+                this.weeklyReportTimer = null;
+            }
+        });
+    }
+
+    /** 真接通周报服务：开关关着/上周已写过则零副作用返回 */
+    public async tryWriteWeeklyReport(): Promise<string | null> {
+        if (!this.settings?.weeklyReportEnabled) return null;
+        if (this.isUnloading || this.isUnloaded) return null;
+        try {
+            return await maybeWriteWeeklyReport({
+                settings: this.settings,
+                revlog: this.revlog,
+                i18n: this.i18n,
+                targetNotebook: () => this.resolveWeeklyReportNotebook(),
+                saveSettingsSoon: () => this.saveSettingsSoon(),
+            });
+        } catch (e) {
+            lvLog("warn", `[weekly-report] write skipped: ${e instanceof Error ? e.message : String(e)}`);
+            return null;
+        }
+    }
+
+    private async resolveWeeklyReportNotebook(): Promise<{ id: string; name: string } | null> {
+        try {
+            const list = (await getNotebooks()) ?? [];
+            const usable = list.filter(nb => nb?.id && !nb?.encrypted).map(nb => ({ id: String(nb.id), name: String(nb.name ?? "") }));
+            const picked = resolveTargetNotebook(usable, this.settings?.targetNotebookId);
+            if (picked) return picked;
+        } catch {
+            // 列表读取失败：退化为「无目标笔记本」，本周不写、下周补
+        }
+        return null;
     }
 
     /**
@@ -430,11 +614,148 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     // 8 UI Entrance Guards
     public openTabOf(type: string, data?: Record<string, unknown>) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openTabOf failed: ${err}`); });
+        // WO-11：复习相关入口（openReviewTab / openReviewScope / 顶栏直达 / 命令面板 / 生态桥 /
+        // 今日页 hero 与卡组卡）全部收敛到这里按 settings.reviewEngine 分流，避免每个调用点各自判断。
+        if (type === TAB_REVIEW || type === "review") {
+            const launch = resolveReviewEngineLaunch(this.settings?.reviewEngine, data, { isMobile: this.isMobileHost() });
+            // 分流诊断：真机复验时用这条日志判定「这一次点击到底走没走中央入口」，
+            // 避免把历史遗留的插件复习页签误判成「按钮没分流」。
+            lvLog("info", `[review-engine] openTabOf(review) engine=${normalizeReviewEngine(this.settings?.reviewEngine)} `
+                + `scope=${String(data?.scope ?? "") || "all"} cram=${data?.cram === true} => ${launch.kind}`
+                + `${launch.kind === "plugin" ? `(${launch.reason})` : ""}`);
+            if (launch.kind === "native") {
+                if (launch.reviewSetIDs?.length) {
+                    const opened = openNativeV2ReviewTab({
+                        reviewSetIDs: launch.reviewSetIDs,
+                        reviewMode: launch.reviewMode,
+                    });
+                    if (opened) {
+                        this.noteNativeColdStart();
+                        return;
+                    }
+                    this.showNotice("当前内核不支持打开原生复习面板，已回退到小驴工作台复习", 3200, "info");
+                } else {
+                    // 「全部范围」不能直接把空范围交给内核：3.9 实测 startSession 在无 reviewSetIDs 时
+                    // 直接返回 `flashcard entity was not found: scheduler preset []`（面板空白）。
+                    // 改为传「全部复习集并集」，原生面板才能真正起会话。
+                    void this.openNativeAllScopeReview(launch.reviewMode);
+                    return;
+                }
+            } else if (launch.reason === "unsupported-scope") {
+                // 原生面板没有笔记本/单卡范围，硬送会静默变全库复习：留在工作台并说明原因
+                this.showNotice("原生复习暂不支持按笔记本或单卡范围，已用工作台复习", 3000, "info");
+            } else if (launch.reason === "mobile") {
+                // A5-2（发版前 P1）：移动端没有思源原生复习面板，设置里选了「思源原生」也会静默回退，
+                // 用户会以为开关没生效。这里明确说明回退与原因（桌面端才生效）。
+                this.showNotice("移动端没有思源原生复习面板，已用小驴工作台复习（「思源原生」引擎仅桌面端生效）", 3600, "info");
+            }
+        }
         const tab = openPluginTab(this, type, data);
         if (type === TAB_DASHBOARD) {
             this.maybeOpenOnboardingOnFlashcardsOpen();
         }
         return tab;
+    }
+
+    /**
+     * WO-11：「全部范围」的原生复习（先试全局 all，确认失败再退复习集并集）。
+     *
+     * 为什么要双路径（6807 / 3.9.0 raw API 实测）：
+     *  - 全局 all（不带 reviewSetIDs）语义最完整：包含不属于任何复习集的卡；
+     *  - 但老数据/部分工作区里全局会话会被内核直接拒：
+     *    `flashcard entity was not found: scheduler preset []` —— 原生页签照开、面板空白；
+     *    此时带复习集 id（单集或全集并集）能 code 0 并出卡（已用 raw API 5 种 payload 对照证实）。
+     * 内核不会把失败回传给 openTab，所以「全局失败」用**看面板**来判定：开完全局后 1.6s 内
+     * 没有出现卡面、或出现那条内核报错 toast，就判定全局失败 → 关掉空白页签并改走并集。
+     */
+    private async openNativeAllScopeReview(reviewMode: "normal" | "practice"): Promise<void> {
+        if (!this.nativeGlobalBroken && openNativeV2ReviewTab({ reviewMode })) {
+            const outcome = await this.watchNativeOpenOutcome();
+            if (outcome !== "failed") {
+                this.noteNativeColdStart("global");
+                return;
+            }
+            this.nativeGlobalBroken = true;
+            this.closeBlankNativeReviewTab();
+        }
+        let setIDs: string[] = [];
+        try {
+            const decks = await listDecksDualTrack(this.flashcardV2?.state ?? null);
+            setIDs = [...new Set((decks || []).map((deck) => String(deck?.id || "").trim()).filter(Boolean))];
+        } catch {
+            setIDs = [];
+        }
+        if (setIDs.length > 0) {
+            if (openNativeV2ReviewTab({ reviewSetIDs: setIDs, reviewMode })) {
+                this.noteNativeColdStart("review-set-union");
+                return;
+            }
+            this.showNotice("当前内核不支持打开原生复习面板，已回退到小驴工作台复习", 3200, "info");
+        } else {
+            this.showNotice("原生复习需要至少一个复习集；当前没有可用复习集，已用工作台复习", 3600, "info");
+        }
+        openPluginTab(this, TAB_REVIEW, { scope: "all", cram: reviewMode === "practice" });
+    }
+
+    /** 本实例内记住「全局 all 会话不可用」，后续直接走并集，避免每次都先开一个空白页签 */
+    private nativeGlobalBroken = false;
+
+    /**
+     * 观察刚打开的原生页签是否真的起了会话（只读 DOM，最多 1.6s）。
+     * ready   = 出现卡面（`[data-type="show"]` / 卡面容器）
+     * failed  = 出现内核 `scheduler preset` 报错 toast，或始终没有卡面
+     * unknown = 没有 document（单测/非浏览器环境）
+     */
+    private watchNativeOpenOutcome(): Promise<"ready" | "failed" | "unknown"> {
+        if (typeof document === "undefined") return Promise.resolve("unknown");
+        const countCards = () => document.querySelectorAll('[data-type="show"], .card__main, .card__v2-session').length;
+        const countPresetErrors = () => [...document.querySelectorAll(".b3-snackbar, .b3-snackbar__content")]
+            .filter((el) => (el.textContent || "").includes("scheduler preset")).length;
+        const baselineCards = countCards();
+        const baselineErrors = countPresetErrors();
+        return new Promise((resolve) => {
+            const startedAt = Date.now();
+            const tick = () => {
+                if (countPresetErrors() > baselineErrors) {
+                    resolve("failed");
+                    return;
+                }
+                if (countCards() > baselineCards) {
+                    resolve("ready");
+                    return;
+                }
+                if (Date.now() - startedAt >= 1600) {
+                    resolve("failed");
+                    return;
+                }
+                setTimeout(tick, 120);
+            };
+            setTimeout(tick, 120);
+        });
+    }
+
+    /** 关掉刚开出来的空白原生页签（找不到就留着，绝不误关其他页签） */
+    private closeBlankNativeReviewTab(): void {
+        if (typeof document === "undefined") return;
+        try {
+            const heads = [...document.querySelectorAll(".layout-tab-bar .item[data-type='tab-header']")]
+                .filter((el) => el.classList.contains("item--focus"));
+            const nativeHead = heads.find((el) => (el.getAttribute("data-initdata") || "").includes("siyuan-card"));
+            (nativeHead?.querySelector(".item__close") as HTMLElement | null)?.click();
+        } catch {
+            // 关不掉只是多一个空白页签，不影响并集路径
+        }
+    }
+
+    /**
+     * WO-11：原生复习首个会话的诊断痕迹。
+     *
+     * 6807 实测：页面加载后第一次打开原生复习页签，老数据下内核会回
+     * `flashcard entity was not found: scheduler preset []`；现在按全局/并集双路径自愈。
+     * 这里只留诊断，不回退、不误报「引擎没生效」。
+     */
+    private noteNativeColdStart(strategy: "global" | "review-set-union" | "deck" = "deck"): void {
+        lvLog("info", `[review-engine] native review tab opened (${strategy})`);
     }
     public openSetting(): void {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openSetting failed: ${err}`); });
@@ -486,7 +807,66 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public setupBadgeTimer(): void { this.badgeReminderService.setupBadgeTimer(); } public inQuietHours(): boolean { return this.badgeReminderService.inQuietHours(); }
     public appendRevlog(entry: any): void { this.sessionService.appendRevlog(entry); } public markNativeEventHandled(keys: readonly (string | undefined | null)[], cardID?: string): void { this.sessionService.markNativeEventHandled(keys, cardID); } public rollbackRevlog(cardID?: string) { return this.sessionService.rollbackRevlog(cardID); }
     public scheduleRevlogSave() { this.sessionService.scheduleRevlogSave(); } public flushRevlogSave(options?: { syncMeta?: boolean }) { return this.sessionService.flushRevlogSave(options); }
-    public async targetNotebook(): Promise<{ id: string; name: string } | null> { return resolveTargetNotebook(await getNotebooks(), this.settings.targetNotebookId); }
+    public async targetNotebook(): Promise<{ id: string; name: string } | null> {
+        const list = await getNotebooks();
+        this.encryptedNotebooks.prime(list);
+        return resolveTargetNotebook(list, this.settings.targetNotebookId);
+    }
+
+    /** 加密笔记本准入：单本（制卡落点、复习范围）。 */
+    public checkEncryptedNotebook(notebookID: string): Promise<EncryptedCheckResult> {
+        return this.encryptedNotebooks.checkNotebook(notebookID);
+    }
+
+    /** 加密笔记本准入：批量块（入组、文档温故、批量操作）。 */
+    public async checkEncryptedBlocks(blockIDs: readonly string[]): Promise<EncryptedCheckResult> {
+        const result = await this.encryptedNotebooks.checkBlocks(blockIDs);
+        if (!result.ok) return result;
+        // 兜底：加密本在锁定态下 SQL 索引可能查不到 block→box，改用编辑器 DOM 的 data-notebook-id。
+        const extraBlockIDs: string[] = [];
+        const notebookIDs: string[] = [];
+        const names: string[] = [];
+        for (const blockID of blockIDs) {
+            let el: Element | null = null;
+            try {
+                el = typeof document !== "undefined" ? document.querySelector(`.protyle-wysiwyg [data-node-id="${CSS.escape(String(blockID))}"]`) : null;
+            } catch {
+                el = null;
+            }
+            if (!el || !this.isBlockInEncryptedNotebook(el)) continue;
+            const protyle = el.closest?.(".protyle") as HTMLElement | null;
+            const notebookID = protyle?.getAttribute("data-notebook-id") || "";
+            extraBlockIDs.push(String(blockID));
+            if (notebookID && !notebookIDs.includes(notebookID)) {
+                notebookIDs.push(notebookID);
+                names.push(this.encryptedNotebooks.encryptedNotebookName(notebookID) || notebookID);
+            }
+        }
+        if (extraBlockIDs.length === 0) return result;
+        return { ok: false, notebookIDs, names, blockedBlockIDs: extraBlockIDs };
+    }
+
+    /** 统一提示文案；ok 时返回空串。 */
+    public encryptedNotebookBlockedText(result: EncryptedCheckResult): string {
+        return encryptedNotebookBlockedMessage(this.i18n, result);
+    }
+
+    /** 块菜单/块助手的同步判定：块所在 protyle 暴露 data-notebook-id（缓存未预热时放行，动作层仍会异步拦）。 */
+    public isBlockInEncryptedNotebook(blockEl?: Element | null): boolean {
+        try {
+            const protyle = blockEl?.closest?.(".protyle") as HTMLElement | null;
+            const notebookID = protyle?.getAttribute("data-notebook-id") || "";
+            return this.encryptedNotebooks.isEncryptedNotebookID(notebookID);
+        } catch {
+            return false;
+        }
+    }
+
+    /** 供复习页/选择器刷新加密标记（getNotebooks 已透传 encrypted）。 */
+    public primeEncryptedNotebooks(notebooks: readonly { id: string; name: string; encrypted?: boolean; unlocked?: boolean; state?: string }[]): void {
+        this.encryptedNotebooks.prime(notebooks);
+    }
+
     public isMobileHost(): boolean {
         if ((this as any).isMobile || lvLaunchpad.isMobileFrontend()) return true;
         try { const fe = (window as any).siyuan?.getFrontend?.() ?? ""; return fe === "mobile" || fe === "browser-mobile"; } catch { return false; }
@@ -558,6 +938,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public async saveSettingsNow(): Promise<void> {
         this.setupBadgeTimer(); const version = ++this.settingsMutationVersion;
+        this.syncBlockActionPreferences();
         const prevReminderEnabled = this.persistedSettingsSnapshot?.reminderEnabled;
         const runtimeNext = normalizeSettings(cloneStore(this.settings));
         if (prevReminderEnabled === false && runtimeNext.reminderEnabled === true) {
@@ -638,8 +1019,15 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public togglePresentationPrivacy() {
         const state = this.presentationPrivacyController.getState();
-        if (state.enabled) { this.presentationPrivacyController.exit(); this.showNotice(String(this.i18n.presentationPrivacyTipExited ?? "已退出演示模式"), 2500, "info"); }
-        else { this.presentationPrivacyController.enter("screen-sharing"); this.showNotice(String(this.i18n.presentationPrivacyTipActive ?? "私密演示模式已启用"), 3500, "info"); }
+        if (state.enabled) {
+            // 先退出再提示：退出后抑制规则已经不生效，用户一定能看到「已退出」
+            this.presentationPrivacyController.exit();
+            this.showNotice(String(this.i18n.presentationPrivacyTipExited ?? "已退出演示模式"), 2500, "info");
+            return;
+        }
+        // 先提示再进入：进入后非致命通知会被抑制（防录屏泄露），开关自身的状态回执必须照常显示
+        this.showNotice(String(this.i18n.presentationPrivacyTipActive ?? "私密演示模式已启用"), 3500, "info");
+        this.presentationPrivacyController.enter("screen-sharing");
     }
     public openOrCreateDynamicBoardDoc(): Promise<string> { return openOrCreateDynamicBoardDoc(this); }
     public openCardQuestionDialog(blockID?: string) { return openPluginCardQuestionDialog(this, blockID); }
@@ -657,6 +1045,14 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openAIWizard failed: ${err}`); });
         return openPluginAIWizard(this, s, c);
     }
+    /**
+     * WO-12：打开「制卡增强」面板（公式局部挖空 / ::: 双向双卡）。
+     * 只允许 shell 侧调用：hub chunk 没有 dialogs chunk 的弹窗挂载器。
+     */
+    public openFormulaDualTool(mode: "formula" | "dual" = "formula") {
+        return openPluginFormulaDualTool(this, mode);
+    }
+
     public openMarkerCards() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openMarkerCards failed: ${err}`); });
         return openPluginMarkerCards(this);
@@ -674,6 +1070,11 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         return openPluginRepairDrill(this);
     }
     public openHelpDoc() { return openPluginHelpDoc(this); } public createSampleWorkspace() { return createSampleWorkspace(this); }
+    // WO-13：命令面板入口（不与 tab 生命周期耦合；数据读取在 export-actions 内完成）
+    public openAnkiExport() { return openPluginAnkiExport(this); }
+    public openPrintSheet() { return openPluginPrintSheet(this); }
+    public openTemplateEditor() { return openPluginTemplateEditor(this); }
+    public openExternalImport() { return openPluginExternalImport(this); }
     public copyDiagnostics() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on copyDiagnostics failed: ${err}`); });
         return copyDiagnostics(this);
@@ -718,8 +1119,55 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         if (this.isUnloading || this.isUnloaded) return;
         try { lvSnapshotVault.scheduleAutoBackup("siyuan-lv-cards"); } catch {}
     }
-    public async refreshV2SourceIndexSoon(): Promise<void> {
-        if (this.flashcardV2?.state !== "Active" || this.isUnloading || this.isUnloaded) return;
+    /**
+     * 3.9 统一卡源探测：仅 V2 Active 且块索引未命中时，用 queryCards 的
+     * blockID → primaryBlockID 精确定位 V2 新卡（不引入 lazy chunk 依赖）。
+     */
+    public async probeV2CardBlockByQuery(blockID: string): Promise<boolean | null> {
+        if (this.flashcardV2?.state !== "Active" || this.isUnloading || this.isUnloaded) return null;
+        const id = String(blockID || "").trim();
+        if (!id || typeof fetch !== "function") return null;
+        const options = {
+            now: Date.now(),
+            includeInactive: false,
+            includeSuspended: true,
+            includeBuried: true,
+            includePaused: true,
+            groupBySource: false,
+            limit: 5,
+            offset: 0,
+        };
+        const queryOne = async (field: "blockID" | "primaryBlockID"): Promise<boolean | null> => {
+            const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), 1500) : null;
+            try {
+                const res = await fetch("/api/flashcard/queryCards", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        query: { version: 1, root: { operator: "predicate", field, comparator: "equal", value: id } },
+                        options,
+                    }),
+                    ...(ctrl ? { signal: ctrl.signal } : {}),
+                });
+                if (!res.ok || this.isUnloading || this.isUnloaded) return null;
+                const resp: any = await res.json();
+                if (!resp || resp.code !== 0) return null;
+                const cards = Array.isArray(resp.data?.cards) ? resp.data.cards : [];
+                return cards.length > 0;
+            } catch {
+                return null;
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+        };
+        const byBlock = await queryOne("blockID");
+        if (byBlock === true) return true;
+        if (byBlock === null) return null;
+        return queryOne("primaryBlockID");
+    }
+
+    public async refreshV2SourceIndexSoon(): Promise<void> {        if (this.flashcardV2?.state !== "Active" || this.isUnloading || this.isUnloaded) return;
         await this.v2SourceIndex.ensureFresh(async (offset, limit) => {
             if (this.isUnloading || this.isUnloaded) return null;
             if (typeof fetch !== "function") return null;

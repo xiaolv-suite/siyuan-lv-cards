@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createStorageCoordinator, StorageCoordinator } from "../src/core/storage-coordinator";
 import { ALL_STORE_KEYS, TIER1_STORE_KEYS, TIER2_STORE_KEYS } from "../src/bootstrap/storage-keys";
 
-describe("S2: 23 槽持久化存储中枢 (StorageCoordinator)", () => {
+describe("S2: 25 槽持久化存储中枢 (StorageCoordinator)", () => {
     beforeAll(() => {
         if (typeof navigator !== "undefined") {
             try {
@@ -52,7 +52,7 @@ describe("S2: 23 槽持久化存储中枢 (StorageCoordinator)", () => {
             expect(tier1["settings.json"]).toEqual({ theme: "dark" });
         });
 
-        it("readTier2Stores 正确加载全部 19 个边缘/AI/诊断槽位", async () => {
+        it("readTier2Stores 正确加载全部 21 个边缘/AI/诊断/渐进阅读槽位", async () => {
             const coordinator = createStorageCoordinator({
                 loadData: async (key) => ({ key, data: "mock" }),
                 saveData: async () => {},
@@ -61,7 +61,7 @@ describe("S2: 23 槽持久化存储中枢 (StorageCoordinator)", () => {
 
             const tier2 = await coordinator.readTier2Stores();
             const keys = Object.keys(tier2);
-            expect(keys.length).toBe(19);
+            expect(keys.length).toBe(21);
             for (const k of TIER2_STORE_KEYS) {
                 expect(keys).toContain(k);
             }
@@ -95,7 +95,7 @@ describe("S2: 23 槽持久化存储中枢 (StorageCoordinator)", () => {
         });
     });
 
-    describe("2. 23 槽联合灾备签名 (dumpData / restoreData)", () => {
+    describe("2. 25 槽联合灾备签名 (dumpData / restoreData)", () => {
         it("dumpData 生成符合全生态联合灾备规范的标准包签名", async () => {
             const mockStores: Record<string, unknown> = {};
             for (const k of ALL_STORE_KEYS) {
@@ -116,7 +116,7 @@ describe("S2: 23 槽持久化存储中枢 (StorageCoordinator)", () => {
             expect(dump.stores).toBeDefined();
 
             const exportedKeys = Object.keys(dump.stores as Record<string, unknown>);
-            expect(exportedKeys.length).toBe(23);
+            expect(exportedKeys.length).toBe(25);
             for (const k of ALL_STORE_KEYS) {
                 expect(exportedKeys).toContain(k);
             }
@@ -223,7 +223,7 @@ describe("S2: 23 槽持久化存储中枢 (StorageCoordinator)", () => {
     });
 
     describe("4. 生产写入完全收拢至 StorageCoordinator 验证", () => {
-        it("通过 storageCoordinator.save 统一纳管所有 23 槽位的写链", async () => {
+        it("通过 storageCoordinator.save 统一纳管所有 25 槽位的写链", async () => {
             const savedSlots: string[] = [];
             const coordinator = createStorageCoordinator({
                 loadData: async () => ({}),
@@ -242,7 +242,7 @@ describe("S2: 23 槽持久化存储中枢 (StorageCoordinator)", () => {
             await coordinator.flush();
             expect(coordinator.hasPendingWrites()).toBe(false);
 
-            expect(savedSlots.length).toBe(23);
+            expect(savedSlots.length).toBe(25);
             for (const key of ALL_STORE_KEYS) {
                 expect(savedSlots).toContain(key);
             }

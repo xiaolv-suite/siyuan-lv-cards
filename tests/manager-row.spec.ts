@@ -31,7 +31,8 @@ describe("闪卡管理器行语义", () => {
     });
 
     it("主行提供键盘导航、删除快捷键和可见的快捷键语义", () => {
-        expect(manager).toContain("{#each filteredBlocks as b, rowIndex (b.id)}");
+        // WO-06：行键改为 rowKeyOf(b)（折叠模式恒等于 blockID，平铺模式为 cardID），同源多卡才能各自成行
+        expect(manager).toContain("{#each filteredBlocks as b, rowIndex (rowKeyOf(b))}");
         expect(manager).toContain("onkeydown={(event) => onRowKeydown(event, b, rowIndex)}");
         expect(manager).toContain('aria-keyshortcuts="ArrowUp ArrowDown Delete Enter"');
         expect(manager).toContain("event.key === \"ArrowUp\" || event.key === \"ArrowDown\"");

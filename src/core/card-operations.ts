@@ -18,11 +18,32 @@ import { extractDecksFromIal } from "./deck-management";
 import { deriveInstance, registerObject, type KnowledgeObjectsData } from "./knowledge-objects";
 
 /**
- * 校验给定块是否已经在 Riff 闪卡中，返回重复卡片数量
+ * 校验给定块是否已经在闪卡中，返回重复卡片数量（双轨）。
+ *
+ * Legacy 走内核 riffCards；V2 Active 走 3.9 原生卡源探测（blockID + primaryBlockID）。
+ * 只查 Legacy 会让 V2 下「已在卡组」的块被当成新卡，重复制卡并制造 0 sources。
  */
-export async function checkDuplicateCards(blockIDs: string[]): Promise<number> {
+export async function checkDuplicateCards(
+    blockIDs: string[],
+    v2State?: FlashcardV2State | null,
+): Promise<number> {
+    const cleanIDs = [...new Set(blockIDs.map(id => String(id ?? "").trim()).filter(Boolean))];
+    if (cleanIDs.length === 0) return 0;
+    if (v2State === "Active") {
+        try {
+            const v2Adapter = await import("../api/v2-adapter");
+            if (v2Adapter.hasV2TransportAvailable()) {
+                const existing = await v2Adapter.fetchV2CardBlockIDs(cleanIDs);
+                const hit = cleanIDs.filter(id => existing.has(id)).length;
+                // V2 探测可用时以它为准；探测为空再回落 Legacy，避免 V2 索引延迟时漏判。
+                if (hit > 0) return hit;
+            }
+        } catch {
+            // 探测失败回落到 Legacy 查询
+        }
+    }
     try {
-        const { blocks } = await getRiffCardsByBlockIDs(blockIDs);
+        const { blocks } = await getRiffCardsByBlockIDs(cleanIDs);
         return (blocks ?? []).filter(b => !!b.id).length;
     } catch {
         return 0;

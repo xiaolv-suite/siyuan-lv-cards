@@ -27,6 +27,8 @@ import { sourceHealthHistories } from "@/core/source-health-store";
 import { isSuspended } from "@/core/suspend-today";
 import { isContextFresh, removeContext, type EntryKind } from "@/core/entry-context";
 import { normalizeSettings, hasSiyuanAiApiKey } from "@/core/settings";
+import { resolveCardsAiEligibility } from "@/core/ai/governance/route";
+import { checkAiEgressAllowed } from "@/core/ai-egress-guard";
 import { normalizeDeckOrderMap, normalizeDeckParentMap } from "@/core/deck-tree";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 import { normalizeSessionState, type SessionState } from "@/core/session-state";
@@ -35,7 +37,7 @@ import { LV_EVENTS, sessionFinishedEvent } from "@/libs/events";
 import { SESSION_STATE_DATA, SETTINGS_DATA } from "@/bootstrap/storage-keys";
 import { DEFAULT_HUB_HOME_TAB, TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
 import type { TabRegistrarHost } from "@/bootstrap/tab-host";
-import { getHostDelegates } from "@/bootstrap/host-delegates";
+import { createProgressiveChannel, getHostDelegates } from "@/bootstrap/host-delegates";
 import {
     createAIWizardView,
     createQuickCardView,
@@ -130,9 +132,21 @@ export function buildHubMountProps(
         loadQuickCardView: () => createQuickCardView(plugin, true),
         openSettings: (onSaved?: () => void) => plugin.openSettingsDialog(onSaved),
         getSettingsHealth: () => ({
-            aiConfigured: plugin.settings.aiMode === "siyuan"
-                ? hasSiyuanAiApiKey()
-                : Boolean(plugin.settings.aiEndpoint && (plugin.settings.aiKey || plugin.settings.aiKeyConfigured || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey))),
+            // WO-03 交接：AI 资格判定收敛到单一事实源（本机端点免 Key / 3.9 多 Provider 真实链路），
+            // 与生成侧 resolveCardsAiEligibility 同口径，避免健康状态卡片与生成本身判定不一致。
+            aiConfigured: resolveCardsAiEligibility(
+                {
+                    aiMode: plugin.settings.aiMode,
+                    aiEndpoint: plugin.settings.aiEndpoint,
+                    aiKey: plugin.settings.aiKey,
+                    aiKeyConfigured: plugin.settings.aiKeyConfigured,
+                },
+                {
+                    hasKey: Boolean(plugin.settings.aiKey || plugin.settings.aiKeyConfigured
+                        || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey)),
+                    hasSiyuanKey: hasSiyuanAiApiKey(),
+                },
+            ).configured,
         }),
         presentationPrivacy: plugin.togglePresentationPrivacy ? {
             isEnabled: () => Boolean(plugin.presentationPrivacyController?.getState().enabled),
@@ -188,20 +202,36 @@ export function buildHubMountProps(
                 return items.map((i) => ({ blockID: i.blockID, lapses: i.lapses }));
             },
             rewriteWithAI: (blockID: string) => {
-                const safeId = String(blockID || "").replace(/'/g, "''");
-                if (!safeId) {
+                const targetID = String(blockID || "").trim();
+                if (!targetID) {
                     void plugin.openAIWizard("");
                     return;
                 }
-                void sqlQuery(`SELECT content, markdown FROM blocks WHERE id = '${safeId}' LIMIT 1`)
-                    .then((rows: any[]) => {
+                void (async () => {
+                    // WO-03 交接：水蛭重写是 6 个 AI 入口里唯一「先读正文再交给向导」的路径，
+                    // 加密本 / 禁止外发名单必须在读取正文之前拦截，绝不能把加密本内容送进 AI 向导。
+                    try {
+                        const egress = await checkAiEgressAllowed(
+                            { blockIDs: [targetID], label: "水蛭重写" },
+                            { i18n: plugin.i18n },
+                        );
+                        if (!egress.ok) {
+                            showMessage(egress.message || "该来源不允许外发，已阻断本次 AI 请求", 3500, "error");
+                            return;
+                        }
+                    } catch {
+                        // 门禁不可用（旧宿主/单测）：fail-open 放行，与加密本 gate 的失败策略一致
+                    }
+                    const safeId = targetID.replace(/'/g, "''");
+                    try {
+                        const rows: any[] = await sqlQuery(`SELECT content, markdown FROM blocks WHERE id = '${safeId}' LIMIT 1`);
                         const row = Array.isArray(rows) ? rows[0] : null;
                         const material = String(row?.markdown || row?.content || "").trim();
                         void plugin.openAIWizard(material);
-                    })
-                    .catch(() => {
+                    } catch {
                         void plugin.openAIWizard("");
-                    });
+                    }
+                })();
             },
             writeReportDoc: (md: string) => writeReportDoc(plugin, md),
             getExamCountdown: () => {
@@ -265,6 +295,16 @@ export function buildHubMountProps(
             app: plugin.app,
             modules: plugin.settings.modules,
             getV2State: () => plugin.flashcardV2?.state ?? null,
+            encryptedBlocksBlockedText: async (blockIDs: readonly string[]) => {
+                try {
+                    const result = await (plugin as any).checkEncryptedBlocks?.(blockIDs);
+                    if (!result || result.ok) return "";
+                    return (plugin as any).encryptedNotebookBlockedText?.(result)
+                        || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。";
+                } catch {
+                    return "";
+                }
+            },
             openDoc: (id: string, zoomIn?: boolean) => plugin.openSiYuanTarget(id, Boolean(zoomIn)),
             openOnboarding: () => plugin.openOnboarding(),
             uiMode: plugin.settings.uiMode,
@@ -558,6 +598,8 @@ export function buildHubMountProps(
                 }
             },
         } : null,
+        // WO-09：渐进阅读队列通道（与收件箱共用模块开关；未开启收件箱模块时不提供）
+        progressive: plugin.settings.modules.inbox ? createProgressiveChannel(plugin) : null,
         goals: {
             get: () => plugin.learningGoals,
             save: (goal: LearningGoal) => delegates.saveLearningGoal(goal),
@@ -672,6 +714,8 @@ export function buildHubMountProps(
             },
             openCard: (blockID: string) => plugin.openTabOf(TAB_DASHBOARD, { tab: "manage", focusBlockID: blockID }),
             openDynamicBoardDoc: () => plugin.openOrCreateDynamicBoardDoc(),
+            // WO-12：制卡增强面板必须由 shell 打开（dialogs chunk 的 mounter 在 shell 侧安装）
+            openFormulaDualTool: (mode?: "formula" | "dual") => plugin.openFormulaDualTool?.(mode === "dual" ? "dual" : "formula"),
         },
         recovery: {
             load: async () => ({
@@ -720,6 +764,18 @@ export function buildReviewMountProps(
             i18n: plugin.i18n,
             app: plugin.app,
             getV2State: () => plugin.flashcardV2?.state ?? null,
+            checkEncryptedNotebook: (notebookID: string) =>
+                typeof (plugin as any).checkEncryptedNotebook === "function"
+                    ? (plugin as any).checkEncryptedNotebook(notebookID)
+                    : Promise.resolve({ ok: true }),
+            checkEncryptedBlocks: (blockIDs: readonly string[]) =>
+                typeof (plugin as any).checkEncryptedBlocks === "function"
+                    ? (plugin as any).checkEncryptedBlocks(blockIDs)
+                    : Promise.resolve({ ok: true }),
+            encryptedNotebookBlockedText: (result: any) =>
+                typeof (plugin as any).encryptedNotebookBlockedText === "function"
+                    ? (plugin as any).encryptedNotebookBlockedText(result)
+                    : "",
             isMobile: typeof plugin.isMobileHost === "function" ? plugin.isMobileHost() : false,
             closeMobileReviewDialog: hooks?.onClose ?? (() => plugin.mobileDialogController.closeReview()),
             onClose: hooks?.onClose,

@@ -9,13 +9,17 @@
         kind: "qa" | "whole";
         front: string;
         back: string;
+        /** WO-12：`:::` / `??` 双向语法：一块出正反两张卡 */
+        reversed?: boolean;
+        dualFormat?: "triple-colon" | "double-question";
     }
 
     let { i18n, items, onCreate, onClose }: {
         i18n: any;
         items: MarkerItem[];
         onCreate: (picked: MarkerItem[]) => Promise<void>;
-        onClose: () => void;
+        /** 宿主关闭弹窗；缺省时只是不自动关闭（不再抛 t.onClose is not a function） */
+        onClose?: () => void;
     } = $props();
     const t = $derived(i18n);
 
@@ -44,7 +48,7 @@
         errorMsg = "";
         try {
             await onCreate(list);
-            onClose();
+            onClose?.();
         } catch (e) {
             errorMsg = e instanceof Error ? e.message : String(e);
         } finally {
@@ -54,6 +58,10 @@
 
     const isMac = typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.userAgent || navigator.platform || "");
     const allPicked = $derived(items.length > 0 && items.every(i => picked.has(i.blockID)));
+    /** WO-12：`:::`/`??` 一块出两张卡，文案必须按「卡数」而不是「块数」显示 */
+    const pickedItems = $derived(items.filter(i => picked.has(i.blockID)));
+    const expectedCards = $derived(pickedItems.reduce((n, i) => n + (i.reversed ? 2 : 1), 0));
+    const totalCards = $derived(items.reduce((n, i) => n + (i.reversed ? 2 : 1), 0));
     const itemInspections = $derived(
         items.map(it =>
             inspectCardLearnability({
@@ -87,7 +95,7 @@
             }
         } else if (e.key === "Escape") {
             e.preventDefault();
-            onClose();
+            onClose?.();
         } else if (e.key === "a" && !e.ctrlKey && !e.metaKey && !e.altKey && items.length > 0) {
             e.preventDefault();
             toggleAll();
@@ -100,7 +108,12 @@
 <div class="lv-marker b3-typography">
     <div class="lv-marker-header">
         <div class="lv-marker-hint">
-            <span>{t.markerHint.replace("${n}", String(items.length))}</span>
+            <span>
+                {t.markerHint.replace("${n}", String(items.length))}
+                {#if totalCards !== items.length}
+                    <span class="ft__smaller ft__on-surface"> · 双向卡按正反两张计，预计共 {totalCards} 张</span>
+                {/if}
+            </span>
             {#if warnItemCount > 0}
                 <span class="lv-chip2 lv-chip2--warn" style="margin-left: 6px" title="部分条目存在过长、多问或答案泄漏，仍可直接制卡，也可先精简">{warnItemCount} 条可学性提醒</span>
             {/if}
@@ -139,7 +152,7 @@
                 class="b3-button b3-button--outline lv-btn-tool"
                 aria-keyshortcuts="Escape"
                 title={`${t.markerCancel} (Esc)`}
-                onclick={onClose}
+                onclick={() => onClose?.()}
             >
                 <LvIcon name="close" size={12} /> <span>{t.markerCancel}</span>
             </button>
@@ -150,6 +163,9 @@
             <label class="lv-marker-item" class:lv-marker-item--checked={picked.has(it.blockID)}>
                 <input type="checkbox" class="lv-check" checked={picked.has(it.blockID)} onchange={() => toggle(it.blockID)} />
                 <span class="lv-chip2 lv-chip2--default lv-marker-kind">{it.kind === "qa" ? t.markerKindQa : t.markerKindWhole}</span>
+                {#if it.reversed}
+                    <span class="lv-chip2 lv-chip2--primary lv-marker-kind" title="`:::` / `??` 双向卡：一次生成正反两张独立排期卡">双向 · 2 张</span>
+                {/if}
                 <span class="lv-marker-text" title={it.kind === "qa" ? `${it.front} :: ${it.back}` : it.front}>
                     {it.kind === "qa" ? `${it.front} → ${it.back}` : it.front}
                 </span>
@@ -166,7 +182,7 @@
             class="b3-button b3-button--cancel"
             aria-keyshortcuts="Escape"
             title={`${t.markerCancel} (Esc)`}
-            onclick={onClose}
+            onclick={() => onClose?.()}
         >
             {t.markerCancel}
         </button>
@@ -175,10 +191,10 @@
             disabled={picked.size === 0 || busy}
             aria-busy={busy}
             aria-keyshortcuts="Control+Enter Meta+Enter"
-            title={`${busy ? (t.markerSaving ?? "正在制卡…") : t.markerConfirm.replace("${n}", String(picked.size))} (${isMac ? "⌘↵" : "Ctrl+↵"})`}
+            title={`${busy ? (t.markerSaving ?? "正在制卡…") : t.markerConfirm.replace("${n}", String(expectedCards))} (${isMac ? "⌘↵" : "Ctrl+↵"})`}
             onclick={confirm}
         >
-            {busy ? (t.markerSaving ?? "正在制卡…") : t.markerConfirm.replace("${n}", String(picked.size))} <LvKbd k={isMac ? "⌘ ↵" : "Ctrl ↵"} />
+            {busy ? (t.markerSaving ?? "正在制卡…") : t.markerConfirm.replace("${n}", String(expectedCards))} <LvKbd k={isMac ? "⌘ ↵" : "Ctrl ↵"} />
         </button>
     </div>
 </div>

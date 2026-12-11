@@ -17,6 +17,9 @@ dist-inline/
 .tmp/
 .tmp-*
 
+# 外部走查探针产物（blockicon 菜单探针，非插件源）
+blockicon-probe.json
+
 # 本地视觉核对台与临时产物（design/preview.html、icon 候选、内核日志等）
 output/
 design/

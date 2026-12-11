@@ -11,12 +11,15 @@ import MarkerCards from "@/ui/marker-cards.svelte";
 import PairingGame from "@/ui/pairing-game.svelte";
 import SettingsPanel from "@/ui/settings.svelte";
 import DeckPicker from "@/ui/deck-picker.svelte";
+import DeckTreePicker from "@/ui/deck-tree-picker.svelte"; // WO-07：统一卡组树浮层（遮挡制卡等入口按需挂载）
 import QuickCard from "@/ui/quick-card.svelte";
 import Drill from "@/ui/repair-drill.svelte"; // T10 修卡演练
 import LvPalette from "@/ui/kit/LvPalette.svelte"; // T13 ⌘K 命令面板（docs/41 P0）
 import QuestionAttrDialog from "@/ui/question-attr-dialog.svelte";
 import SuperblockCardDialog from "@/ui/superblock-card-dialog.svelte";
 import ClozeMarkDialog from "@/ui/cloze-mark-dialog.svelte";
+import TemplateEditor from "@/ui/template-editor.svelte"; // WO-13：可视化 CardSchema / Template 设计器
+import FormulaDualTool from "@/ui/formula-dual-tool.svelte"; // WO-12：公式局部挖空 / 双向双卡工具面板
 import { createPaletteView } from "@/ui/palette-view";
 import { aiChat } from "@/api/ai";
 import type { DialogsChunkModule } from "@/libs/chunk-loader";
@@ -39,12 +42,15 @@ const dialogsModule: DialogsChunkModule = {
         PairingGame,
         SettingsPanel,
         DeckPicker,
+        DeckTreePicker,
         QuickCard,
         Drill,
         LvPalette,
         QuestionAttrDialog,
         SuperblockCardDialog,
         ClozeMarkDialog,
+        TemplateEditor,
+        FormulaDualTool,
     },
     mountDialogComponent,
     createPaletteView,

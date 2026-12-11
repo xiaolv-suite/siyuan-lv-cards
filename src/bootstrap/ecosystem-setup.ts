@@ -20,7 +20,72 @@ import { localDate, calcStreak } from "@/core/revlog";
 import { rollDateIfNeeded } from "@/core/suspend-today";
 import { cachedDueCount, getDueCardsDualTrack, invalidateDueCache, addRiffCards, enrollCardsDualTrack } from "@/api/due-shared";
 import { mountCardsBridge } from "@/api/external-bridge";
-import { registerRaikiriModuleSafely } from "@/libs/ecosystem-bridge-kit";
+import { getBridgeSafely, type RaikiriBridgeApi, type RaikiriHomeModuleOptions } from "@/libs/ecosystem-bridge-kit";
+
+/**
+ * 向小驴雷切注册首页小组件（自家安全壳，替代 kit 的同名便捷函数）：
+ * - 宿主把 home surface 退役后会抛 `HomeSurfaceRetiredError`，kit 版只吞同步异常、异步拒绝会冒到控制台，
+ *   且下次启动还会再撞一次；这里同步/异步都拦截，并在识别到退役后本次会话不再重试。
+ * - 返回值始终是退订函数，卸载时注销小组件，不留悬挂 handle 或重复注册。
+ */
+let raikiriHomeSurfaceRetired = false;
+
+function isHomeSurfaceRetired(error: unknown): boolean {
+    const name = (error as any)?.name;
+    const code = String((error as any)?.code ?? "");
+    const message = error instanceof Error ? error.message : String(error ?? "");
+    return name === "HomeSurfaceRetiredError"
+        || code === "HOME_SURFACE_RETIRED"
+        || /HomeSurfaceRetired|home\s*surface\s*(has\s*been\s*)?retired/i.test(message);
+}
+
+function registerRaikiriHomeModuleGuarded(options: RaikiriHomeModuleOptions): () => void {
+    if (typeof window === "undefined" || raikiriHomeSurfaceRetired) return () => {};
+    const raikiri = getBridgeSafely<RaikiriBridgeApi>("raikiri");
+    if (!raikiri || typeof raikiri.registerHomeModule !== "function") return () => {};
+    let unregister: (() => void) | null = null;
+    try {
+        const handle: any = raikiri.registerHomeModule(options);
+        if (typeof handle === "function") {
+            unregister = handle as () => void;
+        } else if (handle && typeof handle.unregister === "function") {
+            unregister = () => handle.unregister();
+        } else if (handle && typeof handle.then === "function") {
+            // 异步注册：拒绝也要吞掉，退役时本次会话不再重试
+            handle.then((resolved: any) => {
+                if (typeof resolved === "function") unregister = resolved;
+                else if (resolved && typeof resolved.unregister === "function") unregister = () => resolved.unregister();
+            }).catch((error: unknown) => {
+                if (isHomeSurfaceRetired(error)) {
+                    raikiriHomeSurfaceRetired = true;
+                    lvLog("info", "[raikiri] 首页小组件已退役，跳过注册（本次会话不再重试）");
+                    return;
+                }
+                lvLog("warn", `[raikiri] 首页小组件异步注册失败: ${error instanceof Error ? error.message : String(error)}`);
+            });
+        }
+    } catch (error) {
+        if (isHomeSurfaceRetired(error)) {
+            raikiriHomeSurfaceRetired = true;
+            lvLog("info", "[raikiri] 首页小组件已退役，跳过注册（本次会话不再重试）");
+            return () => {};
+        }
+        lvLog("warn", `[raikiri] 首页小组件注册失败: ${error instanceof Error ? error.message : String(error)}`);
+        return () => {};
+    }
+    return () => {
+        const off = unregister;
+        unregister = null;
+        if (!off) return;
+        try {
+            off();
+        } catch (error) {
+            if (!isHomeSurfaceRetired(error)) {
+                lvLog("warn", `[raikiri] 首页小组件注销失败: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }
+    };
+}
 import { createExternalCardIntake, INTAKE_JOURNAL, type IntakeInput } from "@/core/external-card-intake";
 import { type ExtractEnvelope } from "@/core/incremental-learning";
 import { validateCardEntry } from "@/core/card-entry-gate";
@@ -477,7 +542,7 @@ export async function searchCardsForOmnisearch(plugin: any, keyword: string): Pr
             }
         }
         const rows = await sqlQuery(
-            `SELECT id, content, markdown, ial, root_id, updated FROM blocks WHERE (ial LIKE '%custom-riff-decks=%' OR ial LIKE '%custom-flashcard%' OR ial LIKE '%data-flashcard-source="true"%') AND (content LIKE '%${safeKw}%' ESCAPE '\\\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\\\') ORDER BY updated DESC LIMIT 15`
+            `SELECT id, content, markdown, ial, root_id, updated FROM blocks WHERE (ial LIKE '%custom-riff-decks=%' OR ial LIKE '%custom-flashcard%') AND (content LIKE '%${safeKw}%' ESCAPE '\\\\' OR markdown LIKE '%${safeKw}%' ESCAPE '\\\\') ORDER BY updated DESC LIMIT 15`
         ).catch(() => []);
         const seenCardIds = new Set<string>();
         if (Array.isArray(rows)) {
@@ -599,6 +664,18 @@ export function setupEcosystemIntegrations(plugin: any): void {
     }
 
     if (typeof lvBlockAssistant?.registerAction === "function") {
+        // 3.9 加密本准入：块助手入口也不能绕过（属性写入会落到加密本）。
+        const assertEncryptedAllowed = async (blockIDs: string[]): Promise<boolean> => {
+            try {
+                const result = await plugin.checkEncryptedBlocks?.(blockIDs);
+                if (!result || result.ok) return false;
+                plugin.showNotice(plugin.encryptedNotebookBlockedText?.(result)
+                    || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。", 3400, "error");
+                return true;
+            } catch {
+                return false;
+            }
+        };
         seedFlashcardActionsInStoreOnce();
         const flashcardActions = [
             {
@@ -618,6 +695,8 @@ export function setupEcosystemIntegrations(plugin: any): void {
                 installed: true,
                 isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly,
                 execute: async (blockID: string) => {
+                    const blocked = await assertEncryptedAllowed([blockID]);
+                    if (blocked) return;
                     await plugin.openCardQuestionDialog(blockID);
                 },
             },
@@ -676,6 +755,8 @@ export function setupEcosystemIntegrations(plugin: any): void {
                 installed: true,
                 isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly,
                 execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
+                    const blocked = await assertEncryptedAllowed(batchIDs && batchIDs.length > 1 ? batchIDs : [blockID]);
+                    if (blocked) return;
                     await plugin.makeSuperblockCard(blockID, batchIDs);
                 },
             },
@@ -783,7 +864,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
         removeCardsFromDeck: (blockIDs: string[]) => plugin.removeCardsFromDeck(blockIDs),
     }));
 
-    plugin.disposerRegistry.register(registerRaikiriModuleSafely({
+    plugin.disposerRegistry.register(registerRaikiriHomeModuleGuarded({
         moduleId: "cards-due-summary",
         title: "待复习闪卡",
         icon: "iconLvCards",
@@ -1002,6 +1083,9 @@ export function setupPluginMenusAndCommands(plugin: any): void {
         openDynamicBoard: () => plugin.openOrCreateDynamicBoardDoc(), togglePresentationPrivacy: () => plugin.togglePresentationPrivacy(),
         openCurrentBlockQuestionDialog: () => plugin.openActiveBlockQuestionDialog(), openBlockActionCenter: () => plugin.openActiveBlockActionCenter(),
         isBlockAssistantEnabled: () => lvBlockAssistant.isEnabled(),
+        // WO-13：双向导出 / 模板设计器 / 外部导入（均为只读导出或 V2 实体写入，不碰用户 Markdown）
+        openAnkiExport: () => plugin.openAnkiExport(), openPrintSheet: () => plugin.openPrintSheet(),
+        openTemplateEditor: () => plugin.openTemplateEditor(), openExternalImport: () => plugin.openExternalImport(),
     });
 
     plugin.eventBus.on("click-flashcard-action", plugin.sessionService.onNativeCardAction);
@@ -1018,6 +1102,10 @@ export function setupPluginMenusAndCommands(plugin: any): void {
     plugin.disposerRegistry.register(() => plugin.eventBus.off("open-menu-content", plugin.editorMenuListeners.onMenuContent));
     plugin.eventBus.on("open-menu-doctree", plugin.editorMenuListeners.onDocTreeMenu);
     plugin.disposerRegistry.register(() => plugin.eventBus.off("open-menu-doctree", plugin.editorMenuListeners.onDocTreeMenu));
+    // 3.9 图片 `<img>` 右键只发 open-menu-image（不走 click-blockicon / open-menu-content），
+    // 不订阅这一路会让图片右键整组小驴菜单缺失。
+    plugin.eventBus.on("open-menu-image", plugin.editorMenuListeners.onMenuImage);
+    plugin.disposerRegistry.register(() => plugin.eventBus.off("open-menu-image", plugin.editorMenuListeners.onMenuImage));
 }
 
 import { type TopbarMenuConfig } from "@/bootstrap/topbar-menu";

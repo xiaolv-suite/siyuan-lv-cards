@@ -8,7 +8,7 @@
  */
 import { Dialog } from "siyuan";
 import type { Component } from "svelte";
-import { trapFocus, type FocusTrap } from "./focus-trap";
+import { trapFocus, restoreFocusDeferred, type FocusTrap } from "./focus-trap";
 import { lvSurfaceStack, safeNodeContains } from "./lv-notice-kit";
 
 /**
@@ -304,9 +304,12 @@ export const svelteDialog = (args: {
                 return;
             }
             if (prevFocus && safeNodeContains(document, prevFocus)) {
-                prevFocus.focus();
+                prevFocus.focus({ preventScroll: true });
             }
         } catch { /* 焦点归还旁路 */ }
+        // 点外关闭：浏览器这一轮事件的默认聚焦仍可能落在被点容器上，
+        // 下一轮任务再校正一次（用户已主动聚焦别的按钮/输入则不回抢）。
+        restoreFocusDeferred(prevFocus);
     };
 
     // AR-2：关闭一次性——宿主 X / Esc / 内嵌组件回调并发时只销毁一次
@@ -399,7 +402,8 @@ export const svelteDialog = (args: {
         dialog.element.classList.add("lv-dialog--panel");
         dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog--panel");
     }
-    // AS-1：焦点捕获（Esc→经 onBeforeDismiss 检查后 closeOnce 一次性；归还走既有 restoreFocus）
+    // AS-1：焦点捕获（Tab 循环 + 入 lvSurfaceStack；Esc 只由栈顶仲裁，关闭后延时回焦）
+    const surfaceId = `svelte_dialog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     focusTrap = trapFocus(dialog.element, {
         onEscape: () => {
             const gate = args.onBeforeDismiss?.();
@@ -409,6 +413,8 @@ export const svelteDialog = (args: {
             closeOnce();
         },
         restoreOnRelease: false,
+        surfaceId,
+        surfaceType: "dialog",
     });
 
     return {

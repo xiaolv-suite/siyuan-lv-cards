@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { Snippet } from "svelte";
     import { fade } from "svelte/transition";
-    import { trapFocus, type FocusTrap } from "@/libs/focus-trap";
+    import { trapFocus, restoreFocusAfterClose, type FocusTrap } from "@/libs/focus-trap";
     import { getMotionDuration } from "./motion";
     import LvIcon from "./LvIcon.svelte";
 
@@ -22,11 +22,21 @@
     const titleId = `${drawerId}-title`;
     let drawerEl = $state<HTMLElement | null>(null);
 
-    // 抽屉打开后把焦点移入并限制 Tab 循环；销毁时由 focus-trap 归还原焦点。
+    // 抽屉打开后把焦点移入并限制 Tab 循环；Esc 交给 lvSurfaceStack 按栈顶仲裁
+    // （子浮层优先关闭，绝不在捕获阶段误关父层），关闭后下一轮任务把焦点还给触发按钮。
     $effect(() => {
         if (!open || !drawerEl) return;
-        const trap: FocusTrap = trapFocus(drawerEl, { onEscape: onclose });
-        return () => trap.release();
+        const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const trap: FocusTrap = trapFocus(drawerEl, {
+            onEscape: onclose,
+            restoreOnRelease: false,
+            surfaceId: `lv-drawer-${drawerId}`,
+            surfaceType: "drawer",
+        });
+        return () => {
+            trap.release();
+            restoreFocusAfterClose(prevFocus, drawerEl);
+        };
     });
 </script>
 

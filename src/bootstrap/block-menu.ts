@@ -26,22 +26,109 @@ export interface BlockMenuItemDescriptor {
     icon: string;
     label: string;
     click: () => void | Promise<void>;
+    /** 宿主原生快捷键提示（如「⌥Q」），原样透传 */
+    accelerator?: string;
 }
 
 export const BLOCK_MENU_ICON_CLASS = "lv-cards-menu-icon";
 export const PLUGIN_MENU_ICON_CLASS = BLOCK_MENU_ICON_CLASS;
 
-/** Keep host menu layout/keyboard behavior while marking only our icons for size containment. */
-export function addBlockMenuItems(
-    menu: { addItem(item: Omit<BlockMenuItemDescriptor, "id"> & { iconClass: string }): void },
+/** 混在闪卡菜单里的「小驴块助手」动作：块菜单三级化后单独成一个子菜单 */
+export const BLOCK_ASSISTANT_MENU_ITEM_IDS: ReadonlyArray<BlockMenuItemDescriptor["id"]> = [
+    "open-block-action-center",
+    "morph-block-type",
+];
+
+export interface BlockMenuSubmenuLabels {
+    /** 宿主「插件」二级下的一级插件子菜单名，如「小驴闪卡」 */
+    flashcards?: string;
+    /** 「小驴块助手」子菜单名 */
+    blockAssistant?: string;
+}
+
+export interface BlockMenuSubmenuGroup {
+    id: "lv-cards" | "lv-block-assistant";
+    icon: string;
+    label: string;
+    items: BlockMenuItemDescriptor[];
+}
+
+/**
+ * 去掉动作文案里的插件名前缀：父级子菜单已显示「小驴闪卡 / 小驴块助手」，三级条目不再重复。
+ * 只处理前缀，动作本身的措辞不改。
+ */
+export function stripPluginMenuPrefix(label: string): string {
+    const stripped = label
+        .replace(/^\s*(?:🏠|⚡|✦|🔒)\s*/u, "")
+        .replace(/^\s*(?:小驴(?:闪卡|块助手|考试|管家)|XiaoLv\s+(?:Flashcards?|Block\s+Assistant|Exam|Home))\s*[：:]\s*/iu, "")
+        .trim();
+    return stripped || label;
+}
+
+/**
+ * 把平铺描述符按插件归并成子菜单分组（默认顺序：小驴闪卡 → 小驴块助手）。
+ * 空分组不产出，保证宿主菜单里不会出现空子菜单。
+ */
+export function groupBlockMenuItems(
     items: BlockMenuItemDescriptor[],
-): void {
+    labels?: BlockMenuSubmenuLabels,
+): BlockMenuSubmenuGroup[] {
+    const cards: BlockMenuItemDescriptor[] = [];
+    const assistant: BlockMenuItemDescriptor[] = [];
     for (const item of items) {
+        (BLOCK_ASSISTANT_MENU_ITEM_IDS.includes(item.id) ? assistant : cards).push(item);
+    }
+    const groups: BlockMenuSubmenuGroup[] = [];
+    if (cards.length > 0) {
+        groups.push({ id: "lv-cards", icon: "iconLvCards", label: labels?.flashcards ?? "小驴闪卡", items: cards });
+    }
+    if (assistant.length > 0) {
+        groups.push({ id: "lv-block-assistant", icon: "iconSparkles", label: labels?.blockAssistant ?? "小驴块助手", items: assistant });
+    }
+    return groups;
+}
+
+export interface BlockMenuSubmenuEntry {
+    icon?: string;
+    iconClass?: string;
+    label?: string;
+    accelerator?: string;
+    disabled?: boolean;
+    click?: () => void | Promise<void>;
+}
+
+export interface BlockMenuHostItem extends BlockMenuSubmenuEntry {
+    type?: "submenu";
+    submenu?: BlockMenuSubmenuEntry[];
+}
+
+export interface BlockMenuHost {
+    addItem(item: BlockMenuHostItem): void;
+}
+
+/**
+ * 块菜单三级化：宿主「插件」二级 → 小驴插件名（本插件的 entry）→ 具体动作。
+ * 只展开一层（动作本身不再带 submenu），图标/click/快捷键原样保留，
+ * 只有局部尺寸类挂在我们的图标上，不改动宿主行布局与键盘行为。
+ */
+export function addBlockMenuItems(
+    menu: BlockMenuHost,
+    items: BlockMenuItemDescriptor[],
+    labels?: BlockMenuSubmenuLabels,
+): void {
+    for (const group of groupBlockMenuItems(items, labels)) {
         menu.addItem({
-            icon: item.icon,
+            type: "submenu",
+            icon: group.icon,
             iconClass: BLOCK_MENU_ICON_CLASS,
-            label: item.label,
-            click: item.click,
+            label: group.label,
+            submenu: group.items.map(item => ({
+                icon: item.icon,
+                iconClass: BLOCK_MENU_ICON_CLASS,
+                label: stripPluginMenuPrefix(item.label),
+                ...(item.accelerator ? { accelerator: item.accelerator } : {}),
+                click: item.click,
+            })),
         });
     }
 }

@@ -2,7 +2,7 @@
     import { onDestroy } from "svelte";
     import { createSiYuanProtyle } from "@/api/siyuan";
     import LvIcon from "../kit/LvIcon.svelte";
-    import type { DocReviewItem } from "@/core/document-review";
+    import type { DocReadingResume, DocReviewItem } from "@/core/document-review";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
 
     interface Props {
@@ -12,6 +12,12 @@
         onSnooze: (days: number) => void;
         onRemove: () => void;
         onClose?: () => void;
+        /** WO-09：阅读断点恢复计划（滚动比例 / 块锚点 / PDF 页码） */
+        resume?: DocReadingResume | null;
+        /** WO-09：滚动进度回传，由宿主写进独立断点文件（绝不写用户 Markdown） */
+        onReadingProgress?: (position: { docId: string; kind: "scroll"; scrollRatio: number }) => void;
+        /** WO-09：选中正文摘录回调；未注入时回落到生态既有 incremental-extract 事件桥 */
+        onExtract?: (payload: { text: string; sourceBlockId?: string; sourceDocId: string; sourceTitle: string }) => void;
     }
 
     let {
@@ -21,12 +27,28 @@
         onSnooze = () => {},
         onRemove = () => {},
         onClose = () => {},
+        resume = null,
+        onReadingProgress = () => {},
+        onExtract = undefined,
     }: Props = $props();
 
     let protyleContainer = $state<HTMLElement | null>(null);
     let rootEl = $state<HTMLElement | null>(null);
+    let hostEl = $state<HTMLElement | null>(null);
     let protyleInstance: any = null;
     let isProtyleLoaded = $state(false);
+
+    // ---- WO-09 阅读断点：恢复一次、滚动节流回传 ----
+    let readingRatio = $state(0);
+    let restoredKey = "";
+    let pendingRatio = 0;
+    let progressDirty = false;
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    let restoreTimers: ReturnType<typeof setTimeout>[] = [];
+
+    // ---- WO-09 边读边摘录 ----
+    let extractPending = $state(false);
+    let extractNotice = $state("");
 
     function initProtyle(targetDocId: string) {
         if (!targetDocId || !protyleContainer) return;
@@ -63,10 +85,150 @@
         }
     }
 
+    function resumeKey(plan: DocReadingResume | null): string {
+        if (!plan) return "";
+        return [docItem.docId, plan.kind, plan.scrollRatio, plan.page ?? "", plan.blockId ?? ""].join("|");
+    }
+
+    /** 断点恢复：块锚点优先 > 滚动比例；滚动容器不可用时不报错，直接保持开头 */
+    function applyResume() {
+        const host = hostEl;
+        const plan = resume;
+        if (!host || !plan) return;
+        const key = resumeKey(plan);
+        if (!key || restoredKey === key) return;
+
+        if (plan.kind === "block" && plan.blockId) {
+            const anchor = protyleContainer?.querySelector(`[data-node-id="${plan.blockId}"]`) as HTMLElement | null;
+            if (anchor) {
+                try {
+                    anchor.scrollIntoView({ block: "start" });
+                } catch {
+                    host.scrollTop = Math.round(Math.max(0, host.scrollHeight - host.clientHeight) * plan.scrollRatio);
+                }
+                restoredKey = key;
+                readingRatio = plan.scrollRatio;
+                return;
+            }
+        }
+
+        const max = Math.max(0, host.scrollHeight - host.clientHeight);
+        if (max > 0 && plan.scrollRatio > 0) {
+            host.scrollTop = Math.round(max * plan.scrollRatio);
+        }
+        readingRatio = plan.scrollRatio;
+        restoredKey = key;
+    }
+
+    function clearRestoreTimers() {
+        for (const timer of restoreTimers) clearTimeout(timer);
+        restoreTimers = [];
+    }
+
+    // Protyle 正文是异步渲染的：在若干时间点重试恢复，恢复成功后自动不再重复。
+    function scheduleResume() {
+        clearRestoreTimers();
+        restoreTimers.push(
+            setTimeout(applyResume, 0),
+            setTimeout(applyResume, 150),
+            setTimeout(applyResume, 520),
+            setTimeout(applyResume, 1200),
+        );
+    }
+
+    function flushReadingProgress() {
+        if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+        }
+        // 既没滚动过、也没有历史断点时不要凭空写入 0，避免把「没读过」写成「读到开头」
+        if (!progressDirty && !resume) return;
+        onReadingProgress({ docId: docItem.docId, kind: "scroll", scrollRatio: pendingRatio });
+    }
+
+    function onHostScroll() {
+        const host = hostEl;
+        if (!host) return;
+        const max = Math.max(0, host.scrollHeight - host.clientHeight);
+        pendingRatio = max <= 0 ? 0 : Math.min(1, Math.max(0, host.scrollTop / max));
+        progressDirty = true;
+        readingRatio = Math.round(pendingRatio * 1000) / 1000;
+        if (saveTimer) return;
+        saveTimer = setTimeout(() => {
+            saveTimer = null;
+            onReadingProgress({ docId: docItem.docId, kind: "scroll", scrollRatio: pendingRatio });
+        }, 400);
+    }
+
+    function selectionBlockId(): string {
+        const selection = typeof window !== "undefined" ? window.getSelection?.() : null;
+        const anchor = selection?.anchorNode ?? null;
+        const element = anchor instanceof Element ? anchor : anchor?.parentElement ?? null;
+        const blockEl = element?.closest?.("[data-node-id]") as HTMLElement | null;
+        return blockEl?.getAttribute("data-node-id") ?? "";
+    }
+
+    /** 选区 → 粗摘录：只进渐进阅读队列（0 到期、0 FSRS），确认后才转标准卡 */
+    function extractSelection() {
+        if (extractPending) return;
+        const text = String(typeof window !== "undefined" ? window.getSelection?.()?.toString() ?? "" : "").trim();
+        if (!text) {
+            extractNotice = "先在正文里选中要摘录的文字，再点「摘录选中」。";
+            return;
+        }
+        extractPending = true;
+        const sourceBlockId = selectionBlockId();
+        try {
+            if (onExtract) {
+                onExtract({
+                    text,
+                    ...(sourceBlockId ? { sourceBlockId } : {}),
+                    sourceDocId: docItem.docId,
+                    sourceTitle: docItem.title,
+                });
+            } else if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+                // 复用既有生态事件桥：宿主按 extract 类型收口，不生成 V2 卡、不占到期。
+                window.dispatchEvent(new CustomEvent("lv-cards:incremental-extract", {
+                    detail: {
+                        text,
+                        ...(sourceBlockId ? { sourceBlockId } : {}),
+                        sourceDocId: docItem.docId,
+                        sourceTitle: docItem.title,
+                        requestId: `read:${docItem.docId}:${text.length}:${Date.now()}`,
+                    },
+                }));
+            }
+            extractNotice = "已摘录，进入渐进阅读队列（不占到期，确认后才生成复习卡）。";
+            try {
+                window.getSelection?.()?.removeAllRanges?.();
+            } catch {}
+        } catch (e) {
+            extractNotice = "摘录失败，请重试。";
+        } finally {
+            extractPending = false;
+        }
+    }
+
     $effect(() => {
         if (docItem.docId && protyleContainer) {
             initProtyle(docItem.docId);
         }
+    });
+
+    // 文档/断点/Protyle 就绪变化时重新尝试恢复（收集依赖，避免恢复时机丢失）
+    $effect(() => {
+        void docItem.docId;
+        void isProtyleLoaded;
+        void hostEl;
+        const plan = resume;
+        if (!hostEl) return;
+        // 徽标先按断点原值展示，滚动期间再由 onHostScroll 实时刷新
+        if (plan) {
+            readingRatio = plan.scrollRatio;
+            if (!progressDirty) pendingRatio = plan.scrollRatio;
+        }
+        scheduleResume();
+        return clearRestoreTimers;
     });
 
     function handleKeyDown(e: KeyboardEvent) {
@@ -95,6 +257,9 @@
     }
 
     onDestroy(() => {
+        clearRestoreTimers();
+        // 离开文档前把最后阅读位置交还给宿主（宿主负责写入独立断点文件）
+        flushReadingProgress();
         if (protyleInstance) {
             try {
                 protyleInstance.destroy?.();
@@ -118,6 +283,16 @@
             <span class="lv-doc-interval-badge">
                 已温故 {docItem.reps} 次 · 当前间隔 {docItem.intervalDays} 天
             </span>
+            {#if resume && resume.kind !== "pdf-page" && (resume.kind !== "start" || resume.reason === "corrupt")}
+                <span class="lv-doc-resume-badge" title="上次阅读断点">
+                    <LvIcon name="flag" size={11} />
+                    <span>
+                        {resume.degraded
+                            ? "已回到开头"
+                            : `续读 ${Math.round(readingRatio * 100)}%`}
+                    </span>
+                </span>
+            {/if}
         </div>
 
         <div class="lv-doc-actions-cluster">
@@ -163,6 +338,16 @@
             <div class="lv-doc-aux-buttons">
                 <button
                     type="button"
+                    class="lv-doc-btn is-aux is-extract"
+                    title="选中正文后摘录：只进渐进阅读队列，不占到期"
+                    disabled={extractPending}
+                    onclick={extractSelection}
+                >
+                    <LvIcon name="edit" size={12} />
+                    <span>{extractPending ? "摘录中…" : "摘录选中"}</span>
+                </button>
+                <button
+                    type="button"
                     class="lv-doc-btn is-aux"
                     onclick={() => onSnooze(7)}
                     title={t.docReviewSnooze ?? "延期 7 天"}
@@ -192,8 +377,12 @@
         </div>
     </header>
 
+    {#if extractNotice}
+        <div class="lv-doc-extract-note" role="status" aria-live="polite">{extractNotice}</div>
+    {/if}
+
     <!-- 原生 Protyle 容器长文阅读画布 -->
-    <main class="lv-doc-protyle-host">
+    <main class="lv-doc-protyle-host" bind:this={hostEl} onscroll={onHostScroll}>
         <div bind:this={protyleContainer} class="lv-doc-protyle-container">
             {#if !isProtyleLoaded}
                 <!-- 纯 Node 单测或未初始化 Protyle 时的降级阅读面板 -->
@@ -281,6 +470,33 @@
         flex-shrink: 0;
     }
 
+    /* WO-09 阅读断点徽标：只提示「从哪继续」，不暴露存储键等内部信息 */
+    .lv-doc-resume-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--lv-border, rgba(0, 0, 0, 0.1));
+        background: color-mix(in srgb, var(--lv-color-text-muted, #777) 8%, transparent);
+        color: var(--lv-color-text-muted, #777);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* WO-09 摘录回执：轻量状态行，不抢正文视线 */
+    .lv-doc-extract-note {
+        margin: 0;
+        padding: 6px 20px;
+        border-bottom: 1px solid var(--lv-border, rgba(0, 0, 0, 0.08));
+        background: var(--lv-primary-soft, color-mix(in srgb, var(--lv-color-brand, #0284c7) 8%, transparent));
+        color: var(--lv-color-brand, var(--b3-theme-primary, #0284c7));
+        font-size: 12px;
+        line-height: 1.5;
+        text-wrap: pretty;
+    }
+
     .lv-doc-actions-cluster {
         display: flex;
         align-items: center;
@@ -358,6 +574,17 @@
             &.is-remove:hover {
                 color: var(--lv-color-danger, #ef4444);
                 background: color-mix(in srgb, var(--lv-color-danger, #ef4444) 10%, transparent);
+            }
+
+            /* 摘录是正向动作：悬停用品牌色，与破坏性的「移出」区分开 */
+            &.is-extract {
+                color: var(--lv-color-brand, var(--b3-theme-primary, #6366f1));
+                border-color: color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary, #6366f1)) 35%, transparent);
+            }
+
+            &:disabled {
+                cursor: not-allowed;
+                opacity: 0.6;
             }
         }
     }

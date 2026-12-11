@@ -21,6 +21,7 @@ export function setupLifecycleDisposers(plugin: any): void {
         if (plugin.badgeTimerUnsub) { plugin.badgeTimerUnsub(); plugin.badgeTimerUnsub = null; }
     });
     plugin.disposerRegistry.register(() => plugin.storageCoordinator?.cancelTier2Schedule());
+    plugin.disposerRegistry.register(() => plugin.sessionService?.disposeShardCompaction?.());
     plugin.disposerRegistry.register(() => {
         if (typeof document !== "undefined") document.body.removeAttribute("data-lv-card-badge");
     });

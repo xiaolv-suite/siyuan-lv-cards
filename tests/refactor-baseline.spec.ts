@@ -12,12 +12,14 @@ import {
     SUSPEND_TODAY_DATA,
     EXAM_PLANS_DATA,
     EXTERNAL_CARD_INTAKE_DATA,
+    PROGRESSIVE_QUEUE_DATA,
+    READING_POSITIONS_DATA,
 } from "../src/bootstrap/storage-keys";
 
 const root = path.resolve(__dirname, "..");
 
 describe("S0 基准固化与自动化防腐门禁 (Baseline Invariants & Guards)", () => {
-    describe("1. 23 槽持久化 Schema 与键名事实源断言", () => {
+    describe("1. 25 槽持久化 Schema 与键名事实源断言", () => {
         it("Tier 1 必须严格包含 4 个核心启动槽位", () => {
             expect(TIER1_STORE_KEYS.length).toBe(4);
             expect(TIER1_STORE_KEYS).toContain(SETTINGS_DATA);
@@ -26,8 +28,8 @@ describe("S0 基准固化与自动化防腐门禁 (Baseline Invariants & Guards)
             expect(TIER1_STORE_KEYS).toContain(EXAM_PLANS_DATA);
         });
 
-        it("Tier 2 必须严格包含 19 个边缘/AI/诊断槽位", () => {
-            expect(TIER2_STORE_KEYS.length).toBe(19);
+        it("Tier 2 必须严格包含 21 个边缘/AI/诊断/渐进阅读槽位", () => {
+            expect(TIER2_STORE_KEYS.length).toBe(21);
             expect(TIER2_STORE_KEYS).toContain("ai-batches.json");
             expect(TIER2_STORE_KEYS).toContain("session-state.json");
             expect(TIER2_STORE_KEYS).toContain("ai-jobs.json");
@@ -47,12 +49,15 @@ describe("S0 基准固化与自动化防腐门禁 (Baseline Invariants & Guards)
             expect(TIER2_STORE_KEYS).toContain("ob-import-ledger.json");
             expect(TIER2_STORE_KEYS).toContain("maintenance-repair-journal.json");
             expect(TIER2_STORE_KEYS).toContain(EXTERNAL_CARD_INTAKE_DATA);
+            // WO-09：渐进阅读队列与阅读断点各自独立槽位，绝不与 FSRS 槽位合并
+            expect(TIER2_STORE_KEYS).toContain(PROGRESSIVE_QUEUE_DATA);
+            expect(TIER2_STORE_KEYS).toContain(READING_POSITIONS_DATA);
         });
 
-        it("ALL_STORE_KEYS 必须为 Tier 1 与 Tier 2 的完全并集 (总计 23 槽)", () => {
-            expect(ALL_STORE_KEYS.length).toBe(23);
+        it("ALL_STORE_KEYS 必须为 Tier 1 与 Tier 2 的完全并集 (总计 25 槽)", () => {
+            expect(ALL_STORE_KEYS.length).toBe(25);
             const set = new Set(ALL_STORE_KEYS);
-            expect(set.size).toBe(23);
+            expect(set.size).toBe(25);
             for (const k of TIER1_STORE_KEYS) {
                 expect(set.has(k)).toBe(true);
             }

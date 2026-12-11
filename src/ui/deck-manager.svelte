@@ -15,10 +15,12 @@
         queryCardsDualTrack,
         summarizeV2OverviewDualTrack,
         hasV2TransportAvailable,
+        fetchV2CardBlockIDs,
         createReviewSetOrRiffDeck,
         renameReviewSetOrRiffDeck,
         removeReviewSetOrRiffDeck,
         getV2MigrationNotice,
+        setV2ReviewSetMembershipsSafe,
     } from "@/api/v2-adapter";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { isBlockFlashcardExcluded } from "@/core/block-attributes";
@@ -30,6 +32,7 @@
         discoverLegacyDecks,
         syncDiscoveredDeckToRiff,
         mergeRiffDecks,
+        mergeV2ReviewSets,
         findEmptyDecks,
         loadPinnedDeckIds,
         togglePinnedDeckId,
@@ -53,12 +56,13 @@
         type DeckOrderMap,
         type DeckParentMap,
     } from "@/core/deck-tree";
-    import { exportLvCardsDeckPackage, LvCardsExportError } from "@/core/lvcards-export";
+    import { deckCardRowsFromRiffBlocks, exportLvCardsDeckPackage, LvCardsExportError } from "@/core/lvcards-export";
     import { downloadFile } from "@/core/data-transfer";
     import { localDate } from "@/core/revlog";
     import { friendlyError } from "@/api/errors";
     import { getBridgeSafely, openExamModuleSafely } from "@/libs/ecosystem-bridge-kit";
     import LvIcon from "./kit/LvIcon.svelte";
+    import DeckTreeList, { type DeckTreeListItem } from "./kit/DeckTreeList.svelte";
 
     interface Props {
         i18n: any;
@@ -67,6 +71,8 @@
         getRevlog?: () => any;
         openQuickCard?: () => void;
         getV2State?: () => FlashcardV2State | null;
+        /** 3.9 V2 卡源块 ID 集合：存量扫描时排除已入 V2 的卡，避免误报孤儿卡。 */
+        getV2SourceBlockIDs?: () => ReadonlySet<string> | undefined;
         /** 卡组树父子映射；未提供时本页只做临时分组。 */
         deckParentMap?: DeckParentMap;
         /** 卡组树同级排序；未提供时按卡组列表顺序。 */
@@ -90,6 +96,7 @@
         getRevlog,
         openQuickCard,
         getV2State,
+        getV2SourceBlockIDs,
         deckParentMap,
         deckOrderMap,
         getDeckTreeLayout,
@@ -283,6 +290,17 @@
 
     const treeHasHierarchy = $derived(Object.keys(parentMap).length > 0);
 
+    /** 引擎消费的扁平行：目录数据仍由本页 treeRows 派生（含筛选/展开语义）。 */
+    const treeItems = $derived<DeckTreeListItem[]>(treeRows.map(row => ({
+        id: row.node.id,
+        name: row.node.deck.name,
+        depth: row.depth,
+        kind: "deck",
+        hasChildren: row.hasChildren,
+        expanded: row.expanded,
+        title: row.node.deck.name,
+    })));
+
     function handleTogglePin(deckId: string) {
         pinnedDeckIds = togglePinnedDeckId(pinnedDeckIds, deckId);
     }
@@ -453,9 +471,24 @@
         moreMenuDeckId = null;
         try {
             const v2State = getV2State?.() ?? null;
-            const { pkgJson, cards } = await exportLvCardsDeckPackage(
+            const { pkgJson, cards, skipped } = await exportLvCardsDeckPackage(
                 { id: deckID, name: deckName },
-                (id, page, pageSize) => queryCardsDualTrack({ v2State, deckID: id, page, pageSize }),
+                async (id, page, pageSize) => {
+                    // V2 平铺单卡（groupBySource: false）：1 源 N 卡各自成行，
+                    // 行身份取 riffCard.cardID、源块身份取 riffCard.sourceID，避免同源多卡被折叠丢失。
+                    // 旧轨仍走块式数据，导出身份/结构保持字节级不变。
+                    const isV2 = v2State === "Active" && hasV2TransportAvailable();
+                    const pageData = await queryCardsDualTrack({
+                        v2State, deckID: id, page, pageSize,
+                        ...(isV2 ? { groupBySource: false } : {}),
+                    });
+                    if (!isV2) return pageData;
+                    return {
+                        rows: deckCardRowsFromRiffBlocks(pageData.blocks ?? []),
+                        total: pageData.total,
+                        pageCount: pageData.pageCount,
+                    };
+                },
                 sqlQuery,
             );
             downloadFile(`${deckName}-${localDate(Date.now())}.lvcards`, pkgJson, "application/json");
@@ -464,10 +497,22 @@
             const doneMsg = (t.dashboard?.ddShareDone ?? "分享包已导出：问答 ${qa} · 挖空 ${c}")
                 .replace("${qa}", String(qaCount))
                 .replace("${c}", String(clozeCount));
-            showMessage(doneMsg, 2500, "info");
+            // 空源正文（纯媒体/空块）无法产出卡片：跳过并在完成提示中明说数量，不中止整包导出。
+            const skippedMsg = skipped > 0
+                ? (skipped === 1
+                    ? (t.dashboard?.ddShareSkippedOne ?? "；1 张空源卡未导出")
+                    : (t.dashboard?.ddShareSkipped ?? "；${n} 张空源卡未导出").replace("${n}", String(skipped)))
+                : "";
+            showMessage(doneMsg + skippedMsg, skipped > 0 ? 4000 : 2500, "info");
         } catch (e) {
-            if (e instanceof LvCardsExportError && e.code === "empty-deck") {
-                showMessage(t.dashboard?.ddShareEmpty ?? "该卡组暂无卡片", 2000, "info");
+            if (e instanceof LvCardsExportError) {
+                if (e.code === "empty-deck") {
+                    showMessage(t.dashboard?.ddShareEmpty ?? "该卡组暂无卡片", 2000, "info");
+                } else if (e.code === "incomplete-deck") {
+                    showMessage(t.dashboard?.ddShareIncomplete ?? "卡片数据分页不完整，已中止导出，请重试", 3500, "error");
+                } else {
+                    showMessage(t.dashboard?.ddShareQueryFailed ?? "读取卡片正文失败，已中止导出", 3500, "error");
+                }
             } else {
                 showMessage(friendlyError(e, t), 3500, "error");
             }
@@ -633,7 +678,14 @@
                     markdown: String(r.markdown ?? ""),
                     ial: String(r.ial ?? ""),
                 }));
-                discoveredLegacy = discoverLegacyDecks(rawBlocks, decks);
+                const v2CardBlockIDs = await fetchV2CardBlockIDs(rawBlocks.map(b => b.id)).catch(() => new Set<string>());
+                const knownV2BlockIDs = getV2SourceBlockIDs?.();
+                if (knownV2BlockIDs) {
+                    for (const id of knownV2BlockIDs) v2CardBlockIDs.add(id);
+                }
+                discoveredLegacy = discoverLegacyDecks(rawBlocks, decks, {
+                    v2CardBlockIDs,
+                });
                 if (discoveredLegacy.length > 0) {
                     noticeMsg = `扫描完成：发现 ${discoveredLegacy.length} 个存量/第三方插件卡组资产，可一键接入`;
                 } else {
@@ -843,14 +895,38 @@
             const v2State = getV2State?.() ?? null;
             assertDeckWritable(v2State);
             const isV2 = v2State === "Active" && hasV2TransportAvailable();
-            const res = await mergeRiffDecks(sourceDeckId, targetMergeDeckId, {
-                getRiffCards: isV2
-                    ? (id, page, pageSize) => queryCardsDualTrack({ v2State, deckID: id, page, pageSize })
-                    : getRiffCards,
-                addRiffCards: (deckID, blockIDs) => enrollDeckCardsForTrack(v2State, deckID, blockIDs) as Promise<any>,
-                removeRiffDeck: isV2 ? (deckID) => removeReviewSetOrRiffDeck(v2State, deckID) : removeRiffDeck,
-            }, { deleteSourceDeck: deleteSourceAfterMerge });
-            showMessage((t.deckManagerMergedNotice ?? "已将 ${n} 张卡片合并至目标卡组").replace("${n}", String(res.mergedCount)), 3000, "info");
+            if (isV2) {
+                // V2 合并直调原生成员关系：不经制卡网关（结构门禁会误拦遮挡/选择/属性问答卡，
+                // 且按 blockID 建源会吞掉同源兄弟卡、有概率重建 cardID 丢排期）。
+                const res = await mergeV2ReviewSets(sourceDeckId, targetMergeDeckId, {
+                    readCardsPage: async (deckID, page, pageSize) => {
+                        const pageData = await queryCardsDualTrack({
+                            v2State,
+                            deckID,
+                            page,
+                            pageSize,
+                            groupBySource: false,
+                        });
+                        const cards = (pageData.blocks ?? []).map(b => ({
+                            cardID: String((b as any)?.riffCard?.cardID ?? (b as any)?.riffCard?.id ?? b.id),
+                            blockID: b.id,
+                        }));
+                        return { cards, total: pageData.total, pageCount: pageData.pageCount };
+                    },
+                    setMemberships: (deckID, cardIDs, mode) => setV2ReviewSetMembershipsSafe(deckID, cardIDs, mode),
+                    removeDeck: (deckID) => removeReviewSetOrRiffDeck(v2State, deckID),
+                }, { deleteSourceDeck: deleteSourceAfterMerge });
+                const mergedMsg = (t.deckManagerMergedNotice ?? "已将 ${n} 张卡片合并至目标卡组")
+                    .replace("${n}", String(res.mergedCount));
+                showMessage(res.truncated ? `${mergedMsg}（源卡组未读尽，已保留源卡组）` : mergedMsg, 3000, "info");
+            } else {
+                const res = await mergeRiffDecks(sourceDeckId, targetMergeDeckId, {
+                    getRiffCards,
+                    addRiffCards: (deckID, blockIDs) => enrollDeckCardsForTrack(v2State, deckID, blockIDs) as Promise<any>,
+                    removeRiffDeck,
+                }, { deleteSourceDeck: deleteSourceAfterMerge });
+                showMessage((t.deckManagerMergedNotice ?? "已将 ${n} 张卡片合并至目标卡组").replace("${n}", String(res.mergedCount)), 3000, "info");
+            }
             mergingDeckId = "";
             targetMergeDeckId = "";
             await loadDecks();
@@ -1174,307 +1250,309 @@
                 >新建第一个卡组</button>
             </div>
         {:else if viewMode === "tree"}
-            <div class="lv-dm-tree" role="list" aria-label="卡组目录树">
-                {#each treeRows as row (row.node.id)}
-                    {@const deck = row.node.deck}
-                    {@const stats = dashboardRows.get(deck.id)}
-                    {@const ecoBadge = getDeckEcosystemBadge(deck.name)}
-                    {@const ownCount = membershipReady ? (subtreeCardCounts.byDeckID.get(deck.id)?.own ?? 0) : (deck.size ?? 0)}
-                    {@const subtreeCount = membershipReady ? (subtreeCardCounts.byDeckID.get(deck.id)?.subtree ?? 0) : null}
-                    <div
-                        class="lv-dm-deck-card lv-dm-tree-row"
-                        class:lv-dm-deck-card--menu-open={moreMenuDeckId === deck.id}
-                        class:is-nested={row.depth > 0}
-                        role="listitem"
-                        data-depth={row.depth}
-                        style={`--lv-dm-depth:${row.depth}`}
-                    >
-                        <div class="lv-dm-tree-main">
-                            {#if row.hasChildren}
-                                <button
-                                    type="button"
-                                    class="lv-dm-tree-twisty"
-                                    aria-label={`${row.expanded ? "折叠" : "展开"} ${deck.name}`}
-                                    aria-expanded={row.expanded}
-                                    onclick={() => toggleTreeExpanded(deck.id)}
-                                >
-                                    <LvIcon name={row.expanded ? "chevron-down" : "chevron-right"} size={12} />
-                                </button>
-                            {:else}
-                                <span class="lv-dm-tree-twisty" aria-hidden="true"></span>
-                            {/if}
-                            {#if editingDeckId === deck.id}
-                                <div class="lv-dm-rename-box lv-dm-tree-rename">
-                                    <input
-                                        class="b3-text-field"
-                                        bind:value={editingDeckName}
-                                        aria-label="修改卡组名称"
-                                        onkeydown={(e) => {
-                                            if (isImeComposing(e)) return;
-                                            if (e.key === "Enter") handleRenameDeck(deck.id);
-                                            else if (e.key === "Escape") editingDeckId = "";
-                                        }}
-                                    />
-                                    <button class="b3-button b3-button--small lv-btn-primary" onclick={() => handleRenameDeck(deck.id)}>保存</button>
-                                    <button class="b3-button b3-button--small b3-button--cancel" onclick={() => (editingDeckId = "")}>取消</button>
-                                </div>
-                            {:else}
-                                <button
-                                    type="button"
-                                    class="lv-dm-tree-name-btn lv-dm-deck-name-btn"
-                                    title={deck.name}
-                                    onclick={() => openManagerDeck?.(deck.id, deck.name)}
-                                >
-                                    <LvIcon name="cards" size={14} />
-                                    <span class="lv-dm-deck-name">{deck.name}</span>
-                                </button>
-                            {/if}
-                            {#if pinnedDeckIds.includes(deck.id)}
-                                <span class="lv-dm-pinned-chip" title="置顶卡组"><LvIcon name="star" size={11} /> 置顶</span>
-                            {/if}
-                            {#if ecoBadge}
-                                <span class="lv-dm-origin-chip lv-dm-origin-chip--{ecoBadge.origin}">
-                                    <LvIcon name={ecoBadge.icon} size={11} /> {ecoBadge.label}
-                                </span>
-                            {:else}
-                                <span class="lv-dm-origin-chip">思源原生</span>
-                            {/if}
-                            <span
-                                class="lv-dm-tree-counts"
-                                title={`本组 ${ownCount} 张 · 近 7 天作答 ${stats?.reviews7 ?? 0} · 保持率 ${stats?.retention !== null && stats?.retention !== undefined ? `${stats.retention}%` : "—"}`}
-                            >
-                                <span class="lv-dm-tree-own">{ownCount}</span>
-                                {#if row.hasChildren}
-                                    <span
-                                        class="lv-dm-tree-sub"
-                                        title={membershipReady
-                                            ? "按 blockID 并集去重统计本组与全部子组"
-                                            : membershipState === "error"
-                                            ? "去重明细不可用，仅显示本组数量"
-                                            : "正在按 blockID 去重统计子树数量"}
-                                    >· 子树 {membershipReady ? subtreeCount : "…"}</span>
+            <DeckTreeList
+                class="lv-dm-tree"
+                style="padding: 0; gap: 4px; --lv-deck-tree-row-min-height: 0; --lv-deck-tree-row-padding-left: 0; --lv-deck-tree-row-padding-right: 0; --lv-deck-tree-row-hover-bg: transparent; --lv-deck-tree-row-wrap: wrap"
+                role="list"
+                rowRole="listitem"
+                ariaLabel="卡组目录树"
+                twistyClass="lv-dm-tree-twisty"
+                indentPx={18}
+                draggable={false}
+                selectOnRowClick={false}
+                items={treeItems}
+                twistyLabel={(item) => `${item.expanded ? "折叠" : "展开"} ${item.name}`}
+                onToggleExpand={(item) => toggleTreeExpanded(item.id)}
+                onSelect={(item) => openManagerDeck?.(item.id, item.name)}
+            >
+                {#snippet rowContent(item)}
+                    {@const deck = deckTree.byID.get(item.id)?.deck}
+                    {@const stats = dashboardRows.get(item.id)}
+                    {@const ecoBadge = deck ? getDeckEcosystemBadge(deck.name) : null}
+                    {@const ownCount = deck
+                        ? (membershipReady ? (subtreeCardCounts.byDeckID.get(deck.id)?.own ?? 0) : (deck.size ?? 0))
+                        : 0}
+                    {@const subtreeCount = membershipReady ? (subtreeCardCounts.byDeckID.get(item.id)?.subtree ?? 0) : null}
+                    {#if deck}
+                        <div
+                            class="lv-dm-deck-card lv-dm-tree-row"
+                            class:is-nested={item.depth > 0}
+                            class:lv-dm-deck-card--menu-open={moreMenuDeckId === deck.id}
+                        >
+                            <div class="lv-dm-tree-main">
+                                {#if editingDeckId === deck.id}
+                                    <div class="lv-dm-rename-box lv-dm-tree-rename">
+                                        <input
+                                            class="b3-text-field"
+                                            bind:value={editingDeckName}
+                                            aria-label="修改卡组名称"
+                                            onkeydown={(e) => {
+                                                if (isImeComposing(e)) return;
+                                                if (e.key === "Enter") handleRenameDeck(deck.id);
+                                                else if (e.key === "Escape") editingDeckId = "";
+                                            }}
+                                        />
+                                        <button class="b3-button b3-button--small lv-btn-primary" onclick={() => handleRenameDeck(deck.id)}>保存</button>
+                                        <button class="b3-button b3-button--small b3-button--cancel" onclick={() => (editingDeckId = "")}>取消</button>
+                                    </div>
+                                {:else}
+                                    <button
+                                        type="button"
+                                        class="lv-dm-tree-name-btn lv-dm-deck-name-btn"
+                                        title={deck.name}
+                                        onclick={() => openManagerDeck?.(deck.id, deck.name)}
+                                    >
+                                        <LvIcon name="cards" size={14} />
+                                        <span class="lv-dm-deck-name">{deck.name}</span>
+                                    </button>
                                 {/if}
-                            </span>
-                            <div class="lv-dm-card-actions">
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small lv-btn-primary"
-                                    disabled={(deck.size ?? 0) === 0}
-                                    onclick={() => openReviewScope?.(`deck:${deck.id}`)}
-                                    title="开始正式记忆复习"
+                                {#if pinnedDeckIds.includes(deck.id)}
+                                    <span class="lv-dm-pinned-chip" title="置顶卡组"><LvIcon name="star" size={11} /> 置顶</span>
+                                {/if}
+                                {#if ecoBadge}
+                                    <span class="lv-dm-origin-chip lv-dm-origin-chip--{ecoBadge.origin}">
+                                        <LvIcon name={ecoBadge.icon} size={11} /> {ecoBadge.label}
+                                    </span>
+                                {:else}
+                                    <span class="lv-dm-origin-chip">思源原生</span>
+                                {/if}
+                                <span
+                                    class="lv-dm-tree-counts"
+                                    title={`本组 ${ownCount} 张 · 近 7 天作答 ${stats?.reviews7 ?? 0} · 保持率 ${stats?.retention !== null && stats?.retention !== undefined ? `${stats.retention}%` : "—"}`}
                                 >
-                                    <LvIcon name="learn" size={13} /> <span>复习</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small b3-button--outline"
-                                    disabled={(deck.size ?? 0) === 0}
-                                    onclick={() => openReviewScope?.(`deck:${deck.id}`, true)}
-                                    title="突击练习（全量刷题，不记入正式智能记忆算法遗忘惩罚）"
-                                >
-                                    <LvIcon name="zap" size={13} /> <span>突击</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
-                                    onclick={() => openManagerDeck?.(deck.id, deck.name)}
-                                    title="查看并管理此卡组内的具体闪卡内容"
-                                >
-                                    <LvIcon name="cards" size={13} /> <span>查看闪卡</span>
-                                </button>
-                                <div class="lv-dm-more-wrap" data-dm-more-root={deck.id}>
+                                    <span class="lv-dm-tree-own">{ownCount}</span>
+                                    {#if item.hasChildren}
+                                        <span
+                                            class="lv-dm-tree-sub"
+                                            title={membershipReady
+                                                ? "按 blockID 并集去重统计本组与全部子组"
+                                                : membershipState === "error"
+                                                ? "去重明细不可用，仅显示本组数量"
+                                                : "正在按 blockID 去重统计子树数量"}
+                                        >· 子树 {membershipReady ? subtreeCount : "…"}</span>
+                                    {/if}
+                                </span>
+                                <div class="lv-dm-card-actions">
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small lv-btn-primary"
+                                        disabled={(deck.size ?? 0) === 0}
+                                        onclick={() => openReviewScope?.(`deck:${deck.id}`)}
+                                        title="开始正式记忆复习"
+                                    >
+                                        <LvIcon name="learn" size={13} /> <span>复习</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small b3-button--outline"
+                                        disabled={(deck.size ?? 0) === 0}
+                                        onclick={() => openReviewScope?.(`deck:${deck.id}`, true)}
+                                        title="突击练习（全量刷题，不记入正式智能记忆算法遗忘惩罚）"
+                                    >
+                                        <LvIcon name="zap" size={13} /> <span>突击</span>
+                                    </button>
                                     <button
                                         type="button"
                                         class="b3-button b3-button--small b3-button--outline lv-btn-tool"
-                                        aria-haspopup="menu"
-                                        aria-expanded={moreMenuDeckId === deck.id}
-                                        aria-label={`更多操作 ${deck.name}`}
-                                        onclick={(e) => toggleMoreMenu(deck.id, e)}
+                                        onclick={() => openManagerDeck?.(deck.id, deck.name)}
+                                        title="查看并管理此卡组内的具体闪卡内容"
                                     >
-                                        <span>{t.deckManagerMore ?? "更多"}</span>
-                                        <LvIcon name="chevron-down" size={12} />
+                                        <LvIcon name="cards" size={13} /> <span>查看闪卡</span>
                                     </button>
-                                    {#if moreMenuDeckId === deck.id}
-                                        <div class="lv-dm-more-menu" class:lv-dm-more-menu--up={moreMenuFlipUp} role="menu" aria-label={`${deck.name} 更多操作`}>
-                                            {#if ecoBadge?.origin === "exam" && hasExamBridge}
+                                    <div class="lv-dm-more-wrap" data-dm-more-root={deck.id}>
+                                        <button
+                                            type="button"
+                                            class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                                            aria-haspopup="menu"
+                                            aria-expanded={moreMenuDeckId === deck.id}
+                                            aria-label={`更多操作 ${deck.name}`}
+                                            onclick={(e) => toggleMoreMenu(deck.id, e)}
+                                        >
+                                            <span>{t.deckManagerMore ?? "更多"}</span>
+                                            <LvIcon name="chevron-down" size={12} />
+                                        </button>
+                                        {#if moreMenuDeckId === deck.id}
+                                            <div class="lv-dm-more-menu" class:lv-dm-more-menu--up={moreMenuFlipUp} role="menu" aria-label={`${deck.name} 更多操作`}>
+                                                {#if ecoBadge?.origin === "exam" && hasExamBridge}
+                                                    <button
+                                                        type="button"
+                                                        role="menuitem"
+                                                        class="lv-dm-more-item"
+                                                        onclick={() => { moreMenuDeckId = null; openExamModuleSafely("practice"); }}
+                                                    >
+                                                        <LvIcon name="graduation" size={13} /> <span>考试台</span>
+                                                    </button>
+                                                {/if}
                                                 <button
                                                     type="button"
                                                     role="menuitem"
                                                     class="lv-dm-more-item"
-                                                    onclick={() => { moreMenuDeckId = null; openExamModuleSafely("practice"); }}
+                                                    class:lv-btn-pinned={pinnedDeckIds.includes(deck.id)}
+                                                    onclick={() => { handleTogglePin(deck.id); moreMenuDeckId = null; }}
                                                 >
-                                                    <LvIcon name="graduation" size={13} /> <span>考试台</span>
+                                                    <LvIcon name="star" size={13} />
+                                                    <span>{pinnedDeckIds.includes(deck.id) ? "取消置顶" : "置顶卡组"}</span>
                                                 </button>
-                                            {/if}
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                class="lv-dm-more-item"
-                                                class:lv-btn-pinned={pinnedDeckIds.includes(deck.id)}
-                                                onclick={() => { handleTogglePin(deck.id); moreMenuDeckId = null; }}
-                                            >
-                                                <LvIcon name="star" size={13} />
-                                                <span>{pinnedDeckIds.includes(deck.id) ? "取消置顶" : "置顶卡组"}</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                class="lv-dm-more-item"
-                                                onclick={() => { editingDeckId = deck.id; editingDeckName = deck.name; moreMenuDeckId = null; }}
-                                            >
-                                                <LvIcon name="edit" size={13} />
-                                                <span>{t.deckManagerRename ?? "重命名"}</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                class="lv-dm-more-item"
-                                                onclick={() => openNewChild(deck.id)}
-                                            >
-                                                <LvIcon name="plus" size={13} />
-                                                <span>新建子卡组</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                class="lv-dm-more-item"
-                                                onclick={() => openMoveDeck(deck.id)}
-                                            >
-                                                <LvIcon name="list" size={13} />
-                                                <span>移动到分组</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                class="lv-dm-more-item"
-                                                onclick={() => { mergingDeckId = deck.id; targetMergeDeckId = ""; moreMenuDeckId = null; }}
-                                            >
-                                                <LvIcon name="swap" size={13} />
-                                                <span>合并到其他卡组</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                class="lv-dm-more-item"
-                                                disabled={exportBusy || (deck.size ?? 0) === 0}
-                                                onclick={() => void exportDeckShare(deck.id, deck.name)}
-                                            >
-                                                <LvIcon name="download" size={13} />
-                                                <span>{t.dashboard?.ddShareBtn ?? "导出分享包"}</span>
-                                            </button>
-                                            <div class="lv-dm-more-divider" role="separator"></div>
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                class="lv-dm-more-item lv-dm-more-item--danger"
-                                                onclick={() => void handleDeleteDeck(deck)}
-                                            >
-                                                <LvIcon name="trash" size={13} />
-                                                <span>{t.deckManagerDelete ?? "解散卡组（原笔记完整保留）"}</span>
-                                            </button>
-                                        </div>
-                                    {/if}
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="lv-dm-more-item"
+                                                    onclick={() => { editingDeckId = deck.id; editingDeckName = deck.name; moreMenuDeckId = null; }}
+                                                >
+                                                    <LvIcon name="edit" size={13} />
+                                                    <span>{t.deckManagerRename ?? "重命名"}</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="lv-dm-more-item"
+                                                    onclick={() => openNewChild(deck.id)}
+                                                >
+                                                    <LvIcon name="plus" size={13} />
+                                                    <span>新建子卡组</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="lv-dm-more-item"
+                                                    onclick={() => openMoveDeck(deck.id)}
+                                                >
+                                                    <LvIcon name="list" size={13} />
+                                                    <span>移动到分组</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="lv-dm-more-item"
+                                                    onclick={() => { mergingDeckId = deck.id; targetMergeDeckId = ""; moreMenuDeckId = null; }}
+                                                >
+                                                    <LvIcon name="swap" size={13} />
+                                                    <span>合并到其他卡组</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="lv-dm-more-item"
+                                                    disabled={exportBusy || (deck.size ?? 0) === 0}
+                                                    onclick={() => void exportDeckShare(deck.id, deck.name)}
+                                                >
+                                                    <LvIcon name="download" size={13} />
+                                                    <span>{t.dashboard?.ddShareBtn ?? "导出分享包"}</span>
+                                                </button>
+                                                <div class="lv-dm-more-divider" role="separator"></div>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    class="lv-dm-more-item lv-dm-more-item--danger"
+                                                    onclick={() => void handleDeleteDeck(deck)}
+                                                >
+                                                    <LvIcon name="trash" size={13} />
+                                                    <span>{t.deckManagerDelete ?? "解散卡组（原笔记完整保留）"}</span>
+                                                </button>
+                                            </div>
+                                        {/if}
+                                    </div>
                                 </div>
                             </div>
+
+                            {#if mergingDeckId === deck.id}
+                                <div class="lv-dm-merge-box">
+                                    <span class="ft__smaller ft__on-surface">合并到目标卡组：</span>
+                                    <select
+                                        class="b3-select fn__flex-1"
+                                        aria-label="选择合并目标卡组"
+                                        bind:value={targetMergeDeckId}
+                                        onchange={(e) => { targetMergeDeckId = e.currentTarget.value; }}
+                                    >
+                                        <option value="">选择目标卡组…</option>
+                                        {#each deckTree.order.filter(node => node.id !== deck.id) as targetDeck (targetDeck.id)}
+                                            <option value={targetDeck.id}>{`${"— ".repeat(targetDeck.depth)}${targetDeck.deck.name}`}</option>
+                                        {/each}
+                                    </select>
+                                    <label class="lv-dm-merge-opt">
+                                        <input type="checkbox" bind:checked={deleteSourceAfterMerge} class="lv-check" />
+                                        <span>{t.deckManagerDeleteSourceAfterMerge ?? "合并后解散源卡组"}</span>
+                                    </label>
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small lv-btn-primary"
+                                        disabled={!targetMergeDeckId || busy}
+                                        onclick={() => handleMergeDeck(deck.id)}
+                                    >确认合并</button>
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small b3-button--cancel"
+                                        onclick={() => { mergingDeckId = ""; targetMergeDeckId = ""; }}
+                                    >取消</button>
+                                </div>
+                            {/if}
+
+                            {#if movingDeckId === deck.id}
+                                <div class="lv-dm-move-box">
+                                    <span class="ft__smaller ft__on-surface">移动到父组：</span>
+                                    <select
+                                        class="b3-select fn__flex-1"
+                                        aria-label="选择父卡组"
+                                        bind:value={targetParentId}
+                                        onchange={(e) => { targetParentId = (e.currentTarget as HTMLSelectElement).value; }}
+                                        disabled={busy}
+                                    >
+                                        <option value="">根层（不分组）</option>
+                                        {#each moveCandidates as candidate (candidate.id)}
+                                            <option value={candidate.id}>{`${"— ".repeat(candidate.depth)}${candidate.name}`}</option>
+                                        {/each}
+                                    </select>
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small lv-btn-primary"
+                                        disabled={busy}
+                                        onclick={submitMoveDeck}
+                                    >确认</button>
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small b3-button--cancel"
+                                        disabled={busy}
+                                        onclick={() => { movingDeckId = ""; targetParentId = ""; moveError = ""; }}
+                                    >取消</button>
+                                    {#if moveError}
+                                        <span class="lv-dm-move-error" role="alert">{moveError}</span>
+                                    {/if}
+                                </div>
+                            {/if}
+
+                            {#if newChildParentId === deck.id}
+                                <div class="lv-dm-tree-child-editor">
+                                    <span class="ft__smaller ft__on-surface">在「{deck.name}」下新建子卡组：</span>
+                                    <input
+                                        class="b3-text-field fn__flex-1"
+                                        bind:value={newChildName}
+                                        placeholder="子卡组名称"
+                                        aria-label={`在 ${deck.name} 下新建子卡组名称`}
+                                        disabled={busy || newChildBusy}
+                                        onkeydown={(e) => {
+                                            if (isImeComposing(e)) return;
+                                            if (e.key === "Enter") { e.preventDefault(); void submitNewChild(); }
+                                            else if (e.key === "Escape") { newChildParentId = ""; newChildName = ""; }
+                                        }}
+                                    />
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small lv-btn-primary"
+                                        disabled={busy || newChildBusy || !newChildName.trim()}
+                                        onclick={submitNewChild}
+                                    >创建</button>
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small b3-button--cancel"
+                                        disabled={busy || newChildBusy}
+                                        onclick={() => { newChildParentId = ""; newChildName = ""; }}
+                                    >取消</button>
+                                </div>
+                            {/if}
                         </div>
-
-                        {#if mergingDeckId === deck.id}
-                            <div class="lv-dm-merge-box">
-                                <span class="ft__smaller ft__on-surface">合并到目标卡组：</span>
-                                <select
-                                    class="b3-select fn__flex-1"
-                                    aria-label="选择合并目标卡组"
-                                    bind:value={targetMergeDeckId}
-                                    onchange={(e) => { targetMergeDeckId = e.currentTarget.value; }}
-                                >
-                                    <option value="">选择目标卡组…</option>
-                                    {#each deckTree.order.filter(node => node.id !== deck.id) as targetDeck (targetDeck.id)}
-                                        <option value={targetDeck.id}>{`${"— ".repeat(targetDeck.depth)}${targetDeck.deck.name}`}</option>
-                                    {/each}
-                                </select>
-                                <label class="lv-dm-merge-opt">
-                                    <input type="checkbox" bind:checked={deleteSourceAfterMerge} class="lv-check" />
-                                    <span>{t.deckManagerDeleteSourceAfterMerge ?? "合并后解散源卡组"}</span>
-                                </label>
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small lv-btn-primary"
-                                    disabled={!targetMergeDeckId || busy}
-                                    onclick={() => handleMergeDeck(deck.id)}
-                                >确认合并</button>
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small b3-button--cancel"
-                                    onclick={() => { mergingDeckId = ""; targetMergeDeckId = ""; }}
-                                >取消</button>
-                            </div>
-                        {/if}
-
-                        {#if movingDeckId === deck.id}
-                            <div class="lv-dm-move-box">
-                                <span class="ft__smaller ft__on-surface">移动到父组：</span>
-                                <select
-                                    class="b3-select fn__flex-1"
-                                    aria-label="选择父卡组"
-                                    bind:value={targetParentId}
-                                    onchange={(e) => { targetParentId = (e.currentTarget as HTMLSelectElement).value; }}
-                                    disabled={busy}
-                                >
-                                    <option value="">根层（不分组）</option>
-                                    {#each moveCandidates as candidate (candidate.id)}
-                                        <option value={candidate.id}>{`${"— ".repeat(candidate.depth)}${candidate.name}`}</option>
-                                    {/each}
-                                </select>
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small lv-btn-primary"
-                                    disabled={busy}
-                                    onclick={submitMoveDeck}
-                                >确认</button>
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small b3-button--cancel"
-                                    disabled={busy}
-                                    onclick={() => { movingDeckId = ""; targetParentId = ""; moveError = ""; }}
-                                >取消</button>
-                                {#if moveError}
-                                    <span class="lv-dm-move-error" role="alert">{moveError}</span>
-                                {/if}
-                            </div>
-                        {/if}
-
-                        {#if newChildParentId === deck.id}
-                            <div class="lv-dm-tree-child-editor">
-                                <span class="ft__smaller ft__on-surface">在「{deck.name}」下新建子卡组：</span>
-                                <input
-                                    class="b3-text-field fn__flex-1"
-                                    bind:value={newChildName}
-                                    placeholder="子卡组名称"
-                                    aria-label={`在 ${deck.name} 下新建子卡组名称`}
-                                    disabled={busy || newChildBusy}
-                                    onkeydown={(e) => {
-                                        if (isImeComposing(e)) return;
-                                        if (e.key === "Enter") { e.preventDefault(); void submitNewChild(); }
-                                        else if (e.key === "Escape") { newChildParentId = ""; newChildName = ""; }
-                                    }}
-                                />
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small lv-btn-primary"
-                                    disabled={busy || newChildBusy || !newChildName.trim()}
-                                    onclick={submitNewChild}
-                                >创建</button>
-                                <button
-                                    type="button"
-                                    class="b3-button b3-button--small b3-button--cancel"
-                                    disabled={busy || newChildBusy}
-                                    onclick={() => { newChildParentId = ""; newChildName = ""; }}
-                                >取消</button>
-                            </div>
-                        {/if}
-                    </div>
-                {/each}
-            </div>
+                    {/if}
+                {/snippet}
+            </DeckTreeList>
         {:else}
             <div class="lv-dm-grid">
 	                {#each filteredDecks as deck (deck.id)}
@@ -2322,13 +2400,10 @@
         margin-top: 1px;
         color: var(--lv-color-brand);
     }
-    .lv-dm-tree {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-    }
+    /* 树根/缩进/箭头由 DeckTreeList 统一承担；这里只保目录树的纵向间距（style 传参）。 */
     .lv-dm-tree-row {
         position: relative;
+        flex: 1 1 auto;
         gap: 4px;
         min-width: 0;
         padding: 6px 8px;
@@ -2347,26 +2422,9 @@
         align-items: center;
         gap: 6px;
         min-width: 0;
-        padding-left: calc(var(--lv-dm-depth, 0) * 18px);
+        /* 缩进由 DeckTreeList 的行容器统一施加，内容层不再二次缩进。 */
     }
-    .lv-dm-tree-twisty {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex: 0 0 22px;
-        width: 22px;
-        height: 22px;
-        padding: 0;
-        border: 0;
-        border-radius: var(--lv-r-tag);
-        background: transparent;
-        color: var(--lv-color-text-muted);
-        cursor: pointer;
-    }
-    .lv-dm-tree-twisty:hover {
-        background: color-mix(in srgb, var(--lv-color-text) 8%, transparent);
-        color: var(--lv-color-text);
-    }
+    /* 展开箭头由 DeckTreeList 渲染（twistyClass 保留 lv-dm-tree-twisty 作为定位钩子）。 */
     .lv-dm-tree-name-btn {
         flex: 1 1 160px;
         min-width: 0;
@@ -2416,7 +2474,7 @@
             box-sizing: border-box;
             flex-wrap: wrap;
             width: 100%;
-            padding-left: 48px;
+            padding-left: 0;
         }
         .lv-dm-tree-row .lv-dm-card-actions .b3-button,
         .lv-dm-tree-child-editor .b3-button {
@@ -2424,19 +2482,13 @@
         }
         .lv-dm-tree-main {
             flex-wrap: wrap;
-            padding-left: calc(var(--lv-dm-depth, 0) * 12px);
         }
         .lv-dm-tree-name-btn {
             flex: 1 1 140px;
             min-height: 44px;
         }
         .lv-dm-tree-counts {
-            margin-left: 48px;
-        }
-        .lv-dm-tree-twisty {
-            flex-basis: 44px;
-            width: 44px;
-            height: 44px;
+            margin-left: 0;
         }
     }
 </style>

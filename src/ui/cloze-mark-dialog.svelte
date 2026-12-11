@@ -1,9 +1,11 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
+    import DeckTreePicker from "./deck-tree-picker.svelte";
     import { showMessage } from "@/libs/notice";
     import { hasMarkedAnswer, hasQuestionContent } from "@/core/flashcard-quality";
     import type { RiffDeck } from "@/api/riff";
+    import type { DeckOrderMap, DeckParentMap } from "@/core/deck-tree";
 
     interface Props {
         blockID: string;
@@ -11,6 +13,10 @@
         isMultiBlock?: boolean;
         decks?: RiffDeck[];
         decksLoading?: boolean;
+        /** 卡组树层级（只读）；缺省时选择器按平铺列表工作 */
+        deckParentMap?: DeckParentMap;
+        /** 同级排序（只读）；缺省时按卡组默认顺序 */
+        deckOrderMap?: DeckOrderMap;
         t?: any;
         onConfirm: (payload: { blocks: string[]; deckID?: string }) => Promise<boolean | void>;
         onClose: () => void;
@@ -22,6 +28,8 @@
         isMultiBlock = false,
         decks: initialDecks = [],
         decksLoading = false,
+        deckParentMap,
+        deckOrderMap,
         t = {},
         onConfirm,
         onClose,
@@ -211,21 +219,27 @@
     </div>
 
     <div class="lv-cm-deck-row">
-        <label class="lv-cm-label" for="lv-cm-deck">目标卡组</label>
+        <span class="lv-cm-label">目标卡组</span>
         {#if isDecksLoading}
-            <span class="lv-cm-muted">正在加载卡组…</span>
+            <span class="lv-cm-muted" role="status" aria-busy="true">正在加载卡组…</span>
         {:else if safeDecks.length > 0}
-            <select
-                id="lv-cm-deck"
-                class="b3-select lv-cm-select"
-                bind:value={selectedDeckID}
-                disabled={isSubmitting}
-                onchange={() => (userSelectedDeck = true)}
-            >
-                {#each safeDecks as d (d.id)}
-                    <option value={d.id}>{d.name} ({d.size})</option>
-                {/each}
-            </select>
+            <div class="lv-cm-deck-picker">
+                <DeckTreePicker
+                    decks={safeDecks}
+                    value={selectedDeckID}
+                    onSelect={(deckID) => {
+                        userSelectedDeck = true;
+                        selectedDeckID = deckID;
+                    }}
+                    deckParentMap={deckParentMap}
+                    deckOrderMap={deckOrderMap}
+                    i18n={t}
+                    disabled={isSubmitting}
+                    ariaLabel={t?.deckPickerTitle ?? "选择卡组"}
+                    placeholder={t?.quickCardNeedDeck ?? "请选择卡组"}
+                    testid="lv-cm-deck-picker"
+                />
+            </div>
         {:else}
             <span class="lv-cm-muted">将自动加入默认卡组「小驴闪卡」</span>
         {/if}
@@ -254,97 +268,124 @@
     .lv-cm-wrap {
         display: flex;
         flex-direction: column;
-        gap: 12px;
-        padding: 4px 2px;
-        color: var(--b3-theme-on-background);
+        gap: var(--lv-sp-3);
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: var(--lv-sp-1) 0;
+        color: var(--lv-color-text);
     }
     .lv-cm-toolbar {
         display: flex;
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 8px;
+        gap: var(--lv-sp-2);
     }
     .lv-cm-mark-btn {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        min-height: 36px;
+        gap: var(--lv-space-3);
+        min-height: var(--lv-control-height-compact);
     }
     .lv-cm-badge {
-        font-size: 12px;
-        padding: 3px 10px;
-        border-radius: 999px;
-        background: var(--b3-theme-surface);
-        color: var(--b3-theme-on-surface-light);
-        border: 1px solid var(--b3-border-color);
+        font-size: var(--lv-type-small-size);
+        padding: var(--lv-space-1) var(--lv-space-5);
+        border-radius: var(--lv-r-pill);
+        background: var(--lv-color-surface-subtle);
+        color: var(--lv-color-text-muted);
+        border: 1px solid var(--lv-border);
     }
     .lv-cm-badge.is-ready {
-        background: color-mix(in srgb, var(--b3-theme-primary) 14%, var(--b3-theme-surface));
-        color: var(--b3-theme-primary);
-        border-color: color-mix(in srgb, var(--b3-theme-primary) 40%, transparent);
+        background: color-mix(in srgb, var(--lv-color-brand) 14%, var(--lv-color-surface));
+        color: var(--lv-color-brand-strong);
+        border-color: var(--lv-primary-border);
     }
     .lv-cm-hint {
-        font-size: 12px;
-        line-height: 1.5;
-        color: var(--b3-theme-on-surface-light);
+        font-size: var(--lv-type-small-size);
+        line-height: var(--lv-type-meta-line);
+        color: var(--lv-color-text-muted);
     }
     .lv-cm-list {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: var(--lv-space-5);
         max-height: min(46dvh, 340px);
         overflow-y: auto;
+        overscroll-behavior: contain;
     }
     .lv-cm-block {
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: var(--lv-sp-1);
     }
     .lv-cm-label {
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--b3-theme-on-surface);
+        font-size: var(--lv-type-small-size);
+        font-weight: var(--lv-fw-semibold);
+        color: var(--lv-color-text);
     }
     .lv-cm-ta {
         width: 100%;
         box-sizing: border-box;
         font-family: inherit;
-        line-height: 1.5;
+        line-height: var(--lv-lh-meta);
         resize: vertical;
-        padding: 8px 10px;
+        padding: var(--lv-sp-2) var(--lv-space-5);
     }
     .lv-cm-deck-row {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: var(--lv-space-5);
         flex-wrap: wrap;
     }
-    .lv-cm-select {
-        flex: 1;
-        min-width: 180px;
+    .lv-cm-deck-picker {
+        flex: 1 1 auto;
+        min-width: 0;
     }
     .lv-cm-muted {
-        font-size: 12px;
-        color: var(--b3-theme-on-surface-light);
+        font-size: var(--lv-type-small-size);
+        color: var(--lv-color-text-muted);
     }
     .lv-cm-err {
-        font-size: 12px;
-        color: var(--b3-card-error-color, #d93025);
-        background: color-mix(in srgb, var(--b3-card-error-color, #d93025) 10%, var(--b3-theme-surface));
-        padding: 8px 10px;
-        border-radius: 6px;
+        font-size: var(--lv-type-small-size);
+        color: var(--lv-color-danger);
+        background: var(--lv-danger-soft);
+        border: 1px solid var(--lv-danger-border);
+        padding: var(--lv-sp-2) var(--lv-space-5);
+        border-radius: var(--lv-r-tag);
     }
     .lv-cm-actions {
         display: flex;
         justify-content: flex-end;
-        gap: 8px;
-        padding-top: 4px;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-2);
+        padding-top: var(--lv-sp-1);
     }
-    @media (max-width: 520px) {
+    @media (max-width: 480px) {
+        .lv-cm-wrap {
+            width: 100%;
+            max-width: 100%;
+            max-height: min(86dvh, 100%);
+            padding: 0;
+            overflow: hidden;
+        }
+        .lv-cm-list {
+            flex: 1 1 auto;
+            min-height: 0;
+            max-height: none;
+        }
+        .lv-cm-deck-row {
+            flex-direction: column;
+            align-items: stretch;
+            gap: var(--lv-sp-1);
+        }
         .lv-cm-mark-btn,
         .lv-cm-actions .b3-button {
             min-height: 44px;
+        }
+        .lv-cm-actions .b3-button {
+            flex: 1 1 auto;
+            min-width: 0;
         }
     }
 </style>

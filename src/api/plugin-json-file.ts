@@ -8,7 +8,7 @@ function filePath(plugin: string, key: string): string {
     return `/data/storage/petal/${plugin}/${key}`;
 }
 
-/** Only an explicit missing-file response is empty. Permission, transport and malformed JSON reject. */
+/** Missing-file response, or a document whose content is literal null, is empty. Permission, transport and malformed JSON reject. */
 export async function readPluginJsonFile(plugin: string, key: string, fetcher: typeof fetch = fetch): Promise<unknown | null> {
     const path = filePath(plugin, key), controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
@@ -19,6 +19,9 @@ export async function readPluginJsonFile(plugin: string, key: string, fetcher: t
         const value = JSON.parse(await response.text());
         if (response.status === 202 && value?.code === 404 && value.data === null) return null;
         if (response.status !== 200) throw new Error(`File read rejected (${response.status})`);
+        // 文件正文是字面量 null（历史 saveData(null) 残留）＝空记录，不是损坏文档：
+        // 调用方按「无私有记录」回退空表，启动路径不再报 Invalid private JSON document。
+        if (value === null) return null;
         if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid private JSON document");
         if (typeof value.code === "number" && value.code !== 0 && "data" in value) throw new Error(`Kernel rejected private JSON read (code=${value.code})`);
         return value;

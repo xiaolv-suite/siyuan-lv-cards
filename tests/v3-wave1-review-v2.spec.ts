@@ -220,6 +220,105 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
         expect(rollbackRevlog).toHaveBeenCalledWith("card-v2-1");
     });
 
+    it("3.9 原生 image-occlusion 卡（块上无 custom-lv-occlusion 属性）：正面盖上遮罩，显示答案后才揭示", async () => {
+        const BLOCK_ID = "20261210181014-dw3vy5d";
+        const CARD_ID = "occl-card-native";
+        const cards = [{
+            card: {
+                id: CARD_ID,
+                sourceID: "71fb403e-fcd1-43b9-be8a-2d6086d71e4d",
+                variantKey: "group:g2",
+                variantData: { frontMode: "hideAllAnswerOne", groupID: "g2", shapeIDs: ["s2"] },
+            },
+            reviewState: { cardID: CARD_ID, state: "new", reps: 0, lapses: 0, stateRevisionID: "rev-occl" },
+            sessionCard: { id: "sc-occl", cardID: CARD_ID, sessionID: "session-occl", status: "queued" },
+        }];
+
+        mocks.sqlQuery.mockImplementation(async (stmt: string) => {
+            if (stmt.includes("hpath")) return [{ hpath: "/走查/遮挡长图" }];
+            if (stmt.includes("markdown FROM blocks")) {
+                return [{ id: BLOCK_ID, markdown: "![遮挡长图](assets/walk-cards-exam-long.png)", ial: `{: id="${BLOCK_ID}"}` }];
+            }
+            return [];
+        });
+        // 原生卡：块属性里没有 custom-lv-occlusion，只有内核 imageConfig 携带几何。
+        mocks.getBlockAttrs.mockResolvedValue({});
+        mocks.getBlockDOM.mockResolvedValue(
+            `<div data-node-id="${BLOCK_ID}" class="p"><div contenteditable="true"><img src="assets/walk-cards-exam-long.png" /></div></div>`,
+        );
+
+        mocks.fetchSyncPost.mockImplementation(async (url: string, data?: any) => {
+            switch (url) {
+                case "/api/flashcard/listEntities":
+                    return { code: 0, data: { entities: [{ entityID: "rs-occl", payload: { name: "遮挡卡组" } }] } };
+                case "/api/flashcard/startSession":
+                    return { code: 0, data: { session: { id: data.sessionID } } };
+                case "/api/flashcard/getSessionQueue":
+                    return { code: 0, data: { cards } };
+                case "/api/flashcard/getRenderModel":
+                    return {
+                        code: 0,
+                        data: {
+                            card: cards[0].card,
+                            source: {
+                                id: "71fb403e-fcd1-43b9-be8a-2d6086d71e4d",
+                                primaryRefID: BLOCK_ID,
+                                sourceType: "image-occlusion",
+                                generationConfig: {
+                                    assetID: "assets/walk-cards-exam-long.png",
+                                    frontMode: "hideAllAnswerOne",
+                                    shapes: [
+                                        { id: "s1", type: "rectangle", x: 0.05, y: 0.05, width: 0.8, height: 0.06 },
+                                        { id: "s2", type: "rectangle", x: 0.1, y: 0.5, width: 0.2, height: 0.1, answer: "乙" },
+                                    ],
+                                    groups: [
+                                        { id: "g1", displayOrder: 0, shapeIDs: ["s1"] },
+                                        { id: "g2", displayOrder: 1, shapeIDs: ["s2"] },
+                                    ],
+                                },
+                            },
+                            references: [{ entityID: BLOCK_ID, entityType: "block", role: "image", sort: 0 }],
+                        },
+                    };
+                default:
+                    return { code: 0, data: {} };
+            }
+        });
+
+        render(Review, {
+            ctx: {
+                app: {}, i18n: zh, getV2State: () => "Active", isSuspendedToday: () => false,
+                settings: () => ({ timeoutMode: "off", choiceEnabled: false, typingEnabled: false, sfxEnabled: false, randomOrder: false }),
+                getRevlog: () => ({ version: 1, entries: [], days: {} }), getSessionState: () => null,
+                saveSessionState: vi.fn(), onScopePersist: vi.fn(), openDashboard: vi.fn(), appendRevlog: vi.fn(),
+            } as any,
+        });
+
+        await screen.findByTestId("review-card-content");
+        // 关键回归：正面必须出现遮挡覆盖层（旧实现只认块属性 → DOM 里只有 Protyle 原块，答案裸露）。
+        const overlay = await screen.findByTestId("review-occl-overlay");
+        expect(overlay.getAttribute("data-occl-mode")).toBe("hide-all-guess-one");
+
+        const shape1 = screen.getByTestId("review-occl-rect-0");
+        const shape2 = screen.getByTestId("review-occl-rect-1");
+        expect(shape1.getAttribute("data-revealed")).toBe("false");
+        expect(shape2.getAttribute("data-revealed")).toBe("false");
+        // 未揭晓时遮挡框完全不透明，图片里的答案不透出。
+        expect(shape1.getAttribute("opacity")).toBe("1");
+        expect(shape2.getAttribute("opacity")).toBe("1");
+        // 本卡是第二组：考核组来自 variantData.groupID，而不是默认第一组。
+        expect(shape2.getAttribute("data-occl-role")).toBe("target");
+        expect(shape1.getAttribute("data-occl-role")).toBe("other");
+        expect(screen.getByTestId("review-occl-recall-bar")).toBeTruthy();
+
+        await fireEvent.click(screen.getByTestId("review-reveal-btn"));
+
+        await waitFor(() => expect(screen.getByTestId("review-occl-rect-0").getAttribute("data-revealed")).toBe("true"));
+        expect(screen.getByTestId("review-occl-rect-1").getAttribute("data-revealed")).toBe("true");
+        expect(screen.getByTestId("review-occl-rect-1").getAttribute("opacity")).toBe("0.12");
+        expect(screen.getByTestId("review-occl-rect-0").getAttribute("opacity")).toBe("0.04");
+    });
+
     it("SiYuan 3.9.0-beta.2 V2 sourceID 为 UUID 且 SQLite blocks 表无该 UUID 行时，能映射真实块并正常复习与评分（含独立 V2 卡兜底）", async () => {
         const REAL_BLOCK_ID = "20261203120000-abc1234";
         const V2_SOURCE_UUID_1 = "550e8400-e29b-41d4-a716-446655440001";

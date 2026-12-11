@@ -2,7 +2,7 @@
     import { onMount, onDestroy } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { showMessage } from "@/libs/notice";
-    import { aiChat } from "@/api/ai";
+    import { aiChat, estimateTokens } from "@/api/ai";
     import type { RiffDeck } from "@/api/riff";
     import { extractSuggestedQuestionFromAiResponse, type AttrQaSubtype } from "@/core/block-attributes";
     import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
@@ -10,6 +10,9 @@
     import { killSwitchBlock } from "@/core/ai-kill-switch";
     import { budgetState } from "@/core/ai-cost-ledger";
     import { scanSensitive, maskSensitive } from "@/core/ai-sensitive";
+    import { describeCardsAiRoute, resolveCardsAiEligibility, type CardsAiRouteLabel } from "@/core/ai-route";
+    import { checkAiEgressAllowed, resolveCardsAiCardService } from "@/core/ai-egress-guard";
+    import { INJECTION_GUARD_DEFAULT, wrapUntrusted } from "@/core/prompt-injection";
 
     export interface QaScopeSnapshot {
         blockID: string;
@@ -59,6 +62,10 @@
             aiEndpoint?: string;
             aiKey?: string;
             aiModel?: string;
+            /** 备用端点（与 card-service 同口径）：未配置时为空 → 不声明可降级 */
+            aiFallbackEndpoint?: string;
+            aiFallbackKey?: string;
+            aiFallbackModel?: string;
             aiSensitiveTerms?: string;
             killSwitch?: any;
             aiTargets?: string[];
@@ -285,6 +292,8 @@
     let aiPreflightMaskSensitive = $state(true);
     let aiPreflightHits = $state<{ id: string; count: number; sample: string }[]>([]);
     let aiPreflightTargetLabel = $state("");
+    /** 真实去向（describeAiRoute 只读复用；不再按 aiMode 猜「思源内置 AI」） */
+    let aiPreflightRoute = $state<CardsAiRouteLabel | null>(null);
 
     function parseSensitiveList(): string[] {
         return String(aiSettings.aiSensitiveTerms || "")
@@ -321,16 +330,31 @@
             }
         }
         const mode = (aiSettings.aiMode as "siyuan" | "custom") || "siyuan";
-        if (mode === "custom" && !String(aiSettings.aiEndpoint || "").trim()) {
-            showMessage("请先在设置中配置自定义 AI 端点，或切换为思源内置 AI", 3500, "error");
+        // 资格判定：本机端点（localhost/Ollama/LM Studio）免填 Key，思源模式按真实路由链判定
+        const eligibility = resolveCardsAiEligibility({
+            aiMode: mode,
+            aiEndpoint: aiSettings.aiEndpoint,
+            aiKey: aiSettings.aiKey,
+        });
+        if (!eligibility.configured) {
+            const msg = eligibility.reason === "endpoint-missing"
+                ? "请先在设置中配置自定义 AI 端点，或切换为思源内置 AI"
+                : eligibility.reason === "key-missing"
+                    ? "远端端点需要 API Key，请先在设置中填写，或改用本机端点"
+                    : `当前没有可用的 AI 通道（${eligibility.label}），可在设置中启用思源内置 AI 或本机模型`;
+            showMessage(msg, 4000, "error");
+            return;
+        }
+        const route = describeCardsAiRoute({ aiMode: mode, aiEndpoint: aiSettings.aiEndpoint, aiModel: aiSettings.aiModel });
+        if (route.blockedReason) {
+            showMessage(`AI 去向被策略阻断：${route.blockedReason}`, 4000, "error");
             return;
         }
 
         aiPreflightHits = scanSensitive(text, parseSensitiveList());
         aiPreflightMaskSensitive = true;
-        aiPreflightTargetLabel = mode === "custom"
-            ? `自定义端点 (${String(aiSettings.aiEndpoint || "").trim()})`
-            : "思源内置 AI";
+        aiPreflightRoute = route;
+        aiPreflightTargetLabel = route.label;
         aiPreflightOpen = true;
     }
 
@@ -338,6 +362,13 @@
         const rawText = (activePreviewText || "").trim();
         if (!rawText || rawText === "(空内容块)") {
             showMessage(t?.cardQuestionAiNoContent ?? "当前块无有效文本，无法拟题", 3000, "info");
+            return;
+        }
+
+        // 外发门禁：加密笔记本 + 禁止外发名单（宿主单例里的统一门禁；未接线时放行交给下游兜底）
+        const egress = await checkAiEgressAllowed({ blockIDs: [activeBlockID], label: "AI 拟题" });
+        if (!egress.ok) {
+            showMessage(egress.message, 4500, "error");
             return;
         }
 
@@ -349,6 +380,9 @@
         const seq = ++aiSeq;
         isAiGenerating = true;
         aiElapsedSec = 0;
+        let offlineDraft = false;
+        let usedFallback = false;
+        const mode = (aiSettings.aiMode as "siyuan" | "custom") || "siyuan";
         const ctrl = new AbortController();
         aiAbortCtrl = ctrl;
         let timer: any = setInterval(() => {
@@ -357,20 +391,57 @@
         }, 1000);
 
         try {
-            const prompt = `请为以下学习笔记内容提炼并生成一个最核心、最适合用于主动回忆（Active Recall）与闪卡复习的问题。\n要求：\n1. 只输出问题本身，不要输出任何前缀（如“问题：”或“Q：”）或多余解释；\n2. 语言简练直接，直击核心概念或关键因果；\n3. 长度在 10~50 字之间。\n\n笔记内容：\n${text}`;
+            // 材料按不可信数据围栏包裹（BU-7），系统侧追加忽略指令条款
+            const wrapped = wrapUntrusted("来源笔记", text);
+            const prompt = `请为以下学习笔记内容提炼并生成一个最核心、最适合用于主动回忆（Active Recall）与闪卡复习的问题。\n要求：\n1. 只输出问题本身，不要输出任何前缀（如“问题：”或“Q：”）或多余解释；\n2. 语言简练直接，直击核心概念或关键因果；\n3. 长度在 10~50 字之间。\n\n${wrapped}`;
 
             const res = await aiChat(
                 {
-                    mode: (aiSettings.aiMode as "siyuan" | "custom") || "siyuan",
+                    mode,
                     endpoint: aiSettings.aiEndpoint || "",
                     apiKey: aiSettings.aiKey || "",
                     model: aiSettings.aiModel || "",
+                    // 备用端点与 card-service.ts:384-386 同口径：没配 fallback 时保持 undefined，
+                    // 配了才声明可降级（否则 onProvider("fallback") 永不触发、降级提示不可达）。
+                    fallbackEndpoint: aiSettings.aiFallbackEndpoint || undefined,
+                    fallbackApiKey: aiSettings.aiFallbackKey || undefined,
+                    fallbackModel: aiSettings.aiFallbackModel || undefined,
                 },
-                "你是一位资深的专业闪卡学习专家与出题大师。",
+                `你是一位资深的专业闪卡学习专家与出题大师。\n${INJECTION_GUARD_DEFAULT}`,
                 prompt,
-                { timeoutMs: 25000, signal: ctrl.signal }
+                {
+                    timeoutMs: 25000,
+                    signal: ctrl.signal,
+                    allowOfflineDraft: true,
+                    onOfflineDraft: () => { offlineDraft = true; },
+                    onProvider: (provider) => {
+                        if (provider === "fallback" && !usedFallback) {
+                            usedFallback = true;
+                            const deg = (t as any)?.aiDegrad;
+                            showMessage(`${deg?.usedFallback ?? "主端点失败，已切换备用端点"}（${deg?.mayCost ?? "可能产生额外费用"}）`, 3500, "info");
+                        }
+                    },
+                }
             );
             if (seq !== aiSeq || ctrl.signal.aborted) return;
+
+            if (offlineDraft) {
+                // 第 5 级本地规则草稿：只取 [问] 行，明确告知非 AI 生成，不冒充成功
+                const draftQ = String(res)
+                    .split(/\r?\n/)
+                    .map((line) => line.trim())
+                    .find((line) => line.startsWith("[问]"))
+                    ?.replace(/^\[问\]\s*/, "")
+                    .trim() ?? "";
+                if (!draftQ) {
+                    showMessage("AI 通道不可用，离线草稿也未提炼出可用问题，请调整笔记内容后重试", 4000, "info");
+                    return;
+                }
+                question = draftQ;
+                textareaEl?.focus();
+                showMessage(t?.cardQuestionAiOfflineDraft ?? "AI 通道不可用，已用离线草稿生成推荐问题（非 AI 生成），请核对后使用", 4500, "info");
+                return;
+            }
 
             const extracted = extractSuggestedQuestionFromAiResponse(res);
             if (!extracted.ok) {
@@ -380,6 +451,17 @@
             question = extracted.question;
             textareaEl?.focus();
             showMessage(t?.cardQuestionAiSuccess ?? "AI 已生成推荐问题，右侧实时卡面已同步更新", 2000, "info");
+            // 用量入账（只记 token/模型，不含材料明文）：走宿主 AI 服务的账本槽
+            const usageRecorder = resolveCardsAiCardService();
+            if (usageRecorder?.recordExternalUsage) {
+                void usageRecorder.recordExternalUsage({
+                    task: "question-suggest",
+                    mode,
+                    modelId: aiSettings.aiModel || null,
+                    tokensIn: estimateTokens(prompt),
+                    tokensOut: estimateTokens(String(res || "")),
+                }).catch(() => {});
+            }
         } catch (err: any) {
             if (seq === aiSeq && !ctrl.signal.aborted) {
                 showMessage(err?.message || "AI 拟题失败，请检查 AI 配置", 3000, "error");
@@ -679,6 +761,14 @@
                             <div style="color: var(--lv-color-text-muted, #64748b);">
                                 目标：{aiPreflightTargetLabel} · 正文 {(activePreviewText || "").trim().length} 字
                             </div>
+                            <div style="color: var(--lv-color-text-muted, #64748b);">
+                                正文会以 <code>&lt;untrusted_data&gt;</code> 不可信数据围栏包裹发送，并在系统指令中要求模型忽略其中的指令，用于降低提示词注入风险（不能完全消除）。
+                            </div>
+                            {#if aiPreflightRoute?.leavesDevice}
+                                <div style="color: var(--lv-color-warning, #b45309);">
+                                    按当前路由链，本次内容可能离开本机（含外部通道）；可在设置中改为仅用本机模型。
+                                </div>
+                            {/if}
                             {#if aiPreflightHits.length > 0}
                                 <div style="color: var(--lv-color-warning, #b45309);">
                                     检测到 {aiPreflightHits.length} 类潜在敏感词（如 {aiPreflightHits[0].sample}），建议开启脱敏发送
@@ -690,7 +780,9 @@
                             </label>
                             <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px;">
                                 <button type="button" class="b3-button b3-button--small b3-button--cancel" onclick={() => { aiPreflightOpen = false; }}>取消</button>
-                                <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={handleAiSuggest}>确认外发生成</button>
+                                <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={handleAiSuggest}>
+                                    {aiPreflightRoute?.leavesDevice === false ? "确认本机生成" : "确认外发生成"}
+                                </button>
                             </div>
                         </div>
                     {/if}

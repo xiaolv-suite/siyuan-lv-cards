@@ -7,6 +7,7 @@ const read = (file: string) => readFileSync(resolve(import.meta.dirname, "..", f
 const manager = read("src/ui/manager.svelte");
 const deckManager = read("src/ui/deck-manager.svelte");
 const panel = read("src/ui/deck-tree-panel.svelte");
+const engine = read("src/ui/kit/DeckTreeList.svelte");
 const hub = read("src/ui/hub.svelte");
 const tabRegistrars = read("src/bootstrap/tab-registrars.ts");
 
@@ -79,19 +80,23 @@ describe("manager 卡组树 + 右侧列表 Phase 1 接入", () => {
         expect(manager).toContain("max-height: 72dvh");
         expect(manager).toContain("lv-mgr-tree-drawer-close");
         expect(manager).toMatch(/\.lv-mgr-tree-drawer-close\s*\{[\s\S]*?min-height:\s*44px/);
+        // WO-07：树渲染/键盘/拖拽抽进共享引擎 DeckTreeList，契约在引擎内断言，
+        // 面板只保留「接入引擎 + 对外 props 不变」。
+        expect(panel).toContain("<DeckTreeList");
         expect(panel).toContain('role="tree"');
-        expect(panel).toContain('role="treeitem"');
-        expect(panel).toContain("aria-expanded");
-        expect(panel).toContain("tabindex={row.id === currentFocusID ? 0 : -1}");
-        expect(panel).toContain('event.key === "ArrowDown"');
-        expect(panel).toContain('event.key === "ArrowRight"');
-        expect(panel).toContain('event.key === "ArrowLeft"');
-        expect(panel).toContain('event.key === "Home"');
-        expect(panel).toContain('event.key === "End"');
-        expect(panel).toContain('event.key === "Enter"');
-        expect(panel).toContain('event.key === "Escape"');
+        expect(engine).toContain("role={effectiveRowRole}");
+        expect(engine).toContain("aria-expanded");
+        expect(engine).toContain("tabindex={item.id === currentFocusID ? 0 : -1}");
+        expect(engine).toContain('event.key === "ArrowDown"');
+        expect(engine).toContain('event.key === "ArrowRight"');
+        expect(engine).toContain('event.key === "ArrowLeft"');
+        expect(engine).toContain('event.key === "Home"');
+        expect(engine).toContain('event.key === "End"');
+        expect(engine).toContain('event.key === "Enter"');
+        expect(engine).toContain('event.key === "Escape"');
         expect(panel).toContain('@media (max-width: 768px)');
-        expect(panel).toMatch(/\.lv-deck-tree-row\s*\{\s*min-height:\s*44px;/);
+        expect(engine).toMatch(/@media \(max-width: 768px\)/);
+        expect(engine).toMatch(/\.lv-deck-tree-row\s*\{[\s\S]*?min-height:\s*44px/);
     });
 
     it("空态、错误态、加载态都有明确反馈", () => {

@@ -2,6 +2,9 @@
     /** R54 学习页：回顾 / 目标与计划 / 学习日历。统计只使用本地正式记录。 */
     import { onDestroy, onMount } from "svelte";
     import { getRiffCards } from "@/api/riff";
+    import { hasV2TransportAvailable, isV2Active, queryCardsDualTrack } from "@/api/v2-adapter";
+    import type { FlashcardV2State } from "@/api/v2-contract";
+    import { runDualTrackSource } from "@/core/maintenance-v2-sources";
     import { friendlyError } from "@/api/errors";
     import { buildForecast, buildMonthGrid, dueMapFromForecast, type CalendarCell, type ForecastResult } from "@/core/forecast";
     import { calcStreak, lastNDays, localDate, type RevlogData, type RevlogEntry } from "@/core/revlog";
@@ -32,6 +35,7 @@
         onOpenBlock,
         initialTab = "recap",
         onTabChange,
+        getV2State,
     }: {
         i18n: any;
         goals: any;
@@ -46,7 +50,18 @@
         onOpenBlock?: (blockID: string) => void;
         initialTab?: LearningTab;
         onTabChange?: (tab: LearningTab) => void;
+        /** 闪卡轨道状态（V2 Active 时学习日历改读原生闪卡）；缺省时回退宿主全局状态。 */
+        getV2State?: () => FlashcardV2State | null;
     } = $props();
+
+    function resolveV2(): FlashcardV2State | null {
+        if (getV2State) return getV2State();
+        try {
+            return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
+        } catch {
+            return null;
+        }
+    }
 
     const t = $derived(i18n.dashboard ?? {});
     const copy = $derived(i18n.learningPage ?? {});
@@ -136,7 +151,13 @@
             let pageCountKnown = false;
             while (page <= MAX_FORECAST_PAGES) {
                 if (disposed || seq !== calSeq) return;
-                const result = await getRiffCards("", page, 100);
+                // 双轨：V2 Active 读原生卡面的 due/state，否则保持经典 Riff 分页读取（异常时无感回退）。
+                const v2State = resolveV2();
+                const result = await runDualTrackSource({
+                    v2Active: isV2Active(v2State) && hasV2TransportAvailable(),
+                    v2: () => queryCardsDualTrack({ v2State, deckID: "", page, pageSize: 100 }),
+                    v1: () => getRiffCards("", page, 100),
+                });
                 if (disposed || seq !== calSeq) return;
                 const candidate = Number(result.pageCount);
                 if (!pageCountKnown) {

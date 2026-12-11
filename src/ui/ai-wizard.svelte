@@ -3,12 +3,13 @@
     import { fade } from "svelte/transition";
     import { showMessage } from "@/libs/notice";
     import { type RiffDeck } from "@/api/riff";
-    import { createReviewSetOrRiffDeck, listDecksDualTrack } from "@/api/v2-adapter";
+    import { createReviewSetOrRiffDeck, fetchV2CardBlockIDs, listDecksDualTrack } from "@/api/v2-adapter";
     import * as dueSharedApi from "@/api/due-shared";
     import type { FlashcardV2State } from "@/api/v2-contract";
     import { classifyAiFailure, isAICanceled } from "@/api/ai";
     import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import { lintAICards } from "@/core/ai-lint";
+    import { checkAiEgressAllowed, resolveAiEgressHost } from "@/core/ai-egress-guard";
     import { maskSensitive, scanSensitive, type SensitiveHit } from "@/core/ai-sensitive";
     import { scoreBatch, type Scorecard } from "@/core/ai-quality-scorecard";
     import { proposeCardSplits, validateQaDraft } from "@/core/flashcard-quality";
@@ -16,6 +17,9 @@
     import { inspectAiCandidates, selectImportableAiCandidates, type AiCardGateIssue } from "@/core/ai-card-gate";
     import { planReview, type ReviewPlan } from "@/core/ai-review-strategy";
     import { appendVersion, type CardProvenance, type ProvenanceVersion } from "@/core/ai-provenance";
+    import { commitRoutedCards, describeCommitOutcome, type NativeCommitIO } from "@/core/ai/workflow/native-commit";
+    import { routedTypeLabel, summarizeRoutedCards, type RoutedCardDraft } from "@/core/ai/workflow/card-type-router";
+    import { createLocalChunkJobStore, type ChunkProgress } from "@/core/ai/workflow/doc-chunking";
     import { getMotionDuration } from "./kit/motion";
     import LvIcon from "./kit/LvIcon.svelte";
     import { extractDroppedBlockText } from "@/core/drag-drop";
@@ -60,7 +64,7 @@
         showMessage(`已引入素材「${title}」`, 2000, "info");
     }
 
-    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap }: {
+    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onCreateTyped, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap, describeRoute }: {
         i18n: any;
         getV2State?: () => FlashcardV2State | null;
         /** 卡组树父子映射；用于原生 select 的层级缩进。 */
@@ -73,8 +77,24 @@
         initialSource?: string;
         /** 带有来源身份的预填材料（收件箱联动）；正文仍由用户在本次发送前核对 */
         initialSources?: { label: string; content: string; docId?: string; nbId?: string; inboxId?: string }[];
+        /** 本次请求的真实去向（只读复用 describeAiRoute；不传则沿用静态端点说明） */
+        describeRoute?: () => { label: string; leavesDevice?: boolean; blockedReason?: string };
         /** 调用方实现：构造 prompt → 调 AI → 解析卡片（ADR-7：返回 cards + jobId 供断点续传）；第三参为取消信号（AQ-14）+ 来源 provenance（BW-9 禁止外发判定）；gen 为生成环境快照（BU-15） */
-        generate: (source: string, cfg: { count: number; language: string; type: "qa" | "cloze" }, opts?: { signal?: AbortSignal; provenance?: { notebookIds?: string[]; docIds?: string[] } }) => Promise<{ cards: { q: string; a: string; d?: number }[]; jobId: string; gen?: { mode: "siyuan" | "custom"; modelId: string | null; templateHash: string } }>;
+        generate: (source: string, cfg: { count: number; language: string; type: "qa" | "cloze"; route?: "auto" }, opts?: { signal?: AbortSignal; provenance?: { notebookIds?: string[]; docIds?: string[] } }) => Promise<{
+            cards: { q: string; a: string; d?: number }[];
+            jobId: string;
+            gen?: { mode: "siyuan" | "custom"; modelId: string | null; templateHash: string };
+            offlineDraft?: boolean;
+            /** WO-08：自动卡型路由结果（仅 route:"auto" 时返回） */
+            typedCards?: RoutedCardDraft[];
+            typedRejected?: { index: number; reason: string }[];
+            typedWarnings?: string[];
+        }>;
+        /**
+         * WO-08：自动卡型入库通道（宿主可注入；不注入时向导用内置原生创建网关直建，
+         * 目标文档固定落在「小驴闪卡/AI 制卡」下，不改用户原文）。
+         */
+        onCreateTyped?: (cards: RoutedCardDraft[], deckID: string, jobId: string) => Promise<{ created: number; skipped: number; failed: number } | void>;
         /** ADR-7：逐卡提交——卡片携带 origIndex 指向作业 candidates 原位（✕ 移除后仍正确），第五参为来源文档元数据 */
         onCreate: (cards: { q: string; a: string; origIndex: number }[], deckID: string, deckName: string, jobId: string, sourceMeta?: { docId?: string; label?: string }) => Promise<void>;
         onClose: () => void;
@@ -198,7 +218,18 @@
     let source = $state(initialSource || initialSources.map(src => src.content).join("\n\n"));
     let count = $state(10);
     let language = $state("中文");
-    let cardType = $state<"qa" | "cloze">("qa");
+    let cardType = $state<"qa" | "cloze" | "auto">("qa");
+    /** WO-08：自动卡型路由草稿（`route:"auto"` 时由宿主返回；空数组=普通问答/挖空流程） */
+    let typedCards = $state<RoutedCardDraft[]>([]);
+    let typedRejected = $state<{ index: number; reason: string }[]>([]);
+    let typedWarnings = $state<string[]>([]);
+    /** WO-08：长文档分块生成进度（仅分块路径有值；null=未走分块） */
+    let chunkProgress = $state<ChunkProgress | null>(null);
+    let chunkResumeNote = $state("");
+    const typedSummary = $derived(summarizeRoutedCards(typedCards));
+    const typedMode = $derived(typedCards.length > 0);
+    /** 卡面预览模板：自动模式按问答卡面渲染（草稿内容随卡型变化，预览只作粗略核对） */
+    const faceTemplate = $derived(cardType === "auto" ? "qa" : cardType);
     let decks: RiffDeck[] = $state([]);
     const deckOptions = $derived(buildDeckOptionList(decks, deckParentMap, deckOrderMap));
     let selected = $state("");
@@ -263,7 +294,9 @@ TCP 建立连接需要进行三次握手：
     }
 
     /** T03 片二：审阅状态——已选(keep)≠已审(review)；入库只取 已选+已接受 */
-    let candidates: { q: string; a: string; d?: number; keep: boolean; origIndex: number; review: "pending" | "accepted" | "verified" | "needsCheck"; edited?: boolean }[] = $state([]);
+    let candidates: { q: string; a: string; d?: number; keep: boolean; origIndex: number; review: "pending" | "accepted" | "verified" | "needsCheck"; edited?: boolean; typedKey?: string; typedType?: string }[] = $state([]);
+    /** 本批候选是否来自第 5 级本地规则离线草稿（非 AI 生成），需在预览页显式标注 */
+    let offlineDraftBatch = $state(false);
     let draftIssues = $derived(candidates.map(c => validateQaDraft(c.q, c.a)));
     let gateIssues: AiCardGateIssue[][] = $derived(inspectAiCandidates(candidates));
     let acceptedCount = $derived(selectImportableAiCandidates(candidates).length);
@@ -300,9 +333,23 @@ TCP 建立连接需要进行三次握手：
     }
     /** AQ-16 预览 lint：随 candidates（含编辑）响应式重算（批内重复/过长/过短） */
     let lintWarnings: string[][] = $derived.by(() => lintAICards(candidates.map(c => ({ q: c.q, a: c.a }))));
+    /**
+     * lint 提示 id → 文案：`ai-lint` 的历史 id 是 `short-q`，早期 UI 按 `tooshort` 匹配导致
+     * 「内容过短」一直显示原始 id。这里做单一映射表并同时兼容两种写法，未知 id 原样透出。
+     */
+    const LINT_LABELS: Record<string, "lintDup" | "lintLong" | "lintShort"> = {
+        duplicate: "lintDup",
+        overlong: "lintLong",
+        "short-q": "lintShort",
+        tooshort: "lintShort",
+    };
+    function lintLabel(warn: string): string {
+        const key = LINT_LABELS[warn];
+        return key ? (t.aiWizard?.[key] ?? warn) : warn;
+    }
     /** BU-13 质量评分卡：随候选（含编辑）响应式重算；综合分仅审阅提示 */
     let scorecards: Scorecard[] = $derived(scoreBatch(candidates.map(c => ({ q: c.q, a: c.a, source }))));
-    let candidateSplits = $derived(candidates.map(c => proposeCardSplits({ question: c.q, answer: c.a, template: cardType })));
+    let candidateSplits = $derived(candidates.map(c => proposeCardSplits({ question: c.q, answer: c.a, template: faceTemplate })));
 
     function splitCandidate(i: number) {
         if (creating || regenBusy !== null || !candidates[i]) return;
@@ -448,11 +495,13 @@ TCP 建立连接需要进行三次握手：
     // T02：生成前预览确认（docs/13 §4）——确认后才真正外发
     let previewOpen = $state(false);
     let preflightConsent = $state(false);
+    /** 第二波：预检展示真实去向链（由调用方用 describeAiRoute 提供；只读、零网络） */
+    const aiRouteInfo = $derived(describeRoute?.() ?? null);
     /** BU-36：打开预览时的分层预算报告（随打开时点计算一次；关闭即清） */
     let budgetPv = $state<BudgetPreview | null>(null);
     $effect(() => {
         const material = source;
-        const cfg = { count, language, type: cardType };
+        const cfg = { count, language, type: faceTemplate };
         if (previewOpen) {
             preflightConsent = false;
             sensOverride = false;
@@ -462,7 +511,7 @@ TCP 建立连接需要进行三次握手：
     function openPreview() {
         previewOpen = true;
         preflightConsent = false;
-        budgetPv = previewBudget?.(source.trim(), { count, language, type: cardType }) ?? null;
+        budgetPv = previewBudget?.(source.trim(), { count, language, type: faceTemplate }) ?? null;
     }
     // T02：来源分条查看原文（单开）
     let viewSrc = $state<string | null>(null);
@@ -525,6 +574,8 @@ TCP 建立连接需要进行三次握手：
     let nbId = $state("");
     let nbLoading = $state(false);
     let nbError = $state("");
+    /** 被隐藏的加密笔记本数量（3.9 加密本不参与 AI 外发，下拉里不出现） */
+    let nbHiddenCount = $state(0);
 
     async function loadNotebookOptions() {
         if (!loadNotebooks || nbLoading) {
@@ -533,7 +584,17 @@ TCP 建立连接需要进行三次握手：
         nbLoading = true;
         nbError = "";
         try {
-            nbOptions = await loadNotebooks();
+            const list = await loadNotebooks();
+            const gate = resolveAiEgressHost()?.encryptedNotebooks;
+            const isEncrypted = (id: string) => {
+                try {
+                    return gate?.isEncryptedNotebookID?.(id) === true;
+                } catch {
+                    return false;
+                }
+            };
+            nbHiddenCount = list.filter(n => isEncrypted(n.id)).length;
+            nbOptions = list.filter(n => !isEncrypted(n.id));
             if (!disposed && nbOptions.length > 0 && !nbId) {
                 nbId = nbOptions[0].id;
             }
@@ -556,6 +617,12 @@ TCP 建立连接需要进行三次握手：
         const requestNbId = nbId;
         loadDocBusy = true;
         try {
+            // 加密本门禁（读本/选本）：即使下拉缓存未预热，这里也做一次权威判定
+            const gate = await checkAiEgressAllowed({ notebookIDs: [requestNbId], label: t.aiWizard.loadNotebook });
+            if (!gate.ok) {
+                nbError = gate.message;
+                return;
+            }
             const material = await loadNotebookMaterial(requestNbId);
             if (disposed || requestNbId !== nbId) {
                 return;
@@ -589,6 +656,14 @@ TCP 建立连接需要进行三次握手：
                 return;
             }
             if (doc?.content) {
+                // 加密本门禁（读文档）：文档根块归属加密本时不载入，也不进来源清单
+                if (doc.docId) {
+                    const gate = await checkAiEgressAllowed({ blockIDs: [doc.docId], label: doc.name || t.aiWizard.loadDoc });
+                    if (!gate.ok) {
+                        errorMsg = gate.message;
+                        return;
+                    }
+                }
                 addSource(doc.name || t.aiWizard.loadDoc, doc.content, doc.docId);
             } else {
                 errorMsg = t.aiWizard.noDoc;
@@ -654,6 +729,7 @@ TCP 建立连接需要进行三次握手：
             candidates = recoveryJob.candidates.map(candidate => ({ ...candidate, keep: true, review: "pending" as const }));
             currentJobId = recoveryJob.id;
             restoredCandidates = true;
+            offlineDraftBatch = false;
             step = 2;
         }
         // T02：预填材料（leech 改写联动）记入来源清单
@@ -729,13 +805,56 @@ TCP 建立连接需要进行三次握手：
         const myCtrl = genCtrl;
         busy = true;
         errorMsg = "";
+        offlineDraftBatch = false;
         try {
             const focusInstruction = FOCUS_OPTIONS.find(f => f.id === promptFocus)?.instruction;
             const payloadSource = (promptFocus !== "core" && focusInstruction)
                 ? `${source.trim()}\n\n【出题要求与侧重点】：${focusInstruction}`
                 : source.trim();
             // BW-9：随请求携带来源 provenance（generate 侧判 deny 规则——UI 拦截不可绕过的硬门）
-            const { cards, jobId, gen } = await generate(payloadSource, { count, language, type: cardType }, { signal: myCtrl.signal, provenance: provenance() });
+            const routed = cardType === "auto";
+            const cfg = { count, language, type: routed ? "qa" as const : (cardType as "qa" | "cloze"), ...(routed ? { route: "auto" as const } : {}) };
+            // WO-08：长文档优先走「按标题分块」（每块一次请求、有上限与进度、失败可续跑）；
+            // 门限取保守值，短材料仍走原来的单次请求，行为不变。
+            const chunkService = (globalThis as any)?.__lvCardsPlugin?.aiCardService;
+            const useChunked = Boolean(chunkService?.generateChunked) && payloadSource.length > 12000;
+            let generated: Awaited<ReturnType<typeof generate>>;
+            const chunkWarnings: string[] = [];
+            if (useChunked) {
+                chunkProgress = null;
+                chunkResumeNote = "";
+                const store = createLocalChunkJobStore();
+                try {
+                    const saved = store.load();
+                    if (saved && saved.chunks.some(chunk => chunk.status === "done" || chunk.status === "failed")) {
+                        chunkResumeNote = "检测到未完成的分块作业：将从中断处续跑，已完成的块不会重复请求。";
+                    }
+                } catch {
+                    // 读不到旧作业就重新规划
+                }
+                const result = await chunkService.generateChunked(payloadSource, cfg, {
+                    signal: myCtrl.signal,
+                    provenance: provenance(),
+                    chunk: {
+                        store,
+                        onProgress: (snapshot: ChunkProgress) => { chunkProgress = snapshot; },
+                    },
+                });
+                generated = {
+                    cards: result.cards,
+                    jobId: result.jobId,
+                    gen: undefined,
+                    offlineDraft: false,
+                    ...(routed ? { typedCards: result.typedCards, typedRejected: [], typedWarnings: result.warnings } : {}),
+                };
+                chunkWarnings.push(...result.warnings);
+                if (result.stopped === "max-requests") {
+                    chunkWarnings.push("已达到单次分块请求上限，剩余块可在下次「生成」时续跑。");
+                }
+            } else {
+                generated = await generate(payloadSource, cfg, { signal: myCtrl.signal, provenance: provenance() });
+            }
+            const { cards, jobId, gen, offlineDraft, typedCards: routedCards, typedRejected: rejected, typedWarnings: routedWarnings } = generated;
             if (seq !== genSeq) {
                 return; // 旧请求：候选与步骤不写回
             }
@@ -746,7 +865,18 @@ TCP 建立连接需要进行三次握手：
             previewIdx = null;
             previewAnswerMap = {};
             restoredCandidates = false;
-            candidates = cards.map((c, i) => ({ ...c, keep: true, origIndex: i, review: "pending" }));
+            typedCards = routed ? (routedCards ?? []) : [];
+            typedRejected = routed ? (rejected ?? []) : [];
+            typedWarnings = routed ? [...(routedWarnings ?? []), ...chunkWarnings] : chunkWarnings;
+            // 自动模式下若模型没吐出结构化草稿，退回问答流程（typedCards 为空即普通候选）
+            candidates = cards.map((c, i) => ({
+                ...c,
+                keep: true,
+                origIndex: i,
+                review: "pending",
+                ...(typedCards[i] ? { typedKey: typedCards[i].key, typedType: typedCards[i].type } : {}),
+            }));
+            offlineDraftBatch = offlineDraft === true;
             // BU-15：生成候选记 ai 版本（gen 缺失=旧宿主，不留痕不阻塞）
             if (gen) {
                 cards.forEach((c, i) => recordAIVersion(i, c, gen));
@@ -812,7 +942,7 @@ TCP 建立连接需要进行三次握手：
                 ? `${source.trim()}\n\n【出题要求与侧重点】：${focusInstruction}`
                 : source.trim();
             // 重生成仅替换候选内容：currentJobId 保持原绑定（下标对位不变；作业记录中该卡为旧文本，已知边界）
-            const { cards, gen } = await generate(payloadSource, { count: 1, language, type: cardType }, { signal: myCtrl.signal, provenance: provenance() });
+            const { cards, gen, offlineDraft } = await generate(payloadSource, { count: 1, language, type: cardType === "auto" ? "qa" as const : cardType }, { signal: myCtrl.signal, provenance: provenance() });
             if (seq !== genSeq) {
                 return;
             }
@@ -826,6 +956,7 @@ TCP 建立连接需要进行三次握手：
                 // 重生成仅替换内容：保持 origIndex 与作业 candidates 对位（内容为新生成，已知边界）
                 candidates[targetIndex] = { ...cards[0], keep, origIndex: targetOrigIndex, review: "pending" };
                 candidates = [...candidates];
+                if (offlineDraft === true) offlineDraftBatch = true;
                 if (gen) {
                     recordAIVersion(targetIndex, cards[0], gen); // BU-15：重生成记新 ai 版（链上可对比新旧）
                 }
@@ -848,6 +979,116 @@ TCP 建立连接需要进行三次握手：
                 }
             }
         }
+    }
+
+    /**
+     * WO-08：内置自动卡型入库网关。
+     * 只写插件自建文档（`/小驴闪卡/AI 制卡/<日期>`）与 V2 卡源，不碰用户原文 Markdown；
+     * 建源失败会回滚该卡的卡源与块，单卡失败不中断整批（结果里如实计数）。
+     */
+    async function commitTypedCards(drafts: RoutedCardDraft[], deckID: string, jobId: string) {
+        const [siyuanApi, native, pluginTypes, v2client, dueShared, riffApi, reportWriter] = await Promise.all([
+            import("@/api/siyuan"),
+            import("@/api/native-source-create"),
+            import("@/api/v2-plugin-types"),
+            import("@/api/v2-client"),
+            import("@/api/due-shared"),
+            import("@/api/riff"),
+            import("@/core/report-writer"),
+        ]);
+        const notebooks = (await loadNotebooks?.()) ?? [];
+        const target = reportWriter.resolveTargetNotebook(notebooks);
+        if (!target) throw new Error(t.onboardingNoNotebook ?? "请先选择目标笔记本");
+        const stamp = new Date();
+        const date = `${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, "0")}-${String(stamp.getDate()).padStart(2, "0")}`;
+        const newOp = () => (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `lv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+        const transport = {
+            mutateEntities: (payload: any) => v2client.mutateFlashcardEntities(payload),
+            reconcileSource: (payload: any) => v2client.reconcileFlashcardSource(payload),
+            setReviewSetMemberships: (payload: any) => v2client.setFlashcardReviewSetMemberships(payload),
+        };
+        let docID = "";
+        const io: NativeCommitIO = {
+            ensureDoc: async () => {
+                if (docID) return docID;
+                docID = (await siyuanApi.createDocWithMd(target.id, `/小驴闪卡/AI 制卡/${date}`, "")) ?? "";
+                if (!docID) throw new Error(t.quickCardFail ?? "快速制卡失败");
+                await new Promise(resolve => setTimeout(resolve, 120));
+                return docID;
+            },
+            appendBlock: async (markdown: string, parentID: string) => {
+                const ids = await siyuanApi.appendBlock("markdown", markdown, parentID);
+                return ids?.[0] ?? "";
+            },
+            setBlockAttrs: (blockID: string, attrs: Record<string, string>) => siyuanApi.setBlockAttrs(blockID, attrs),
+            findBlockByMarker: async (marker: string, parentID: string) => {
+                const escapedMarker = marker.replace(/'/g, "''");
+                const escapedDoc = parentID.replace(/'/g, "''");
+                const rows = await siyuanApi.sqlQuery(`SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND markdown LIKE '%${escapedMarker}%' LIMIT 1`);
+                return String((rows as any[])?.[0]?.id ?? "");
+            },
+            hasCardSource: async (blockIDs: readonly string[]) => {
+                try {
+                    const set = await fetchV2CardBlockIDs(blockIDs);
+                    return set.size > 0;
+                } catch {
+                    // 内核不可达时按「没有卡源」继续，最终由建源接口的幂等/报错兜底
+                    return false;
+                }
+            },
+            createBasic: async (input) => {
+                const created = await native.createNativeBasicSource(input);
+                return { sourceID: created.sourceID, cardIDs: created.cardIDs };
+            },
+            createAdvanced: async (input) => {
+                const created = await native.createNativeAdvancedSource({
+                    sourceID: input.sourceID,
+                    blockIDs: input.blockIDs,
+                    mode: input.mode as any,
+                    ...(input.correctOptionIndexes ? { correctOptionIndexes: input.correctOptionIndexes } : {}),
+                });
+                return { sourceID: created.sourceID, cardIDs: created.cardIDs };
+            },
+            createPlugin: async (input) => {
+                const created = await pluginTypes.createPluginCardSource(transport as any, {
+                    typeName: input.typeName,
+                    blockIDs: input.blockIDs,
+                    reviewSetIDs: input.reviewSetIDs,
+                    pluginData: input.pluginData,
+                });
+                return { sourceID: created.sourceID, cardIDs: created.cardIDs };
+            },
+            enrollCards: (cardIDs: readonly string[], targetDeck: string) => native.enrollNativeCardsIntoReviewSets(cardIDs, [targetDeck]),
+            enrollQuick: async (blockIDs: readonly string[], targetDeck: string) => {
+                await dueShared.enrollCardsDualTrack({
+                    v2State: getV2State ? getV2State() : null,
+                    deckID: targetDeck,
+                    blockIDs: [...blockIDs],
+                    legacyAddFn: riffApi.addRiffCards,
+                });
+            },
+            removeSource: async (sourceID: string) => {
+                await v2client.manageFlashcardSourceLifecycle({
+                    operationID: newOp(),
+                    sourceID,
+                    action: "delete",
+                    changedAt: Date.now(),
+                });
+            },
+            removeBlock: async (blockID: string) => {
+                await siyuanApi.deleteBlock(blockID);
+            },
+        };
+        const outcome = await commitRoutedCards(drafts, io, { jobId, deckID });
+        if (outcome.created.length === 0 && outcome.failed.length > 0) {
+            throw new Error(`自动卡型入库失败：${outcome.failed[0].error}`);
+        }
+        if (outcome.failed.length > 0) {
+            showMessage(`部分自动卡型未能入库（${outcome.failed.length} 张）：${outcome.failed[0].error}`, 6000, "error");
+        }
+        return { created: outcome.created.length, skipped: outcome.skipped.length, failed: outcome.failed.length, summary: describeCommitOutcome(outcome) };
     }
 
     async function importCards() {
@@ -887,7 +1128,19 @@ TCP 建立连接需要进行三次握手：
             }
             const primaryDocSource = sources.find(s => s.docId);
             const sourceMeta = primaryDocSource ? { docId: primaryDocSource.docId, label: primaryDocSource.label } : undefined;
-            await onCreate(picked, deckID, deckName, currentJobId, sourceMeta);
+            // WO-08：自动卡型草稿走原生卡型入库（只建插件自建文档与 V2 卡源）；
+            // 没有结构化草稿（模型退回问答）时保持原 QA 入库路径不变。
+            const typedKeys = picked.map(card => candidates.find(c => c.origIndex === card.origIndex)?.typedKey).filter((key): key is string => Boolean(key));
+            const typedDrafts = typedMode ? typedCards.filter(draft => typedKeys.includes(draft.key)) : [];
+            if (typedDrafts.length > 0) {
+                if (onCreateTyped) {
+                    await onCreateTyped(typedDrafts, deckID, currentJobId);
+                } else {
+                    await commitTypedCards(typedDrafts, deckID, currentJobId);
+                }
+            } else {
+                await onCreate(picked, deckID, deckName, currentJobId, sourceMeta);
+            }
             if (disposed) {
                 return;
             }
@@ -896,6 +1149,9 @@ TCP 建立连接需要进行三次握手：
                 onImportComplete?.(inboxIDs);
             }
             cancelGeneration();
+            typedCards = [];
+            typedRejected = [];
+            typedWarnings = [];
             if (embedded) {
                 candidates = [];
                 prov = [];
@@ -1038,6 +1294,11 @@ TCP 建立连接需要进行三次握手：
                                             <LvIcon name="cards" size={12} /> <span>{nbLoading ? "…" : "载入"}</span>
                                         </button>
                                     </div>
+                                    {#if nbHiddenCount > 0}
+                                        <span class="ft__smaller" style="color: var(--lv-color-text-muted); line-height: 1.4;">
+                                            已隐藏 {nbHiddenCount} 个加密笔记本（加密本内容不参与 AI 外发）
+                                        </span>
+                                    {/if}
                                     {#if nbError}
                                         <span class="ft__smaller" style="color: var(--lv-color-danger); line-height: 1.4;" role="alert" aria-live="assertive">{nbError}</span>
                                         <button class="b3-button b3-button--small" disabled={nbLoading} onclick={loadNotebookOptions}>{t.dashboard.refresh}</button>
@@ -1210,6 +1471,7 @@ TCP 建立连接需要进行三次握手：
                                 <select class="b3-select fn__block lv-param-select" bind:value={cardType} disabled={busy} aria-label={t.aiWizard.cardType}>
                                     <option value="qa">问答卡 (QA)</option>
                                     <option value="cloze">挖空卡 (Cloze)</option>
+                                    <option value="auto">自动（多卡型直出）</option>
                                 </select>
                             </div>
                             {#if decks.length > 0}
@@ -1256,11 +1518,17 @@ TCP 建立连接需要进行三次握手：
                     <div class="ft__smaller" style="line-height: var(--lv-lh-meta); color: var(--lv-color-text-muted)">{t.aiWizard.preflightNotice}</div>
                     <div style="background: var(--lv-color-surface-subtle); border-radius: 6px; padding: var(--lv-sp-2); max-height: 120px; overflow: auto; white-space: pre-wrap; font-size: var(--lv-type-control-size)">{source.trim().slice(0, 600)}{source.trim().length > 600 ? "…" : ""}</div>
                     <div class="ft__smaller ft__on-surface" style="font-variant-numeric: tabular-nums; max-width: 48em; text-wrap: pretty; line-height: var(--lv-lh-reading, 1.65);">
-                        {t.aiWizard.previewParams.replace("${n}", String(count)).replace("${lang}", language).replace("${type}", cardType === "qa" ? t.aiWizard.typeQa : t.aiWizard.typeCloze)}
+                        {t.aiWizard.previewParams.replace("${n}", String(count)).replace("${lang}", language).replace("${type}", cardType === "auto" ? "自动卡型路由（按内容选原生卡型）" : cardType === "qa" ? t.aiWizard.typeQa : t.aiWizard.typeCloze)}
                         · {t.aiWizard.preflightScopeDetail.replace("${chars}", String(source.trim().length))}
                         · ≈ {Math.ceil(source.trim().length / 4)} tokens {t.aiWizard.previewTokens}
                     </div>
                     <div class="ft__smaller ft__on-surface">{t.aiWizard.previewEndpoint}</div>
+                    {#if aiRouteInfo}
+                        <div class="ft__smaller ft__on-surface" role="note">{t.aiWizard.preflightRoute.replace("${route}", aiRouteInfo.label)}</div>
+                        {#if aiRouteInfo.blockedReason}
+                            <div class="ft__smaller" style="color: var(--lv-color-warning)" role="note">{t.aiWizard.preflightRouteBlocked.replace("${reason}", aiRouteInfo.blockedReason)}</div>
+                        {/if}
+                    {/if}
                     {#if budgetPv}
                         <!-- BU-36：上下文包分层预览（发送前可见截断与预算来源，不静默裁剪） -->
                         <div style="border: 1px solid var(--lv-border); border-radius: 6px; padding: calc(var(--lv-space-unit) * 4); display: flex; flex-direction: column; gap: 4px">
@@ -1315,6 +1583,24 @@ TCP 建立连接需要进行三次握手：
             {#if busy}
                 <div bind:this={thinkingMountEl} style="margin: var(--lv-sp-3) 0;"></div>
             {/if}
+            {#if busy && chunkProgress}
+                <!-- WO-08：长文档分块进度（每块一次请求，失败块可续跑） -->
+                <div class="lv-notice lv-chunk-progress" data-lv="chunk-progress" role="status" aria-live="polite">
+                    <div class="fn__flex between" style="align-items: center; gap: var(--lv-sp-2); flex-wrap: wrap">
+                        <span class="ft__smaller">
+                            长文档分块生成：{chunkProgress.done}/{chunkProgress.total} 块完成
+                            {#if chunkProgress.failed > 0}· 失败 {chunkProgress.failed} 块（下次可续跑）{/if}
+                        </span>
+                        <span class="ft__smaller ft__on-surface">{chunkProgress.percent}%</span>
+                    </div>
+                    <div class="lv-chunk-progress__track" aria-hidden="true">
+                        <div class="lv-chunk-progress__fill" style={`width: ${Math.max(0, Math.min(100, chunkProgress.percent))}%`}></div>
+                    </div>
+                    {#if chunkResumeNote}
+                        <div class="ft__smaller ft__on-surface">{chunkResumeNote}</div>
+                    {/if}
+                </div>
+            {/if}
             <div class="fn__flex lv-aiwiz-actions" style="justify-content: flex-end; gap: var(--lv-sp-2)">
                 <button
                     class="b3-button b3-button--cancel"
@@ -1340,6 +1626,30 @@ TCP 建立连接需要进行三次握手：
                 <div class="lv-aiwiz-resume" role="status">
                     {t.aiWizard.recoveredCandidates.replace("${source}", recoveryJob?.sourceLabel ?? "")}
                 </div>
+            {/if}
+            {#if offlineDraftBatch}
+                <div class="lv-notice" role="status" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: var(--lv-sp-2); padding: 6px 10px">
+                    <LvChip tone="warn">{t.aiWizard.offlineDraft}</LvChip>
+                    <span class="ft__smaller ft__on-surface">{t.aiWizard.offlineDraftHint}</span>
+                </div>
+            {/if}
+            {#if typedMode}
+                <!-- WO-08：自动卡型路由结果（按内容选 3.9 原生卡型，直出结构化草稿） -->
+                <div class="lv-notice" role="status" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: var(--lv-sp-2); padding: 6px 10px" data-lv="typed-routing-summary">
+                    <LvChip tone="primary">自动卡型 {typedCards.length} 张</LvChip>
+                    {#each Object.entries(typedSummary) as [type, count] (type)}
+                        <LvChip tone="default">{routedTypeLabel(type as any)} × {count}</LvChip>
+                    {/each}
+                    <span class="ft__smaller ft__on-surface">将直出 3.9 原生卡型（分组挖空/选择/有序/超级块/属性问答等），不改你的笔记原文。</span>
+                </div>
+                {#if typedRejected.length > 0}
+                    <div class="ft__smaller" style="color: var(--lv-color-warning); margin-bottom: var(--lv-sp-2)" role="status">
+                        有 {typedRejected.length} 条未能按卡型解析（已跳过）：{typedRejected.slice(0, 2).map(item => item.reason).join("；")}
+                    </div>
+                {/if}
+                {#if typedWarnings.length > 0}
+                    <div class="ft__smaller ft__on-surface" style="margin-bottom: var(--lv-sp-2)" role="status">{typedWarnings.slice(0, 2).join("；")}</div>
+                {/if}
             {/if}
             <div class="fn__flex" style="align-items: center; gap: var(--lv-sp-2); margin-bottom: var(--lv-sp-2)">
                 <button
@@ -1401,11 +1711,14 @@ TCP 建立连接需要进行三次握手：
                         <label class="fn__flex" style="gap: var(--lv-sp-2); align-items: center">
                             <input type="checkbox" bind:checked={c.keep} disabled={creating || regenBusy !== null} />
                             <b class="ft__smaller">#{candIndex + 1}</b>
+                            {#if c.typedType}
+                                <LvChip tone="primary">{routedTypeLabel(c.typedType as any)}</LvChip>
+                            {/if}
                             {#if c.d}
                                 <LvChip tone={c.d === 3 ? "error" : c.d === 2 ? "warn" : "default"}>{c.d === 3 ? t.aiWizard.diffHard : c.d === 2 ? t.aiWizard.diffMid : t.aiWizard.diffEasy}</LvChip>
                             {/if}
                             {#each lintWarnings[candIndex] ?? [] as warn (warn)}
-                                <LvChip tone="warn">{warn === "duplicate" ? t.aiWizard.lintDup : warn === "overlong" ? t.aiWizard.lintLong : warn === "tooshort" ? t.aiWizard.lintShort : warn}</LvChip>
+                                <LvChip tone="warn">{lintLabel(warn)}</LvChip>
                             {/each}
                             {#each draftIssues[candIndex] ?? [] as issue (issue)}
                                 <LvChip tone="error">{issue === "empty-question" ? t.aiWizard.missingQuestion : issue === "empty-answer" ? t.aiWizard.missingAnswer : t.aiWizard.invalidMarkup}</LvChip>
@@ -1425,7 +1738,7 @@ TCP 建立连接需要进行三次握手：
                             {/if}
                             {#if gateIssues[candIndex].length > 0}<LvChip tone="error">{t.aiWizard.qualityBlockStatus}</LvChip>{:else if c.review === "accepted"}<LvChip tone="primary">{t.aiWizard.reviewAccepted}</LvChip>{:else if c.review === "verified"}<LvChip tone="primary">{t.aiWizard.reviewVerified}</LvChip>{:else if c.review === "needsCheck"}<LvChip tone="warn">{t.aiWizard.reviewNeedsCheck}</LvChip>{:else if c.edited}<LvChip tone="warn">{t.aiWizard.editedReaccept}</LvChip>{/if}
                             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.cardPreview} onclick={() => (previewIdx = previewIdx === candIndex ? null : candIndex)}><LvIcon name="eye" size={12} /> <span>{t.aiWizard.cardPreview}</span></button>
-                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" class:lv-aiwiz-regen-spinning={regenBusy === candIndex} title={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} aria-label={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} disabled={creating || regenBusy !== null || restoredCandidates} onclick={() => regenerateCard(candIndex)}><span class:lv-aiwiz-regen-spin={regenBusy === candIndex}><LvIcon name="refresh" size={13} /></span></button>
+                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" class:lv-aiwiz-regen-spinning={regenBusy === candIndex} title={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} aria-label={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} disabled={creating || regenBusy !== null || restoredCandidates || typedMode} onclick={() => regenerateCard(candIndex)}><span class:lv-aiwiz-regen-spin={regenBusy === candIndex}><LvIcon name="refresh" size={13} /></span></button>
                             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.removeCandidate} aria-label={t.aiWizard.removeCandidate} disabled={creating || regenBusy !== null} onclick={() => removeCandidate(candIndex)}><LvIcon name="close" size={13} /></button>
                         </label>
                         {#if regenBusy === candIndex}
@@ -1442,8 +1755,8 @@ TCP 建立连接需要进行三次握手：
                                 </button>
                             </div>
                         {/if}
-                        <textarea class="b3-text-field fn__block" rows="2" bind:value={c.q} oninput={() => touchCandidate(candIndex)} disabled={creating || regenBusy !== null} placeholder={t.quickCardQ} aria-label={t.quickCardQ} spellcheck="false"></textarea>
-                        <textarea class="b3-text-field fn__block" rows="2" bind:value={c.a} oninput={() => touchCandidate(candIndex)} disabled={creating || regenBusy !== null} placeholder={t.quickCardA} aria-label={t.quickCardA} spellcheck="false"></textarea>
+                        <textarea class="b3-text-field fn__block" rows="2" bind:value={c.q} oninput={() => touchCandidate(candIndex)} disabled={creating || regenBusy !== null || typedMode} readonly={typedMode} placeholder={t.quickCardQ} aria-label={t.quickCardQ} spellcheck="false"></textarea>
+                        <textarea class="b3-text-field fn__block" rows="2" bind:value={c.a} oninput={() => touchCandidate(candIndex)} disabled={creating || regenBusy !== null || typedMode} readonly={typedMode} placeholder={t.quickCardA} aria-label={t.quickCardA} spellcheck="false"></textarea>
                         {#if scorecards[candIndex]?.assertionReport && scorecards[candIndex].assertionReport.unsupportedCount > 0}
                             {@const unsupportedList = scorecards[candIndex].assertionReport.assertions.filter(a => a.status === "unsupported").map(a => a.text)}
                             <div class="ft__smaller" style="margin-top: 4px; padding: 4px 8px; border-radius: 4px; background: var(--lv-warn-soft); color: var(--lv-color-on-warning-soft); line-height: 1.5;" role="status">
@@ -1458,7 +1771,7 @@ TCP 建立连接需要进行三次握手：
                                 <button
                                     type="button"
                                     class="b3-button b3-button--small b3-button--outline lv-btn-tool"
-                                    disabled={creating || regenBusy !== null}
+                                    disabled={creating || regenBusy !== null || typedMode}
                                     title="将复合问答一键拆分为多张独立原子候选卡"
                                     onclick={() => splitCandidate(candIndex)}
                                 >
@@ -1470,7 +1783,7 @@ TCP 建立连接需要进行三次握手：
                             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.cardPreview} onclick={() => (previewIdx = previewIdx === candIndex ? null : candIndex)}><LvIcon name="eye" size={12} /> <span>{t.aiWizard.cardPreview}</span></button>
                         </div>
                         {#if previewIdx === candIndex}
-                            {@const rendered = renderUnifiedCardFace({ question: c.q, answer: c.a, template: cardType, answerLabel: t.cardDetail?.answer ?? t.quickCardPreviewBack ?? "参考答案" })}
+                            {@const rendered = renderUnifiedCardFace({ question: c.q, answer: c.a, template: faceTemplate, answerLabel: t.cardDetail?.answer ?? t.quickCardPreviewBack ?? "参考答案" })}
                             <!-- T03：实际卡面预览（接入统一卡面渲染管线，与复习端渲染一致） -->
                             <div class="lv-card2" style="padding: calc(var(--lv-space-unit) * 9) calc(var(--lv-space-unit) * 10); margin-top: 8px">
                                 <div class="fn__flex between" style="align-items: center; margin-bottom: 8px">
@@ -2112,5 +2425,24 @@ TCP 建立连接需要进行三次握手：
                 max-width: none !important;
             }
         }
+    }
+.lv-chunk-progress {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-sp-1);
+        margin: 0 0 var(--lv-sp-2);
+        padding: var(--lv-sp-2);
+    }
+    .lv-chunk-progress__track {
+        height: 6px;
+        border-radius: var(--lv-r-pill, 999px);
+        background: var(--lv-color-surface-subtle);
+        overflow: hidden;
+    }
+    .lv-chunk-progress__fill {
+        height: 100%;
+        border-radius: var(--lv-r-pill, 999px);
+        background: var(--lv-color-brand);
+        transition: width var(--lv-motion-fast, 160ms) ease;
     }
 </style>

@@ -425,8 +425,9 @@ describe("R58 卡组选择与制卡页强化", () => {
         const onCreate = vi.fn(async () => undefined);
         render(QuickCard, { i18n, onCreate, onClose: vi.fn(), embedded: true, initialDeckID: "deck-b", onDeckUsed });
 
-        const select = (await screen.findByRole("combobox", { name: "选择卡组" })) as HTMLSelectElement;
-        await waitFor(() => expect(select.value).toBe("deck-b"));
+        const picker = await screen.findByRole("combobox", { name: "选择卡组" });
+        await waitFor(() => expect(picker.getAttribute("data-deck-id")).toBe("deck-b"));
+        expect(picker.textContent).toContain("卡组B");
 
         await fireEvent.input(screen.getByRole("textbox", { name: "问题" }), { target: { value: "Q" } });
         await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "A" } });

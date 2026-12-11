@@ -68,7 +68,8 @@ function renderQuickCard(onCreate: ReturnType<typeof vi.fn>) {
 async function fillQa(question: string, answer: string) {
     await fireEvent.input(await screen.findByRole("textbox", { name: "问题" }), { target: { value: question } });
     await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: answer } });
-    await waitFor(() => expect(screen.getAllByRole("option", { name: "默认卡组" }).length).toBeGreaterThan(0));
+    const picker = await screen.findByRole("combobox", { name: "选择卡组" });
+    await waitFor(() => expect(picker.textContent).toContain("默认卡组"));
 }
 
 describe("quick-card 拆分/双向卡失败重试幂等", () => {

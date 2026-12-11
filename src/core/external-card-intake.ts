@@ -90,12 +90,14 @@ export function createExternalCardIntake(deps: IntakeDependencies) {
                         return { ok: true, data: { createdBlockID: sourceId, blockID: sourceId, kind, enrolled: true, zeroCopy: true } };
                     }
                 }
-                let raw = await deps.load() as IntakeJournal | string | null;
-                if (raw === "") raw = null;
+                // 空文件 / 字面 null（历史 saveData(null)、未落盘的半成品）＝空日志而不是损坏：
+                // 外部收卡按 {v:1,entries:[]} 回退，启动读取路径不再因 null 报错。
+                let raw = await deps.load() as IntakeJournal | string | null | undefined;
+                if (raw === null || raw === undefined || raw === "") raw = null;
                 if (typeof raw === "string") {
                     let parsed: unknown = null;
                     try { parsed = JSON.parse(raw); } catch { throw new Error("Invalid intake journal"); }
-                    raw = parsed as IntakeJournal;
+                    raw = (parsed === null || parsed === "" ? null : parsed) as IntakeJournal;
                 }
                 assertSafeIntakeRestore(null, raw);
                 if (raw && (raw.v !== 1 || !Array.isArray(raw.entries))) throw new Error("Invalid intake journal");

@@ -181,14 +181,17 @@ describe("Wave 1 · 小驴闪卡全量升级专项测试（唯一块助手 + v3.
         });
 
         it("7 个 V2 flashcard-review-* 生命周期事件归一化、去重与撤销回滚，旧版缺少字段不崩溃", () => {
+            // 3.9 快捷卡源以块 ID 为 source ID：P1 收紧后只有块形状的 sourceID 才回填 blockID，
+            // fixture 用真实块 ID 形状（14 位时间戳 + '-' + 7 位 base62）。
+            const SOURCE_BLOCK = "20260101120000-v2blk01";
             const sourceCache = new Map<string, string>();
             const shown = normalizeFlashcardV2CardShown({
                 cardID: "v2-c1",
-                sourceID: "v2-blk-1",
+                sourceID: SOURCE_BLOCK,
                 sourceType: "cloze",
                 reviewMode: "normal",
             });
-            expect(shown?.sourceID).toBe("v2-blk-1");
+            expect(shown?.sourceID).toBe(SOURCE_BLOCK);
             if (shown) sourceCache.set(shown.cardID, shown.sourceID);
 
             const deduper = new NativeEventDeduper();
@@ -201,7 +204,7 @@ describe("Wave 1 · 小驴闪卡全量升级专项测试（唯一块助手 + v3.
             }, sourceCache, 123456);
             expect(completed).toMatchObject({
                 cardID: "v2-c1",
-                blockID: "v2-blk-1",
+                blockID: SOURCE_BLOCK,
                 rating: 3,
                 isReinforcement: false,
                 buriedSiblingIDs: ["v2-c2"],

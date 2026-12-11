@@ -23,6 +23,46 @@ export interface PresentationPrivacyOptions {
 
 export type PresentationProfile = "screen-sharing" | "recording" | "teaching" | "custom";
 
+/**
+ * 设置页/命令面板/复习页/总览页共用的同一份演示私密状态。
+ * 过去每处各自持有 controller 实例，开关只弹一个提示、界面 0 处读遮蔽函数（假开关）；
+ * 这里做模块级单例 + 订阅，UI 侧只需订阅后重算展示文本。
+ */
+type PresentationListener = (state: PresentationPrivacyState) => void;
+const presentationListeners = new Set<PresentationListener>();
+
+function notifyPresentationChange(state: PresentationPrivacyState): void {
+    for (const listener of [...presentationListeners]) {
+        try {
+            listener(state);
+        } catch {
+            // 订阅方异常不得影响开关本身
+        }
+    }
+}
+
+/** 订阅私密模式变化（返回退订函数）：svelte 侧用它驱动 $state 重算露出文本 */
+export function subscribePresentationPrivacy(listener: PresentationListener): () => void {
+    presentationListeners.add(listener);
+    return () => {
+        presentationListeners.delete(listener);
+    };
+}
+
+/** 允许设置页整体替换状态（恢复预设/自定义选项） */
+export function applyPresentationPrivacyState(patch: {
+    enabled?: boolean;
+    profile?: PresentationProfile;
+    options?: Partial<PresentationPrivacyOptions>;
+}): PresentationPrivacyState {
+    let next = presentationPrivacy.getState();
+    if (patch.options) next = presentationPrivacy.updateOptions(patch.options);
+    if (patch.profile && patch.profile !== next.profile) next = presentationPrivacy.enter(patch.profile, patch.options);
+    if (patch.enabled === false && next.enabled) return presentationPrivacy.exit();
+    if (patch.enabled === true && !next.enabled) return presentationPrivacy.enter(patch.profile ?? next.profile, patch.options);
+    return next;
+}
+
 export interface PresentationPrivacyState {
     readonly enabled: boolean;
     readonly profile: PresentationProfile;
@@ -245,4 +285,41 @@ export function createPresentationPrivacyController(
         shouldMaskThumbnail,
         shouldSuppressNotification,
     };
+}
+
+/** 全局唯一实例：设置页/命令面板/顶栏/复习页/总览页共用，开关变化广播给订阅方 */
+export const presentationPrivacy = createPresentationPrivacyController(DEFAULT_PRESENTATION_STATE, notifyPresentationChange);
+
+/** 供 UI 直接调用的脱敏门面（读单例，未开启时零开销原样返回） */
+export function presentationIsEnabled(): boolean {
+    return presentationPrivacy.getState().enabled;
+}
+
+export function presentationFilterSourcePath(rawPath: string): string {
+    return presentationPrivacy.filterSourcePath(rawPath);
+}
+
+export function presentationFilterTargetName(rawName: string): string {
+    return presentationPrivacy.filterTargetName(rawName);
+}
+
+export function presentationFilterDate(rawDate: string): string {
+    return presentationPrivacy.filterDate(rawDate);
+}
+
+export function presentationFilterBlockId(rawId: string): string {
+    return presentationPrivacy.filterBlockId(rawId);
+}
+
+export function presentationShouldMaskThumbnail(): boolean {
+    return presentationPrivacy.shouldMaskThumbnail();
+}
+
+export function presentationShouldSuppressNotification(): boolean {
+    return presentationPrivacy.shouldSuppressNotification();
+}
+
+/** 当前生效的选项快照（UI 需要按项决定是否加遮挡类名时用） */
+export function presentationOptions(): PresentationPrivacyOptions {
+    return presentationPrivacy.getState().options;
 }

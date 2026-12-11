@@ -1,10 +1,29 @@
 <script lang="ts">
+    import { onMount } from "svelte";
     import LvSection from "./kit/LvSection.svelte";
     import LvChip from "./kit/LvChip.svelte";
     import LvEmpty from "./kit/LvEmpty.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import type { MisconceptionCluster } from "../core/misconception-cluster";
     import { exportMisconceptionReportMarkdown } from "../core/misconception-cluster";
+    import { ERROR_REASONS, type ErrorReason } from "../core/error-reasons";
+    import {
+        CAMP_DEFAULT_BATCH_SIZE,
+        buildCampFromClusters,
+        campStats,
+        createLocalStorageCampStore,
+        deleteCampEntries,
+        emptyCamp,
+        filterCamp,
+        loadCamp,
+        planCampTrainingBatches,
+        removeCampEntries,
+        saveCamp,
+        type CampEntry,
+        type CampState,
+        type CampStore,
+    } from "../core/misconception-camp";
+    import { openNativeV2ReviewTab } from "../api/v2-adapter";
     import { showMessage } from "@/libs/notice";
 
     let {
@@ -13,12 +32,15 @@
         onOpenCard,
         onCreateCounterExample,
         onExportReport,
+        onTrainCampCards,
     }: {
         clusters?: MisconceptionCluster[];
         i18n?: Record<string, any>;
         onOpenCard?: (cardId: string) => void;
         onCreateCounterExample?: (conceptA: string, conceptB?: string) => void;
         onExportReport?: (markdown: string) => void;
+        /** WO-12 ③ 工作台按错题营批次复习（未接线时退回 3.9 原生复习窗） */
+        onTrainCampCards?: (cardIDs: string[], batchIndex: number) => void | Promise<void>;
     } = $props();
 
     const t = $derived(i18n.misconceptionCluster ?? {});
@@ -65,6 +87,111 @@
         } else {
             downloadMarkdownFallback(md);
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // WO-12 ③ 持久错题训练营：跨会话台账（独立存储键，不碰 revlog/FSRS）
+    // -----------------------------------------------------------------------
+    let campStore = $state<CampStore | null>(null);
+    let campState = $state<CampState>(emptyCamp());
+    let campReady = $state(false);
+    let campError = $state("");
+    let campInfo = $state("");
+    let campReason = $state<ErrorReason | "">("");
+    let campMinCount = $state(1);
+    let campQuery = $state("");
+    let campIncludeRemoved = $state(false);
+    let campBatchSize = $state(CAMP_DEFAULT_BATCH_SIZE);
+    let campBusy = $state(false);
+
+    const campEntries = $derived(filterCamp(campState, {
+        reasons: campReason ? [campReason] : [],
+        minCount: campMinCount,
+        query: campQuery,
+        includeRemoved: campIncludeRemoved,
+    }, Date.now()));
+    const campBatches = $derived(planCampTrainingBatches(campEntries, { batchSize: campBatchSize, order: "count-desc" }));
+    const campSummary = $derived(campStats(campState));
+
+    function reasonLabel(reason: string): string {
+        return i18n.review?.ko?.errReasons?.[reason] ?? reason;
+    }
+
+    onMount(() => {
+        void (async () => {
+            campStore = createLocalStorageCampStore();
+            if (!campStore) {
+                campError = "本机无法持久化错题营（存储不可用），本轮记录只在页内有效";
+                campReady = true;
+                return;
+            }
+            try {
+                const loaded = await loadCamp(campStore, Date.now());
+                campState = loaded.state;
+                if (loaded.issues.length > 0) campError = loaded.issues.join("；");
+            } catch (e) {
+                campError = e instanceof Error ? e.message : String(e);
+            } finally {
+                campReady = true;
+            }
+        })();
+    });
+
+    async function persistCamp(next: CampState, message?: string) {
+        campState = next;
+        campError = "";
+        if (!campStore) {
+            if (message) campInfo = message;
+            return;
+        }
+        try {
+            campState = await saveCamp(campStore, next);
+            if (message) campInfo = message;
+        } catch (e) {
+            campError = `错题营写盘失败：${e instanceof Error ? e.message : String(e)}`;
+        }
+    }
+
+    /** 把当前误解簇并入跨会话台账（只增不减，已有累计次数保留） */
+    async function syncClustersToCamp() {
+        if (clusters.length === 0) {
+            campInfo = "当前没有误解簇可同步";
+            return;
+        }
+        await persistCamp(
+            buildCampFromClusters(clusters, campState, Date.now()),
+            `已把 ${clusters.length} 个误解簇并入训练营（累计次数只增不减，跨会话保留）`,
+        );
+    }
+
+    async function trainBatch(batch: CampEntry[], batchIndex: number) {
+        if (campBusy) return;
+        campBusy = true;
+        campError = "";
+        try {
+            const cardIDs = batch.map((entry) => entry.cardID);
+            if (onTrainCampCards) {
+                await onTrainCampCards(cardIDs, batchIndex);
+                campInfo = `已把第 ${batchIndex + 1} 批（${cardIDs.length} 张）交给工作台复习`;
+            } else if (openNativeV2ReviewTab({ cardIDs })) {
+                campInfo = `已按第 ${batchIndex + 1} 批（${cardIDs.length} 张）打开 3.9 原生复习（排期仍由内核独立管理）`;
+            } else {
+                campError = "打开原生复习窗失败：需要 SiYuan 3.9 原生闪卡（V2）";
+            }
+        } catch (e) {
+            campError = e instanceof Error ? e.message : String(e);
+        } finally {
+            campBusy = false;
+        }
+    }
+
+    async function removeFromCamp(cardID: string) {
+        await persistCamp(removeCampEntries(campState, [cardID], Date.now()), "已移出该卡；它再次答错会自动回到训练营");
+    }
+
+    async function clearCamp() {
+        if (campSummary.cards === 0) return;
+        await persistCamp(deleteCampEntries(campState, campState.entries.map((entry) => entry.cardID), Date.now()), "训练营台账已清空（不影响 revlog 与调度）");
     }
 </script>
 
@@ -192,6 +319,137 @@
             </div>
         {/if}
     </LvSection>
+
+    <LvSection
+        title="持久错题训练营"
+        sub="跨会话保存的错题台账：按卡 / 错误类型 / 次数筛选，分批训练，随时移出"
+    >
+        {#snippet actions()}
+            <button
+                type="button"
+                class="b3-button b3-button--text"
+                disabled={clusters.length === 0}
+                title={clusters.length === 0 ? "当前没有误解簇可同步" : "把当前误解簇并入跨会话台账"}
+                onclick={syncClustersToCamp}
+            >
+                同步误解簇
+            </button>
+            {#if campSummary.cards > 0}
+                <button type="button" class="b3-button b3-button--text" onclick={clearCamp}>清空</button>
+            {/if}
+        {/snippet}
+
+        {#if !campReady}
+            <div class="lv-camp-note ft__smaller">正在读取本机错题台账…</div>
+        {:else}
+            <div class="lv-camp-summary">
+                <LvChip tone="default">营内 {campSummary.cards} 张</LvChip>
+                <LvChip tone="primary">累计错题 {campSummary.totalErrors} 次</LvChip>
+                {#if campSummary.removed > 0}<LvChip tone="warn">已移出 {campSummary.removed} 张</LvChip>{/if}
+                <span class="ft__smaller ft__on-surface">独立台账：不写 revlog、不改 FSRS 排期、不改笔记</span>
+            </div>
+
+            <div class="lv-camp-filters">
+                <select
+                    class="b3-select lv-camp-select"
+                    aria-label="按错误类型筛选"
+                    value={campReason}
+                    onchange={(event) => (campReason = (event.currentTarget as HTMLSelectElement).value as ErrorReason | "")}
+                >
+                    <option value="">全部错误类型</option>
+                    {#each ERROR_REASONS as reason (reason)}
+                        <option value={reason}>{reasonLabel(reason)}</option>
+                    {/each}
+                </select>
+                <select
+                    class="b3-select lv-camp-select"
+                    aria-label="最少错题次数"
+                    value={String(campMinCount)}
+                    onchange={(event) => (campMinCount = Number((event.currentTarget as HTMLSelectElement).value) || 1)}
+                >
+                    {#each [1, 2, 3, 5] as count (count)}
+                        <option value={String(count)}>≥ {count} 次</option>
+                    {/each}
+                </select>
+                <select
+                    class="b3-select lv-camp-select"
+                    aria-label="每批训练张数"
+                    value={String(campBatchSize)}
+                    onchange={(event) => (campBatchSize = Number((event.currentTarget as HTMLSelectElement).value) || CAMP_DEFAULT_BATCH_SIZE)}
+                >
+                    {#each [5, 10, 20] as size (size)}
+                        <option value={String(size)}>每批 {size} 张</option>
+                    {/each}
+                </select>
+                <input
+                    class="b3-text-field lv-camp-search"
+                    type="search"
+                    bind:value={campQuery}
+                    placeholder="搜索标题 / 卡片 ID"
+                    aria-label="搜索错题卡"
+                />
+                <label class="lv-camp-check">
+                    <input type="checkbox" bind:checked={campIncludeRemoved} />
+                    含已移出
+                </label>
+            </div>
+
+            {#if campError}<div class="lv-camp-error" role="alert">{campError}</div>{/if}
+            {#if campInfo}<div class="lv-camp-info" role="status">{campInfo}</div>{/if}
+
+            {#if campEntries.length === 0}
+                <LvEmpty text="训练营还是空的：点「同步误解簇」，或答错后在复习页标注错误原因，就会跨会话累积" />
+            {:else}
+                <div class="lv-camp-batches">
+                    {#each campBatches.slice(0, 4) as batch, index (index)}
+                        <button
+                            type="button"
+                            class="lv-camp-batch"
+                            disabled={campBusy}
+                            onclick={() => trainBatch(batch, index)}
+                        >
+                            <span class="lv-camp-batch-title">第 {index + 1} 批</span>
+                            <span class="ft__smaller">
+                                {batch.length} 张 · {batch.slice(0, 3).map((entry) => entry.title ?? entry.cardID).join("、")}{batch.length > 3 ? "…" : ""}
+                            </span>
+                        </button>
+                    {/each}
+                    {#if campBatches.length > 4}
+                        <span class="ft__smaller ft__on-surface">…共 {campBatches.length} 批（按批训练，避免一次刷爆）</span>
+                    {/if}
+                </div>
+
+                <ul class="lv-camp-list">
+                    {#each campEntries.slice(0, 20) as entry (entry.cardID)}
+                        <li class="lv-camp-item">
+                            <div class="lv-camp-item-main">
+                                <span class="lv-camp-title">{entry.title ?? entry.cardID}</span>
+                                <span class="ft__smaller ft__on-surface lv-camp-meta">
+                                    {entry.totalCount} 次 ·
+                                    {ERROR_REASONS.filter((reason) => (entry.reasons[reason] ?? 0) > 0)
+                                        .map((reason) => `${reasonLabel(reason)} ${entry.reasons[reason]}`)
+                                        .join(" / ") || "未标注原因"}
+                                    · 最近 {entry.lastDate || "—"}
+                                </span>
+                            </div>
+                            <div class="lv-camp-item-actions">
+                                {#if entry.removedAt}<LvChip tone="warn">已移出</LvChip>{/if}
+                                {#if onOpenCard}
+                                    <button type="button" class="b3-button b3-button--text" onclick={() => onOpenCard?.(entry.cardID)}>查看</button>
+                                {/if}
+                                {#if !entry.removedAt}
+                                    <button type="button" class="b3-button b3-button--text" onclick={() => removeFromCamp(entry.cardID)}>移出</button>
+                                {/if}
+                            </div>
+                        </li>
+                    {/each}
+                    {#if campEntries.length > 20}
+                        <li class="ft__smaller ft__on-surface">…另有 {campEntries.length - 20} 张，先用筛选缩小范围</li>
+                    {/if}
+                </ul>
+            {/if}
+        {/if}
+    </LvSection>
 </div>
 
 <style>
@@ -292,5 +550,129 @@
         line-height: var(--lv-lh-relaxed);
         text-wrap: pretty;
         max-width: 48em;
+    }
+    .lv-camp-note { color: var(--lv-color-text-muted); }
+    .lv-camp-summary {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--lv-sp-2);
+        margin-bottom: var(--lv-sp-2);
+    }
+    .lv-camp-filters {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: var(--lv-sp-2);
+        align-items: center;
+        margin-bottom: var(--lv-sp-2);
+    }
+    .lv-camp-select { width: 100%; min-width: 0; }
+    .lv-camp-search { width: 100%; min-width: 0; }
+    .lv-camp-check {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--lv-sp-1);
+        font-size: var(--lv-type-control-size);
+        color: var(--lv-color-text-muted);
+        white-space: nowrap;
+    }
+    .lv-camp-error {
+        margin-bottom: var(--lv-sp-2);
+        color: var(--lv-color-danger);
+        font-size: var(--lv-type-meta-size);
+        overflow-wrap: anywhere;
+    }
+    .lv-camp-info {
+        margin-bottom: var(--lv-sp-2);
+        color: var(--lv-color-brand);
+        font-size: var(--lv-type-meta-size);
+        overflow-wrap: anywhere;
+    }
+    .lv-camp-batches {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-2);
+        margin-bottom: var(--lv-sp-2);
+    }
+    .lv-camp-batch {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--lv-space-hairline, 1px);
+        max-width: 100%;
+        padding: var(--lv-sp-2) var(--lv-sp-3);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-m);
+        background: var(--lv-color-surface);
+        color: var(--lv-color-text);
+        cursor: pointer;
+        text-align: left;
+        transition: border-color var(--lv-dur-1) var(--lv-ease),
+            background var(--lv-dur-1) var(--lv-ease);
+
+        &:hover {
+            border-color: var(--lv-primary-border);
+            background: var(--lv-primary-soft);
+        }
+
+        &:focus-visible {
+            outline: none;
+            box-shadow: var(--lv-focus-ring);
+        }
+
+        &:disabled {
+            opacity: 0.6;
+            cursor: default;
+        }
+    }
+    .lv-camp-batch-title {
+        font-size: var(--lv-type-control-size);
+        font-weight: var(--lv-fw-emphasis);
+    }
+    .lv-camp-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-sp-1);
+    }
+    .lv-camp-item {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--lv-sp-2);
+        padding: var(--lv-sp-2) var(--lv-sp-3);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-s);
+        background: var(--lv-color-surface);
+        content-visibility: auto;
+        contain-intrinsic-size: 0 44px;
+    }
+    .lv-camp-item-main {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-space-hairline, 1px);
+        min-width: 0;
+        flex: 1 1 14em;
+    }
+    .lv-camp-title {
+        font-size: var(--lv-type-label-size);
+        font-weight: var(--lv-fw-medium, 500);
+        color: var(--lv-color-text);
+        overflow-wrap: anywhere;
+    }
+    .lv-camp-meta { overflow-wrap: anywhere; }
+    .lv-camp-item-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--lv-sp-1);
+        flex: 0 0 auto;
+    }
+    @media (max-width: 480px) {
+        .lv-camp-filters { grid-template-columns: 1fr 1fr; }
+        .lv-camp-item { align-items: flex-start; }
+        .lv-camp-item-actions { width: 100%; justify-content: flex-end; }
     }
 </style>

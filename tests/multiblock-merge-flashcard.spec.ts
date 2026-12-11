@@ -213,7 +213,7 @@ describe("topic#41 / doc#68 多块框选右键菜单精简与多块制卡重塑 
             expect(makeCloze).toHaveBeenCalledWith("b-1", ["b-1", "b-2", "b-3"]);
         });
 
-        it("click-blockicon 监听器在多块框选（3 块）时仅向宿主 menu 注入这 3 项", () => {
+        it("click-blockicon 监听器在多块框选（3 块）时只注入一个「小驴闪卡」子菜单，内含这 3 项", () => {
             const addedItems: any[] = [];
             const wysiwyg = document.createElement("div");
             wysiwyg.className = "protyle-wysiwyg";
@@ -248,11 +248,16 @@ describe("topic#41 / doc#68 多块框选右键菜单精简与多块制卡重塑 
                 },
             });
 
-            expect(addedItems).toHaveLength(3);
-            expect(addedItems[0].label).toBe("小驴闪卡：合并为超级块闪卡");
-            expect(addedItems[1].label).toBe("小驴闪卡：合并为属性问答闪卡");
-            expect(addedItems[2].label).toBe("小驴闪卡：合并为挖空闪卡");
-            expect(addedItems.some(i => /×\d/.test(i.label))).toBe(false);
+            expect(addedItems).toHaveLength(1);
+            expect(addedItems[0].type).toBe("submenu");
+            expect(addedItems[0].label).toBe("小驴闪卡");
+            expect(addedItems[0].submenu).toHaveLength(3);
+            expect(addedItems[0].submenu.map((i: any) => i.label)).toEqual([
+                "合并为超级块闪卡",
+                "合并为属性问答闪卡",
+                "合并为挖空闪卡",
+            ]);
+            expect(addedItems[0].submenu.some((i: any) => /×\d/.test(i.label))).toBe(false);
         });
 
         it("单块选中时：保持原有菜单项完整不受影响", () => {

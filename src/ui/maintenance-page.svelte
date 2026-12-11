@@ -16,14 +16,54 @@
     import type { MisconceptionCluster } from "@/core/misconception-cluster";
     import { proposeLegacyCardUpgrades } from "@/core/delimited-qa";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+    import { fetchV2CardBlockIDs, hasV2TransportAvailable, isV2Active, listV2SchedulerPresets, openNativeV2ReviewTab, queryCardsDualTrack } from "@/api/v2-adapter";
+    import { getFlashcardEntity, mutateFlashcardEntities, queryFlashcards } from "@/api/v2-client";
+    import { sqlQuery } from "@/api/siyuan";
+    import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
+    import { showMessage } from "@/libs/notice";
+    import { loadAndMergeRevlogWithShards, resolveRevlogDeviceId } from "@/core/revlog-shards";
+    import {
+        GRAPH_DEFAULT_MAX_CARDS,
+        GRAPH_HUB_DEGREE_LIMIT,
+        buildDiffusionReviewRequest,
+        expandGraphDiffusion,
+        type GraphDiffusionResult,
+        type GraphEdge,
+    } from "@/core/graph-diffusion";
+    import {
+        FSRS_WEIGHT_COUNT,
+        applyFsrsWeights,
+        fitFsrsWeights,
+        previewFsrsWeightWrite,
+        type FitResult,
+        type FsrsPresetIO,
+        type FsrsPresetSnapshot,
+        type FsrsPresetWritePreview,
+        type FsrsReviewSample,
+    } from "@/core/fsrs-optimizer";
+
+    import type { FlashcardV2State } from "@/api/v2-contract";
+    import {
+        collectV2InvalidSources,
+        summarizeInvalidSources,
+        type InvalidSourceSummary,
+    } from "@/core/maintenance-v2-sources";
 
     let pageRootEl = $state<HTMLElement | null>(null);
 
     let {
         i18n,
         maintenance,
+        getV2State,
+        onStartDiffusionReview,
+        aiDiagnose,
     }: {
         i18n: any;
+        getV2State?: () => FlashcardV2State | null;
+        /** WO-12 ② 工作台按扩散集合复习（宿主不接时退回「打开首张卡」） */
+        onStartDiffusionReview?: (request: { mode: "native" | "workbench"; cardIDs: string[]; blockIDs: string[] }) => void | Promise<void>;
+        /** WO-12 ④ 维护 AI 诊断三个可选入口（水蛭拆卡/重复合并/来源变更分级），未接线时只提示、不自动调用 */
+        aiDiagnose?: (kind: "leech-split" | "duplicate-merge" | "source-change") => Promise<string> | string | void;
         maintenance: {
             scan: () => Promise<{
                 items: { blockID: string; md: string; baselineMarkdown?: string; memo?: string; state?: string; rootID?: string; occlusion?: boolean; exists?: boolean; mediaRefs?: string[]; mediaBroken?: string[]; mediaUnknown?: string[]; sourceHealthIssues?: { kind: string; detail: string }[] }[];
@@ -55,6 +95,8 @@
             openCard: (blockID: string) => void;
             openDynamicBoardDoc?: () => void | Promise<void>;
             getMisconceptionClusters?: () => Promise<MisconceptionCluster[]>;
+            /** WO-12 制卡增强面板：必须由宿主（shell）打开——hub chunk 没有 dialogs chunk 的弹窗挂载器 */
+            openFormulaDualTool?: (mode: "formula" | "dual") => void | Promise<void>;
         };
     } = $props();
 
@@ -74,6 +116,74 @@
     const SIMILAR_DECISIONS_KEY = "lv-cards.maintenance.approximate-duplicates.v1";
     let similarDecisions = $state<Record<string, SimilarDecision>>({});
     let misconceptionClusters = $state<MisconceptionCluster[]>([]);
+
+    // ---- V2（SiYuan 3.9 原生闪卡）失效源：卡还在、源块已删 ----
+    // 检测全程只读：遍历卡组的原生卡 → 批量反查 blockID/primaryBlockID 是否仍被引用 → 差集即失效源。
+    // 修复入口沿用既有链路（打开源块 / 查看并编辑），不新造任何写入逻辑。
+    const V2_INVALID_PAGE_SIZE = 100;
+    const V2_INVALID_MAX_PAGES = 20;
+    const V2_INVALID_SAMPLE_LIMIT = 50;
+    let v2Invalid = $state<{ summary: InvalidSourceSummary; scannedAt: number } | null>(null);
+    let v2InvalidBusy = $state(false);
+    let v2InvalidError = $state("");
+    let v2InvalidSeq = 0;
+
+    function resolveV2(): FlashcardV2State | null {
+        if (getV2State) return getV2State();
+        try {
+            return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** 采集原生卡可解析到的源块 ID（只收能解析到真实块引用的卡，避免把 sourceID/cardID 误判成失效源）。 */
+    async function collectV2CardSourceBlockIDs(v2State: FlashcardV2State | null): Promise<string[]> {
+        const blockIDs: string[] = [];
+        for (let page = 1; page <= V2_INVALID_MAX_PAGES; page++) {
+            const res = await queryCardsDualTrack({ v2State, deckID: "", page, pageSize: V2_INVALID_PAGE_SIZE });
+            const blocks = res?.blocks ?? [];
+            for (const block of blocks) {
+                const card: any = (block as any).riffCard;
+                if (!card || card.hasBlockRef === false) continue;
+                const blockID = String(block?.id ?? "").trim();
+                if (blockID) blockIDs.push(blockID);
+            }
+            const pageCount = Number(res?.pageCount);
+            if (blocks.length === 0 || !Number.isSafeInteger(pageCount) || page >= pageCount) break;
+        }
+        return blockIDs;
+    }
+
+    async function scanV2InvalidSources() {
+        const seq = ++v2InvalidSeq;
+        v2InvalidError = "";
+        const v2State = resolveV2();
+        if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
+            // 非 V2 轨道：整块隐藏，既有 V1 扫描结果保持不变。
+            v2Invalid = null;
+            v2InvalidBusy = false;
+            return;
+        }
+        v2InvalidBusy = true;
+        try {
+            const cardBlockIDs = await collectV2CardSourceBlockIDs(v2State);
+            if (seq !== v2InvalidSeq) return;
+            const collection = await collectV2InvalidSources({
+                cardBlockIDs,
+                probe: (blockIDs) => fetchV2CardBlockIDs(blockIDs),
+            });
+            if (seq !== v2InvalidSeq) return;
+            v2Invalid = { summary: summarizeInvalidSources(collection, { sampleLimit: V2_INVALID_SAMPLE_LIMIT }), scannedAt: Date.now() };
+        } catch (e) {
+            if (seq === v2InvalidSeq) {
+                v2Invalid = null;
+                v2InvalidError = e instanceof Error ? e.message : String(e);
+            }
+        } finally {
+            if (seq === v2InvalidSeq) v2InvalidBusy = false;
+        }
+    }
 
     type LastRepair = NonNullable<ReturnType<NonNullable<typeof maintenance.getLastRepairRecord>>>;
     let lastRepair = $state<LastRepair | null>(null);
@@ -274,6 +384,8 @@
         scanning = true;
         repairPreview = null;
         errorMsg = "";
+        // V2 失效源与 V1 体检并行，互不阻塞：非 V2 轨道时立即返回，不改动既有结果。
+        void scanV2InvalidSources();
         try {
             const result = await maintenance.scan();
             if (seq !== scanSeq) return;
@@ -460,6 +572,378 @@
         await previewRepairs();
     }
 
+    // =======================================================================
+    // WO-12 ② 知识图谱扩散复习（1–2 跳反链/引用；去重限深限量的硬门禁在 core 里）
+    // =======================================================================
+    const GRAPH_SEED_LIMIT = 5;
+    let graphBusy = $state(false);
+    let graphError = $state("");
+    let graphInfo = $state("");
+    let graphHops = $state<1 | 2>(1);
+    let graphSeedCount = $state(0);
+    let graphResult = $state<GraphDiffusionResult | null>(null);
+    const graphCardIDs = $derived(
+        graphResult ? graphResult.hits.map((hit) => hit.cardID).filter((id): id is string => Boolean(id)) : [],
+    );
+
+    /** 内核 refs 表双向邻居：block_id → def_block_id 是引用，def_block_id → block_id 是反链 */
+    async function loadGraphNeighbors(nodeID: string): Promise<GraphEdge[]> {
+        const escaped = String(nodeID ?? "").replace(/'/g, "''");
+        const [outgoing, incoming] = await Promise.all([
+            sqlQuery(`SELECT DISTINCT def_block_id AS id FROM refs WHERE block_id = '${escaped}'`).catch(() => []),
+            sqlQuery(`SELECT DISTINCT block_id AS id FROM refs WHERE def_block_id = '${escaped}'`).catch(() => []),
+        ]);
+        const edges: GraphEdge[] = [];
+        const seen = new Set<string>();
+        for (const row of outgoing) {
+            const id = String((row as Record<string, unknown>)?.id ?? "").trim();
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            edges.push({ id, kind: "ref" });
+        }
+        for (const row of incoming) {
+            const id = String((row as Record<string, unknown>)?.id ?? "").trim();
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            edges.push({ id, kind: "backlink" });
+        }
+        return edges;
+    }
+
+    /** 扩散结果 → 原生卡片 ID（一条 SQL 查询批量解析，失败只影响「原生复习」按钮可用性） */
+    async function resolveCardIDsForBlocks(blockIDs: readonly string[]): Promise<Map<string, string>> {
+        const map = new Map<string, string>();
+        const ids = [...new Set(blockIDs.map((id) => String(id ?? "").trim()).filter(Boolean))];
+        if (ids.length === 0 || !hasV2TransportAvailable()) return map;
+        try {
+            const res = await queryFlashcards({
+                query: {
+                    version: 1,
+                    root: {
+                        operator: "predicate",
+                        field: "blockID",
+                        comparator: ids.length === 1 ? "equal" : "in",
+                        value: ids.length === 1 ? ids[0] : ids,
+                    },
+                },
+                options: {
+                    now: Date.now(),
+                    includeInactive: false,
+                    includeSuspended: true,
+                    includeBuried: true,
+                    includePaused: true,
+                    groupBySource: false,
+                    limit: Math.max(50, ids.length * 5),
+                    offset: 0,
+                },
+            });
+            for (const raw of (res?.cards ?? []) as Array<Record<string, any>>) {
+                const card = raw?.card ?? raw;
+                const cardID = String(card?.id ?? raw?.cardID ?? "").trim();
+                const blockID = String(raw?.blockID ?? raw?.primaryBlockID ?? card?.blockID ?? "").trim();
+                if (cardID && blockID && !map.has(blockID)) map.set(blockID, cardID);
+            }
+        } catch {
+            // 解析失败不阻断扩散：块路径照样展示，只是原生复习按钮不可用
+        }
+        return map;
+    }
+
+    async function runGraphDiffusion() {
+        if (graphBusy) return;
+        graphBusy = true;
+        graphError = "";
+        graphInfo = "";
+        graphResult = null;
+        try {
+            const seeds = [...new Set(allDebtBlockIds)].slice(0, GRAPH_SEED_LIMIT).map((id) => ({ id }));
+            if (seeds.length === 0) throw new Error("体检结果里还没有可作种子的卡片，请先扫描一次");
+            graphSeedCount = seeds.length;
+            const expanded = await expandGraphDiffusion(seeds, loadGraphNeighbors, {
+                hops: graphHops,
+                maxCards: GRAPH_DEFAULT_MAX_CARDS,
+                hubDegreeLimit: GRAPH_HUB_DEGREE_LIMIT,
+            });
+            const cards = await resolveCardIDsForBlocks(expanded.hits.map((hit) => hit.nodeID));
+            graphResult = {
+                ...expanded,
+                hits: expanded.hits.map((hit) => (cards.has(hit.nodeID) ? { ...hit, cardID: cards.get(hit.nodeID) } : hit)),
+            };
+            const stats = expanded.stats;
+            graphInfo = [
+                `以 ${seeds.length} 张弱项卡为种子`,
+                `${graphHops} 跳扩散命中 ${expanded.hits.length} 个块（${cards.size} 张原生卡）`,
+                stats.hubPruned.length > 0 ? `已剪枝 ${stats.hubPruned.length} 个 hub 节点` : "",
+                stats.truncated ? "已达数量上限并截断，绝不全库展开" : "",
+            ].filter(Boolean).join(" · ");
+            live = graphInfo;
+        } catch (e) {
+            graphError = e instanceof Error ? e.message : String(e);
+        } finally {
+            graphBusy = false;
+        }
+    }
+
+    async function reviewDiffusion(mode: "native" | "workbench") {
+        if (!graphResult) return;
+        graphError = "";
+        let request: { mode: "native" | "workbench"; cardIDs: string[]; blockIDs: string[] };
+        try {
+            request = buildDiffusionReviewRequest(graphResult, mode);
+        } catch (e) {
+            graphError = e instanceof Error ? e.message : String(e);
+            return;
+        }
+        if (mode === "native") {
+            if (!openNativeV2ReviewTab({ cardIDs: request.cardIDs })) {
+                graphError = "原生复习窗打开失败：需要 SiYuan 3.9 原生闪卡（V2）且当前有可复习卡片";
+                return;
+            }
+            graphInfo = `已按扩散集合打开 3.9 原生复习：${request.cardIDs.length} 张卡（排期仍由内核独立管理）`;
+            return;
+        }
+        if (onStartDiffusionReview) {
+            await onStartDiffusionReview(request);
+            graphInfo = `已把 ${request.cardIDs.length} 张卡交给工作台复习`;
+            return;
+        }
+        const first = graphResult.hits.find((hit) => hit.cardID)?.nodeID ?? graphResult.hits[0]?.nodeID;
+        if (first) maintenance.openCard(first);
+        graphInfo = `工作台未接线批量复习，已打开扩散集合的首张卡（共 ${request.cardIDs.length} 张可复习）`;
+    }
+
+    // =======================================================================
+    // WO-12 ④ 本地 revlog → FSRS 19 维权重优化（纯本地、不联网；写入失败回滚）
+    // =======================================================================
+    const FSRS_MAX_SAMPLES = 20000;
+    let fsrsOpen = $state(false);
+    let fsrsBusy = $state(false);
+    let fsrsError = $state("");
+    let fsrsInfo = $state("");
+    let fsrsReviewCount = $state(0);
+    let fsrsFit = $state<FitResult | null>(null);
+    let fsrsPresets = $state<Array<{ id: string; name: string }>>([]);
+    let fsrsPresetID = $state("");
+    let fsrsPreview = $state<FsrsPresetWritePreview | null>(null);
+    let fsrsApplyMsg = $state("");
+
+    /** 读本地自建 revlog（分片 + 存量合并），绝不走网络 */
+    async function readLocalReviewSamples(): Promise<FsrsReviewSample[]> {
+        const storage = createPluginRevlogShardStorage({});
+        const merged = await loadAndMergeRevlogWithShards({
+            storage,
+            deviceId: resolveRevlogDeviceId(),
+            migrateLegacy: false,
+        });
+        const entries = Array.isArray(merged?.revlog?.entries) ? merged.revlog.entries : [];
+        const samples: FsrsReviewSample[] = [];
+        for (const entry of entries.slice(-FSRS_MAX_SAMPLES)) {
+            const rating = Math.floor(Number(entry?.rating));
+            const reviewedAt = Math.floor(Number(entry?.ts));
+            const cardID = String(entry?.cardID ?? "").trim();
+            if (!cardID || !Number.isFinite(rating) || rating < 1 || rating > 4) continue;
+            if (!Number.isFinite(reviewedAt) || reviewedAt <= 0) continue;
+            samples.push({ cardID, rating, reviewedAt });
+        }
+        return samples;
+    }
+
+    async function runFsrsFit() {
+        if (fsrsBusy) return;
+        fsrsBusy = true;
+        fsrsError = "";
+        fsrsInfo = "";
+        fsrsPreview = null;
+        fsrsApplyMsg = "";
+        try {
+            const samples = await readLocalReviewSamples();
+            fsrsReviewCount = samples.length;
+            const fit = fitFsrsWeights(samples, { maxRounds: 6 });
+            fsrsFit = fit;
+            fsrsInfo = [
+                `本地真实复习 ${fit.after.samples} 条`,
+                `logLoss ${fit.before.logLoss.toFixed(4)} → ${fit.after.logLoss.toFixed(4)}`,
+                `准确率 ${(fit.before.accuracy * 100).toFixed(1)}% → ${(fit.after.accuracy * 100).toFixed(1)}%`,
+                fit.improved ? "拟合有改善" : "拟合没有改善（保留默认权重更稳）",
+            ].join(" · ");
+            live = fsrsInfo;
+        } catch (e) {
+            fsrsError = e instanceof Error ? e.message : String(e);
+        } finally {
+            fsrsBusy = false;
+        }
+    }
+
+    const fsrsPresetPayloads = new Map<string, { payload: Record<string, unknown>; revisionID?: string; weightKey: string }>();
+    /** 3.9 原生预设里 19 维权重的字段名以真机为准：读时探测，写回同一字段，避免凭空猜字段 */
+    const FSRS_WEIGHT_KEYS = ["weights", "parameters", "fsrsWeights"] as const;
+
+    function readPresetWeights(payload: Record<string, unknown>): { key: string; weights: number[] } | null {
+        for (const key of FSRS_WEIGHT_KEYS) {
+            const raw = payload?.[key];
+            if (Array.isArray(raw)) return { key, weights: raw.map((w) => Number(w)) };
+        }
+        return null;
+    }
+
+    /** 原生预设读写端口：读全量 payload 再只替换权重字段，避免覆盖用户其它调度设置 */
+    function createFsrsPresetIO(): FsrsPresetIO {
+        const newID = () => `lv-fsrs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        return {
+            async readPreset(presetID: string): Promise<FsrsPresetSnapshot | null> {
+                const res = await getFlashcardEntity({ entityType: "schedulerPreset", entityID: presetID });
+                const payload = (res?.revision?.payload ?? {}) as Record<string, unknown>;
+                const found = readPresetWeights(payload);
+                fsrsPresetPayloads.set(presetID, {
+                    payload: JSON.parse(JSON.stringify(payload)),
+                    revisionID: res?.revision?.revisionID,
+                    weightKey: found?.key ?? "weights",
+                });
+                if (!found || found.weights.length !== FSRS_WEIGHT_COUNT) return null;
+                return {
+                    presetID,
+                    weights: found.weights,
+                    revisionID: res?.revision?.revisionID,
+                    name: String(payload.name ?? ""),
+                };
+            },
+            async writePreset(input): Promise<{ revisionID?: string }> {
+                const cached = fsrsPresetPayloads.get(input.presetID);
+                // 内核 payload 是严格白名单：优先用 fsrs-optimizer 清洗过的 payload
+                // （已剔除 createdAt/updatedAt/revisionID 等实体框架字段），绝不把读到的整包回灌。
+                const payload: Record<string, unknown> = input.payload
+                    ? { ...input.payload }
+                    : {
+                        ...(cached?.payload ?? {}),
+                        [cached?.weightKey ?? "weights"]: [...input.weights],
+                    };
+                if (input.name && !Object.prototype.hasOwnProperty.call(payload, "name")) payload.name = input.name;
+                const res = await mutateFlashcardEntities({
+                    operationID: input.operationID || newID(),
+                    mutations: [{
+                        entityType: "schedulerPreset",
+                        entityID: input.presetID,
+                        ...(input.expectedRevisionID ? { expectedRevisionID: input.expectedRevisionID } : {}),
+                        updatedAt: input.updatedAt,
+                        payload,
+                    }],
+                });
+                const revisionID = (res?.revisions ?? []).find((rev) => rev?.entityType === "schedulerPreset")?.revisionID;
+                return revisionID ? { revisionID } : {};
+            },
+        };
+    }
+
+    async function loadFsrsPresets() {
+        fsrsError = "";
+        try {
+            const list = await listV2SchedulerPresets(getV2State?.() ?? null);
+            fsrsPresets = list.map((preset) => ({ id: String(preset.id), name: String(preset.name) }));
+            if (!fsrsPresetID && fsrsPresets.length > 0) fsrsPresetID = fsrsPresets[0].id;
+            if (fsrsPresets.length === 0) fsrsError = "没有读到 3.9 原生调度预设（需要 V2 原生闪卡）";
+        } catch (e) {
+            fsrsError = e instanceof Error ? e.message : String(e);
+        }
+    }
+
+    async function previewFsrsWrite() {
+        if (!fsrsFit || !fsrsPresetID) return;
+        fsrsError = "";
+        fsrsApplyMsg = "";
+        try {
+            const io = createFsrsPresetIO();
+            const current = await io.readPreset(fsrsPresetID);
+            fsrsPreview = previewFsrsWeightWrite(current, fsrsFit.weights, fsrsPresetID);
+            if (fsrsPreview.action === "skip") fsrsApplyMsg = "与当前预设权重一致，无需写入（幂等跳过）";
+        } catch (e) {
+            fsrsError = e instanceof Error ? e.message : String(e);
+        }
+    }
+
+    async function applyFsrsWrite() {
+        if (!fsrsFit || !fsrsPresetID || fsrsBusy) return;
+        fsrsBusy = true;
+        fsrsError = "";
+        fsrsApplyMsg = "";
+        try {
+            const io = createFsrsPresetIO();
+            const target = fsrsFit.weights;
+            const cachedPreset = fsrsPresetPayloads.get(fsrsPresetID);
+            const result = await applyFsrsWeights(io, {
+                presetID: fsrsPresetID,
+                weights: target,
+                basePayload: cachedPreset?.payload,
+                weightKey: cachedPreset?.weightKey,
+                verify: async (snapshot) => {
+                    if (!snapshot) throw new Error("回读预设失败：内核里找不到该预设");
+                    const drift = snapshot.weights.some((w, i) => Math.abs(w - target[i]) > 1e-9);
+                    if (drift) throw new Error("回读权重与写入值不一致");
+                },
+            });
+            fsrsPreview = null;
+            if (result.skipped) {
+                fsrsApplyMsg = "权重未变化，已幂等跳过（未写入内核）";
+            } else if (result.applied) {
+                fsrsApplyMsg = `已写入原生预设：${fsrsPresetID}（回滚快照保留在本次会话）`;
+                live = fsrsApplyMsg;
+            } else {
+                fsrsApplyMsg = result.rolledBack
+                    ? `写入失败，已回滚到原权重：${result.error ?? "未知错误"}`
+                    : `写入失败且无可回滚权重：${result.error ?? "未知错误"}`;
+                fsrsError = fsrsApplyMsg;
+            }
+        } catch (e) {
+            fsrsError = e instanceof Error ? e.message : String(e);
+        } finally {
+            fsrsBusy = false;
+        }
+    }
+
+    // =======================================================================
+    // WO-12 ① 制卡增强工具：公式局部挖空 / `:::`·`??` 原生双向双卡 —— 独立弹窗（行内展开在真机上会被宿主重渲染吞掉）
+    async function openToolDialog(mode: "formula" | "dual") {
+        // 维护页在 hub chunk 里，不能直接 svelteDialog（mounter 只在 dialogs chunk 安装）：
+        // 统一交给宿主入口 plugin.openFormulaDualTool → dialog-actions → dialogs chunk 组件。
+        const host = maintenance.openFormulaDualTool;
+        if (typeof host !== "function") {
+            showMessage("当前宿主未接线制卡增强入口，请更新插件后重试", 3200, "error");
+            return;
+        }
+        try {
+            await host(mode);
+        } catch (e) {
+            showMessage(`制卡工具打开失败：${e instanceof Error ? e.message : String(e)}`, 3200, "error");
+        }
+    }
+
+    // WO-12 ④ 维护 AI 诊断：拆成三个「可选入口」，默认不调用、不自动跑
+    // =======================================================================
+    type MaintenanceAiEntry = "leech-split" | "duplicate-merge" | "source-change";
+    const MAINTENANCE_AI_ENTRIES: Array<{ id: MaintenanceAiEntry; label: string; hint: string; icon: "zap" | "cards" | "book" }> = [
+        { id: "leech-split", label: "水蛭卡拆解", hint: "反复遗忘的卡拆成原子卡（需手动点击，AI 不会自动跑）", icon: "zap" },
+        { id: "duplicate-merge", label: "重复卡合并", hint: "近似重复卡给出合并提案（需手动确认）", icon: "cards" },
+        { id: "source-change", label: "来源变更分级", hint: "来源笔记改动的影响分级（只读建议）", icon: "book" },
+    ];
+    let aiBusyKind = $state<MaintenanceAiEntry | "">("");
+    let aiInfo = $state("");
+
+    async function runMaintenanceAi(kind: MaintenanceAiEntry) {
+        // A3（发版前 P1）：宿主没接线时整块入口不渲染（见模板 `{#if typeof aiDiagnose === "function"}`），
+        // 这里只保留防御性早退——绝不再渲染「宿主未接线」的假按钮让用户白点。
+        if (aiBusyKind || typeof aiDiagnose !== "function") return;
+        aiBusyKind = kind;
+        aiInfo = "";
+        try {
+            const text = await aiDiagnose(kind);
+            aiInfo = typeof text === "string" && text.trim() ? text.trim() : "AI 诊断已完成（未返回摘要）";
+            live = aiInfo;
+        } catch (e) {
+            aiInfo = `AI 诊断失败：${e instanceof Error ? e.message : String(e)}`;
+        } finally {
+            aiBusyKind = "";
+        }
+    }
+
     function total(): number {
         return DEBT_KINDS.reduce((sum, k) => sum + groups[k].length, 0);
     }
@@ -469,7 +953,7 @@
         loadSimilarDecisions();
         void runScan();
     });
-    onDestroy(() => { scanSeq += 1; });
+    onDestroy(() => { scanSeq += 1; v2InvalidSeq += 1; });
 
     function onKeydown(e: KeyboardEvent) {
         if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
@@ -642,7 +1126,7 @@
         {#if errorMsg}<LvError message={errorMsg} onretry={runScan} retryLabel={i18n.dashboard.refresh} />{/if}
         {#if sourceError}<LvError message={sourceError} onretry={sourceErrorId && !sourcePendingId ? () => openSource(sourceErrorId) : undefined} retryLabel={t.retry} />{/if}
         {#if sourceHealthError}<LvError message={sourceHealthError} onretry={sourceHealthErrorId && !sourceHealthPendingId ? () => acknowledgeSource(sourceHealthErrorId) : undefined} retryLabel={t.retry} />{/if}
-        {#if total() === 0 && !errorMsg}<LvEmpty text={t.none} />{/if}
+        {#if total() === 0 && !errorMsg && !v2Invalid?.summary.invalid && !v2InvalidError}<LvEmpty text={t.none} />{/if}
         {#each DEBT_KINDS as kind (kind)}
             {#if groups[kind].length > 0}
                 <div class="lv-maint-group">
@@ -764,6 +1248,61 @@
                 </div>
             {/if}
         {/each}
+        {#if v2InvalidBusy || v2Invalid || v2InvalidError}
+            <section class="lv-card2 lv-maint-v2" aria-labelledby="lv-maint-v2-note">
+                <div class="lv-maint-group-head">
+                    <LvChip tone={v2Invalid?.summary.invalid ? "error" : "primary"}>
+                        V2 失效源卡片 {v2Invalid?.summary.invalid ?? 0} 张
+                    </LvChip>
+                    {#if v2InvalidBusy}
+                        <span class="ft__smaller ft__on-surface" role="status" aria-busy="true">正在检测原生闪卡失效源…</span>
+                    {:else if v2Invalid}
+                        <span class="ft__smaller ft__on-surface">{v2Invalid.summary.valid} 张卡源正常 · 共检测 {v2Invalid.summary.total} 张原生卡</span>
+                    {/if}
+                    <div class="fn__flex-1"></div>
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                        disabled={v2InvalidBusy || scanning || !!pendingAction}
+                        onclick={() => void scanV2InvalidSources()}
+                    >
+                        <LvIcon name="refresh" size={12} />
+                        <span>重新检测</span>
+                    </button>
+                </div>
+                <p id="lv-maint-v2-note" class="ft__smaller ft__on-surface lv-maint-v2-note">
+                    原生闪卡（V2）里「卡还在、来源块已被删除」的卡片会出现在这里。检测只读，不会修改任何笔记。
+                </p>
+                {#if v2InvalidError}
+                    <div class="lv-maint-repair-error" role="alert" aria-live="assertive">检测 V2 失效源失败：{v2InvalidError}</div>
+                {:else if v2Invalid?.summary.degraded}
+                    <p class="lv-maint-v2-degraded ft__smaller" role="status">内核暂未返回可用的卡源信息，本次判定已按「未失效」放行，可稍后重新检测。</p>
+                {:else if v2Invalid && v2Invalid.summary.invalid === 0}
+                    <p class="ft__smaller ft__on-surface">未发现失效源，原生卡与来源块一一对应。</p>
+                {:else if v2Invalid}
+                    <ul class="lv-maint-v2-list">
+                        {#each v2Invalid.summary.samples as blockID (blockID)}
+                            <li class="lv-maint-v2-item">
+                                <code class="lv-maint-v2-block">{blockID}</code>
+                                <button
+                                    type="button"
+                                    class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
+                                    disabled={!!sourcePendingId}
+                                    aria-busy={sourcePendingId === blockID}
+                                    onclick={() => openSource(blockID)}
+                                >
+                                    <LvIcon name="eye" size={12} />
+                                    <span>{sourcePendingId === blockID ? t.opening : "打开源块"}</span>
+                                </button>
+                            </li>
+                        {/each}
+                    </ul>
+                    {#if v2Invalid.summary.hasMore}
+                        <p class="ft__smaller ft__on-surface">仅列出前 {V2_INVALID_SAMPLE_LIMIT} 张，共 {v2Invalid.summary.invalid} 张失效源。</p>
+                    {/if}
+                {/if}
+            </section>
+        {/if}
         {#if sourceHistories.length > 0}
             <details class="lv-card2 lv-maint-health-history" bind:open={historyExpanded}>
                 <summary>{t.sourceHealthHistory} · {sourceHistories.length}</summary>
@@ -877,6 +1416,236 @@
                 {/each}
             </section>
         {/if}
+        <!-- WO-12 ② 知识图谱扩散复习：沿反链/引用 1–2 跳扩展，硬门禁在 core（hub 剪枝 + 数量上限） -->
+        <section class="lv-card2 lv-maint-v2 lv-wo12" aria-labelledby="lv-wo12-graph-title">
+            <div class="lv-maint-group-head">
+                <LvChip tone="primary">图谱扩散</LvChip>
+                <span id="lv-wo12-graph-title" class="ft__smaller ft__on-surface">以体检出来的弱项卡为种子，沿反链/引用扩散 1–2 跳；去重、限深、限量，绝不把整库拉进来</span>
+            </div>
+            <div class="lv-wo12-row">
+                <label class="ft__smaller" for="lv-wo12-graph-hops">扩散深度</label>
+                <select
+                    id="lv-wo12-graph-hops"
+                    class="b3-select lv-wo12-select"
+                    value={String(graphHops)}
+                    onchange={(event) => {
+                        graphHops = (event.currentTarget as HTMLSelectElement).value === "2" ? 2 : 1;
+                        graphResult = null;
+                    }}
+                >
+                    <option value="1">1 跳</option>
+                    <option value="2">2 跳</option>
+                </select>
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                    disabled={graphBusy || scanning || repairBusy}
+                    aria-busy={graphBusy}
+                    onclick={runGraphDiffusion}
+                >
+                    <LvIcon name="search" size={13} />
+                    <span>{graphBusy ? "正在扩散…" : "按弱项卡扩散"}</span>
+                </button>
+                {#if graphResult}
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small lv-btn-primary lv-btn-tool"
+                        disabled={graphCardIDs.length === 0}
+                        title={graphCardIDs.length === 0 ? "扩散集合里没有解析到原生卡片" : "交给 3.9 原生复习窗"}
+                        onclick={() => reviewDiffusion("native")}
+                    >
+                        <LvIcon name="learn" size={13} />
+                        <span>原生复习扩散集合 ({graphCardIDs.length})</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                        disabled={graphCardIDs.length === 0}
+                        onclick={() => reviewDiffusion("workbench")}
+                    >
+                        <LvIcon name="cards" size={13} />
+                        <span>工作台复习</span>
+                    </button>
+                {/if}
+            </div>
+            {#if graphSeedCount > 0}
+                <span class="ft__smaller ft__on-surface">本次种子：体检弱项卡前 {graphSeedCount} 张（超出不扩散，避免整库）</span>
+            {/if}
+            {#if graphInfo}<div class="lv-notice lv-notice--good" role="status">{graphInfo}</div>{/if}
+            {#if graphError}<div class="lv-notice lv-notice--warn" role="alert">{graphError}</div>{/if}
+            {#if graphResult}
+                <ul class="lv-wo12-list">
+                    {#each graphResult.hits.slice(0, 12) as hit (hit.nodeID)}
+                        <li class="lv-wo12-hit">
+                            <span class="lv-wo12-hop">{hit.hop === 1 ? "1 跳" : "2 跳"}</span>
+                            <code class="lv-wo12-blockid">{hit.nodeID}</code>
+                            <span class="lv-wo12-path ft__smaller">{hit.pathLabel}</span>
+                            {#if hit.cardID}<LvChip tone="default">可复习</LvChip>{/if}
+                        </li>
+                    {/each}
+                    {#if graphResult.hits.length > 12}
+                        <li class="ft__smaller ft__on-surface">…另有 {graphResult.hits.length - 12} 个块已截断展示（上限 {GRAPH_DEFAULT_MAX_CARDS}，hub 阈值 {GRAPH_HUB_DEGREE_LIMIT}）</li>
+                    {/if}
+                </ul>
+            {/if}
+        </section>
+
+        <!-- WO-12 ④ 本地 revlog FSRS 19 维权重优化：不联网，写入原生预设失败可回滚、幂等 -->
+        <section class="lv-card2 lv-maint-v2 lv-wo12" aria-labelledby="lv-wo12-fsrs-title">
+            <div class="lv-maint-group-head">
+                <LvChip tone="primary">FSRS 权重优化</LvChip>
+                <span id="lv-wo12-fsrs-title" class="ft__smaller ft__on-surface">只用本机 revlog 明细在本地拟合 19 维权重；不联网、不改用户笔记，写入原生预设失败自动回滚</span>
+            </div>
+            <div class="lv-wo12-row">
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                    aria-expanded={fsrsOpen}
+                    onclick={() => {
+                        fsrsOpen = !fsrsOpen;
+                        if (fsrsOpen) void loadFsrsPresets();
+                    }}
+                >
+                    <LvIcon name="learn" size={13} />
+                    <span>{fsrsOpen ? "收起优化器" : "打开优化器（可选）"}</span>
+                </button>
+            </div>
+            {#if fsrsOpen}
+                <div class="lv-wo12-row">
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small lv-btn-primary lv-btn-tool"
+                        disabled={fsrsBusy}
+                        aria-busy={fsrsBusy}
+                        onclick={runFsrsFit}
+                    >
+                        <LvIcon name="refresh" size={13} />
+                        <span>{fsrsBusy ? "本地拟合中…" : "用本机日志拟合"}</span>
+                    </button>
+                    <span class="ft__smaller ft__on-surface">本地复习样本 {fsrsReviewCount} 条（点「用本机日志拟合」才读取；少于 200 条不拟合）</span>
+                </div>
+                {#if fsrsFit}
+                    <div class="lv-wo12-metrics">
+                        <div><span>logLoss</span><strong>{fsrsFit.before.logLoss.toFixed(4)} → {fsrsFit.after.logLoss.toFixed(4)}</strong></div>
+                        <div><span>RMSE</span><strong>{fsrsFit.before.rmse.toFixed(4)} → {fsrsFit.after.rmse.toFixed(4)}</strong></div>
+                        <div><span>准确率</span><strong>{(fsrsFit.after.accuracy * 100).toFixed(1)}%</strong></div>
+                        <div>
+                            <span>19 维校验</span>
+                            <strong class={fsrsFit.validation.ok ? "lv-wo12-ok" : "lv-wo12-bad"}>
+                                {fsrsFit.validation.ok ? "通过" : fsrsFit.validation.issues.join("；")}
+                            </strong>
+                        </div>
+                    </div>
+                    <div class="lv-wo12-row">
+                        <select
+                            class="b3-select lv-wo12-select"
+                            value={fsrsPresetID}
+                            aria-label="目标原生调度预设"
+                            onchange={(event) => {
+                                fsrsPresetID = (event.currentTarget as HTMLSelectElement).value;
+                                fsrsPreview = null;
+                            }}
+                        >
+                            {#each fsrsPresets as preset (preset.id)}
+                                <option value={preset.id}>{preset.name}</option>
+                            {/each}
+                        </select>
+                        <button
+                            type="button"
+                            class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                            disabled={!fsrsPresetID || fsrsBusy}
+                            onclick={previewFsrsWrite}
+                        >
+                            <LvIcon name="eye" size={13} />
+                            <span>预览写入差异</span>
+                        </button>
+                        {#if fsrsPreview?.action === "update"}
+                            <button
+                                type="button"
+                                class="b3-button b3-button--small lv-btn-primary lv-btn-tool"
+                                disabled={fsrsBusy}
+                                onclick={applyFsrsWrite}
+                            >
+                                <LvIcon name="check" size={13} />
+                                <span>一键写入原生预设</span>
+                            </button>
+                        {/if}
+                    </div>
+                    {#if fsrsPreview}
+                        <div class="lv-wo12-diff">
+                            <span class="ft__smaller">改动 {fsrsPreview.changedIndexes.length} 维（同一输入幂等跳过）</span>
+                            {#each fsrsPreview.diffs as diff (diff.index)}
+                                <code>w[{diff.index}] {diff.before.toFixed(3)} → {diff.after.toFixed(3)}</code>
+                            {/each}
+                        </div>
+                    {/if}
+                {/if}
+                {#if fsrsApplyMsg}<div class="lv-notice lv-notice--good" role="status">{fsrsApplyMsg}</div>{/if}
+                {#if fsrsError}<div class="lv-notice lv-notice--warn" role="alert">{fsrsError}</div>{/if}
+            {/if}
+        </section>
+
+        <!-- WO-12 ① 制卡增强：公式局部挖空 / `:::`·`??` 原生双向双卡（独立弹窗；只写派生块，不改原笔记） -->
+        <section class="lv-card2 lv-maint-v2 lv-wo12" aria-labelledby="lv-wo12-tool-title">
+            <div class="lv-maint-group-head">
+                <LvChip tone="primary">制卡增强</LvChip>
+                <span id="lv-wo12-tool-title" class="ft__smaller ft__on-surface">公式局部挖空、`:::`·`??` 正反双卡；只把派生块写进插件自有文档，原笔记一个字都不改。文档里直接写 `正面 ::: 背面`（或多行 `??`）后跑命令「扫描本文档标记符制卡」也会一次出两张独立卡。</span>
+            </div>
+            <div class="lv-wo12-row">
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                    data-testid="open-formula-tool"
+                    onclick={() => openToolDialog("formula")}
+                >
+                    <LvIcon name="zap" size={13} />
+                    <span>打开公式局部挖空</span>
+                </button>
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                    data-testid="open-dual-tool"
+                    onclick={() => openToolDialog("dual")}
+                >
+                    <LvIcon name="swap" size={13} />
+                    <span>打开双向双卡</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- WO-12 ④ 维护 AI 诊断：拆成三个可选入口，只有手动点击才调用。
+             A3（发版前 P1）：宿主未注入 `aiDiagnose` 时**整块不渲染**——以前会渲染 3 个「手动运行」按钮，
+             点了只弹「宿主未接线」，属于假入口。接了线才显示，点了才真的调。 -->
+        {#if typeof aiDiagnose === "function"}
+        <section class="lv-card2 lv-maint-v2 lv-wo12" data-testid="maintenance-ai-diagnostics" aria-labelledby="lv-wo12-ai-title">
+            <div class="lv-maint-group-head">
+                <LvChip tone="default">AI 诊断（可选入口）</LvChip>
+                <span id="lv-wo12-ai-title" class="ft__smaller ft__on-surface">拆成三个入口：点哪个才跑哪个。维护页加载与扫描都不会调用任何模型，也不替你评分或改写笔记</span>
+            </div>
+            <div class="lv-wo12-ai-grid">
+                {#each MAINTENANCE_AI_ENTRIES as entry (entry.id)}
+                    <div class="lv-wo12-ai-card">
+                        <div class="lv-wo12-ai-head">
+                            <LvIcon name={entry.icon} size={13} />
+                            <strong>{entry.label}</strong>
+                        </div>
+                        <p class="ft__smaller ft__on-surface">{entry.hint}</p>
+                        <button
+                            type="button"
+                            class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                            disabled={!!aiBusyKind}
+                            onclick={() => runMaintenanceAi(entry.id)}
+                        >
+                            <LvIcon name="message" size={12} />
+                            <span>{aiBusyKind === entry.id ? "诊断中…" : "手动运行"}</span>
+                        </button>
+                    </div>
+                {/each}
+            </div>
+            {#if aiInfo}<div class="lv-notice" role="status">{aiInfo}</div>{/if}
+        </section>
+        {/if}
+
         <!-- BT-3 误解簇交互地图：阶段 A 裁决隐藏未接线无数据源空面板（docs/54 F2 TODO-03），仅当宿主注入数据源且存在真实聚类时展示 -->
         {#if maintenance.getMisconceptionClusters && misconceptionClusters.length > 0}
             <MisconceptionPanel
@@ -1020,12 +1789,110 @@
     .lv-maint-similar-actions { display: flex; flex-direction: column; gap: var(--lv-sp-1); }
     .lv-maint-similar-action-row { display: flex; flex-wrap: wrap; gap: var(--lv-sp-1); }
     .lv-maint-decision-active { outline: 2px solid var(--lv-color-brand); outline-offset: 1px; }
+    .lv-maint-v2 {
+        margin-bottom: var(--lv-sp-4);
+        padding: calc(var(--lv-space-unit) * 4) calc(var(--lv-space-unit) * 5);
+    }
+    .lv-maint-v2-note { margin: 0 0 var(--lv-sp-2); max-width: 48em; text-wrap: pretty; line-height: var(--lv-lh-reading, 1.65); }
+    .lv-maint-v2-degraded { margin: 0 0 var(--lv-sp-2); color: var(--lv-color-warning); max-width: 48em; text-wrap: pretty; }
+    .lv-maint-v2-list { list-style: none; margin: 0; padding: 0; }
+    .lv-maint-v2-item {
+        display: flex;
+        align-items: center;
+        gap: var(--lv-sp-2);
+        min-height: 40px;
+        border-top: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
+        content-visibility: auto;
+        contain-intrinsic-size: 0 40px;
+    }
+    .lv-maint-v2-block {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        color: var(--lv-color-text-muted);
+        font-size: var(--lv-type-caption-size);
+    }
     @media (max-width: 740px) {
         .lv-maint-row, .lv-maint-similar-row { align-items: flex-start; flex-wrap: wrap; }
         .lv-maint-row .lv-maint-main, .lv-maint-similar-row .lv-maint-main { flex: 1 1 100%; }
         .lv-maint-similar-cards { grid-template-columns: 1fr; }
         .lv-maint-similar-actions { width: 100%; }
+        .lv-maint-v2-item { flex-wrap: wrap; }
+        .lv-maint-v2-block { flex: 1 1 100%; }
+        .lv-wo12-row { align-items: flex-start; }
+        .lv-wo12-row .b3-button, .lv-wo12-select { flex: 1 1 100%; width: 100%; max-width: none; }
+        .lv-wo12-ai-grid { grid-template-columns: 1fr; }
     }
+    .lv-wo12 { display: flex; flex-direction: column; gap: var(--lv-sp-2); }
+    .lv-wo12-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lv-sp-2); }
+    .lv-wo12-select { width: auto; min-width: 9em; max-width: 18em; }
+    .lv-wo12-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--lv-sp-1); }
+    .lv-wo12-hit {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--lv-sp-2);
+        min-height: 36px;
+        padding: var(--lv-sp-1) var(--lv-sp-2);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-s);
+        background: var(--lv-color-surface);
+        content-visibility: auto;
+        contain-intrinsic-size: 0 36px;
+    }
+    .lv-wo12-hop {
+        flex: 0 0 auto;
+        padding: 0 var(--lv-sp-1);
+        border-radius: var(--lv-r-s);
+        background: var(--lv-primary-bg, color-mix(in srgb, var(--lv-color-brand) 12%, transparent));
+        color: var(--lv-color-brand);
+        font-size: var(--lv-type-caption-size);
+        font-variant-numeric: tabular-nums;
+    }
+    .lv-wo12-blockid { font-size: var(--lv-type-caption-size); overflow-wrap: anywhere; }
+    .lv-wo12-path { flex: 1 1 100%; color: var(--lv-color-text-muted); overflow-wrap: anywhere; }
+    .lv-wo12-metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: var(--lv-sp-2);
+        font-variant-numeric: tabular-nums;
+    }
+    .lv-wo12-metrics > div {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-space-hairline, 1px);
+        padding: var(--lv-sp-2);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-s);
+        background: var(--lv-color-surface);
+    }
+    .lv-wo12-metrics span { font-size: var(--lv-type-caption-size); color: var(--lv-color-text-muted); }
+    .lv-wo12-ok { color: var(--lv-color-success); }
+    .lv-wo12-bad { color: var(--lv-color-danger); }
+    .lv-wo12-diff {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-1);
+        padding: var(--lv-sp-2);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-s);
+        background: var(--lv-color-canvas);
+        font-size: var(--lv-type-caption-size);
+        font-variant-numeric: tabular-nums;
+    }
+    .lv-wo12-ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--lv-sp-2); }
+    .lv-wo12-ai-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--lv-sp-1);
+        padding: calc(var(--lv-space-unit) * 4) calc(var(--lv-space-unit) * 5);
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-m);
+        background: var(--lv-color-surface);
+    }
+    .lv-wo12-ai-head { display: flex; align-items: center; gap: var(--lv-sp-1); }
+    .lv-wo12-ai-card p { margin: 0; text-wrap: pretty; line-height: var(--lv-lh-reading, 1.65); }
+    .lv-wo12-ai-card .b3-button { align-self: flex-start; }
     .lv-visually-hidden {
         position: absolute;
         width: 1px; height: 1px; margin: calc(var(--lv-space-hairline) * -1); padding: 0;

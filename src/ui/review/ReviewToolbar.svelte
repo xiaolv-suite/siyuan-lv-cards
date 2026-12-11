@@ -45,6 +45,10 @@
         onOpenHelp,
         onFocusScope,
         onOpenContextMenu,
+        onToggleNativeFlag,
+        nativeFlagActive = false,
+        onMarkEditLater,
+        nativeFlagBusy = false,
     }: {
         scopeKey?: string;
         purpose?: SessionPurpose;
@@ -92,6 +96,12 @@
         onOpenHelp: () => void;
         onFocusScope?: () => void;
         onOpenContextMenu?: (e: MouseEvent) => void;
+        /** 原生旗标（3.9 manageCards setFlag）：复习页直接给当前卡打/清旗标 */
+        onToggleNativeFlag?: () => void;
+        nativeFlagActive?: boolean;
+        nativeFlagBusy?: boolean;
+        /** 原生日程「稍后编辑」（setCardEditLater）：标记本卡稍后回原文修订 */
+        onMarkEditLater?: () => void;
     } = $props();
 
     let moreMenuEl = $state<HTMLDivElement | null>(null);
@@ -296,6 +306,37 @@
                     <span class="lv-menu-icon"><LvIcon name="settings" size={16} /></span>
                     <span>{t.review?.tbPrefs ?? "本场偏好"}{hasOverrides ? " ●" : ""}</span>
                 </button>
+
+                {#if onToggleNativeFlag}
+                    <button
+                        type="button"
+                        class="lv-toolbar-menu-item"
+                        class:lv-active={nativeFlagActive}
+                        disabled={!current || actionBusy || nativeFlagBusy}
+                        title={nativeFlagActive ? "清除思源原生旗标（3.9 manageCards setFlag=0）" : "给当前卡打思源原生旗标 1（与原生复习界面互通）"}
+                        aria-pressed={nativeFlagActive}
+                        onclick={() => { onToggleNativeFlag?.(); showMoreToolbar = false; }}
+                        data-testid="review-menu-native-flag-btn"
+                    >
+                        <span class="lv-menu-icon"><LvIcon name="flag" size={16} /></span>
+                        <span>{nativeFlagActive ? "已打原生旗标" : "打原生旗标"}</span>
+                        <span class="lv-menu-scope">原生同步</span>
+                    </button>
+                {/if}
+
+                {#if onMarkEditLater}
+                    <button
+                        type="button"
+                        class="lv-toolbar-menu-item"
+                        disabled={!current || actionBusy}
+                        title="标记「稍后编辑」：原生 3.9 会把这张卡放进稍后修订清单，不影响排期"
+                        onclick={() => { onMarkEditLater?.(); showMoreToolbar = false; }}
+                        data-testid="review-menu-edit-later-btn"
+                    >
+                        <span class="lv-menu-icon"><LvIcon name="edit" size={16} /></span>
+                        <span>标记稍后编辑</span>
+                    </button>
+                {/if}
 
                 <button
                     type="button"

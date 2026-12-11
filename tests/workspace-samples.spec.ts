@@ -10,6 +10,7 @@ const {
     createRiffDeck,
     getRiffCards,
     addRiffCards,
+    enrollCardsDualTrack,
     createDocWithMd,
     sqlQuery,
     appendBlock,
@@ -20,6 +21,7 @@ const {
     createRiffDeck: vi.fn(),
     getRiffCards: vi.fn(),
     addRiffCards: vi.fn(),
+    enrollCardsDualTrack: vi.fn(),
     createDocWithMd: vi.fn(),
     sqlQuery: vi.fn(),
     appendBlock: vi.fn(),
@@ -35,6 +37,7 @@ vi.mock("../src/api/riff", () => ({
 
 vi.mock("../src/api/due-shared", () => ({
     addRiffCards,
+    enrollCardsDualTrack,
 }));
 
 vi.mock("../src/api/siyuan", () => ({
@@ -121,8 +124,9 @@ describe("workspace-samples 示例与引导工作区生成", () => {
                     { id: "block-fill" }, { id: "block-code" }, { id: "block-formula" }, { id: "block-table" },
                 ]);
             });
+            // WO-07：幂等标记改由 setBlockAttrs 写入（不再拼进 markdown），块 id 按正文首词生成
             appendBlock.mockImplementation((_type, md, _doc) => {
-                const marker = md.match(/custom-lv-sample="([a-z0-9-]+)"/)?.[1] ?? "unknown";
+                const marker = String(md).trim().split(/\s+/)[0] ?? "unknown";
                 return Promise.resolve([`block-${marker}`]);
             });
             setBlockAttrs.mockResolvedValue(undefined);
@@ -136,8 +140,13 @@ describe("workspace-samples 示例与引导工作区生成", () => {
             // 回归：示例标记写进块属性，正文不再带 HTML 注释（思源 3.8 会把注释原样显示在卡面上）
             for (const call of appendBlock.mock.calls) {
                 expect(call[1]).not.toContain("<!--");
-                expect(call[1]).toMatch(/\n\{: custom-lv-sample="[a-z0-9-]+"\}$/);
+                // 幂等标记不再写进正文（避免与考试类 md 自带的 IAL 行叠加把正文吞掉）
+                expect(call[1]).not.toContain("custom-lv-sample=");
             }
+            expect(setBlockAttrs).toHaveBeenCalledWith(
+                expect.any(String),
+                expect.objectContaining({ "custom-lv-sample": expect.any(String) }),
+            );
             // R59：考试题型属性写入（幂等补写，全部 4 类带 attrs 的块均触发）
             expect(setBlockAttrs).toHaveBeenCalledWith(
                 expect.any(String),
@@ -154,7 +163,7 @@ describe("workspace-samples 示例与引导工作区生成", () => {
             allTypeSampleCards.mockReturnValue([
                 { kind: "qa", md: "qa 内容" },
                 { kind: "cloze", md: "cloze 内容" },
-                { kind: "choice-single", md: "单选 内容", attrs: { "custom-exam-type": "single" } },
+                { kind: "choice-single", md: "choice-single 内容", attrs: { "custom-exam-type": "single" } },
             ]);
             // 首次检查：cloze 已存在；回查返回现有+新建；legacy 检查为空
             sqlQuery.mockImplementation((stmt: string) => {
@@ -171,7 +180,7 @@ describe("workspace-samples 示例与引导工作区生成", () => {
                 ]);
             });
             appendBlock.mockImplementation((_type, md) => {
-                const marker = md.match(/custom-lv-sample="([a-z0-9-]+)"/)?.[1] ?? "unknown";
+                const marker = String(md).trim().split(/\s+/)[0] ?? "unknown";
                 return Promise.resolve([`block-${marker}`]);
             });
             setBlockAttrs.mockResolvedValue(undefined);
@@ -210,8 +219,8 @@ describe("workspace-samples 示例与引导工作区生成", () => {
             getRiffDecks.mockResolvedValue([{ id: "deck-1", name: "示例卡组" }]);
             createDocWithMd.mockResolvedValue("doc-sample-ws");
             allTypeSampleCards.mockReturnValue([
-                { kind: "qa", md: "card1 markdown" },
-                { kind: "cloze", md: "card2 markdown" },
+                { kind: "qa", md: "qa markdown" },
+                { kind: "cloze", md: "cloze markdown" },
             ]);
             // 首次存在性检查（content LIKE '示例 %' 或建卡前检查）返回空；建卡后回查返回新建块
             sqlQuery.mockImplementation((stmt: string) => {
@@ -220,8 +229,9 @@ describe("workspace-samples 示例与引导工作区生成", () => {
                 }
                 return Promise.resolve([{ id: "block-qa", ial: '{: custom-lv-sample="qa"}' }, { id: "block-cloze", ial: '{: custom-lv-sample="cloze"}' }]);
             });
+            // WO-07：幂等标记改由 setBlockAttrs 写入（不再拼进 markdown），块 id 按正文首词生成
             appendBlock.mockImplementation((_type, md, _doc) => {
-                const marker = md.match(/custom-lv-sample="([a-z0-9-]+)"/)?.[1] ?? "unknown";
+                const marker = String(md).trim().split(/\s+/)[0] ?? "unknown";
                 return Promise.resolve([`block-${marker}`]);
             });
             setBlockAttrs.mockResolvedValue(undefined);
@@ -236,5 +246,34 @@ describe("workspace-samples 示例与引导工作区生成", () => {
             expect(appendBlock).toHaveBeenCalledTimes(2);
             expect(addRiffCards).toHaveBeenCalledWith("deck-1", ["block-qa", "block-cloze"]);
         });
+
+        it("V2 Active：块已有 V2 卡源但未入组时仍走 enrollCardsDualTrack（不因块级探测把 missing 清空）", async () => {
+            getRiffDecks.mockResolvedValue([{ id: "deck-1", name: "示例卡组" }]);
+            createDocWithMd.mockResolvedValue("doc-sample-v2");
+            allTypeSampleCards.mockReturnValue([{ kind: "qa", md: "card-v2 markdown" }]);
+            sqlQuery.mockImplementation((stmt: string) => {
+                if (stmt.includes("content LIKE '示例 %'") || stmt.includes("SELECT id, ial FROM blocks")) {
+                    return Promise.resolve([]);
+                }
+                return Promise.resolve([{ id: "block-v2", ial: '{: custom-lv-sample="qa"}' }]);
+            });
+            appendBlock.mockResolvedValue(["block-v2"]);
+            setBlockAttrs.mockResolvedValue(undefined);
+            enrollCardsDualTrack.mockResolvedValue({ cardIDs: ["card-v2"] });
+
+            const result = await createFullSampleWorkspace("nb-1", mockI18n, "Active");
+
+            expect(result.createdCount).toBe(1);
+            expect(enrollCardsDualTrack).toHaveBeenCalledTimes(1);
+            expect(enrollCardsDualTrack).toHaveBeenCalledWith({
+                v2State: "Active",
+                deckID: "deck-1",
+                blockIDs: ["block-v2"],
+                mode: "quick",
+                legacyAddFn: addRiffCards,
+            });
+            expect(addRiffCards).not.toHaveBeenCalled();
+        });
     });
 });
+

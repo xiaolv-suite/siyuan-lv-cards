@@ -6,6 +6,8 @@
  * 存储位置：`data/storage/petal/siyuan-lv-cards/inbox.json`（与 settings/revlog 同目录）。
  */
 
+import type { ProgressiveIngestSeed } from "./incremental-learning";
+
 export const INBOX_STATUSES = ["inbox", "staged", "selected", "dismissed"] as const;
 export type InboxStatus = (typeof INBOX_STATUSES)[number];
 
@@ -92,4 +94,57 @@ export function undoSelection(data: InboxData, blockIDs: string[], now: number =
         }
     }
     return changed;
+}
+
+/* =========================================================================
+ * 收件箱 → 渐进阅读队列（WO-09）
+ *
+ * 收件箱仍是「只读收集」：材料被选中只代表可读，不等于已入 FSRS。
+ * 送入渐进阅读队列时转成队列种子（0 排期），要变成复习卡必须再经用户确认/精炼。
+ * ---------------------------------------------------------------------- */
+
+export interface InboxReadingSeedInput {
+    content: string;
+    title?: string;
+    docId?: string;
+    tags?: string[];
+    /** 幂等键：同一材料重复送入不产生第二条队列记录 */
+    requestId?: string;
+}
+
+/**
+ * 单条材料 → 渐进阅读队列种子。
+ * 默认 requestId 由块 ID 派生，保证「同一材料反复点送入」天然幂等。
+ */
+export function inboxItemToProgressiveSeed(item: InboxItem, input: InboxReadingSeedInput): ProgressiveIngestSeed {
+    const blockID = String(item?.blockID ?? "").trim();
+    return {
+        content: String(input?.content ?? "").trim(),
+        source: "inbox",
+        requestId: String(input?.requestId ?? "").trim() || (blockID ? `inbox:${blockID}` : ""),
+        ...(blockID ? { sourceBlockId: blockID } : {}),
+        ...(input?.docId ? { sourceDocId: String(input.docId).trim() } : {}),
+        ...(input?.title ? { sourceTitle: String(input.title).trim() } : {}),
+        ...(Array.isArray(input?.tags) && input.tags.length > 0 ? { tags: input.tags } : {}),
+    };
+}
+
+/**
+ * 批量把收件箱材料转成队列种子。
+ * 只取调用方显式给出内容的材料（找不到正文的材料宁可不入队，也不塞空摘录）；
+ * statuses 默认只看 staged / selected（已淘汰的永不入队）。
+ */
+export function collectInboxProgressiveSeeds(
+    data: InboxData,
+    payloads: Record<string, InboxReadingSeedInput | undefined>,
+    statuses: readonly InboxStatus[] = ["staged", "selected"],
+): ProgressiveIngestSeed[] {
+    const seeds: ProgressiveIngestSeed[] = [];
+    for (const item of data.items) {
+        if (!statuses.includes(item.status)) continue;
+        const payload = payloads?.[item.blockID];
+        if (!payload || !String(payload.content ?? "").trim()) continue;
+        seeds.push(inboxItemToProgressiveSeed(item, payload));
+    }
+    return seeds;
 }

@@ -1,11 +1,12 @@
 <script lang="ts">
-    import { onMount, tick } from "svelte";
+    import { onMount } from "svelte";
     import { type RiffDeck } from "@/api/riff";
     import { createReviewSetOrRiffDeck, listDecksDualTrack } from "@/api/v2-adapter";
     import * as dueSharedApi from "@/api/due-shared";
     import type { FlashcardV2State } from "@/api/v2-contract";
     import { buildDeckTree, type DeckOrderMap, type DeckParentMap, type DeckTreeNode } from "@/core/deck-tree";
     import LvIcon from "./kit/LvIcon.svelte";
+    import DeckTreeList, { type DeckTreeListItem } from "./kit/DeckTreeList.svelte";
 
     let { newNamePlaceholder = "", firstDeckNamePlaceholder = newNamePlaceholder, emptyDeckText = "", retryLabel = "Retry", confirmLabel = "OK", loadingLabel = "Loading…", busyLabel = "Saving…", decks: initialDecks = null, deckParentMap, deckOrderMap, i18n, getV2State, onBeforeConfirm = () => undefined, onConfirm, onClose }: {
         newNamePlaceholder?: string;
@@ -39,8 +40,6 @@
     let selected = $state(initialTree.order[0]?.id ?? "");
     let expandedIDs = $state<Set<string>>(new Set());
     let query = $state("");
-    let focusedID = $state("");
-    let treeEl = $state<HTMLElement | null>(null);
     let newName = $state("");
     let busy = $state(false);
     // svelte-ignore state_referenced_locally
@@ -57,7 +56,6 @@
         hasChildren: boolean;
         expanded: boolean;
     }
-
     const tree = $derived(buildDeckTree(decks, deckParentMap, deckOrderMap));
 
     const labels = $derived({
@@ -109,7 +107,6 @@
 
     function selectDeck(deckID: string): void {
         selected = deckID;
-        focusedID = deckID;
         // 选中深层卡组后保留其祖先展开，清空搜索时仍能看到当前选择。
         expandPath(deckID);
     }
@@ -119,73 +116,23 @@
         if (next.has(deckID)) next.delete(deckID);
         else next.add(deckID);
         expandedIDs = next;
-        focusedID = deckID;
     }
 
-    function focusRow(deckID: string): void {
-        focusedID = deckID;
-        void tick().then(() => {
-            const el = Array.from(treeEl?.querySelectorAll<HTMLElement>("[data-deck-row]") ?? [])
-                .find(item => item.dataset.deckRow === deckID);
-            el?.focus({ preventScroll: true });
-            el?.scrollIntoView?.({ block: "nearest" });
-        });
-    }
+    /** 引擎消费的扁平行：数据仍由本选择器持有，引擎只渲染与交互。 */
+    const items = $derived<DeckTreeListItem[]>(rows.map(row => ({
+        id: row.id,
+        name: row.node.deck.name,
+        depth: row.depth,
+        count: row.node.deck.size ?? 0,
+        kind: "deck",
+        hasChildren: row.hasChildren,
+        expanded: row.expanded,
+        selected: selected === row.id,
+    })));
 
-    function moveFocus(delta: number): void {
-        const index = rows.findIndex(row => row.id === focusedID);
-        const next = Math.min(rows.length - 1, Math.max(0, (index < 0 ? 0 : index) + delta));
-        if (rows[next]) focusRow(rows[next].id);
-    }
-
-    function onTreeKeydown(event: KeyboardEvent): void {
-        if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-        const index = rows.findIndex(row => row.id === focusedID);
-        const row = rows[index];
-        if (event.key === "ArrowDown") {
-            event.preventDefault();
-            moveFocus(1);
-        } else if (event.key === "ArrowUp") {
-            event.preventDefault();
-            moveFocus(-1);
-        } else if (event.key === "Home") {
-            event.preventDefault();
-            if (rows[0]) focusRow(rows[0].id);
-        } else if (event.key === "End") {
-            event.preventDefault();
-            if (rows.length > 0) focusRow(rows[rows.length - 1].id);
-        } else if (event.key === "ArrowRight") {
-            if (!row) return;
-            event.preventDefault();
-            if (row.hasChildren && !row.expanded) toggleRow(row.id);
-            else if (row.hasChildren && rows[index + 1]) focusRow(rows[index + 1].id);
-        } else if (event.key === "ArrowLeft") {
-            if (!row) return;
-            event.preventDefault();
-            if (row.hasChildren && row.expanded) toggleRow(row.id);
-            else {
-                for (let i = index - 1; i >= 0; i--) {
-                    if (rows[i].depth === row.depth - 1) {
-                        focusRow(rows[i].id);
-                        break;
-                    }
-                }
-            }
-        } else if (event.key === "Enter" || event.key === " ") {
-            if (!row) return;
-            event.preventDefault();
-            event.stopPropagation();
-            selectDeck(row.id);
-        }
-    }
-
-    function onSearchKeydown(event: KeyboardEvent): void {
-        if (event.isComposing || event.keyCode === 229) return;
-        if (event.key === "Enter") {
-            event.preventDefault();
-            event.stopPropagation();
-            if (rows[0]) selectDeck(rows[0].id);
-        }
+    function onSearchSubmit(): void {
+        const first = rows[0];
+        if (first) selectDeck(first.id);
     }
 
     function resolveV2(): FlashcardV2State | null {
@@ -210,7 +157,6 @@
                 for (const id of selectedNode.path.slice(0, -1)) nextExpanded.add(id);
             }
             expandedIDs = nextExpanded;
-            focusedID = selected;
         } catch (e: any) {
             loadError = e?.message ?? String(e);
         } finally {
@@ -221,7 +167,6 @@
     onMount(() => {
         if (initialDecks) {
             expandPath(selected);
-            focusedID = selected;
             return;
         }
         void loadDecks();
@@ -298,96 +243,25 @@
         {:else if decks.length === 0}
             <div class="lv-dp-empty">{emptyDeckText}</div>
         {:else}
-            <div class="lv-dp-search">
-                <LvIcon name="search" size={13} />
-                <input
-                    type="search"
-                    aria-label={labels.filterLabel}
-                    placeholder={labels.filterPlaceholder}
-                    bind:value={query}
-                    onkeydown={onSearchKeydown}
-                    spellcheck="false"
-                    autocomplete="off"
-                />
-                {#if query}
-                    <button
-                        type="button"
-                        class="lv-dp-search-clear"
-                        aria-label={labels.clearFilter}
-                        title={labels.clearFilter}
-                        onclick={() => (query = "")}
-                    ><LvIcon name="close" size={12} /></button>
-                {/if}
-            </div>
-            {#if rows.length === 0}
-                <div class="lv-dp-empty">
-                    <span>{labels.noMatch}</span>
-                    <button type="button" class="lv-dp-link" onclick={() => (query = "")}>{labels.clearFilter}</button>
-                </div>
-            {:else}
-                <div
-                    class="lv-dp-tree"
-                    role="tree"
-                    aria-label={labels.treeLabel}
-                    tabindex="-1"
-                    bind:this={treeEl}
-                    onkeydown={onTreeKeydown}
-                >
-                    {#each rows as row (row.id)}
-                        <div
-                            class="lv-dp-row"
-                            class:lv-dp-row--selected={selected === row.id}
-                            role="treeitem"
-                            aria-level={row.depth + 1}
-                            aria-selected={selected === row.id}
-                            aria-expanded={row.hasChildren ? row.expanded : undefined}
-                            tabindex={row.id === focusedID ? 0 : -1}
-                            data-deck-row={row.id}
-                            style={`--lv-dp-indent:${row.depth * 16}px`}
-                            onclick={() => selectDeck(row.id)}
-                            onfocus={() => (focusedID = row.id)}
-                            onkeydown={(event) => {
-                                if (event.target !== event.currentTarget) return;
-                                if (event.key === "Enter" || event.key === " ") {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    selectDeck(row.id);
-                                }
-                            }}
-                        >
-                            <span class="lv-dp-indent" aria-hidden="true"></span>
-                            {#if row.hasChildren}
-                                <button
-                                    type="button"
-                                    class="lv-dp-twisty"
-                                    tabindex="-1"
-                                    aria-label={row.expanded ? labels.collapse : labels.expand}
-                                    title={row.expanded ? labels.collapse : labels.expand}
-                                    onclick={(event) => {
-                                        event.preventDefault();
-                                        event.stopPropagation();
-                                        toggleRow(row.id);
-                                    }}
-                                    onkeydown={(event) => {
-                                        if (event.key === "Enter" || event.key === " ") {
-                                            event.preventDefault();
-                                            event.stopPropagation();
-                                            toggleRow(row.id);
-                                        }
-                                    }}
-                                >
-                                    <LvIcon name={row.expanded ? "chevron-down" : "chevron-right"} size={12} />
-                                </button>
-                            {:else}
-                                <span class="lv-dp-twisty" aria-hidden="true"></span>
-                            {/if}
-                            <span class="lv-dp-radio" aria-hidden="true"></span>
-                            <span class="lv-dp-name" title={row.node.deck.name}>{row.node.deck.name}</span>
-                            <span class="lv-dp-count">{row.node.deck.size ?? 0}</span>
-                        </div>
-                    {/each}
-                </div>
-            {/if}
+            <DeckTreeList
+                class="lv-dp-tree"
+                style="--lv-deck-tree-max-height: min(260px, 40vh); --lv-deck-tree-row-min-height: 34px; margin-bottom: var(--lv-sp-3); padding: 4px; border: 1px solid var(--lv-border); border-radius: var(--lv-r-m); background: var(--lv-color-surface)"
+                ariaLabel={labels.treeLabel}
+                items={items}
+                indicator="radio"
+                showSearch
+                searchQuery={query}
+                searchLabel={labels.filterLabel}
+                searchPlaceholder={labels.filterPlaceholder}
+                clearSearchLabel={labels.clearFilter}
+                emptyText={labels.noMatch}
+                expandLabel={labels.expand}
+                collapseLabel={labels.collapse}
+                onSearchChange={(value) => (query = value)}
+                onSearchSubmit={onSearchSubmit}
+                onSelect={(item) => selectDeck(item.id)}
+                onToggleExpand={(item) => toggleRow(item.id)}
+            />
         {/if}
         <div class="lv-dp-new">
             <input
@@ -458,127 +332,6 @@
         text-wrap: pretty;
         line-height: var(--lv-lh-reading, 1.65);
     }
-    .lv-deckpicker .lv-dp-count {
-        font-variant-numeric: tabular-nums;
-    }
-    .lv-deckpicker .lv-dp-search {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 34px;
-        padding: 0 8px;
-        margin-bottom: var(--lv-sp-2);
-        border: 1px solid var(--lv-border);
-        border-radius: var(--lv-r-control);
-        background: var(--lv-color-surface);
-        color: var(--lv-color-text-muted);
-
-        input {
-            flex: 1;
-            min-width: 0;
-            height: 30px;
-            border: 0;
-            outline: 0;
-            background: transparent;
-            color: var(--lv-color-text);
-            font-size: var(--lv-type-control-size);
-        }
-    }
-    .lv-deckpicker .lv-dp-search-clear {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: var(--lv-r-s);
-        background: transparent;
-        color: var(--lv-color-text-muted);
-        cursor: pointer;
-
-        &:hover { background: var(--lv-primary-softer); color: var(--lv-color-text); }
-    }
-    .lv-deckpicker .lv-dp-tree {
-        max-height: 260px;
-        overflow: auto;
-        padding: 4px;
-        margin-bottom: var(--lv-sp-3);
-        border: 1px solid var(--lv-border);
-        border-radius: var(--lv-r-m);
-        background: var(--lv-color-surface);
-        scrollbar-width: thin;
-        scrollbar-color: color-mix(in srgb, var(--lv-color-text) 18%, transparent) transparent;
-        overscroll-behavior: contain;
-    }
-    .lv-deckpicker .lv-dp-row {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 34px;
-        padding: 4px 6px;
-        border-radius: var(--lv-r-s);
-        cursor: pointer;
-        touch-action: manipulation;
-        user-select: none;
-        -webkit-user-select: none;
-        transition: background var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease);
-
-        &:focus-visible {
-            outline: none;
-            box-shadow: inset 0 0 0 1.5px var(--lv-color-brand);
-        }
-    }
-    .lv-deckpicker .lv-dp-row:hover { background: var(--lv-primary-softer); }
-    .lv-deckpicker .lv-dp-row--selected {
-        background: var(--lv-primary-soft);
-        color: var(--lv-color-brand);
-        font-weight: var(--lv-fw-semibold);
-    }
-    .lv-deckpicker .lv-dp-indent { width: var(--lv-dp-indent, 0); flex: 0 0 auto; }
-    .lv-deckpicker .lv-dp-twisty {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 20px;
-        height: 20px;
-        flex: 0 0 auto;
-        padding: 0;
-        border: 0;
-        background: transparent;
-        color: var(--lv-color-text-muted);
-        cursor: pointer;
-    }
-    .lv-deckpicker .lv-dp-radio {
-        position: relative;
-        width: 14px;
-        height: 14px;
-        flex: 0 0 auto;
-        border: 1.5px solid var(--lv-border-strong);
-        border-radius: 50%;
-        box-sizing: border-box;
-    }
-    .lv-deckpicker .lv-dp-row--selected .lv-dp-radio { border-color: var(--lv-color-brand); }
-    .lv-deckpicker .lv-dp-row--selected .lv-dp-radio::after {
-        content: "";
-        position: absolute;
-        inset: 2.5px;
-        border-radius: 50%;
-        background: var(--lv-color-brand);
-    }
-    .lv-deckpicker .lv-dp-name {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    .lv-deckpicker .lv-dp-count {
-        flex: 0 0 auto;
-        font-size: 12px;
-        color: var(--lv-color-text-muted);
-    }
-    .lv-deckpicker .lv-dp-row--selected .lv-dp-count { color: var(--lv-color-brand); }
     .lv-deckpicker .lv-dp-error {
         max-width: 48em;
         margin-bottom: var(--lv-sp-2);
@@ -597,18 +350,7 @@
         font-size: 12px;
         text-align: center;
     }
-    .lv-deckpicker .lv-dp-link {
-        padding: 0;
-        border: 0;
-        background: transparent;
-        color: var(--lv-color-brand);
-        font-size: 12px;
-        cursor: pointer;
-    }
     .lv-deckpicker .lv-dp-new { margin-bottom: var(--lv-sp-2); }
     .lv-deckpicker .b3-dialog__action { justify-content: flex-end; }
-    @media (max-width: 520px) {
-        .lv-deckpicker .lv-dp-tree { max-height: 40vh; }
-        .lv-deckpicker .lv-dp-row { min-height: 38px; }
-    }
+    /* 树行与搜索框的视觉由 DeckTreeList 统一承担（max-height 由 style 传入 min(260px,40vh)）。 */
 </style>

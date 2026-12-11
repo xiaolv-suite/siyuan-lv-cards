@@ -298,7 +298,7 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
     });
 
     describe("extractMarkerCardItems 标记符解析", () => {
-        it("解析问答与有效挖空块，忽略没有答案的问号段落", () => {
+        it("解析问答与有效挖空块，并把问号结尾段落识别为整块卡", () => {
             const rows = [
                 { id: "b1", markdown: "光合作用::绿色植物吸收光能合成有机物的过程" },
                 { id: "b2", markdown: "光合作用的场所是哪里？\n?\n叶绿体" },
@@ -309,7 +309,7 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
 
             const { items, wholeIds } = extractMarkerCardItems(rows);
 
-            expect(items).toHaveLength(3);
+            expect(items).toHaveLength(4);
             expect(items[0]).toEqual({
                 blockID: "b1",
                 kind: "qa",
@@ -317,13 +317,50 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
                 back: "绿色植物吸收光能合成有机物的过程",
             });
             expect(items[1].kind).toBe("qa");
+            // WO-04：「？结尾」以前被 missing-answer 挡死，是所有标记符里唯一的死逻辑
             expect(items[2]).toEqual({
+                blockID: "b3",
+                kind: "whole",
+                front: "为什么植物叶片多为绿色？",
+                back: "",
+                reason: "question-mark",
+            });
+            expect(items[3]).toEqual({
                 blockID: "b4",
                 kind: "whole",
                 front: "叶片为什么是绿色？ ==叶绿素==",
                 back: "",
+                reason: "cloze",
             });
-            expect(wholeIds).toEqual(["b4"]);
+            expect(wholeIds).toEqual(["b3", "b4"]);
+        });
+
+        it("半角 ?、强调包裹与列表/引述前缀都能识别（Obsidian/RemNote 迁移）", () => {
+            const rows = [
+                { id: "h1", markdown: "TCP 为什么需要三次握手?" },
+                { id: "h2", markdown: "**OSI 有哪七层？**" },
+                { id: "h3", markdown: "- HTTP 状态码 404 表示什么 :: 资源不存在" },
+                { id: "h4", markdown: "> 引述里的问答::引述答案" },
+            ];
+
+            const { items } = extractMarkerCardItems(rows);
+
+            expect(items.map(item => `${item.blockID}:${item.kind}`)).toEqual([
+                "h1:whole",
+                "h2:whole",
+                "h3:qa",
+                "h4:qa",
+            ]);
+        });
+
+        it("单独一行的 ? / ?? 是 Obsidian 多行分隔符，不算问号结尾块", () => {
+            const { items } = extractMarkerCardItems([
+                { id: "s1", markdown: "问题一\n?\n答案一" },
+                { id: "s2", markdown: "问题二\n??\n答案二" },
+            ]);
+
+            expect(items.every(item => item.kind === "qa")).toBe(true);
+            expect(items).toHaveLength(2);
         });
     });
 });

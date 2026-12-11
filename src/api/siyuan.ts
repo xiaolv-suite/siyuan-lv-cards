@@ -39,13 +39,30 @@ function kernelRead<T>(endpoint: string, payload: Record<string, unknown> = {}, 
 export interface Notebook {
     id: string;
     name: string;
+    /** 3.9：加密笔记本。闪卡全程不支持（制卡/入组/文档温故/复习）。 */
+    encrypted?: boolean;
+    /** 加密本是否已在本端解锁；仅作提示，不改变“加密本不纳入闪卡”的判定。 */
+    unlocked?: boolean;
+    /** 内核状态：Locked / Unlocking / Unlocked / Locking / Error（旧内核可缺省）。 */
+    state?: string;
 }
 
 interface RawNotebook {
     id: string;
     name: string;
     closed?: boolean;
+    encrypted?: unknown;
+    unlocked?: unknown;
+    state?: unknown;
     [key: string]: unknown;
+}
+
+function toNotebook(b: RawNotebook): Notebook {
+    const out: Notebook = { id: b.id, name: b.name };
+    if (b.encrypted === true) out.encrypted = true;
+    if (b.unlocked === true) out.unlocked = true;
+    if (typeof b.state === "string" && b.state.trim()) out.state = b.state.trim();
+    return out;
 }
 
 interface CreateNotebookResult {
@@ -54,18 +71,18 @@ interface CreateNotebookResult {
     [key: string]: unknown;
 }
 
-/** 已打开的笔记本列表（供复习范围选择；加密本由内核在拉卡时报错，这里不做前置过滤——AA 组另测） */
+/** 已打开的笔记本列表（供复习范围选择；加密本由调用方用 encrypted 标记统一拦截） */
 export const getNotebooks = async (): Promise<Notebook[]> => {
     const data = await kernelRead<{ notebooks?: RawNotebook[] }>("/api/notebook/lsNotebooks", {});
     const boxes: RawNotebook[] = data?.notebooks ?? [];
-    return boxes.filter(b => !b.closed).map(b => ({ id: b.id, name: b.name }));
+    return boxes.filter(b => !b.closed).map(toNotebook);
 };
 
 /** 列出全部笔记本（含 closed 笔记本，供文档温故等场景按需解锁重查） */
-export const listAllNotebooks = async (): Promise<Array<{ id: string; name: string; closed: boolean }>> => {
+export const listAllNotebooks = async (): Promise<Array<{ id: string; name: string; closed: boolean; encrypted?: boolean; unlocked?: boolean; state?: string }>> => {
     const data = await kernelRead<{ notebooks?: RawNotebook[] }>("/api/notebook/lsNotebooks", {});
     const boxes: RawNotebook[] = data?.notebooks ?? [];
-    return boxes.map(b => ({ id: b.id, name: b.name, closed: Boolean(b.closed) }));
+    return boxes.map(b => ({ ...toNotebook(b), closed: Boolean(b.closed) }));
 };
 
 /** 打开已关闭的笔记本以恢复 SQL 块索引 */
@@ -396,9 +413,9 @@ export const getDoc = async (id: string, mode = 0, size = 100): Promise<{ conten
     });
 };
 
-/** 展开或折叠块（v3.8.12 折叠标题卡按需展开用） */
+/** 展开或折叠块（v3.8.12 折叠标题卡按需展开用）；内核没有 setFold，按值分派两个端点。 */
 export const setBlockFold = async (id: string, fold: 0 | 1): Promise<void> => {
-    await kernelPost<unknown>("/api/block/setFold", { id, fold });
+    await kernelPost<unknown>(fold === 1 ? "/api/block/foldBlock" : "/api/block/unfoldBlock", { id });
 };
 
 /** 写块自定义属性（支持传入 null 彻底移除指定自定义属性键） */

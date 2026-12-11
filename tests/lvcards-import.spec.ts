@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
     applyPackageCardMetadata,
+    collapseLvCardsBySource,
     pairLvCardsBlocks,
+    pairLvCardsRowsByCardMeta,
     readLvCardsDeckIDs,
     readLvCardsExisting,
     sqlString,
+    LV_SOURCE_BLOCK_ATTR,
 } from "../src/core/lvcards-import";
 import type { LvPackageCard } from "../src/core/lvcards-package";
 
@@ -239,6 +242,61 @@ describe("pairLvCardsBlocks", () => {
         const rows = [sourceRow("qa-block", cards[0].markdown), sourceRow("other-block", cards[1].markdown)];
         expect(() => pairLvCardsBlocks(repeatedCards, rows, "import-root"))
             .toThrowError(expect.objectContaining(blockMismatch));
+    });
+});
+
+describe("collapseLvCardsBySource", () => {
+    it("keeps one representative card per same-source same-body group and counts the rest as merged", () => {
+        const sameSource: LvPackageCard[] = [
+            { id: "card-a", markdown: "Question\n\nAnswer", kind: "qa", extraAttrs: { "custom-lv-source-block": "src-1" } },
+            { id: "card-b", markdown: "Question\n\nAnswer", kind: "qa", extraAttrs: { "custom-lv-source-block": "src-1" } },
+            { id: "card-c", markdown: "Other\n\nCard", kind: "qa", extraAttrs: { "custom-lv-source-block": "src-2" } },
+        ];
+        const collapsed = collapseLvCardsBySource(sameSource);
+        expect(collapsed.cards.map(card => card.id)).toEqual(["card-a", "card-c"]);
+        expect(collapsed.mergedCount).toBe(1);
+    });
+
+    it("does not merge same-source cards with different bodies (no content is dropped)", () => {
+        const sameSourceDifferentBody: LvPackageCard[] = [
+            { id: "card-a", markdown: "Question 1 ==Answer 1==", kind: "qa", extraAttrs: { "custom-lv-source-block": "src-1" } },
+            { id: "card-b", markdown: "Question 2 ==Answer 2==", kind: "qa", extraAttrs: { "custom-lv-source-block": "src-1" } },
+        ];
+        const collapsed = collapseLvCardsBySource(sameSourceDifferentBody);
+        expect(collapsed.cards.map(card => card.id)).toEqual(["card-a", "card-b"]);
+        expect(collapsed.mergedCount).toBe(0);
+    });
+
+    it("falls back to card identity when no source block is recorded, so one card never merges into another", () => {
+        const plain: LvPackageCard[] = [
+            { id: "card-a", markdown: "Question\n\nAnswer", kind: "qa" },
+            { id: "card-b", markdown: "Other\n\nCard", kind: "qa" },
+        ];
+        const collapsed = collapseLvCardsBySource(plain);
+        expect(collapsed.cards.map(card => card.id)).toEqual(["card-a", "card-b"]);
+        expect(collapsed.mergedCount).toBe(0);
+    });
+
+    it("rejects a malformed card the same way the pairing does", () => {
+        expect(() => collapseLvCardsBySource([{ id: "bad", markdown: 1 as unknown as string, kind: "qa" }]))
+            .toThrowError(expect.objectContaining(blockMismatch));
+    });
+});
+
+describe("pairLvCardsRowsByCardMeta", () => {
+    it("pairs two kept cards from one source block without swapping their blocks", () => {
+        const sameSource: LvPackageCard[] = [
+            { id: "card-a", markdown: "正文一", kind: "qa", extraAttrs: { [LV_SOURCE_BLOCK_ATTR]: "src-1" } },
+            { id: "card-b", markdown: "正文二", kind: "qa", extraAttrs: { [LV_SOURCE_BLOCK_ATTR]: "src-1" } },
+        ];
+        const rows = [
+            { id: "block-b", markdown: "正文二", root_id: "r", parent_id: "r", type: "p", sourceBlockID: "src-1" },
+            { id: "block-a", markdown: "正文一", root_id: "r", parent_id: "r", type: "p", sourceBlockID: "src-1" },
+        ];
+        const paired = pairLvCardsRowsByCardMeta(sameSource, rows, "r");
+        expect(paired.blockIDs).toEqual(["block-a", "block-b"]);
+        expect(paired.cards.map(card => card.id)).toEqual(["card-a", "card-b"]);
+        expect(paired.mergedCount).toBe(0);
     });
 });
 

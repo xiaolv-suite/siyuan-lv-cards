@@ -457,4 +457,28 @@ describe("Settings .lvcards import integration", () => {
             "custom-card-tags": "标签A,标签B",
         });
     });
+
+    it("keeps both same-source cards when their bodies differ instead of merging one away", async () => {
+        // 孙堃裁决 1：只有「同源且同正文」才合并；同源不同正文各自落盘，正文一条不丢。
+        const rows = [row(existingId(1), "Question 1 ==Answer 1=="), row(existingId(2), "Question 2 ==Answer 2==")];
+        fakes.sqlQuery.mockResolvedValue(rows);
+        const raw = JSON.stringify({
+            format: "lvcards.v1",
+            version: 1,
+            createdAt: Date.now(),
+            generator: "component-test",
+            deck: { id: "pkg-deck", name: "Demo" },
+            cards: [
+                { id: "card-a", markdown: "Question 1 ==Answer 1==", kind: "qa", extraAttrs: { "custom-lv-source-block": "src-1" } },
+                { id: "card-b", markdown: "Question 2 ==Answer 2==", kind: "qa", extraAttrs: { "custom-lv-source-block": "src-1" } },
+            ],
+        });
+        const view = render(Settings, { ctx: makeCtx(), initialSection: "imports" });
+        await choose(view, raw);
+
+        await waitFor(() => expect(notices(view)).toContain("已成功导入 2 张新卡片"));
+        expect(notices(view)).not.toContain("同源多卡");
+        expect(fakes.createDoc.mock.calls[0][2]).toBe("Question 1 ==Answer 1==\n\nQuestion 2 ==Answer 2==");
+        expect(fakes.addCards).toHaveBeenCalledWith(DECK_ID, [existingId(1), existingId(2)]);
+    });
 });

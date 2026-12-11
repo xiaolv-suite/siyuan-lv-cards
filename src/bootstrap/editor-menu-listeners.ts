@@ -8,12 +8,37 @@ import { buildDocInitialAttrs, buildDocRemoveAttrs } from "@/core/document-revie
 import { extractBlockIDs, computeBlockMenuItems, addBlockMenuItems, BLOCK_MENU_ICON_CLASS } from "@/bootstrap/block-menu";
 import { openBlockTypeMorphPicker, morphBlockTypeTo } from "@/libs/lv-notice-kit";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor, createVirtualBlockAnchor, resolveCompactBlockAnchor } from "@/core/block-dom-utils";
-import { isBlockFlashcardExcluded, isBlockV2FlashcardSource } from "@/core/block-attributes";
+import { isBlockFlashcardExcluded } from "@/core/block-attributes";
+import { resolveCardSourceSync } from "@/core/card-source";
 import { isBlockElementReadOnly } from "@/core/editor-qa-service";
+import { openOcclusionDeckFlow } from "@/ui/deck-tree-picker-launcher";
 
 export function createEditorMenuListeners(plugin: any) {
+    const encryptedBlockedLabel = () => plugin.i18n?.encryptedNotebookMenuLabel
+        ?? "🔒 加密笔记本暂不支持闪卡（制卡 / 入组 / 复习）";
+    const isEncryptedSelection = (elements: Array<Element | null | undefined>): boolean => {
+        if (typeof plugin.isBlockInEncryptedNotebook !== "function") return false;
+        return elements.some(el => Boolean(el && plugin.isBlockInEncryptedNotebook(el)));
+    };
+    const addEncryptedBlockedItem = (menu: any) => {
+        try {
+            menu?.addItem?.({ id: "lv-encrypted-notebook-blocked", icon: "iconLock", label: encryptedBlockedLabel(), disabled: true });
+        } catch {}
+    };
+
     const addDocToReview = async (docId: string) => {
         try {
+            let encrypted: { ok: boolean } | null = null;
+            try {
+                encrypted = await plugin.checkEncryptedBlocks?.([docId]) ?? null;
+            } catch {
+                // 预检失败放行，交给内核最终校验。
+            }
+            if (encrypted && !encrypted.ok) {
+                plugin.showNotice(plugin.encryptedNotebookBlockedText?.(encrypted)
+                    || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。", 3400, "error");
+                return;
+            }
             await setBlockAttrs(docId, buildDocInitialAttrs());
             plugin.showNotice(plugin.i18n.menuAddDocReviewSuccess ?? "✦ 已加入整篇文档温故排期", 2500, "info");
         } catch (e) {
@@ -49,6 +74,14 @@ export function createEditorMenuListeners(plugin: any) {
         } catch {}
     };
 
+    /**
+     * 块图标菜单（click-blockicon）必须**同步**注入条目：
+     * 宿主用一个同步 subMenu 收集所有插件的 addItem，事件返回的同一帧就把
+     * `subMenu.menus` 快照成「插件」二级子菜单的 DOM（common.js: module 83757）。
+     * 一旦处理器在 addItem 之前 await，条目就落在快照之后，整组「小驴闪卡 / 小驴块助手」
+     * 会从菜单里消失（图片段落、未入卡的文本段落都中招）。
+     * 因此这里禁止 async / await：V2 卡的判定只用同步 DOM/IAL/索引，不再发 queryCards 探测。
+     */
     const onBlockIcon = ({ detail }: any) => {
         try {
             let blockIDs = extractBlockIDs(detail?.blockElements);
@@ -91,15 +124,13 @@ export function createEditorMenuListeners(plugin: any) {
             };
             const isAlreadyDocReview = Boolean(firstEl?.getAttribute("custom-lv-note-review") === "true");
             const isExcludedSource = isBlockFlashcardExcluded(firstEl);
-            const isAlreadyCard = !isExcludedSource && Boolean(
-                isBlockV2FlashcardSource(firstEl)
-                || plugin.v2SourceIndex?.hasBlock?.(blockIDs[0])
-                || firstEl?.hasAttribute("custom-riff-decks")
-                || firstEl?.hasAttribute("custom-riff-title")
-                || firstEl?.hasAttribute("custom-lv-question")
-                || firstEl?.hasAttribute("custom-lv-answer")
-                || firstEl?.hasAttribute("custom-card-answer")
-                || firstEl?.hasAttribute("custom-lv-attr-subtype")
+            if (isEncryptedSelection([...(detail?.blockElements ?? []), firstEl, detail?.element])) {
+                addEncryptedBlockedItem(detail.menu);
+                return;
+            }
+            const isAlreadyCard = !isExcludedSource && (
+                resolveCardSourceSync({ element: firstEl }).isCard
+                || Boolean(plugin.v2SourceIndex?.hasBlock?.(blockIDs[0]))
             );
 
             const items = computeBlockMenuItems({
@@ -132,16 +163,18 @@ export function createEditorMenuListeners(plugin: any) {
                         void plugin.addInboxItems(ids);
                     },
                     makeCloze: (id, batchIDs) => { void plugin.makeClozeCard(id, clozeRange, clozeText, batchIDs); },
-                    makeOcclusion: (id) => plugin.openDeckPicker([id], {
-                        skipAdd: true,
-                        onPicked: (deckID: string) => plugin.openOcclusionEditor(id, deckID),
-                    }),
+                    // WO-07：遮挡制卡不再走旧 modal 树，统一用锚定 DeckTreePicker（390 走底部 sheet）；
+                    // skipAdd 语义由 openOcclusionDeckFlow 保证——只选卡组，卡在遮挡编辑器保存时入组。
+                    makeOcclusion: (id) => { void openOcclusionDeckFlow(plugin, id); },
                     makeSuperblockCard: (id, batchIDs) => { void plugin.makeSuperblockCard(id, batchIDs); },
                     mergeAttrQaCard: (id, batchIDs) => { setTimeout(() => { void plugin.mergeAttrQaCard(id, batchIDs); }, 60); },
                     removeFromDeck: (ids) => plugin.removeCardsFromDeck(ids),
                 },
             });
-            addBlockMenuItems(detail.menu, items);
+            addBlockMenuItems(detail.menu, items, {
+                flashcards: plugin.i18n.menuSubmenuFlashcards ?? "小驴闪卡",
+                blockAssistant: plugin.i18n.menuSubmenuAssistant ?? "小驴块助手",
+            });
         } catch {}
     };
 
@@ -167,55 +200,172 @@ export function createEditorMenuListeners(plugin: any) {
 
             const contentTargetEl = (detail?.element || findActiveProtyleBlockElement(blockIDs[0], detail?.protyle?.wysiwyg?.element)) as HTMLElement | null;
             if (isBlockElementReadOnly(contentTargetEl)) return;
-
-            if (blockIDs.length >= 2) {
-                detail.menu.addItem({
-                    icon: "iconLvCards",
-                    iconClass: BLOCK_MENU_ICON_CLASS,
-                    label: plugin.i18n.menuMakeSuperblockBatch ?? "小驴闪卡：合并为超级块闪卡",
-                    click: () => { void plugin.makeSuperblockCard(blockIDs[0], blockIDs); },
-                });
-                detail.menu.addItem({
-                    icon: "iconEdit",
-                    iconClass: BLOCK_MENU_ICON_CLASS,
-                    label: plugin.i18n.menuMergeAttrQaCard ?? "小驴闪卡：合并为属性问答闪卡",
-                    click: () => { setTimeout(() => { void plugin.mergeAttrQaCard(blockIDs[0], blockIDs); }, 60); },
-                });
-                detail.menu.addItem({
-                    icon: "iconLvCards",
-                    iconClass: BLOCK_MENU_ICON_CLASS,
-                    label: plugin.i18n.menuMakeClozeBatch ?? "小驴闪卡：合并为挖空闪卡",
-                    click: () => { setTimeout(() => { void plugin.makeClozeCard(blockIDs[0], undefined, undefined, blockIDs); }, 60); },
-                });
+            if (isEncryptedSelection([detail?.element, contentTargetEl])) {
+                addEncryptedBlockedItem(detail.menu);
                 return;
             }
 
-            const selectedText = detail.range ? detail.range.toString().trim() : (document.getSelection()?.toString()?.trim() ?? "");
+            const submenuLabels = {
+                flashcards: plugin.i18n.menuSubmenuFlashcards ?? "小驴闪卡",
+                blockAssistant: plugin.i18n.menuSubmenuAssistant ?? "小驴块助手",
+            };
 
-            detail.menu.addItem({
-                icon: "iconEdit",
-                iconClass: BLOCK_MENU_ICON_CLASS,
-                label: plugin.i18n.menuSetCardQuestion ?? "小驴闪卡：设置闪卡问答 (问题·答案)",
-                accelerator: "⌥Q",
-                click: () => {
-                    setTimeout(() => { void plugin.openCardQuestionDialog(blockIDs[0]); }, 60);
+            // 右键菜单与块图标菜单必须对称：两处都走同一份 computeBlockMenuItems，
+            // 不再各自手写条目（旧实现右键只给 3 项，挖空/遮挡/超块/收件箱/温故/移出卡组全缺）。
+            const selectedText = detail.range ? detail.range.toString().trim() : (document.getSelection()?.toString()?.trim() ?? "");
+            const clozeRange = blockIDs.length === 1 && detail?.range
+                ? detail.range
+                : (blockIDs.length === 1 && document.getSelection()?.rangeCount
+                    ? document.getSelection()!.getRangeAt(0).cloneRange()
+                    : null);
+            const isAlreadyDocReview = Boolean(contentTargetEl?.getAttribute("custom-lv-note-review") === "true");
+            const isExcludedSource = isBlockFlashcardExcluded(contentTargetEl);
+            const isAlreadyCard = !isExcludedSource && (
+                resolveCardSourceSync({ element: contentTargetEl }).isCard
+                || Boolean(plugin.v2SourceIndex?.hasBlock?.(blockIDs[0]))
+            );
+            const menuAnchor = (id: string): HTMLElement => {
+                const floating = findFloatingPillAnchor(id);
+                if (floating) return floating;
+                return resolveCompactBlockAnchor(id, contentTargetEl, true) || contentTargetEl || document.body;
+            };
+
+            const items = computeBlockMenuItems({
+                blockIDs,
+                modules: plugin.settings?.modules ?? {},
+                i18n: plugin.i18n,
+                selectionText: selectedText,
+                isAlreadyDocReview,
+                isAlreadyCard,
+                actions: {
+                    addToDeck: (ids) => plugin.openDeckPicker(ids),
+                    openBlockActionCenter: (ids) => {
+                        const targetId = ids[0];
+                        void plugin.openBlockActionCenter(targetId, menuAnchor(targetId));
+                    },
+                    morphBlockType: (id) => {
+                        openBlockTypeMorphPicker(id, menuAnchor(id), async (targetType) => {
+                            await morphBlockTypeTo(id, targetType);
+                        });
+                    },
+                    makeFromSelection: (id, text) => { void plugin.openQuickCardFromSelection(id, text); },
+                    setCardQuestion: (id) => { setTimeout(() => { void plugin.openCardQuestionDialog(id); }, 60); },
+                    addDocReview: (id) => void addDocToReview(id),
+                    removeDocReview: (id) => void removeDocFromReview(id),
+                    addToInbox: (ids) => { void plugin.addInboxItems(ids); },
+                    makeCloze: (id, batchIDs) => { void plugin.makeClozeCard(id, clozeRange, selectedText, batchIDs); },
+                    // WO-07：遮挡制卡不再走旧 modal 树，统一用锚定 DeckTreePicker（390 走底部 sheet）；
+                    // skipAdd 语义由 openOcclusionDeckFlow 保证——只选卡组，卡在遮挡编辑器保存时入组。
+                    makeOcclusion: (id) => { void openOcclusionDeckFlow(plugin, id); },
+                    makeSuperblockCard: (id, batchIDs) => { void plugin.makeSuperblockCard(id, batchIDs); },
+                    mergeAttrQaCard: (id, batchIDs) => { setTimeout(() => { void plugin.mergeAttrQaCard(id, batchIDs); }, 60); },
+                    removeFromDeck: (ids) => plugin.removeCardsFromDeck(ids),
                 },
             });
 
-            if (selectedText && selectedText.length >= 2) {
-                detail.menu.addItem({
-                    icon: "iconLvCards",
-                    iconClass: BLOCK_MENU_ICON_CLASS,
-                    label: plugin.i18n.menuMakeFromSelection ?? "用选中文本制卡",
-                    click: () => { void plugin.openQuickCardFromSelection(blockIDs[0], selectedText); },
-                });
+            // 右键通道保留原生快捷键提示（块图标菜单没有这一行提示，属于右键的既有契约）
+            const itemsWithAccelerator = items.map(item =>
+                item.id === "set-card-question" ? { ...item, accelerator: "⌥Q" } : item,
+            );
+
+            addBlockMenuItems(detail.menu, itemsWithAccelerator, submenuLabels);
+        } catch {}
+    };
+
+    /**
+     * 宿主菜单实例解析：open-menu-image 的 detail 只有 {protyle, element}，
+     * 3.9 图片菜单是全局单例 window.siyuan.menus.menu（宿主在 dispatch 之后同一帧 popup）。
+     * 测试可注入 window.siyuan.menus.menu 假对象。
+     */
+    const resolveEventMenu = (detail: any): any => {
+        try {
+            const hostMenu = typeof window !== "undefined" ? (window as any)?.siyuan?.menus?.menu : null;
+            if (hostMenu && typeof hostMenu.addItem === "function") return hostMenu;
+        } catch {}
+        const eventMenu = detail?.menu;
+        return eventMenu && typeof eventMenu.addItem === "function" ? eventMenu : null;
+    };
+
+    /**
+     * 图片专属右键菜单（open-menu-image）：3.9 里右键直接点在图片 `<img>` 上时宿主只发
+     * open-menu-image（detail `{protyle, element}`，element 为图片所在块的节点元素），
+     * **不会**再发 click-blockicon / open-menu-content，所以必须单独订阅并补上插件组。
+     *
+     * 与 onBlockIcon 同理：宿主 dispatch 完同一帧就 `menus.menu.popup()` 快照菜单，因此这里
+     * 禁止 async/await，全部同步判定 + 同步 addItem；条目与 open-menu-content 分支同源
+     * （computeBlockMenuItems + addBlockMenuItems），保证三条通道文案/顺序一致。
+     */
+    const onMenuImage = ({ detail }: any) => {
+        try {
+            const protyle = detail?.protyle;
+            if (protyle?.disabled) return;
+            const imageEl = (detail?.element as HTMLElement | undefined) || null;
+            let blockIDs = imageEl ? extractBlockIDs([imageEl]) : [];
+            if (blockIDs.length === 0) {
+                const closest = (imageEl as any)?.closest?.("[data-node-id]");
+                if (closest) blockIDs = extractBlockIDs([closest]);
+            }
+            if (blockIDs.length === 0) return;
+            const menu = resolveEventMenu(detail);
+            if (!menu) return;
+
+            const imageTargetEl = (imageEl || findActiveProtyleBlockElement(blockIDs[0], protyle?.wysiwyg?.element)) as HTMLElement | null;
+            if (isBlockElementReadOnly(imageTargetEl)) return;
+            if (isEncryptedSelection([imageEl, imageTargetEl])) {
+                addEncryptedBlockedItem(menu);
+                return;
             }
 
-            detail.menu.addItem({
-                icon: "iconLvCards",
-                iconClass: BLOCK_MENU_ICON_CLASS,
-                label: plugin.i18n.menuAddToDeck ?? "添加到卡组",
-                click: () => plugin.openDeckPicker(blockIDs),
+            const isAlreadyDocReview = Boolean(imageTargetEl?.getAttribute("custom-lv-note-review") === "true");
+            const isExcludedSource = isBlockFlashcardExcluded(imageTargetEl);
+            const isAlreadyCard = !isExcludedSource && (
+                resolveCardSourceSync({ element: imageTargetEl }).isCard
+                || Boolean(plugin.v2SourceIndex?.hasBlock?.(blockIDs[0]))
+            );
+            const menuAnchor = (id: string): HTMLElement => {
+                const floating = findFloatingPillAnchor(id);
+                if (floating) return floating;
+                return resolveCompactBlockAnchor(id, imageTargetEl, true) || imageTargetEl || document.body;
+            };
+
+            const items = computeBlockMenuItems({
+                blockIDs,
+                modules: plugin.settings?.modules ?? {},
+                i18n: plugin.i18n,
+                // 图片右键没有文本选区：不产出「用选中文本制卡」，也没有可挖空的 range。
+                selectionText: "",
+                isAlreadyDocReview,
+                isAlreadyCard,
+                actions: {
+                    addToDeck: (ids) => plugin.openDeckPicker(ids),
+                    openBlockActionCenter: (ids) => {
+                        const targetId = ids[0];
+                        void plugin.openBlockActionCenter(targetId, menuAnchor(targetId));
+                    },
+                    morphBlockType: (id) => {
+                        openBlockTypeMorphPicker(id, menuAnchor(id), async (targetType) => {
+                            await morphBlockTypeTo(id, targetType);
+                        });
+                    },
+                    makeFromSelection: (id, text) => { void plugin.openQuickCardFromSelection(id, text); },
+                    setCardQuestion: (id) => { setTimeout(() => { void plugin.openCardQuestionDialog(id); }, 60); },
+                    addDocReview: (id) => void addDocToReview(id),
+                    removeDocReview: (id) => void removeDocFromReview(id),
+                    addToInbox: (ids) => { void plugin.addInboxItems(ids); },
+                    makeCloze: (id, batchIDs) => { void plugin.makeClozeCard(id, undefined, "", batchIDs); },
+                    // WO-07：遮挡制卡不再走旧 modal 树，统一用锚定 DeckTreePicker（390 走底部 sheet）；
+                    // skipAdd 语义由 openOcclusionDeckFlow 保证——只选卡组，卡在遮挡编辑器保存时入组。
+                    makeOcclusion: (id) => { void openOcclusionDeckFlow(plugin, id); },
+                    makeSuperblockCard: (id, batchIDs) => { void plugin.makeSuperblockCard(id, batchIDs); },
+                    mergeAttrQaCard: (id, batchIDs) => { setTimeout(() => { void plugin.mergeAttrQaCard(id, batchIDs); }, 60); },
+                    removeFromDeck: (ids) => plugin.removeCardsFromDeck(ids),
+                },
+            });
+
+            // 图片菜单没有宿主「插件」二级，直接挂两组合并子菜单（与右键/块图标内容一致）。
+            addBlockMenuItems(menu, items, {
+                flashcards: plugin.i18n.menuSubmenuFlashcards ?? "小驴闪卡",
+                blockAssistant: plugin.i18n.menuSubmenuAssistant ?? "小驴块助手",
             });
         } catch {}
     };
@@ -224,6 +374,7 @@ export function createEditorMenuListeners(plugin: any) {
         onDocTreeMenu,
         onBlockIcon,
         onMenuContent,
+        onMenuImage,
         addDocToReview,
         removeDocFromReview,
     };

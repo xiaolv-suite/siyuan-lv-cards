@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.11** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.12** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.11-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.12-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,15 +38,14 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.11 (2026-12-10 Zero-Copy & Module Toggle Fix Release)
+## 🚀 What's New in v2026.12.12 (2026-12-11 3.9-Era Flagship: Native Card Types · AI 2.0 · Incremental Reading)
 
-- **Zero-copy exam blocks (P0)**: unmaking or deleting a card no longer destroys the exam question; stem/options/answer/explanation are preserved and linkage keys are cleared so exams can push again.
-- **Module toggles (P1-1)**: locked modules default on, and modules without a runtime switch are no longer offered as fake toggles.
-- **Lossless legacy undo (P1-2)**: the pre-review due time is stored and written back to the kernel on undo, so Ctrl+Z truly restores scheduling on the 3.8.x track.
-- **Source return**: Glean→Cards external source resolves the document root and headings, rejecting invalid block IDs.
-- **Check-in sync**: multiple sessions per day settle separately, notes use the check-in item's unit, and an explicit itemId disables auto-matching.
-- **Exam linkage**: generated cards carry stem+options+answer, fall back to the explanation, and `exam-to-cards` is off by default.
-- **Ecosystem base (lv-kit)**: the daily activity digest now writes native SiYuan refs `((blockId "anchor"))` instead of raw Markdown-link text; today's activity is persisted per day so a restart does not reset it; the omnisearch provider timeout is raised to 2.5s with timeouts counted separately; the restore wizard now states that it overwrites from the chosen snapshot and backs up local data first.
+- **Native card types are first-class**: attribute Q&A (dual templates = two independently scheduled cards), single/multi choice and true-false, reveal-item sequences, and dictation/handwriting/code-fill domain types all plug in through 3.9's `plugin.registerFlashcardType` contract — createable, editable, uninstallable with a non-empty fallback; standard types gain native creation entry points.
+- **One package tree**: four hand-written trees become one searchable, expandable, keyboard-friendly tree, with low-frequency entries tucked into a hub and pin-able back; the occlusion entry joins that tree, and desktop popovers mount on `body` and read the real dialog level instead of mis-anchoring.
+- **AI 2.0**: auto-routing for nine card types plus long-document chunking by heading; the review page gains an AI coach that sends nothing by default, offers three-tier Socratic hints (with leak checks), a Feynman self-check that never touches grades or scheduling, and diff-preview → confirm → rollback for bad cards; plugin-private AI endpoints and keys no longer write through to shared ecosystem config.
+- **Incremental reading & study scheduling**: an isolated queue and checkpoints that write 0 into FSRS until you promote a card to a standard V2 card; exam plans scoped to documents/notebooks and counted down to a target date; FSRS Helper overload smoothing with preview, apply and bulk undo; a wrong-answer camp that survives across sessions.
+- **Zero-friction authoring & 3.9 hardening**: one create-receipt bar (locate block / try it now / 8-second undo), `:::` and `??` double cards with independent sources that never leak the answer, formula clozes behind a leak gate, `.apkg` round-trip plus RemNote/Readwise minimal import; the sample deck parses legacy riff→V2 reviewSet, today's due count is no longer crushed by overdue, "not today" uses the kernel's `buriedUntil + reason`, a `null` external-intake file is treated as empty, native ratings no longer write UUIDs into `blockID`, and unwired "AI diagnose" entries no longer render.
+- **Ecosystem base (lv-kit)**: AI routing moves to protocol v2 with one shared router instance per page; the overall wait is now a real hard budget instead of open-ended waiting; a new read-only destination preflight shows each plugin's real first hop and whether data leaves the device; tier 5 is fixed to the "offline rule draft" label; tier copy drops over-promises (tier 4 documents ~45s per call and a 100/day cap).
 
 ![Live Demo](assets/demo-siyuan-lv-cards.webp)
 

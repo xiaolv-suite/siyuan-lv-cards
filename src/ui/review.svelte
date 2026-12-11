@@ -22,16 +22,30 @@
         summarizeV2OverviewDualTrack,
         getV2MigrationNotice,
         hasV2TransportAvailable,
+        setV2CardFlag,
+        manageV2CardsSafe,
         type DualTrackDueCard,
     } from "@/api/v2-adapter";
-    import { buildV2FacePlan, applyV2ClozeMaskToHtml, buildV2SuperblockClozeFaces, resolveV2BlockID, buildV2FallbackFaceHtml, isSiyuanBlockId } from "@/core/v2-face-renderer";
+    import { getFlashcardEntity, mutateFlashcardEntities, reconcileFlashcardSource, setFlashcardEditLater } from "@/api/v2-client";
+    import { PLUGIN_DATA_VERSION } from "@/api/v2-plugin-types";
+    import { registerCardBlockID } from "@/core/native-events";
+    import { evictCardsFromMemoryQueue } from "@/core/review-memory-queue";
+    import {
+        presentationPrivacy,
+        subscribePresentationPrivacy,
+        presentationFilterTargetName,
+        presentationFilterSourcePath,
+        presentationShouldMaskThumbnail,
+        presentationShouldSuppressNotification,
+    } from "@/core/presentation-privacy";
+    import { buildV2FacePlan, applyV2ClozeMaskToHtml, buildV2SuperblockClozeFaces, resolveV2BlockID, buildV2FallbackFaceHtml, isSiyuanBlockId, matchesV2TypedAnswer } from "@/core/v2-face-renderer";
     import { buildMemoryStatusSummary } from "@/core/memory-status";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { getNotebooks, getBlockAttrs, getBlockDOM, getBlockMarkdown, updateBlock, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
     import * as siyuanApi from "@/api/siyuan";
     import { isCardNew, calcStreak, isLeechCard, DEFAULT_LEECH_THRESHOLD, type RevlogData } from "@/core/revlog";
     import type { Rating1to4 } from "@/core/card-types";
-    import { parseOcclusion, calculateOcclusionBox, findOcclusionTarget, type OcclusionData } from "@/core/occlusion";
+    import { parseOcclusion, calculateOcclusionBox, findOcclusionTarget, buildOcclusionFromImageConfig, resolveReviewOcclusion, type OcclusionData, type V2ImageOcclusionFaceData } from "@/core/occlusion";
     import { filterReviewQueueByQuality } from "@/core/review-queue-quality";
     import { todayKey } from "@/core/exam";
     import { lvConfirm } from "./kit/lvConfirm";
@@ -46,7 +60,7 @@
     import { assembleChoiceOptions, extractAnswerFromDomHtml, shuffleArray, recordChoicePick, addDistractorToPool } from "@/core/choice-options";
     import { formatSessionDuration, isEmptyQueueSession, formatTargetProgress, formatStreakMilestone, getDailyScienceTip } from "@/core/completion-metrics";
     import { ATTR_LV_STARRED, extractCardQuestionAttr, extractCardAnswerAttr } from "@/core/block-attributes";
-    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, resolveReviewFaceKind, isReversedRecallAllowed, isHeadingCardHtml, buildHeadingCardDomHtml } from "@/core/card-face";
+    import { analyzeFaceRichness, extractMarkTexts, maskMarkedAnswersForQuestion, extractExpectedCardAnswer, extractV2AcceptedAnswers, parseCardAttrsMetadata, resolveRealExpectedAnswer, resolveFaceHintLabel, hasSvgOrCanvasDrawing, deriveFaceHints, isCardFaceReady, resolveReviewFaceKind, isReversedRecallAllowed, isHeadingCardHtml, buildHeadingCardDomHtml } from "@/core/card-face";
     import {
         createRatingOpStream,
         beginPendingRateOp,
@@ -83,7 +97,7 @@
     import { resolveCardBreadcrumbsFromRows, resolveBreadcrumbsFromHeadingNodes, buildHPathQuerySql, buildRecursiveAncestorSql, createBreadcrumbCache, type ReviewBreadcrumbChain } from "@/core/review-breadcrumbs";
     import { parseInteractiveQuiz, evaluateChoiceQuiz, evaluateJudgeQuiz, evaluateFillQuiz, resolveQuizKeyboardAction, toggleChoiceSelection, updateQuizScoreCounters, createInitialEphemeralQuizState, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { syncReviewCheckinProgress } from "@/core/checkin-sync";
-    import { ATTR_LV_DISMISSED, buildDismissAttrs, shouldBypassFsrs } from "@/core/incremental-learning";
+    import { ATTR_LV_DISMISSED, buildDismissAttrs, readReadingPosition, shouldBypassFsrs, writeReadingPosition, type ReadingPosition } from "@/core/incremental-learning";
     import { openExternalSourceInGlean, resolveExternalSourceTarget, type ExternalSourceTarget } from "@/core/external-source";
     import ReviewZenIsland from "./review/ReviewZenIsland.svelte";
     import ReviewDonePanel from "./review/ReviewDonePanel.svelte";
@@ -105,14 +119,18 @@
     import ReviewProgressHeader from "./review/ReviewProgressHeader.svelte";
     import ReviewAnswerSection from "./review/ReviewAnswerSection.svelte";
     import ReviewRequeueWaiting from "./review/ReviewRequeueWaiting.svelte";
+    import ReviewAiCoach from "./review/ReviewAiCoach.svelte";
     import ReviewCardBody from "./review/ReviewCardBody.svelte";
     import ReviewCramModal from "./review/ReviewCramModal.svelte";
     import ReviewDocumentCanvas from "./review/ReviewDocumentCanvas.svelte";
     import CardEditor from "./card-editor.svelte";
-    import { queryDocReviewRowsWithClosedFallback, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReviewItem } from "@/core/document-review";
-    import { consumeDocReviewIntent } from "@/core/doc-review-intent";
+    import { buildBadCardRewritePrompt, parseBadCardRewrite } from "@/core/ai/workflow/coach";
+    import { resolveCardsAiEligibility } from "@/core/ai-route";
+    import { hasSiyuanAiApiKey } from "@/core/settings";
+    import { buildDocReadingResume, queryDocReviewRowsWithClosedFallback, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReadingResume, type DocReviewItem } from "@/core/document-review";
+    import { consumeDocReviewIntent, type DocReviewResume } from "@/core/doc-review-intent";
     import { filterCramCards, CRAM_LEECH_THRESHOLD, type CramScope } from "@/core/cram-mode";
-    import { createOnboardingSampleCards } from "@/core/workspace-samples";
+    import { allTypeSampleCards, createOnboardingSampleCards } from "@/core/workspace-samples";
     import LvIcon from "./kit/LvIcon.svelte";
 
     export interface ReviewSettings {
@@ -213,6 +231,12 @@
         toggleStarCard?: (id: string) => Promise<boolean> | boolean;
         /** 原地快捷修卡：保存块 Markdown 并留存内容版本历史 */
         saveBlockMarkdown?: (blockID: string, markdown: string) => Promise<boolean | string>;
+        /** 3.9 加密本准入：复习范围（笔记本）前置拦截；缺省=不拦截（旧宿主） */
+        checkEncryptedNotebook?: (notebookID: string) => Promise<{ ok: boolean }>;
+        /** 3.9 加密本准入：文档温故/批量块前置拦截 */
+        checkEncryptedBlocks?: (blockIDs: readonly string[]) => Promise<{ ok: boolean }>;
+        /** 3.9 加密本准入：统一提示文案 */
+        encryptedNotebookBlockedText?: (result: { ok: boolean; names?: string[]; notebookIDs?: string[] }) => string;
     }
 
     let { ctx, initialScope = "all", initialCram = false, initialEntry = null }: {
@@ -352,6 +376,245 @@
         }
     });
     const isCurrentSequence = $derived(reviewFaceKind === "sequence");
+
+    // ---------------------------------------------------------------------
+    // WO-08：复习页 AI 陪练（按需触发）。默认只渲染一个按钮，挂载/翻面都不发请求；
+    // 所有请求走宿主 AICardService.coachChat（资格/熔断/预算/加密本/禁止外发同一套门禁）。
+    // ---------------------------------------------------------------------
+    function coachHost(): any {
+        try {
+            return (globalThis as any)?.__lvCardsPlugin ?? null;
+        } catch {
+            return null;
+        }
+    }
+    function plainTextFromHtml(html: string): string {
+        try {
+            const holder = document.createElement("div");
+            holder.innerHTML = html ?? "";
+            holder.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach(node => node.remove());
+            return (holder.textContent ?? "").replace(/\s+/g, " ").trim();
+        } catch {
+            return "";
+        }
+    }
+    const coachCard = $derived.by(() => {
+        const question = (currentRiffTitle || plainTextFromHtml(maskedCardHtml || effectiveCardHtml || "")).slice(0, 600);
+        const answer = String(currentRiffAnswer || extractExpectedCardAnswer(effectiveCardHtml || "", currentRiffTitle, currentRiffAnswer) || "").slice(0, 2000);
+        return {
+            cardID: current?.cardID ?? "",
+            blockID: current?.blockID ?? "",
+            question,
+            answer,
+        };
+    });
+    const coachConfigured = $derived.by(() => {
+        void settingsRev;
+        const plugin = coachHost();
+        if (!plugin?.aiCardService?.coachChat) return false;
+        try {
+            return resolveCardsAiEligibility(
+                {
+                    aiMode: plugin.settings?.aiMode,
+                    aiEndpoint: plugin.settings?.aiEndpoint,
+                    aiKeyConfigured: plugin.settings?.aiKeyConfigured,
+                },
+                { hasSiyuanKey: hasSiyuanAiApiKey() },
+            ).configured;
+        } catch {
+            return false;
+        }
+    });
+    async function coachRequest(task: "hint" | "feynman" | "error-cause" | "card-repair", payload: { system: string; user: string }): Promise<string> {
+        const service = coachHost()?.aiCardService;
+        if (!service?.coachChat) throw new Error(t?.review?.aiNotConfigured ?? "AI 尚未配置");
+        const result = await service.coachChat({
+            task,
+            system: payload.system,
+            user: payload.user,
+            // 只带块级归属（不读取/外发笔记正文）：由 egress-guard 解析块→文档→笔记本，
+            // 命中加密本或禁止外发名单一律阻断
+            provenance: current?.blockID ? { blockIDs: [current.blockID] } : {},
+        });
+        return result?.text ?? "";
+    }
+    /**
+     * A5-1（发版前 P1）：3.9 插件卡型（`plugin:*`）的 AI 修卡落点。
+     *
+     * 旧桥只认「插件自建块（custom-lv-ai-card）/ 用户笔记原文」两种落点：attr-qa、考试题、有序卡
+     * 这类原生插件卡源既没有那个块属性、也不是用户原文，点「生成改写建议」100% 被 user-note 红线
+     * 拦掉，还错说「该卡来自你的笔记原文」。现在显式识别 `plugin:<ns>:<type>` 卡源，只改卡源
+     * `pluginData` 里的文字字段（question/answer/hint/stem/analysis/title），卡型/模板/选项/答案键
+     * 一律不交给模型，原件 Markdown 一个字都不动。
+     */
+    const PLUGIN_REPAIR_EDITABLE_KEYS = ["question", "answer", "hint", "stem", "analysis", "title"] as const;
+    function newRepairOperationID(): string {
+        return `lv-repair-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    }
+    /**
+     * 当前卡是否是 3.9 插件卡源；是则返回卡源实体 ID。
+     * 队列卡（v2-adapter）通常已带 v2SourceType/v2SourceID；原生会话队列卡可能没带，
+     * 这时补一次 render model 读取来确认（只读，不写任何东西）。
+     */
+    async function resolvePluginCardSource(): Promise<{ sourceID: string; sourceType: string } | null> {
+        const card = current as any;
+        const cardID = String(card?.cardID ?? "").trim();
+        let renderModel: any = null;
+        if (!String(card?.v2SourceType ?? "").startsWith("plugin:") && cardID && (card?.isV2Card || (ctx.getV2State?.() ?? null) === "Active")) {
+            renderModel = await fetchV2RenderModelSafe(cardID).catch(() => null);
+        }
+        const sourceType = String(card?.v2SourceType ?? renderModel?.source?.sourceType ?? "").trim();
+        if (!sourceType.startsWith("plugin:")) return null;
+        const sourceID = String(card?.v2SourceID ?? renderModel?.source?.id ?? "").trim();
+        if (!sourceID) return null;
+        return { sourceID, sourceType };
+    }
+    /** 读卡源实体（含 revisionID，用于乐观锁） */
+    async function readPluginCardSource(sourceID: string): Promise<{ pluginData: Record<string, unknown>; revisionID?: string }> {
+        const res = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
+        const payload = (res?.revision?.payload ?? {}) as Record<string, unknown>;
+        const raw = payload.pluginData;
+        const pluginData = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+        return { pluginData, revisionID: res?.revision?.revisionID };
+    }
+    function pluginRepairEditableKeys(pluginData: Record<string, unknown>): string[] {
+        return PLUGIN_REPAIR_EDITABLE_KEYS.filter((key) => {
+            const value = pluginData[key];
+            return typeof value === "string" && value.trim().length > 0;
+        });
+    }
+    /** 插件卡源改写请求：只要 JSON 字段改写，禁止新增字段/改卡型 */
+    function buildPluginSourceRepairPrompt(
+        card: { question: string; answer: string },
+        sourceType: string,
+        pluginData: Record<string, unknown>,
+        editableKeys: string[],
+    ): { system: string; user: string } {
+        const editable: Record<string, string> = {};
+        for (const key of editableKeys) editable[key] = String(pluginData[key] ?? "").trim();
+        const material = [
+            `【卡型】${sourceType}`,
+            `【用户看到的问题】${String(card.question ?? "").slice(0, 1200)}`,
+            `【参考答案】${String(card.answer ?? "").slice(0, 1200)}`,
+            `【当前字段（JSON）】${JSON.stringify(editable, null, 2).slice(0, 4000)}`,
+        ].filter(Boolean).join("\n");
+        return {
+            system: [
+                "任务：改写这张插件卡的文字字段，让它更容易记住、不再泄题。",
+                "只允许：拆分多知识点、补足条件、把答案移出题面、改写题面表述。",
+                "禁止：更换知识点/数值/专业结论，新增材料中没有的事实；禁止新增字段或改动卡型、模板、选项、答案键。",
+                `只返回 JSON 对象，键必须是这些之一：${editableKeys.join("、")}；另外可带一个 "reason" 说明改动点。`,
+            ].join("\n"),
+            user: `${material}\n\n请给出改写后的字段 JSON。`,
+        };
+    }
+    /** 解析插件卡源字段改写；只收白名单内、非空的字符串字段，解析不出可写内容就抛错（不静默写空） */
+    function parsePluginSourceRepair(raw: string, editableKeys: string[]): Record<string, unknown> {
+        const text = String(raw ?? "").trim();
+        const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+        const body = fence ? fence[1] : text;
+        const start = body.indexOf("{");
+        const end = body.lastIndexOf("}");
+        if (start < 0 || end <= start) throw new Error("模型没有返回可用的字段改写（需要 JSON）");
+        let parsed: Record<string, unknown>;
+        try {
+            parsed = JSON.parse(body.slice(start, end + 1)) as Record<string, unknown>;
+        } catch {
+            throw new Error("模型返回的改写不是合法 JSON，没有写入任何内容");
+        }
+        const allowed = new Set(editableKeys);
+        const patch: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(parsed && typeof parsed === "object" ? parsed : {})) {
+            if (!allowed.has(key)) continue;
+            if (typeof value !== "string" || !value.trim()) continue;
+            patch[key] = value.trim();
+        }
+        if (Object.keys(patch).length === 0) throw new Error("模型没有给出任何可写入的字段变化");
+        return patch;
+    }
+    /** 提示词里要如实告诉模型是哪一类插件卡（loadTarget 时记下，suggest 直接用） */
+    let repairPluginSourceType = "";
+    /** 坏卡改写桥：插件卡源只写 pluginData；插件自建块原地改写；用户笔记原文按红线拒绝（组件会显示替代路径） */
+    const coachRepairBridge = {
+        loadTarget: async () => {
+            const pluginSource = await resolvePluginCardSource();
+            if (pluginSource) {
+                const { pluginData } = await readPluginCardSource(pluginSource.sourceID);
+                repairPluginSourceType = pluginSource.sourceType;
+                const editableKeys = pluginRepairEditableKeys(pluginData);
+                if (editableKeys.length === 0) throw new Error("这张插件卡没有可改写的文字字段（选项/答案键不交给 AI），请用卡片编辑器修改");
+                const question = String(pluginData.question ?? pluginData.stem ?? pluginData.title ?? pluginData.textFallback ?? "").trim();
+                const answer = String(pluginData.answer ?? pluginData.analysis ?? "").trim();
+                return {
+                    blockID: current?.blockID ?? "",
+                    markdown: [question, answer].filter(Boolean).join("\n\n"),
+                    attrs: {},
+                    target: "plugin-card-source" as const,
+                    sourceID: pluginSource.sourceID,
+                    pluginData,
+                };
+            }
+            const blockID = current?.blockID ?? "";
+            if (!blockID) throw new Error("当前卡缺少块 ID，无法定位坏卡");
+            const [attrs, markdown] = await Promise.all([getBlockAttrs(blockID), getBlockMarkdown(blockID)]);
+            return {
+                blockID,
+                markdown,
+                attrs,
+                target: attrs?.["custom-lv-ai-card"] === "true" ? ("plugin-created-block" as const) : ("user-note" as const),
+            };
+        },
+        suggest: async (target: { blockID: string; markdown: string; target: string; sourceID?: string; pluginData?: Record<string, unknown> }) => {
+            if (target.target === "plugin-card-source") {
+                const pluginData = target.pluginData ?? {};
+                const editableKeys = pluginRepairEditableKeys(pluginData);
+                if (editableKeys.length === 0) throw new Error("这张插件卡没有可改写的文字字段");
+                const sourceType = repairPluginSourceType || String((current as any)?.v2SourceType ?? "plugin:*");
+                const raw = await coachRequest("card-repair", buildPluginSourceRepairPrompt(coachCard, sourceType, pluginData, editableKeys));
+                // 卡源模式的 diff 由 planCardSourceRewrite 按字段生成，afterMarkdown 不参与写入
+                return { afterMarkdown: "", pluginData: parsePluginSourceRepair(raw, editableKeys) };
+            }
+            const raw = await coachRequest("card-repair", buildBadCardRewritePrompt(coachCard, target.markdown));
+            const proposal = parseBadCardRewrite(raw, target.markdown);
+            return { afterMarkdown: proposal.afterMarkdown, reason: proposal.reason };
+        },
+        readMarkdown: (blockID: string) => getBlockMarkdown(blockID),
+        writeMarkdown: async (blockID: string, markdown: string) => {
+            await updateBlock("markdown", markdown, blockID);
+        },
+        /**
+         * 卡源写入端口：只覆盖 pluginData（namespace/版本/卡型原样保留），带 expectedRevisionID
+         * 乐观锁；写完按 static 模板 reconcile，否则原生面板还显示旧卡面。
+         */
+        writePluginData: async (sourceID: string, pluginData: Record<string, unknown>) => {
+            const res = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
+            const payload = (res?.revision?.payload ?? {}) as Record<string, unknown>;
+            const revisionID = res?.revision?.revisionID;
+            await mutateFlashcardEntities({
+                operationID: newRepairOperationID(),
+                mutations: [{
+                    entityType: "cardSource",
+                    entityID: sourceID,
+                    ...(revisionID ? { expectedRevisionID: revisionID } : {}),
+                    updatedAt: Date.now(),
+                    deleted: false,
+                    payload: {
+                        ...payload,
+                        pluginNamespace: payload.pluginNamespace,
+                        pluginDataVersion: Number(payload.pluginDataVersion ?? PLUGIN_DATA_VERSION) || PLUGIN_DATA_VERSION,
+                        pluginData,
+                    },
+                }],
+            });
+            await reconcileFlashcardSource({
+                operationID: newRepairOperationID(),
+                sourceID,
+                updatedAt: Date.now(),
+            }).catch((err) => {
+                lvLog("warn", `[coach-repair] 卡源已写入但 reconcile 失败（下次打开该卡时会自愈）：${err instanceof Error ? err.message : String(err)}`);
+            });
+        },
+    };
     /** AS-3：卡面加载失败占位（区别于队列级 errorMsg——队列保持可用，占位可重试） */
     let faceError = $state("");
     // 卡面尚未加载时不允许提前翻面，避免空卡面进入评分流程。
@@ -396,6 +659,8 @@
     let isDocumentReview = $state(false);
     let docReviewQueue = $state<DocReviewItem[]>([]);
     let currentDocReviewItem = $state<DocReviewItem | null>(null);
+    // WO-09：当前文档的阅读断点恢复计划（续读比例 / 块锚点 / PDF 页码）
+    let docReadingResume = $state<DocReadingResume | null>(null);
     let decks: RiffDeck[] = $state([]);
     let notebooks: Notebook[] = $state([]);
     let sessionNew = $state(0);
@@ -437,6 +702,7 @@
     let forgottenCardIDs = $state<Set<string>>(new Set()); // 本场遗忘卡片 ID 集合（供完成屏强化突击）
     const sessionCardMap = new Map<string, QueueCard>(); // 本场经历卡片字典（cardID -> QueueCard）
     let qualityExcludedCardIDs = $state<string[]>([]); // 结构无效/未能验证的存量卡：仅本场排除，不改内核 due
+    let memoryBuriedCardIDs = $state<string[]>([]); // 本场被内核埋藏的同源兄弟卡：即时出队且不再被下一批拉回
     let lastAnswered = $state<{ html: string; card: RiffDueCard; revealed: boolean } | null>(null); // 回看数据源（AJ2：不再自动打开）
 
     function isCardStarred(card: QueueCard | null | undefined): boolean {
@@ -445,6 +711,133 @@
             return true;
         }
         return starredCardIDs.has(card.cardID) || (Boolean(card.blockID) && starredCardIDs.has(card.blockID));
+    }
+
+    // ---- 演示私密模式（真脱敏）：开关来自设置页/命令面板的同一份单例 ----
+    let privacyRev = $state(0);
+    const privacyActive = $derived.by(() => {
+        privacyRev;
+        return presentationPrivacy.getState().enabled;
+    });
+    const privacyMaskThumbnails = $derived.by(() => {
+        privacyRev;
+        return presentationShouldMaskThumbnail();
+    });
+    const presentedDecks = $derived.by(() =>
+        decks.map(deck => (privacyActive ? { ...deck, name: presentationFilterTargetName(deck.name) } : deck)),
+    );
+
+    // ---- 原生旗标 / 稍后编辑 / 兄弟卡即时出队（WO-05）----
+    const nativeFlaggedByPlugin = new Set<string>(); // 只清自己打过的旗标，绝不清用户在原生界面手打的旗标
+    let nativeFlagBusy = $state(false);
+
+    function isV2ActiveCard(): boolean {
+        return (ctx.getV2State?.() ?? null) === "Active" && Boolean((current as any)?.isV2Card);
+    }
+
+    /** 星标联动原生旗标：V2 卡写 manageCards setFlag=1（原生复习界面同样看到旗标） */
+    async function syncNativeFlagForStar(cardID: string, starred: boolean): Promise<void> {
+        if (!cardID) return;
+        if ((ctx.getV2State?.() ?? null) !== "Active") return;
+        try {
+            if (starred) {
+                await setV2CardFlag([cardID], 1);
+                nativeFlaggedByPlugin.add(cardID);
+            } else if (nativeFlaggedByPlugin.has(cardID)) {
+                await setV2CardFlag([cardID], 0);
+                nativeFlaggedByPlugin.delete(cardID);
+            }
+        } catch {
+            // 原生旗标是旁路：内核不支持/超时不阻断星标
+        }
+    }
+
+    /**
+     * 「今天不学」写原生 bury：V2 卡走 manageCards 原生 bury（buriedUntil=今日结束、reason=暂停原因），
+     * 内核不支持或失败时退回内核今日跳过；两者都失败就只剩本地暂缓（已有提示）。
+     */
+    async function buryNativelyForSuspend(card: QueueCard): Promise<void> {
+        if (!card?.cardID) return;
+        const endOfDay = new Date();
+        endOfDay.setHours(23, 59, 59, 999);
+        if ((ctx.getV2State?.() ?? null) === "Active" && (card as any).isV2Card) {
+            try {
+                const ok = await manageV2CardsSafe("bury", [card.cardID], {
+                    // 3.9 复议原生收口（6807 实测）：字段名是 buriedUntil + reason，不是 buryUntil/buryReason
+                    buriedUntil: endOfDay.getTime(),
+                    reason: "suspend-today",
+                });
+                if (ok) return;
+            } catch {
+                // 内核没有 bury 动作：落到今日跳过
+            }
+        }
+        try {
+            await skipReviewRiffCard(card.deckID, card.cardID);
+        } catch {
+            // 双轨都不可用时保持本地暂缓（已提示「仅今日暂缓」）
+        }
+    }
+
+    async function toggleNativeFlagCurrent(): Promise<void> {        const card = current;
+        if (!card || nativeFlagBusy) return;
+        if (!isV2ActiveCard()) {
+            showMessage("原生旗标只在思源 3.9 闪卡（V2 Active）下可用", 2600, "info");
+            return;
+        }
+        nativeFlagBusy = true;
+        try {
+            const next = !nativeFlaggedByPlugin.has(card.cardID);
+            await setV2CardFlag([card.cardID], next ? 1 : 0);
+            if (next) nativeFlaggedByPlugin.add(card.cardID);
+            else nativeFlaggedByPlugin.delete(card.cardID);
+            showMessage(next ? "已打思源原生旗标 1" : "已清除原生旗标", 1800, "info");
+        } catch (e: any) {
+            showMessage(friendlyError(e, t), 2600, "error");
+        } finally {
+            nativeFlagBusy = false;
+        }
+    }
+
+    /** 原生「稍后编辑」：把本卡放进 3.9 稍后修订清单（不改排期） */
+    async function markCurrentEditLater(): Promise<void> {
+        const card = current;
+        if (!card) return;
+        if (!isV2ActiveCard()) {
+            showMessage("稍后编辑标记只在思源 3.9 闪卡（V2 Active）下可用", 2600, "info");
+            return;
+        }
+        const note = String(currentRiffTitle || "").trim() || "复习时标记：稍后回原文修订";
+        try {
+            await setFlashcardEditLater({
+                cardID: card.cardID,
+                enabled: true,
+                note: note.slice(0, 80),
+                changedAt: Date.now(),
+            });
+            showMessage("已标记稍后编辑（原生稍后修订清单可见）", 2000, "info");
+        } catch (e: any) {
+            showMessage(friendlyError(e, t), 2600, "error");
+        }
+    }
+
+    /**
+     * 兄弟卡即时出队：V2 评分回执带 buriedSiblingIDs（同源兄弟已被内核埋到今天结束），
+     * 但本场内存队列还留着它们——翻过去就是剧透。这里把待复习/延迟重现/Cram 子集一并剔除。
+     */
+    function evictBuriedSiblingsFromMemory(cardIDs: readonly string[]): number {
+        const result = evictCardsFromMemoryQueue(
+            { queue, pending: pendingRequeues, subset: cramSubsetCards },
+            cardIDs,
+            card => card.cardID,
+        );
+        if (result.removed === 0) return 0;
+        queue = result.queue;
+        if (result.pending.length !== pendingRequeues.length) pendingRequeues = result.pending as typeof pendingRequeues;
+        if (result.subset) cramSubsetCards = result.subset;
+        // 只在本场做「不再拉回」的排除，不污染结构无效卡计数（那是质量口径，不是埋藏口径）
+        memoryBuriedCardIDs = [...new Set([...memoryBuriedCardIDs, ...result.removedCardIDs])];
+        return result.removed;
     }
 
     const requeueWaiting = $derived(isRequeueWaiting(sessionDone, Boolean(current), pendingRequeues.length, loading, Boolean(errorMsg)));
@@ -865,8 +1258,10 @@
     }
     function sourcePreviewDocTitle(): string {
         const docNode = currentBreadcrumbs?.nodes.find(node => node.type === "doc");
-        if (docNode?.fullTitle) return docNode.fullTitle;
-        return currentHPath.replace(/^\//, "").split("/").filter(Boolean).pop() ?? "";
+        const raw = docNode?.fullTitle
+            ? docNode.fullTitle
+            : (currentHPath.replace(/^\//, "").split("/").filter(Boolean).pop() ?? "");
+        return presentationFilterTargetName(raw);
     }
 
     /** 打开来源文档临时预览；targetId 为空时回退当前卡片块。 */
@@ -885,7 +1280,7 @@
         }
         sourcePreviewBlockId = id;
         sourcePreviewTitle = sourcePreviewDocTitle();
-        sourcePreviewHPath = currentHPath;
+        sourcePreviewHPath = presentationFilterSourcePath(currentHPath);
         sourcePreviewTriggerEl = trigger
             ?? (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
         sourcePreviewOpen = true;
@@ -1176,6 +1571,7 @@
             }
             v2ActiveOcclusionIDs = [];
             v2StepBackBlocks = [];
+            let v2ImageOcclusion: V2ImageOcclusionFaceData | null = null;
 
             // V2 RenderModel 接线：评分间隔预报（ratingIntervals -> nextDues）、FSRS 状态更新与多块/分组挖空卡面装配
             if (renderModel && activeCard?.cardID === current?.cardID) {
@@ -1204,6 +1600,12 @@
                     } as any;
                 }
                 const facePlan = buildV2FacePlan(renderModel, { optionOrder: (activeCard as any)?.v2OptionOrder });
+                // 3.9 原生/V2 advanced 图片遮挡卡：几何只在 generationConfig(imageConfig)，
+                // 块属性没有 custom-lv-occlusion。映射成插件遮挡 2.0 数据，正面才会盖上遮罩。
+                v2ImageOcclusion = buildOcclusionFromImageConfig(
+                    (renderModel.source as any)?.generationConfig,
+                    renderModel.card?.variantData,
+                );
                 const localFaceKind = resolveReviewFaceKind(
                     dom, safeAttrs, extractCardQuestionAttr(safeAttrs), extractCardAnswerAttr(safeAttrs), facePlan.activeOcclusionIDs,
                 );
@@ -1283,10 +1685,12 @@
             const marksCount = extractMarkTexts(holder).length;
             holder.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
             const meta = parseCardAttrsMetadata(safeAttrs, expected, (holder.textContent ?? "").trim(), marksCount, parseOcclusion);
-            occl = meta.occlusion;
+            // 块属性（插件旧卡）优先；原生 V2 advanced 遮挡卡回退到 generationConfig 映射。
+            const resolvedOccl = resolveReviewOcclusion(meta.occlusion, v2ImageOcclusion);
+            occl = resolvedOccl.data;
             if (!isSameCardRefresh) {
                 occlHidden = [];
-                occlActiveGroup = undefined;
+                occlActiveGroup = resolvedOccl.activeGroup;
             }
             isCustomPluginAnswer = meta.isCustomPluginAnswer;
             cardMemo = meta.cardMemo;
@@ -1416,14 +1820,64 @@
         if (res.shouldRevealAnswer) showAnswer = true;
     }
 
+    /**
+     * 卡组树父组复习要连子树一起刷（`reviewSetIDs[]`，语义与 handoff msg#12676 一致）：
+     * 只传父组 ID 会漏掉子组卡片，「全部」范围则把所有组混成一次会话。
+     * 返回空数组 = 非卡组范围/单组，调用方沿用 scopeKey 单值路径。
+     */
+    function buildReviewSetIDsForScope(scope: string, parentMap: Record<string, string> | undefined, deckList: readonly RiffDeck[]): string[] {
+        if (!scope.startsWith("deck:")) return [];
+        const root = scope.slice(5).trim();
+        if (!root || !parentMap || Object.keys(parentMap).length === 0) return [];
+        const childrenOf = new Map<string, string[]>();
+        for (const [child, parent] of Object.entries(parentMap)) {
+            if (!child || !parent) continue;
+            const list = childrenOf.get(parent);
+            if (list) list.push(child);
+            else childrenOf.set(parent, [child]);
+        }
+        const ids: string[] = [];
+        const walk = (id: string, depth: number) => {
+            if (!id || depth > 12 || ids.includes(id)) return;
+            ids.push(id);
+            for (const child of childrenOf.get(id) ?? []) walk(child, depth + 1);
+        };
+        walk(root, 0);
+        if (ids.length <= 1) return [];
+        // 只保留仍存在的组，避免已删组把整场会话拉空
+        const known = new Set(deckList.map(d => d.id));
+        const filtered = ids.filter(id => known.size === 0 || known.has(id));
+        return filtered.length > 1 ? filtered : [];
+    }
+
     async function loadQueue() {
+        // 3.9 加密本准入：持久化/外部事件可能把范围指向加密本，进队列前统一改回全部。
+        if (scopeKey.startsWith("notebook:")) {
+            const notebookID = scopeKey.slice(9);
+            let blocked = false;
+            try {
+                const check = await ctx.checkEncryptedNotebook?.(notebookID);
+                blocked = Boolean(check && !check.ok);
+            } catch {
+                // 预检失败放行，交给内核最终校验。
+            }
+            if (!blocked) {
+                blocked = Boolean(notebooks.find(n => n.id === notebookID)?.encrypted);
+            }
+            if (blocked) {
+                showMessage(ctx.encryptedNotebookBlockedText?.({ ok: false, notebookIDs: [notebookID], names: [] })
+                    ?? (t?.encryptedNotebookBlocked ?? "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"), 3600, "error");
+                scopeKey = "all";
+                ctx.onScopePersist(scopeKey);
+            }
+        }
         choiceRequestSeq++;
         const seq = ++queueSeq; // AQ-19：范围切换/重试并发时只接受最后一次请求
         loading = true;
         errorMsg = "";
         syncWaitingMsg = "";
         try {
-            const kernelReviewedIDs = combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs);
+            const kernelReviewedIDs = combineExcludedCardIDs(combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs), memoryBuriedCardIDs);
             let cards: QueueCard[] = [];
             if ((cramActive || isCramMode) && cramSubsetCards !== null) {
                 cards = cramSubsetCards.filter(
@@ -1435,14 +1889,20 @@
                 if (v2Notice) {
                     showMessage(v2Notice, 4500, "info");
                 }
+                const parentMap = (ctx.settings?.() as any)?.deckParentMap as Record<string, string> | undefined;
+                const forkedReviewSetIDs = buildReviewSetIDsForScope(scopeKey, parentMap, decks);
+                const dueRequest = {
+                    v2State,
+                    scopeKey,
+                    reviewedIDs: kernelReviewedIDs,
+                    isCram: cramActive || isCramMode,
+                    // WO-06 在 loadDueQueueDualTrack 落地该参数（msg#12676 handoff）后自动生效；
+                    // 未落地时多余字段被忽略，父组仍按单组返回。
+                    ...(forkedReviewSetIDs.length > 1 ? { reviewSetIDs: forkedReviewSetIDs } : {}),
+                } as Parameters<typeof loadDueQueueDualTrack>[0] & { reviewSetIDs?: string[] };
                 const data = await retryOnSyncLock(
                     () => v2State === "Active"
-                        ? loadDueQueueDualTrack({
-                            v2State,
-                            scopeKey,
-                            reviewedIDs: kernelReviewedIDs,
-                            isCram: cramActive || isCramMode,
-                        })
+                        ? loadDueQueueDualTrack(dueRequest)
                         : getRiffDueCardsForScope(scopeKey, kernelReviewedIDs),
                     {
                         delaysMs: [1200, 2500],
@@ -1464,37 +1924,47 @@
                 cards = data.cards ?? [];
                 if ((cramActive || isCramMode) && v2State === "Active" && cards.length === 0 && hasV2TransportAvailable()) {
                     try {
+                        // Cram 突击快刷过去只取第 1 页 100 张（>100 张的库直接截断），这里翻完所有页。
                         const deckID = scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
-                        const allV2 = await queryCardsDualTrack({
-                            v2State,
-                            deckID,
-                            rootID: scopeKey.startsWith("doc:") ? scopeKey.slice(4) : undefined,
-                            page: 1,
-                            pageSize: 100,
-                            includeSuspended: false,
-                        });
-                        if (seq !== queueSeq) return;
-                        for (const b of allV2.blocks ?? []) {
-                            const rc = (b as any).riffCard;
-                            const cid = String(rc?.cardID ?? rc?.id ?? b.id ?? "");
-                            if (!cid || kernelReviewedIDs.includes(cid)) continue;
-                            cards.push({
-                                cardID: cid,
-                                deckID: String(rc?.deckID ?? deckID),
-                                blockID: String(b.id),
-                                state: Number(rc?.state ?? 0),
-                                reps: Number(rc?.reps ?? 0),
-                                lapses: Number(rc?.lapses ?? 0),
-                                due: rc?.due ?? "",
-                                stability: rc?.stability,
-                                difficulty: rc?.difficulty,
-                                retrievability: rc?.retrievability,
-                                ...(rc?.sourceID ? { v2SourceID: String(rc.sourceID) } : {}),
-                                ...(rc?.sourceType ? { v2SourceType: String(rc.sourceType) } : {}),
-                                ...(typeof rc?.hasBlockRef === "boolean" ? { v2HasBlockRef: rc.hasBlockRef } : {}),
-                                isV2Card: true,
-                                v2SessionID: activeV2SessionID || undefined,
-                            } as unknown as QueueCard);
+                        const V2_CRAM_PAGE_SIZE = 200;
+                        const V2_CRAM_MAX_PAGES = 25;
+                        const existingCramCardIDs = new Set(cards.map(c => c.cardID));
+                        for (let page = 1; page <= V2_CRAM_MAX_PAGES; page++) {
+                            const allV2 = await queryCardsDualTrack({
+                                v2State,
+                                deckID,
+                                rootID: scopeKey.startsWith("doc:") ? scopeKey.slice(4) : undefined,
+                                page,
+                                pageSize: V2_CRAM_PAGE_SIZE,
+                                includeSuspended: false,
+                            });
+                            if (seq !== queueSeq) return;
+                            const blocks = allV2.blocks ?? [];
+                            for (const b of blocks) {
+                                const rc = (b as any).riffCard;
+                                const cid = String(rc?.cardID ?? rc?.id ?? b.id ?? "");
+                                if (!cid || kernelReviewedIDs.includes(cid) || existingCramCardIDs.has(cid)) continue;
+                                existingCramCardIDs.add(cid);
+                                cards.push({
+                                    cardID: cid,
+                                    deckID: String(rc?.deckID ?? deckID),
+                                    blockID: String(b.id),
+                                    state: Number(rc?.state ?? 0),
+                                    reps: Number(rc?.reps ?? 0),
+                                    lapses: Number(rc?.lapses ?? 0),
+                                    due: rc?.due ?? "",
+                                    stability: rc?.stability,
+                                    difficulty: rc?.difficulty,
+                                    retrievability: rc?.retrievability,
+                                    ...(rc?.sourceID ? { v2SourceID: String(rc.sourceID) } : {}),
+                                    ...(rc?.sourceType ? { v2SourceType: String(rc.sourceType) } : {}),
+                                    ...(typeof rc?.hasBlockRef === "boolean" ? { v2HasBlockRef: rc.hasBlockRef } : {}),
+                                    isV2Card: true,
+                                    v2SessionID: activeV2SessionID || undefined,
+                                } as unknown as QueueCard);
+                            }
+                            if (blocks.length < V2_CRAM_PAGE_SIZE) break;
+                            if (Number(allV2.pageCount ?? 1) <= page) break;
                         }
                     } catch {
                         if (seq !== queueSeq) return;
@@ -1759,6 +2229,9 @@
         if (!sessionDone && current) armReviewHistory();
         if (card?.cardID) {
             sessionCardMap.set(card.cardID, card);
+            // 原生评分/撤销事件只带 cardID+sourceID：这里登记 cardID→blockID，revlog 才能落对块，
+            // 文档温故覆盖、水蛭属性、错误归因不会写到卡源实体 ID 上。
+            registerCardBlockID(card.cardID, card.blockID);
             if (isCardStarred(card) && !sessionStarredCardIDs.has(card.cardID)) {
                 const next = new Set(sessionStarredCardIDs);
                 next.add(card.cardID);
@@ -2078,6 +2551,31 @@
     /** 打字题提交：判分并亮出答案（评分仍由用户按键确认，建议值显示为 chip） */
     function submitTyping() {
         if (!current || typingGrade) {
+            return;
+        }
+        // 3.9 typed-answer 卡：多可接受答案写在答案面 `data-v2-accepted-answers`，
+        // 只要命中其中一条就算对（不再只比第一条期望答案），严格模式不改容错语义。
+        const acceptedAnswers = extractV2AcceptedAnswers(cardHtml);
+        if (acceptedAnswers.length > 1 || (acceptedAnswers.length === 1 && acceptedAnswers[0] !== expectedText)) {
+            const input = typingInput.trim();
+            if (!input) {
+                revealAnswer();
+                return;
+            }
+            const hit = matchesV2TypedAnswer(input, {
+                answers: acceptedAnswers,
+                caseSensitive: false,
+                trim: true,
+                collapseWhitespace: true,
+                ignorePunctuation: false,
+                ignoreToneMarks: false,
+                fuzzy: !eff().typingStrict,
+            });
+            typingGrade = {
+                chars: Array.from(acceptedAnswers[0] ?? "").map(ch => ({ ch, ok: hit })),
+                suggested: hit ? 3 : 1,
+            };
+            showAnswer = true;
             return;
         }
         const res = evaluateCardTyping(expectedText, typingInput, eff().typingStrict);
@@ -2417,7 +2915,17 @@
                     (current as any).v2StateRevisionID = v2Res.nextStateRevisionID;
                 }
                 if (v2Res.buriedSiblingIDs.length > 0) {
-                    showMessage(`已自动埋藏 ${v2Res.buriedSiblingIDs.length} 张同源兄弟卡`, 2600, "info");
+                    const evicted = evictBuriedSiblingsFromMemory(v2Res.buriedSiblingIDs);
+                    // 自动旁路提示：演示私密模式下收敛掉，避免把「埋了几张」这类过程信息投到屏幕上
+                    if (!presentationShouldSuppressNotification()) {
+                        showMessage(
+                            evicted > 0
+                                ? `已自动埋藏 ${v2Res.buriedSiblingIDs.length} 张同源兄弟卡（本场队列已剔除 ${evicted} 张）`
+                                : `已自动埋藏 ${v2Res.buriedSiblingIDs.length} 张同源兄弟卡`,
+                            2600,
+                            "info",
+                        );
+                    }
                 }
             } else {
                 await reviewRiffCard(current.deckID, current.cardID, rating, reviewedIDs);
@@ -2564,12 +3072,16 @@
     async function suspendToday() {
         if (!current || isCardActionBusy(submitting, rescheduleBusy, dismissBusy)) { return; }
         const cardID = current.cardID;
+        const suspendedCard = current;
         submitting = true;
         const undoSnap = pushHistory({ revlogAppended: false, suspendedCardID: cardID });
         let persisted = false;
         try {
             await Promise.resolve(ctx.suspendToday(cardID));
             persisted = true;
+            // 本地「今天不学」之外同步内核：V2 卡写原生 bury（到今天结束），V1 走内核今日跳过，
+            // 这样原生复习界面、别的设备当天也不会再推这张卡；失败只降级，不影响本地暂缓。
+            void buryNativelyForSuspend(suspendedCard);
             const suspendedMsg = typeof t?.review?.suspendedToast === "string"
                 ? t.review.suspendedToast
                 : "今天不学：仅今日暂缓，明日自动恢复（保留智能记忆算法进度）";
@@ -3195,6 +3707,8 @@
         starredCardIDs = next;
         sessionStarredCardIDs = nextSessionStarred;
         void ctx.toggleStarCard?.(current.blockID || current.cardID);
+        // 星标写原生 flag=1（对标 Anki Flag）：原生复习界面/管理器同样显示为已标记
+        void syncNativeFlagForStar(current.cardID, !wasStarred);
         const fb = formatStarToggleFeedback(!wasStarred);
         const starBtn = document.querySelector(".lv-review-header-star, .lv-zen-star") as HTMLElement | null;
         if (starBtn) {
@@ -3336,7 +3850,8 @@
                 showMessage(t.onboardingNoNotebook ?? "请先在思源中打开一个笔记本", 2800, "error");
                 return false;
             }
-            await createOnboardingSampleCards(targetNb.id, t);
+            // 3.9 双轨：示例卡也要按当前 V2 状态走原生高级卡源，否则示例库在 V2 下变成孤立的 V1 卡
+            await createOnboardingSampleCards(targetNb.id, t, ctx.getV2State?.() ?? null);
             invalidateDueCache();
             const refreshedDecks = await listDecksDualTrack(ctx.getV2State?.() ?? null);
             decks = refreshedDecks;
@@ -3352,7 +3867,7 @@
                 }
             }
             await loadQueue();
-            showMessage("已为您生成 13 张全类型内置示例闪卡 ✓", 2600, "info");
+            showMessage(`已为您生成 ${allTypeSampleCards().length} 张全类型内置示例闪卡 ✓`, 2600, "info");
             return true;
         } catch (e: any) {
             showMessage(friendlyError(e, t), 3200, "error");
@@ -3502,6 +4017,12 @@
     }
 
     onMount(() => {
+        // 演示私密模式：订阅单例变化，开关一次即重算卡组名/来源路径/缩略图遮挡
+        const unsubPrivacy = subscribePresentationPrivacy(() => { privacyRev += 1; });
+        return () => { unsubPrivacy(); };
+    });
+
+    onMount(() => {
         // T01 可用时间（docs/40）：开场即按偏好挂预算（原型 hero「可用时间 [15 分钟▾]」→ 会话结束条件）
         const prefBudget = ctx.preferredBudgetMin?.() ?? 0;
         if (prefBudget > 0) {
@@ -3617,13 +4138,13 @@
         function onStartDocReviewEvent(e: Event) {
             const ce = e as CustomEvent<{ docId?: string }>;
             const intent = consumeDocReviewIntent();
-            void loadDocReviewQueue(ce.detail?.docId ?? intent?.docId);
+            void loadDocReviewQueue(ce.detail?.docId ?? intent?.docId, intent?.resume ?? null);
         }
         window.addEventListener("lv-start-doc-review", onStartDocReviewEvent);
         // 复习页懒加载：点击发生在监听器注册前时，事件已丢，靠待处理意图补一次。
         const pendingDocReview = consumeDocReviewIntent();
         if (pendingDocReview) {
-            void loadDocReviewQueue(pendingDocReview.docId);
+            void loadDocReviewQueue(pendingDocReview.docId, pendingDocReview.resume ?? null);
         }
 
         return () => {
@@ -3639,7 +4160,32 @@
     });
 
     let docReviewSeq = 0;
-    async function loadDocReviewQueue(targetDocId?: string) {
+
+    /**
+     * WO-09：把「宿主持久化断点 / 跨挂载意图里的续读位置」合成为复习页恢复计划。
+     * 断点永远来自插件独立数据（readReadingPosition 走宿主桥），缺失或损坏时由
+     * buildDocReadingResume 回退到开头，绝不写用户 Markdown。
+     */
+    function syncDocReadingResume(item: DocReviewItem | null, hint?: DocReviewResume | null): void {
+        if (!item) {
+            docReadingResume = null;
+            return;
+        }
+        const stored = readReadingPosition(item.docId);
+        const fallback: ReadingPosition | null = hint
+            ? {
+                docId: item.docId,
+                kind: hint.kind ?? "scroll",
+                scrollRatio: hint.scrollRatio ?? 0,
+                ...(hint.page ? { page: hint.page } : {}),
+                ...(hint.blockId ? { blockId: hint.blockId } : {}),
+                updatedAt: Date.now(),
+            }
+            : null;
+        docReadingResume = buildDocReadingResume(item, stored ?? fallback);
+    }
+
+    async function loadDocReviewQueue(targetDocId?: string, resumeHint?: DocReviewResume | null) {
         if (!siyuanApi.sqlQuery || isDisposed) return;
         const seq = ++docReviewSeq;
         try {
@@ -3660,6 +4206,8 @@
             }
             docReviewQueue = items;
             currentDocReviewItem = items[0] ?? null;
+            // 续读位置只对用户点开的这篇生效；队列里其它文档各自读自己的断点
+            syncDocReadingResume(currentDocReviewItem, items[0]?.docId === targetDocId ? resumeHint : null);
             if (items.length > 0) {
                 isDocumentReview = true;
                 sessionDone = false;
@@ -3676,10 +4224,22 @@
         if (!currentDocReviewItem || !siyuanApi.setBlockAttrs) return;
         const item = currentDocReviewItem;
         try {
+            let encrypted: { ok: boolean } | null = null;
+            try {
+                encrypted = await ctx.checkEncryptedBlocks?.([item.docId]) ?? null;
+            } catch {
+                // 预检失败放行，交给内核最终校验。
+            }
+            if (encrypted && !encrypted.ok) {
+                showMessage(ctx.encryptedNotebookBlockedText?.(encrypted)
+                    ?? (t?.encryptedNotebookBlocked ?? "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"), 3600, "error");
+                return;
+            }
             await siyuanApi.setBlockAttrs(item.docId, buildDocReviewAttrs(rating, item));
             showMessage(t?.docReviewDoneToast ?? "文档温故进度已更新", 2000, "info");
             docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
             currentDocReviewItem = docReviewQueue[0] ?? null;
+            syncDocReadingResume(currentDocReviewItem);
             if (!currentDocReviewItem) {
                 isDocumentReview = false;
                 sessionDone = true;
@@ -3697,6 +4257,7 @@
             showMessage("已延期 " + days + " 天", 2000, "info");
             docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
             currentDocReviewItem = docReviewQueue[0] ?? null;
+            syncDocReadingResume(currentDocReviewItem);
             if (!currentDocReviewItem) {
                 isDocumentReview = false;
             }
@@ -3713,6 +4274,7 @@
             showMessage(t?.menuRemoveDocReviewSuccess ?? "已移出文档温故排期", 2000, "info");
             docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
             currentDocReviewItem = docReviewQueue[0] ?? null;
+            syncDocReadingResume(currentDocReviewItem);
             if (!currentDocReviewItem) {
                 isDocumentReview = false;
             }
@@ -3803,6 +4365,8 @@
 <div
     class="lv-review"
     class:lv-review--zen={zenMode}
+    class:lv-privacy-mode={privacyActive}
+    class:lv-privacy-mask-images={privacyMaskThumbnails}
     class:lv-keyboard-open={isKeyboardOpen}
     style={isKeyboardOpen ? `--lv-keyboard-inset:${keyboardInset}px;` : undefined}
     bind:this={rootEl}
@@ -3815,6 +4379,9 @@
     tabindex="-1"
 >
     <!-- R57 复习顶栏：独立复习页签缺少 Hub 外壳时的固定返回路径（完成屏也可见；手机端整合 44x44px 关闭钮） -->
+        {#if privacyActive}
+            <div class="lv-privacy-badge" role="status" data-testid="review-privacy-badge">🛡 演示私密模式：来源与卡组名已脱敏</div>
+        {/if}
         <div class="lv-review-topbar">
             <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => { disarmReviewHistory(); ctx.openDashboard(); }} title={t.review?.returnHome ?? "返回闪卡主页"}>
                 <LvIcon name="chevron-left" size={13} />
@@ -3894,6 +4461,8 @@
             <ReviewDocumentCanvas
                 docItem={currentDocReviewItem}
                 {t}
+                resume={docReadingResume}
+                onReadingProgress={(position) => writeReadingPosition(position)}
                 onRate={handleDocRate}
                 onSnooze={handleDocSnooze}
                 onRemove={handleDocRemove}
@@ -3938,7 +4507,7 @@
                 {headScopeLabel}
                 {qualityExcludedCardIDs}
                 bind:scopeKey
-                {decks}
+                decks={presentedDecks}
                 {notebooks}
                 {t}
                 onScopeChange={() => { ctx.onScopePersist(scopeKey); changeScope(); }}
@@ -4029,7 +4598,7 @@
                         bind:this={toolbarRef}
                         bind:scopeKey
                         bind:purpose
-                        {decks}
+                        decks={presentedDecks}
                         {notebooks}
                         {current}
                         {hasSvgCanvas}
@@ -4053,6 +4622,10 @@
                         onOpenSessionOptions={openSessionOptions}
                         onOpenCanvasInEditor={openCanvasInEditor}
                         onToggleStar={toggleStarCurrent}
+                        onToggleNativeFlag={toggleNativeFlagCurrent}
+                        nativeFlagActive={Boolean(current && nativeFlaggedByPlugin.has(String(current.cardID)))}
+                        nativeFlagBusy={nativeFlagBusy}
+                        onMarkEditLater={markCurrentEditLater}
                         onToggleMarkIssue={toggleMarkIssue}
                         onPause={() => (showPauseModal = true)}
                         onUndo={undoHistory}
@@ -4079,7 +4652,7 @@
                     open={prefsOpen}
                     bind:scopeKey
                     bind:purpose
-                    {decks}
+                    decks={presentedDecks}
                     {notebooks}
                     answerVariant={getInitialSessionVariant(eff())}
                     ratingStyle={eff().ratingStyle}
@@ -4236,6 +4809,21 @@
                             onRevealAnswer={revealAnswer}
                             onSpeakAnswer={speakAnswer}
                         />
+                        {#if current && (current.cardID || current.blockID)}
+                            <!-- WO-08：AI 陪练（默认只渲染按钮，点击才请求；不自动外发） -->
+                            <div class="lv-review-ai-coach" data-testid="review-ai-coach">
+                                <ReviewAiCoach
+                                    card={coachCard}
+                                    i18n={t as any}
+                                    configured={coachConfigured}
+                                    requestHint={(payload) => coachRequest("hint", payload)}
+                                    requestFeynman={(payload) => coachRequest("feynman", payload)}
+                                    requestErrorCause={(payload) => coachRequest("error-cause", payload)}
+                                    repair={coachRepairBridge}
+                                    onOpenSettings={() => { const plugin = coachHost(); if (plugin?.openSettingsDialog) void plugin.openSettingsDialog(); }}
+                                />
+                            </div>
+                        {/if}
                         {#if memoryStatus && !(eff().hideMetaUntilAnswer && !showAnswer)}
                             <div class="lv-memory-strip" data-testid="review-memory-status-strip" role="note">
                                 <span class={`lv-memory-dot lv-memory-dot--${memoryStatus.riskTone}`} aria-hidden="true"></span>
@@ -4845,5 +5433,31 @@
                 animation: none !important;
             }
         }
+    }
+/* WO-05：演示私密模式（投屏/录屏）——只做展示层遮蔽，不改任何卡片/来源数据 */
+    .lv-privacy-badge {
+        position: absolute;
+        top: 8px;
+        right: 12px;
+        z-index: 4;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 18px;
+        color: var(--b3-theme-on-surface);
+        background: var(--b3-theme-surface-light);
+        border: 1px solid var(--b3-border-color);
+        pointer-events: none;
+    }
+
+    /* 卡面图片/视频/画布在私密模式下整体模糊：只遮挡展示，不动 DOM 内容与数据 */
+    .lv-review.lv-privacy-mask-images :global(img),
+    .lv-review.lv-privacy-mask-images :global(video),
+    .lv-review.lv-privacy-mask-images :global(canvas) {
+        filter: blur(14px) saturate(0.6);
+        transition: filter 0.15s ease;
     }
 </style>
