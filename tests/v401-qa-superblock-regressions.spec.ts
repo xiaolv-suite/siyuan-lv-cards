@@ -169,11 +169,12 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
                 onClose: vi.fn(),
             });
 
-            const select = screen.getByLabelText("选择同步加入或调整的卡组") as HTMLSelectElement;
-            expect(select.value).toBe("d-1");
+            const trigger = screen.getByRole("combobox", { name: "选择同步加入或调整的卡组" });
+            await waitFor(() => expect(trigger.getAttribute("data-deck-id")).toBe("d-1"));
 
-            await fireEvent.change(select, { target: { value: "d-2" } });
-            expect(select.value).toBe("d-2");
+            await fireEvent.click(trigger);
+            await fireEvent.click(await screen.findByRole("treeitem", { name: /卡组二/ }));
+            expect(trigger.getAttribute("data-deck-id")).toBe("d-2");
 
             await fireEvent.click(screen.getByText("保存闪卡问题"));
             expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
@@ -668,12 +669,9 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
                 },
             }));
 
-            const select = await waitFor(() => {
-                const el = screen.getByLabelText("选择同步加入或调整的卡组") as HTMLSelectElement;
-                expect(el.value).toBe("d-2");
-                return el;
-            });
-            expect(select.value).toBe("d-2");
+            const trigger = screen.getByRole("combobox", { name: "选择同步加入或调整的卡组" });
+            await waitFor(() => expect(trigger.getAttribute("data-deck-id")).toBe("d-2"));
+            expect(trigger.textContent).toContain("卡组二");
         });
 
         it("SuperblockCardDialog 渲染与交互：模式切换、IME 合成期防误触、失败返回 false 保窗不关闭", async () => {

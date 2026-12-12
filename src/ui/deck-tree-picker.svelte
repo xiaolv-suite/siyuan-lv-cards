@@ -6,6 +6,8 @@
     import { onMount, tick } from "svelte";
     import type { RiffDeck } from "@/api/riff";
     import { buildDeckTree, type DeckOrderMap, type DeckParentMap, type DeckTreeNode } from "@/core/deck-tree";
+    import { lvSurfaceStack } from "@/libs/notice";
+    import { nextSurfacePriority } from "@/libs/focus-trap";
     import LvIcon from "./kit/LvIcon.svelte";
     import DeckTreeList, { type DeckTreeListItem } from "./kit/DeckTreeList.svelte";
 
@@ -37,6 +39,10 @@
         initialOpen = false,
         /** 关闭（选中/点外部/Esc）时回调，供浮层宿主卸载组件。 */
         onClose,
+        /** 打开弹层时回调：宿主可在此刷新卡组快照（新建卡组后仍显示旧列表）。 */
+        onOpen,
+        /** 行内状态徽标（如「已在组」），按卡组 ID 读取；不传则不渲染。 */
+        deckBadges,
     }: {
         decks: RiffDeck[];
         value?: string;
@@ -53,6 +59,8 @@
         panelOnly?: boolean;
         initialOpen?: boolean;
         onClose?: () => void;
+        onOpen?: () => void;
+        deckBadges?: Record<string, string>;
     } = $props();
 
     interface DeckRow {
@@ -98,6 +106,8 @@
     /** 弹层/遮罩层级：必须写进 panelStyle（style 属性整体由 Svelte 接管，直接改 node.style 会被覆盖） */
     let panelZ = $state(0);
     let scrimZ = $state(0);
+    /** 树弹层打开时压入 lvSurfaceStack，Esc 先由栈顶消费，避免连带关闭外层 dialog。 */
+    let surfacePop: (() => void) | null = null;
     let triggerEl = $state<HTMLButtonElement | null>(null);
     let panelEl = $state<HTMLElement | null>(null);
     let scrimEl = $state<HTMLElement | null>(null);
@@ -176,6 +186,7 @@
         hasChildren: row.hasChildren,
         expanded: row.expanded,
         selected: value === row.id,
+        badge: deckBadges?.[row.id],
     })));
     const VIEWPORT_GUTTER = 8;
 
@@ -230,6 +241,23 @@
         if (disabled || open) return;
         open = true;
         query = "";
+        // 必须先于外层 dialog 的焦点陷阱接管 Esc：lvSurfaceStack 按优先级只关最上层。
+        surfacePop?.();
+        surfacePop = lvSurfaceStack.push({
+            id: `${panelId}-surface`,
+            type: "menu",
+            priority: nextSurfacePriority(),
+            dismiss: () => {
+                if (!open) return false;
+                closePanel(true);
+                return true;
+            },
+        });
+        try {
+            onOpen?.();
+        } catch {
+            // 宿主刷新失败不应阻断打开：继续用当前快照展示。
+        }
         const start = value || tree.order[0]?.id || "";
         expandPath(start);
         await tick();
@@ -241,6 +269,8 @@
 
     function closePanel(refocus: boolean): void {
         if (!open) return;
+        surfacePop?.();
+        surfacePop = null;
         open = false;
         query = "";
         onClose?.();
@@ -383,6 +413,8 @@
     });
 
     $effect(() => () => {
+        surfacePop?.();
+        surfacePop = null;
         portalEl?.remove();
         portalEl = null;
     });
@@ -706,7 +738,16 @@
             background: color-mix(in srgb, var(--lv-color-text) 20%, transparent);
         }
         .lv-dtp-close { display: inline-flex; }
-        .lv-dtp-trigger { min-height: 40px; }
+        .lv-dtp-search {
+            min-height: 44px;
+            padding: 0 6px;
+        }
+        .lv-dtp-search input { height: 40px; }
+        .lv-dtp-icon-btn {
+            width: 44px;
+            height: 44px;
+        }
+        .lv-dtp-trigger { min-height: 44px; }
     }
     @keyframes lvDtpSheetUp {
         from { transform: translateY(14px); opacity: 0.6; }

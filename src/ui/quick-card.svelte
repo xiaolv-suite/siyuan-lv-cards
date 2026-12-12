@@ -10,7 +10,12 @@
     import { buildCreationMaskPreview } from "@/core/card-face";
     import { parsePastedQuestionText } from "@/core/question-splitter";
     import { extractDroppedBlockText } from "@/core/drag-drop";
-    import { type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
+    import { type DeckOrderMap, type DeckParentMap, normalizeDeckOrderMap, normalizeDeckParentMap } from "@/core/deck-tree";
+    import {
+        createDeckListRefreshGate,
+        emitDeckListChanged,
+        subscribeDeckListChanged,
+    } from "@/core/deck-list-events";
     import { compressImageFile } from "@/core/image-compress";
     import { showMessage, lvLaunchpad, lvSurfaceStack } from "@/libs/notice";
     import { ensureKatex, mathTextToHtml } from "@/libs/math-render";
@@ -19,13 +24,15 @@
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
 
-    let { i18n, onCreate, onClose, embedded = false, activeDoc = null, initialDeckID = "", initialQ = "", onDeckUsed, getV2State, deckParentMap, deckOrderMap }: {
+    let { i18n, onCreate, onClose, embedded = false, activeDoc = null, initialDeckID = "", initialQ = "", onDeckUsed, getV2State, deckParentMap, deckOrderMap, getDeckTreeLayout }: {
         i18n: any;
         getV2State?: () => FlashcardV2State | null;
-        /** 卡组树父子映射；用于原生 select 的层级缩进。 */
+        /** 卡组树父子映射；用于树形选择器的层级。 */
         deckParentMap?: DeckParentMap;
-        /** 卡组树同级排序；用于原生 select 的展示顺序。 */
+        /** 卡组树同级排序；用于树形选择器的展示顺序。 */
         deckOrderMap?: DeckOrderMap;
+        /** 宿主最新层级读取器：移动/改父级后无需重开页面即可刷新树。 */
+        getDeckTreeLayout?: () => { parentMap?: DeckParentMap; orderMap?: DeckOrderMap };
         /** markdown（问题 + ==答案== 挖空式单块）与目标卡组 */
         onCreate: (
             markdown: string,
@@ -109,12 +116,20 @@
     let q = $state(initialQ.trim());
     let a = $state("");
     let decks: RiffDeck[] = $state([]);
+    /** 宿主最新层级快照；为 null 时回退到打开时传入的 props。 */
+    let liveParentMap = $state<DeckParentMap | null>(null);
+    let liveOrderMap = $state<DeckOrderMap | null>(null);
+    const treeParentMap = $derived(liveParentMap ?? normalizeDeckParentMap(deckParentMap));
+    const treeOrderMap = $derived(liveOrderMap ?? normalizeDeckOrderMap(deckOrderMap));
     // svelte-ignore state_referenced_locally -- 上次卡组为打开时快照
     let selected = $state(initialDeckID);
     let newName = $state("");
     let busy = $state(false);
     let deckLoadBusy = $state(false);
     let deckLoadError = $state("");
+    /** 卡组目录变更后置脏；选择器打开/聚焦时按闸门刷新，避免旧列表。 */
+    const deckRefreshGate = createDeckListRefreshGate();
+    let unsubscribeDeckChanges: (() => void) | null = null;
     let errorMsg = $state("");
     let template = $state<TemplateKind>("qa");
     let isBidirectional = $state(false);
@@ -437,6 +452,8 @@
     let deckAutoFocused = false;
     onDestroy(() => {
         disposed = true;
+        unsubscribeDeckChanges?.();
+        unsubscribeDeckChanges = null;
         if (sourceSearchTimer) clearTimeout(sourceSearchTimer);
     });
 
@@ -685,6 +702,7 @@
                     deckName = deck.name;
                     decks = [...decks, deck];
                     selected = deckID;
+                    emitDeckListChanged("create", deck.id);
                 }
                 newName = "";
             }
@@ -772,13 +790,18 @@
     }
 
     async function loadDecks() {
-        if (deckLoadBusy) return;
+        if (deckLoadBusy) {
+            deckRefreshGate.markDirty();
+            return;
+        }
         deckLoadBusy = true;
         deckLoadError = "";
         try {
             const loadedDecks = await listDecksDualTrack(resolveV2());
             if (disposed) return;
-            decks = [...loadedDecks, ...decks.filter(deck => !loadedDecks.some(loaded => loaded.id === deck.id))];
+            // 以服务端快照整体替换：只合并会让已删除/重命名的卡组继续留在列表里。
+            decks = Array.isArray(loadedDecks) ? [...loadedDecks] : [];
+            deckRefreshGate.markLoaded();
             if (decks.length > 0 && !decks.some(d => d.id === selected)) {
                 // 优先回到「上次卡组」；上次卡组已不存在时回落到第一个卡组
                 selected = decks.some(d => d.id === initialDeckID) ? initialDeckID : decks[0].id;
@@ -790,10 +813,38 @@
             }
         } catch (e: any) {
             if (disposed) return;
+            deckRefreshGate.markDirty();
             deckLoadError = e?.message ?? String(e);
         } finally {
             if (!disposed) deckLoadBusy = false;
         }
+    }
+
+    /** 宿主最新层级读取器：移动卡组后只刷 decks 会让树层级停在旧快照。 */
+    function refreshDeckLayout(): void {
+        if (!getDeckTreeLayout) return;
+        try {
+            const layout = getDeckTreeLayout();
+            liveParentMap = normalizeDeckParentMap(layout?.parentMap);
+            liveOrderMap = normalizeDeckOrderMap(layout?.orderMap);
+        } catch {
+            // 读取失败时保留当前层级，避免选择器突然变平铺。
+        }
+    }
+
+    /** 打开/聚焦卡组选择器时补一次快照；短时间内的连续聚焦不重复请求。 */
+    function refreshDecksIfStale(force = false): void {
+        if (disposed || busy) return;
+        refreshDeckLayout();
+        if (!force && !deckRefreshGate.shouldRefresh()) return;
+        void loadDecks();
+    }
+
+    function handleDeckListChanged(): void {
+        refreshDeckLayout();
+        deckRefreshGate.markDirty();
+        // 页面仍挂载时后台刷新；busy 中则留给下一次打开/聚焦补刷。
+        if (!busy) void loadDecks();
     }
 
     /** R58/R60 一键示例：仅在内容为空时可用，避免覆盖用户已输入的草稿 */
@@ -836,6 +887,8 @@
     }
 
     onMount(() => {
+        refreshDeckLayout();
+        unsubscribeDeckChanges = subscribeDeckListChanged(handleDeckListChanged);
         void loadDecks();
         void ensureKatex().then((ok) => { if (ok && !disposed) katexEpoch += 1; });
     });
@@ -897,6 +950,7 @@
                     deckName = deck.name;
                     decks = [...decks, deck];
                     selected = deckID;
+                    emitDeckListChanged("create", deck.id);
                 }
                 newName = "";
             }
@@ -1187,18 +1241,19 @@
             </div>
             {#if decks.length > 0}
                 <div class="lv-qc-deck-inputs lv-qc-deck-inputs--pick">
-                    <div class="lv-qc-deck-picker">
+                    <div class="lv-qc-deck-picker" onfocusin={() => refreshDecksIfStale()}>
                         <DeckTreePicker
                             decks={decks}
                             value={selected}
                             onSelect={(deckID) => (selected = deckID)}
-                            deckParentMap={deckParentMap}
-                            deckOrderMap={deckOrderMap}
+                            deckParentMap={treeParentMap}
+                            deckOrderMap={treeOrderMap}
                             i18n={i18n}
                             ariaLabel={t.deckPickerTitle}
                             placeholder={t.quickCardNeedDeck}
                             disabled={busy}
                             testid="lv-qc-deck-picker"
+                            onOpen={() => refreshDecksIfStale(true)}
                         />
                     </div>
                     <input class="b3-text-field lv-qc-new" aria-label={t.deckNewName} placeholder={t.deckNewName} bind:value={newName} bind:this={newNameInputEl} disabled={busy} />

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import DeckTreePicker from "../src/ui/deck-tree-picker.svelte";
 import QuickCard from "../src/ui/quick-card.svelte";
 
@@ -173,6 +173,43 @@ describe("quick-card：卡组下拉替换为卡组树", () => {
             undefined,
             { examAttrs: { "custom-riff-title": "问题", "custom-lv-card-type": "qa" } },
         ));
+    });
+
+    it("移动卡组后重新打开选择器读取最新父子/顺序，不靠 F5", async () => {
+        let layout = {
+            parentMap: {} as Record<string, string>,
+            orderMap: { "": ["deck-a", "deck-b"] } as Record<string, string[]>,
+        };
+        render(QuickCard, {
+            i18n,
+            onCreate: vi.fn(),
+            onClose: vi.fn(),
+            embedded: true,
+            getDeckTreeLayout: () => layout,
+        });
+
+        const trigger = await screen.findByRole("combobox", { name: "选择卡组" });
+        await waitFor(() => expect(trigger.textContent).toContain("卡组A"));
+
+        await fireEvent.click(trigger);
+        expect(await screen.findByRole("treeitem", { name: /卡组A/ })).toBeTruthy();
+        expect(screen.queryByRole("treeitem", { name: /卡组B/ })).toBeTruthy();
+        await fireEvent.click(trigger);
+
+        // 模拟卡组管理把 deck-b 移到 deck-a 下；宿主 settings 已更新。
+        layout = {
+            parentMap: { "deck-b": "deck-a" },
+            orderMap: { "": ["deck-a"], "deck-a": ["deck-b"] },
+        };
+
+        await fireEvent.click(trigger);
+        const parent = await screen.findByRole("treeitem", { name: /卡组A/ });
+        expect(parent.getAttribute("aria-expanded")).toBe("false");
+        expect(screen.queryByRole("treeitem", { name: /卡组B/ })).toBeNull();
+
+        await fireEvent.click(within(parent).getByRole("button", { name: "展开" }));
+        const child = await screen.findByRole("treeitem", { name: /卡组B/ });
+        expect(child.getAttribute("data-depth")).toBe("1");
     });
 
     it("Escape 只关闭卡组树，不关闭制卡弹窗", async () => {

@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.14** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.14.1** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.14-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.14.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,15 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.14 · 2026-12-11 生态统一版本）
+## 🚀 本次更新要点（v2026.12.14.1 · 2026-12-12 卡组管理体验补丁）
+
+> 在 `2026.12.14` 生态统一版本上补丁发布，只改卡组管理与选择体验，不改卡片数据与复习排期。
+
+- **创建与移动统一**：卡组管理页的目录树与卡片网，每行「更多」同时提供「新建子卡组 / 移动到分组」；闪卡管理器侧栏新增「新建卡组」，新建、移动、改父级不用再换界面。
+- **树形选卡组**：属性问答 / 合并为属性问答卡的「加入卡组」改为可搜索树形弹层，支持缩进、展开收起与 Esc 关闭，保留「已在组」提示，不再用 `—` 前缀表示层级。
+- **新建后刷新**：新建、重命名、移动、删除卡组后主动失效列表；制卡页选择器在打开 / 聚焦时刷新，返回制卡页即可看到新卡组。
+
+### v2026.12.14 生态统一版本
 
 > 8 款插件统一晋级 `2026.12.14`；本版完成闪卡 Wave 1 的维护诊断、统一制卡回执与复习分面 TTS 接线，不改卡片数据与复习排期。
 

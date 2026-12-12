@@ -59,6 +59,7 @@
         type DeckTreeNode,
     } from "@/core/deck-tree";
     import { deckCardRowsFromRiffBlocks, exportLvCardsDeckPackage, LvCardsExportError } from "@/core/lvcards-export";
+    import { emitDeckListChanged } from "@/core/deck-list-events";
     import { downloadFile } from "@/core/data-transfer";
     import { localDate } from "@/core/revlog";
     import { friendlyError } from "@/api/errors";
@@ -238,6 +239,7 @@
             parentMap = result.parentMap;
             orderMap = result.orderMap;
             await persistDeckLayout(result.parentMap, result.orderMap);
+            emitDeckListChanged("move", movingDeckId);
             movingDeckId = "";
             targetParentId = "";
             moveError = "";
@@ -435,6 +437,7 @@
             filterMode = "all";
             expandDeckPath(parentID);
             await loadDecks();
+            emitDeckListChanged("create", createdID);
             showMessage(`子卡组「${name}」已创建`, 2000, "info");
         } catch (e: any) {
             if (createdID) {
@@ -758,6 +761,7 @@
             showMessage(`已将「${res.deckName}」（${res.addedCount} 张卡）成功接入小驴闪卡！`, 3000, "info");
             discoveredLegacy = discoveredLegacy.filter(d => d.name !== item.name);
             await loadDecks();
+            emitDeckListChanged("import", res.deckID ?? "");
         } catch (e: any) {
             errorMsg = `接入卡组失败：${e?.message ?? String(e)}`;
         } finally {
@@ -795,6 +799,7 @@
             showMessage(`成功全部接入 ${deckCount} 个存量卡组，共计 ${totalCards} 张闪卡！`, 3500, "info");
             discoveredLegacy = [];
             await loadDecks();
+            emitDeckListChanged("import");
         } catch (e: any) {
             errorMsg = `批量接入失败：${e?.message ?? String(e)}`;
         } finally {
@@ -827,6 +832,7 @@
             showNewDeckInput = false;
             showMessage(`卡组「${name}」已创建`, 2000, "info");
             await loadDecks();
+            emitDeckListChanged("create");
         } catch (e: any) {
             errorMsg = `创建卡组失败：${e?.message ?? String(e)}`;
         } finally {
@@ -853,6 +859,7 @@
             editingDeckName = "";
             showMessage("卡组名称已更新", 2000, "info");
             await loadDecks();
+            emitDeckListChanged("rename", deckID);
         } catch (e: any) {
             errorMsg = `重命名失败：${e?.message ?? String(e)}`;
         } finally {
@@ -900,6 +907,7 @@
             showMessage(`卡组「${deck.name}」已解散（原笔记完整保留）`, 2000, "info");
             await loadDecks();
             await syncParentMapToDecks();
+            emitDeckListChanged("delete", deck.id);
         } catch (e: any) {
             errorMsg = `解散卡组失败：${e?.message ?? String(e)}`;
         } finally {
@@ -953,6 +961,7 @@
             targetMergeDeckId = "";
             await loadDecks();
             await syncParentMapToDecks();
+            emitDeckListChanged("merge", sourceDeckId);
         } catch (e: any) {
             errorMsg = `合并卡组失败：${e?.message ?? String(e)}`;
         } finally {
@@ -989,6 +998,7 @@
             showMessage(`已清理 ${emptyDecks.length} 个空卡组`, 2500, "info");
             await loadDecks();
             await syncParentMapToDecks();
+            emitDeckListChanged("delete");
         } catch (e: any) {
             errorMsg = `清理空卡组失败：${e?.message ?? String(e)}`;
         } finally {
@@ -1712,6 +1722,36 @@
                             </div>
                         {/if}
 
+                        {#if newChildParentId === deck.id}
+                            <div class="lv-dm-tree-child-editor">
+                                <span class="ft__smaller ft__on-surface">在「{deck.name}」下新建子卡组：</span>
+                                <input
+                                    class="b3-text-field fn__flex-1"
+                                    bind:value={newChildName}
+                                    placeholder="子卡组名称"
+                                    aria-label={`在 ${deck.name} 下新建子卡组名称`}
+                                    disabled={busy || newChildBusy}
+                                    onkeydown={(e) => {
+                                        if (isImeComposing(e)) return;
+                                        if (e.key === "Enter") { e.preventDefault(); void submitNewChild(); }
+                                        else if (e.key === "Escape") { newChildParentId = ""; newChildName = ""; }
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    class="b3-button b3-button--small lv-btn-primary"
+                                    disabled={busy || newChildBusy || !newChildName.trim()}
+                                    onclick={submitNewChild}
+                                >创建</button>
+                                <button
+                                    type="button"
+                                    class="b3-button b3-button--small b3-button--cancel"
+                                    disabled={busy || newChildBusy}
+                                    onclick={() => { newChildParentId = ""; newChildName = ""; }}
+                                >取消</button>
+                            </div>
+                        {/if}
+
                         <!-- 卡组动作栏：高频 3 主按钮 + 「更多 ▾」菜单收敛次要与管理动作 -->
                         <div class="lv-dm-card-actions">
                             <button
@@ -1782,6 +1822,15 @@
                                         >
                                             <LvIcon name="edit" size={13} />
                                             <span>{t.deckManagerRename ?? "重命名"}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            class="lv-dm-more-item"
+                                            onclick={() => openNewChild(deck.id)}
+                                        >
+                                            <LvIcon name="plus" size={13} />
+                                            <span>新建子卡组</span>
                                         </button>
                                         <button
                                             type="button"
@@ -2496,6 +2545,9 @@
         }
         .lv-dm-tree-row .lv-dm-card-actions .b3-button,
         .lv-dm-tree-child-editor .b3-button {
+            min-height: 44px;
+        }
+        .lv-dm-tree-child-editor .b3-text-field {
             min-height: 44px;
         }
         .lv-dm-tree-main {

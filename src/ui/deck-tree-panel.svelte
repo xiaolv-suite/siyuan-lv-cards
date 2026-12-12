@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { tick } from "svelte";
     import type { DeckTree, DeckTreeCardCountResult, DeckTreeDeck, DeckTreeNode } from "@/core/deck-tree";
     import { getDeckSubtreeIDs, type DeckDropZone } from "@/core/deck-tree";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -15,6 +16,8 @@
         onSelect: (deckID: string | null) => void;
         onToggle: (deckID: string) => void;
         onMove: (deckID: string) => void;
+        /** 新建根级卡组；返回新卡组 ID 表示成功，null/undefined 表示失败或取消。 */
+        onCreate?: (name: string) => Promise<string | null | void> | string | null | void;
         /** 拖拽卡片到真实卡组；event 由宿主解析 payload 与 Ctrl/Cmd */
         onCardDrop?: (deckID: string, event: DragEvent) => void;
         /** 拖拽卡组节点到目标卡组；null=根层（全部卡组/空白） */
@@ -35,6 +38,7 @@
         onSelect,
         onToggle,
         onMove,
+        onCreate,
         onCardDrop,
         onDeckDrop,
         onRetry,
@@ -46,6 +50,11 @@
     const ALL_ID = "__all__";
 
     let query = $state("");
+    let creating = $state(false);
+    let createName = $state("");
+    let createBusy = $state(false);
+    let createError = $state("");
+    let createInputEl = $state<HTMLInputElement | null>(null);
 
     interface Row {
         id: string;
@@ -157,6 +166,54 @@
     function requestMove(): void {
         if (selectedID) onMove(selectedID);
     }
+
+    function openCreate(): void {
+        if (!onCreate || createBusy) return;
+        creating = true;
+        createName = "";
+        createError = "";
+        void tick().then(() => createInputEl?.focus());
+    }
+
+    function closeCreate(): void {
+        if (createBusy) return;
+        creating = false;
+        createName = "";
+        createError = "";
+    }
+
+    async function submitCreate(): Promise<void> {
+        const name = createName.trim();
+        if (!onCreate || !name || createBusy) return;
+        createBusy = true;
+        createError = "";
+        try {
+            const result = await onCreate(name);
+            if (result === null) {
+                createError = t.deckTree?.createFailed ?? "新建卡组失败，请重试";
+                return;
+            }
+            creating = false;
+            createName = "";
+            query = "";
+        } catch (e: any) {
+            createError = e?.message ?? (t.deckTree?.createFailed ?? "新建卡组失败，请重试");
+        } finally {
+            createBusy = false;
+        }
+    }
+
+    function onCreateKeydown(event: KeyboardEvent): void {
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === "Enter") {
+            event.preventDefault();
+            void submitCreate();
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            closeCreate();
+        }
+    }
 </script>
 
 <div class="lv-deck-tree-panel" class:is-loading={loading} aria-busy={loading}>
@@ -209,7 +266,52 @@
             <LvIcon name="swap" size={13} />
             <span>{t.deckTree?.move ?? "移动到分组"}</span>
         </button>
+        {#if onCreate}
+            <button
+                type="button"
+                class="lv-tree-create-btn"
+                disabled={createBusy}
+                title={t.deckTree?.createHint ?? "在根层新建一个卡组"}
+                onclick={openCreate}
+            >
+                <LvIcon name="plus" size={13} />
+                <span>{t.deckTree?.create ?? "新建卡组"}</span>
+            </button>
+        {/if}
     </div>
+
+    {#if creating}
+        <div class="lv-deck-tree-create">
+            <input
+                class="lv-deck-tree-create-input"
+                bind:this={createInputEl}
+                bind:value={createName}
+                placeholder={t.deckTree?.createPlaceholder ?? "新卡组名称"}
+                aria-label={t.deckTree?.createPlaceholder ?? "新卡组名称"}
+                disabled={createBusy}
+                onkeydown={onCreateKeydown}
+                spellcheck="false"
+                autocomplete="off"
+            />
+            <div class="lv-deck-tree-create-actions">
+                <button
+                    type="button"
+                    class="lv-tree-create-submit"
+                    disabled={createBusy || !createName.trim()}
+                    onclick={submitCreate}
+                >{createBusy ? "…" : (t.deckTree?.createAction ?? "创建")}</button>
+                <button
+                    type="button"
+                    class="lv-tree-create-cancel"
+                    disabled={createBusy}
+                    onclick={closeCreate}
+                >{t.deckTree?.createCancel ?? "取消"}</button>
+            </div>
+            {#if createError}
+                <span class="lv-deck-tree-create-error" role="alert">{createError}</span>
+            {/if}
+        </div>
+    {/if}
 
     {#if error}
         <div class="lv-deck-tree-error" role="alert">
@@ -320,6 +422,9 @@
     }
     .lv-tree-icon-btn:focus-visible,
     .lv-tree-move-btn:focus-visible,
+    .lv-tree-create-btn:focus-visible,
+    .lv-tree-create-submit:focus-visible,
+    .lv-tree-create-cancel:focus-visible,
     .lv-tree-link-btn:focus-visible {
         outline: 2px solid var(--lv-color-brand);
         outline-offset: -2px;
@@ -350,9 +455,14 @@
         height: 22px;
     }
     .lv-deck-tree-move {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
         padding: 0 var(--lv-sp-3) var(--lv-sp-2);
     }
-    .lv-tree-move-btn {
+    .lv-tree-move-btn,
+    .lv-tree-create-btn {
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -365,9 +475,74 @@
         font-size: var(--lv-type-body-size, 13px);
         cursor: pointer;
     }
-    .lv-tree-move-btn:disabled {
+    .lv-tree-create-btn {
+        border-color: var(--lv-primary-border, var(--lv-border));
+        color: var(--lv-color-brand);
+        background: var(--lv-primary-softer, var(--lv-color-surface));
+    }
+    .lv-tree-move-btn:disabled,
+    .lv-tree-create-btn:disabled {
         opacity: 0.45;
         cursor: not-allowed;
+    }
+    .lv-deck-tree-create {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin: 0 var(--lv-sp-3) var(--lv-sp-2);
+        padding: 6px;
+        border: 1px solid var(--lv-primary-border, var(--lv-border));
+        border-radius: var(--lv-r-tag, 4px);
+        background: var(--lv-primary-softer, var(--lv-color-surface));
+    }
+    .lv-deck-tree-create-input {
+        flex: 1 1 140px;
+        min-width: 0;
+        height: 30px;
+        padding: 0 8px;
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-tag, 4px);
+        background: var(--lv-color-surface);
+        color: var(--lv-color-text);
+        font-size: var(--lv-type-body-size, 13px);
+    }
+    .lv-deck-tree-create-input:focus-visible {
+        outline: none;
+        border-color: var(--lv-color-brand);
+        box-shadow: var(--lv-focus-ring);
+    }
+    .lv-deck-tree-create-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .lv-tree-create-submit,
+    .lv-tree-create-cancel {
+        min-height: 30px;
+        padding: 0 10px;
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-tag, 4px);
+        background: var(--lv-color-surface);
+        color: var(--lv-color-text);
+        font-size: 12px;
+        cursor: pointer;
+    }
+    .lv-tree-create-submit {
+        border-color: var(--lv-color-brand);
+        background: var(--lv-color-brand);
+        color: var(--lv-color-on-brand);
+    }
+    .lv-tree-create-submit:disabled,
+    .lv-tree-create-cancel:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+    .lv-deck-tree-create-error {
+        flex: 1 1 100%;
+        color: var(--lv-color-danger);
+        font-size: 12px;
+        line-height: 1.4;
     }
     /* 引擎负责树根滚动区与行内边距（见 DeckTreeList style 传参），面板不再叠一层滚动。 */
     .lv-deck-tree-error {
@@ -444,6 +619,15 @@
         }
         .lv-tree-move-btn {
             min-height: 44px;
+        }
+        .lv-tree-create-btn,
+        .lv-tree-create-submit,
+        .lv-tree-create-cancel {
+            min-height: 44px;
+        }
+        .lv-deck-tree-create-input {
+            height: 44px;
+            flex-basis: 100%;
         }
         .lv-deck-tree-search {
             min-height: 44px;

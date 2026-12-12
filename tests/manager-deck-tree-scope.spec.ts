@@ -100,9 +100,34 @@ describe("manager 卡组树父组作用域", () => {
         mocks.setBlockAttrs.mockResolvedValue(undefined);
         mocks.enrollCardsDualTrack.mockResolvedValue({});
         mocks.removeRiffCards.mockResolvedValue(null);
+        mocks.createRiffDeck.mockImplementation(async (name: string) => ({
+            id: "deck-created",
+            name,
+            size: 0,
+            created: "",
+            updated: "",
+        }));
     });
 
     afterEach(() => cleanup());
+
+    it("侧栏可直接新建根级卡组并立即出现在树中", async () => {
+        const onChange = vi.fn();
+        document.addEventListener("lv-cards:deck-list-changed", onChange);
+        render(Manager, { ctx: makeCtx() });
+        await screen.findByText("父组");
+
+        await fireEvent.click(screen.getByRole("button", { name: "新建卡组" }));
+        await fireEvent.input(screen.getByLabelText("新卡组名称"), { target: { value: "新建根组" } });
+        await fireEvent.keyDown(screen.getByLabelText("新卡组名称"), { key: "Enter" });
+
+        await waitFor(() => expect(mocks.createRiffDeck).toHaveBeenCalledWith("新建根组"));
+        expect(await screen.findByText("新建根组")).toBeTruthy();
+        expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
+            detail: expect.objectContaining({ kind: "create", deckID: "deck-created" }),
+        }));
+        document.removeEventListener("lv-cards:deck-list-changed", onChange);
+    });
 
     it("树展示父子层级，点父组后右侧列表按 blockID 去重", async () => {
         render(Manager, { ctx: makeCtx() });

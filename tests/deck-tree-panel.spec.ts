@@ -173,6 +173,34 @@ describe("deck-tree-panel", () => {
         expect(onMove).toHaveBeenCalledWith("a");
     });
 
+    it("侧栏可直接新建卡组：内联输入回车创建，成功后清空筛选", async () => {
+        const onCreate = vi.fn().mockResolvedValue("new-deck");
+        renderPanel({ onCreate });
+        const filter = screen.getByLabelText("筛选卡组");
+        await fireEvent.input(filter, { target: { value: "四六级" } });
+
+        await fireEvent.click(screen.getByRole("button", { name: "新建卡组" }));
+        const input = screen.getByLabelText("新卡组名称") as HTMLInputElement;
+        await waitFor(() => expect(document.activeElement).toBe(input));
+        await fireEvent.input(input, { target: { value: "考研政治" } });
+        await fireEvent.keyDown(input, { key: "Enter" });
+
+        await waitFor(() => expect(onCreate).toHaveBeenCalledWith("考研政治"));
+        await waitFor(() => expect(screen.queryByLabelText("新卡组名称")).toBeNull());
+        expect((screen.getByLabelText("筛选卡组") as HTMLInputElement).value).toBe("");
+    });
+
+    it("新建卡组失败时保留输入并给出错误", async () => {
+        const onCreate = vi.fn().mockResolvedValue(null);
+        renderPanel({ onCreate });
+        await fireEvent.click(screen.getByRole("button", { name: "新建卡组" }));
+        await fireEvent.input(screen.getByLabelText("新卡组名称"), { target: { value: "重复卡组" } });
+        await fireEvent.click(screen.getByRole("button", { name: "创建" }));
+
+        expect((await screen.findByRole("alert")).textContent).toContain("新建卡组失败");
+        expect((screen.getByLabelText("新卡组名称") as HTMLInputElement).value).toBe("重复卡组");
+    });
+
     it("错误态可重试，空态给出去卡组页入口", async () => {
         const onRetry = vi.fn();
         const onOpenDecks = vi.fn();

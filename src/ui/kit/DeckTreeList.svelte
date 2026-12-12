@@ -44,6 +44,8 @@
         disabled?: boolean;
         /** 悬浮标题，缺省用 name。 */
         title?: string;
+        /** 行内状态徽标（如「已在组」「动态」），不传则不渲染。 */
+        badge?: string;
         icon?: LvIconName;
     }
 
@@ -769,6 +771,9 @@
                 {:else}
                     {#if item.icon}<LvIcon name={item.icon} size={14} />{/if}
                     <span class="lv-deck-tree-name" title={item.title ?? item.name}>{item.name}</span>
+                    {#if item.badge}
+                        <span class="lv-deck-tree-badge">{item.badge}</span>
+                    {/if}
                     {#if item.count !== undefined}
                         <span class="lv-deck-tree-count" class:is-pending={item.count === null}>{formatCount(item.count)}</span>
                     {/if}
@@ -1051,6 +1056,17 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: var(--lv-type-body-size, 13px);
+    }
+    .lv-deck-tree-badge {
+        flex: 0 0 auto;
+        padding: 0 6px;
+        border-radius: var(--lv-r-pill, 999px);
+        background: var(--lv-primary-softer, color-mix(in srgb, var(--lv-color-brand) 10%, transparent));
+        color: var(--lv-color-brand);
+        font-size: 10.5px;
+        font-weight: var(--lv-fw-heading, 600);
+        line-height: 18px;
+        white-space: nowrap;
     }
     .lv-deck-tree-count {
         flex: 0 0 auto;

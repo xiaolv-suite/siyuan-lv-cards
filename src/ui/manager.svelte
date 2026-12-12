@@ -17,6 +17,7 @@
     } from "@/core/deck-tree";
     import DeckTreePanel from "./deck-tree-panel.svelte";
     import { DeckTreeEpochCache } from "./deck-tree-cache";
+    import { emitDeckListChanged } from "@/core/deck-list-events";
     import {
         CARD_DRAG_MIME,
         DECK_DRAG_MIME,
@@ -1043,6 +1044,32 @@
         treeDrawerOpen = false;
     }
 
+    /**
+     * 侧栏「新建卡组」：复用 V2/Classic 双轨创建逻辑与统一刷新收口，
+     * 不再让用户为了建一个卡组跳回卡组管理页。
+     */
+    async function createDeckFromPanel(name: string): Promise<string | null> {
+        const clean = name.trim();
+        if (!clean) return null;
+        const v2State = ctx.getV2State?.() ?? null;
+        try {
+            const created = (v2State === "Active" && hasV2TransportAvailable())
+                ? await createReviewSetOrRiffDeck(v2State, clean)
+                : ((await createRiffDeck?.(clean)) as RiffDeck | null | undefined);
+            const createdID = String((created as any)?.id ?? (created as any)?.deck?.id ?? "");
+            if (!createdID) throw new Error("创建卡组返回空");
+            const nextDeck = created ?? ({ id: createdID, name: clean, size: 0, created: "", updated: "" } as RiffDeck);
+            availableDecks = [...availableDecks.filter(deck => deck.id !== createdID), { ...nextDeck, name: nextDeck.name || clean }];
+            emitDeckListChanged("create", createdID);
+            showMessage(`卡组「${clean}」已创建`, 1800, "info");
+            await refreshAfterMutation();
+            return createdID;
+        } catch (e: any) {
+            // 由侧栏内联表单就地提示，避免 toast + 行内错误双份噪音。
+            throw new Error(friendlyError(e, t));
+        }
+    }
+
     const moveDeckCandidates = $derived.by(() => {
         if (!treeMoveDeckID) return [] as { id: string; name: string; depth: number }[];
         const blocked = new Set(getDeckSubtreeIDs(deckTree, treeMoveDeckID));
@@ -1110,6 +1137,7 @@
                 await ctx.saveDeckOrderMap?.(result.orderMap);
             }
             expandDeckPath(movedID);
+            emitDeckListChanged("move", movedID);
             treeMoveDeckID = "";
             treeMoveParentID = "";
             treeMoveError = "";
@@ -1360,6 +1388,7 @@
                 await ctx.saveDeckOrderMap?.(result.orderMap);
             }
             expandDeckPath(movedID);
+            emitDeckListChanged("move", movedID);
             const message = zone === "after" && targetDeckID
                 ? `已将「${movedName}」移到「${targetName}」下方`
                 : targetDeckID
@@ -1384,6 +1413,7 @@
                     await ctx.saveDeckParentMap?.(previousParent);
                     await ctx.saveDeckOrderMap?.(previousOrder);
                 }
+                emitDeckListChanged("move", movedID);
                 await refreshAfterMutation();
             });
         } catch (e) {
@@ -2289,6 +2319,11 @@
                     : ((await createRiffDeck?.(newDeckNameInput.trim())) as any);
                 targetDeckId = created?.id ?? created?.deck?.id ?? "";
                 targetDeckName = newDeckNameInput.trim();
+                if (targetDeckId) {
+                    const createdDeck = (created?.deck ?? created) as RiffDeck;
+                    availableDecks = [...availableDecks.filter(deck => deck.id !== targetDeckId), { ...createdDeck, id: targetDeckId, name: targetDeckName }];
+                    emitDeckListChanged("create", targetDeckId);
+                }
             } catch (e: any) {
                 deckActionBusy = false;
                 showMessage(friendlyError(e, t), 3500, "error");
@@ -2891,6 +2926,7 @@
                 onSelect={selectDeckFromTree}
                 onToggle={toggleTreeExpanded}
                 onMove={openMoveDeck}
+                onCreate={createDeckFromPanel}
                 onCardDrop={(deckID, event) => void handleCardDrop(deckID, event)}
                 onDeckDrop={(targetID, zone, event) => void handleDeckDrop(targetID, zone, event)}
                 onRetry={refreshManagerData}
@@ -3427,6 +3463,7 @@
             onSelect={selectDeckFromTree}
             onToggle={toggleTreeExpanded}
             onMove={openMoveDeck}
+            onCreate={createDeckFromPanel}
             onCardDrop={(deckID, event) => void handleCardDrop(deckID, event)}
             onDeckDrop={(targetID, zone, event) => void handleDeckDrop(targetID, zone, event)}
             onRetry={refreshManagerData}

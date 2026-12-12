@@ -192,6 +192,17 @@ describe("deck-manager 目录树视图", () => {
         await fireEvent.click(screen.getByRole("button", { name: "卡片网格" }));
         expect(container.querySelector(".lv-dm-grid")).toBeTruthy();
         expect(container.querySelector(".lv-dm-tree")).toBeNull();
+
+        // 卡片网视图的行内「更多」也同时提供创建 + 移动，避免主界面只能建不能调关系。
+        const gridRow = container.querySelector(".lv-dm-grid .lv-dm-deck-card") as HTMLElement;
+        const gridActions = gridRow.querySelector(".lv-dm-card-actions") as HTMLElement;
+        await fireEvent.click(within(gridActions).getByRole("button", { name: "更多操作 生物与医学" }));
+        expect(await screen.findByRole("menuitem", { name: "新建子卡组" })).toBeTruthy();
+        expect(screen.getByRole("menuitem", { name: "移动到分组" })).toBeTruthy();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "新建子卡组" }));
+        expect(screen.getByLabelText("在 生物与医学 下新建子卡组名称")).toBeTruthy();
+        await fireEvent.click(screen.getByRole("button", { name: "取消" }));
+
         await fireEvent.click(screen.getByRole("button", { name: "目录树" }));
         expect(container.querySelector(".lv-dm-tree")).toBeTruthy();
     });

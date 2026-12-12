@@ -1,16 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import QuestionAttrDialog from "../src/ui/question-attr-dialog.svelte";
+import { trapFocus } from "../src/libs/focus-trap";
 
 const mockAiChat = vi.fn();
 vi.mock("../src/api/ai", () => ({
     aiChat: (...args: any[]) => mockAiChat(...args),
 }));
 
-const mockShowMessage = vi.fn();
-vi.mock("../src/libs/notice", () => ({
-    showMessage: (...args: any[]) => mockShowMessage(...args),
-}));
+const { mockShowMessage } = vi.hoisted(() => ({ mockShowMessage: vi.fn() }));
+vi.mock("../src/libs/notice", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../src/libs/notice")>();
+    return {
+        ...actual,
+        showMessage: (...args: any[]) => mockShowMessage(...args),
+    };
+});
 
 describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
     beforeEach(() => {
@@ -90,7 +95,7 @@ describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
         expect(onClose).toHaveBeenCalled();
     });
 
-    it("卡组树映射存在时按层级缩进原生选项", () => {
+    it("卡组树映射存在时使用树形弹层，不再用横线前缀表示层级", async () => {
         render(QuestionAttrDialog, {
             blockID: "b-tree",
             initialQuestion: "",
@@ -109,11 +114,67 @@ describe("QuestionAttrDialog 免侵入属性问答卡配置弹窗", () => {
             onClose: vi.fn(),
         });
 
-        const select = screen.getByLabelText("选择同步加入或调整的卡组") as HTMLSelectElement;
-        expect(Array.from(select.options).map(option => option.textContent?.trim())).toEqual([
-            "父组 (1 张)",
-            "— 子组 (2 张)",
-        ]);
+        const trigger = screen.getByRole("combobox", { name: "选择同步加入或调整的卡组" });
+        expect(trigger.textContent).toContain("父组");
+        await fireEvent.click(trigger);
+
+        const parent = await screen.findByRole("treeitem", { name: /父组/ });
+        expect(screen.queryByRole("treeitem", { name: /子组/ })).toBeNull();
+        await fireEvent.click(within(parent).getByRole("button", { name: "展开" }));
+
+        const child = await screen.findByRole("treeitem", { name: /子组/ });
+        expect(child.getAttribute("data-depth")).toBe("1");
+        expect(screen.queryByText(/^— 子组/)).toBeNull();
+        await fireEvent.click(child);
+        expect(trigger.textContent).toContain("子组");
+    });
+
+    it("树弹层打开时 Esc 只关树并回焦触发器，再按 Esc 才关外层弹窗", async () => {
+        const onDialogEscape = vi.fn();
+        const host = document.createElement("div");
+        document.body.append(host);
+        const trap = trapFocus(host, {
+            onEscape: onDialogEscape,
+            surfaceId: "lv-qa-esc-test",
+            surfaceType: "dialog",
+        });
+
+        render(QuestionAttrDialog, {
+            target: host,
+            props: {
+                blockID: "b-esc",
+                initialQuestion: "",
+                isAlreadyCard: false,
+                previewText: "Esc 测试",
+                decks: [
+                    { id: "parent", name: "父组", size: 1, created: "", updated: "" },
+                    { id: "child", name: "子组", size: 2, created: "", updated: "" },
+                ],
+                deckParentMap: { child: "parent" },
+                deckOrderMap: { "": ["parent"], parent: ["child"] },
+                t: {},
+                aiSettings: {},
+                onSave: vi.fn(),
+                onClear: vi.fn(),
+                onClose: vi.fn(),
+            },
+        });
+
+        const trigger = screen.getByRole("combobox", { name: "选择同步加入或调整的卡组" });
+        await fireEvent.click(trigger);
+        expect(await screen.findByRole("tree")).toBeTruthy();
+
+        const active = document.activeElement instanceof HTMLElement ? document.activeElement : trigger;
+        await fireEvent.keyDown(active, { key: "Escape" });
+        await waitFor(() => expect(screen.queryByRole("tree")).toBeNull());
+        expect(onDialogEscape).not.toHaveBeenCalled();
+        await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+        await fireEvent.keyDown(trigger, { key: "Escape" });
+        await waitFor(() => expect(onDialogEscape).toHaveBeenCalledTimes(1));
+
+        trap.release();
+        host.remove();
     });
 
     it("答案留空时保存传回空串，并展示正文回退提示", async () => {

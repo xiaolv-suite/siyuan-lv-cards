@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.14** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.14.1** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.14-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.14.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,15 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.14 (2026-12-11 Unified Ecosystem Version)
+## 🚀 What's New in v2026.12.14.1 (2026-12-12 Deck Management Patch)
+
+> A patch on top of the `2026.12.14` ecosystem release. It only changes deck management and deck selection; card data and review scheduling are untouched.
+
+- **Unified create & move**: in both the deck tree and card grid of Deck Management, every row's More menu now offers "New sub-deck" and "Move to group"; the Flashcard Manager sidebar gains "New deck", so creating, moving and re-parenting no longer require switching screens.
+- **Tree deck picker**: the deck picker in the Attr-QA / Merge to Attr-QA dialog is now a searchable tree popover with indentation, expand/collapse and Esc-to-close, keeping the "already in deck" hint and no longer using `—` prefixes for hierarchy.
+- **Refresh after changes**: creating, renaming, moving or deleting a deck invalidates the list; the authoring page refreshes its picker on open/focus, so a newly created deck is visible immediately on return.
+
+### v2026.12.14 Unified Ecosystem Version
 
 > All 8 plugins move to `2026.12.14`. This release completes the flashcards Wave 1 wiring for maintenance diagnosis, unified creation receipts and facet TTS, without changing card data or review scheduling.
 

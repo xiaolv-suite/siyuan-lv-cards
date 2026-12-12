@@ -5,7 +5,8 @@
     import { aiChat, estimateTokens } from "@/api/ai";
     import type { RiffDeck } from "@/api/riff";
     import { extractSuggestedQuestionFromAiResponse, type AttrQaSubtype } from "@/core/block-attributes";
-    import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
+    import type { DeckOrderMap, DeckParentMap } from "@/core/deck-tree";
+    import DeckTreePicker from "./deck-tree-picker.svelte";
     import { buildCreationMaskPreview } from "@/core/card-face";
     import { killSwitchBlock } from "@/core/ai-kill-switch";
     import { budgetState } from "@/core/ai-cost-ledger";
@@ -52,9 +53,9 @@
         previewText?: string;
         superblockScope?: QaSuperblockScope | null;
         decks?: RiffDeck[];
-        /** 卡组树父子映射；用于原生 select 的层级缩进。 */
+        /** 卡组树父子映射；用于树形选择弹层的层级。 */
         deckParentMap?: DeckParentMap;
-        /** 卡组树同级排序；用于原生 select 的展示顺序。 */
+        /** 卡组树同级排序；用于树形选择弹层的展示顺序。 */
         deckOrderMap?: DeckOrderMap;
         t: any;
         aiSettings: {
@@ -134,6 +135,8 @@
     let currentDecks = $state<RiffDeck[]>([]);
     let selectedDeckID = $state("");
     let userSelectedDeck = $state(false);
+    /** 树弹层打开时，外层 dialog 的 Esc 必须让路，避免连带关闭整个属性问答弹窗。 */
+    let deckPickerOpen = $state(false);
     // svelte-ignore state_referenced_locally
     let isDecksLoading = $state(Boolean(decksLoading) && (!Array.isArray(initialDecks) || initialDecks.length === 0));
 
@@ -195,7 +198,18 @@
 
     // 防御性卡组安全数组
     let safeDecks = $derived(Array.isArray(currentDecks) ? currentDecks : []);
-    const deckOptions = $derived(buildDeckOptionList(safeDecks, deckParentMap, deckOrderMap));
+    const deckBadges = $derived.by(() => {
+        const out: Record<string, string> = {};
+        for (const id of activeExistingDeckIDs) {
+            if (safeDecks.some(deck => deck.id === id)) out[id] = "已在组";
+        }
+        return out;
+    });
+    const deckPlaceholder = $derived(
+        safeDecks.length > 0
+            ? ""
+            : (isDecksLoading ? "正在加载卡组列表…" : "默认卡组（自动创建「小驴闪卡」）"),
+    );
     let currentDeckName = $derived.by(() => {
         const found = safeDecks.find(d => d.id === selectedDeckID);
         return found ? found.name : (safeDecks[0]?.name || "小驴闪卡");
@@ -528,6 +542,7 @@
             e.preventDefault();
             void handleSave();
         } else if (e.key === "Escape") {
+            if (deckPickerOpen) return;
             e.preventDefault();
             onClose();
         }
@@ -540,6 +555,8 @@
             e.preventDefault();
             void handleSave();
         } else if (e.key === "Escape") {
+            // 树弹层自己消费第一下 Esc；外层 dialog 只在树关闭后再响应。
+            if (deckPickerOpen) return;
             e.preventDefault();
             onClose();
         } else if (e.code === "Space" && !isInputField) {
@@ -894,25 +911,26 @@
                         <LvIcon name="cards" size={13} />
                         <span>{activeIsAlreadyCard ? "当前 / 目标卡组" : "同步制卡加入卡组"}</span>
                     </span>
-                    <select
-                        value={selectedDeckID}
-                        onchange={(e) => {
-                            userSelectedDeck = true;
-                            selectedDeckID = (e.currentTarget as HTMLSelectElement).value;
-                        }}
-                        class="b3-select lv-qa-deck-select"
-                        aria-label="选择同步加入或调整的卡组"
-                    >
-                        {#if safeDecks.length === 0}
-                            <option value="">{isDecksLoading ? "正在加载卡组列表…" : "默认卡组（自动创建「小驴闪卡」）"}</option>
-                        {:else}
-                            {#each deckOptions as deck}
-                                <option value={deck.id}>
-                                    {deck.label} ({deck.size || 0} 张){activeExistingDeckIDs.includes(deck.id) ? " · 已在组" : ""}
-                                </option>
-                            {/each}
-                        {/if}
-                    </select>
+                    <div class="lv-qa-deck-picker">
+                        <DeckTreePicker
+                            decks={safeDecks}
+                            value={selectedDeckID}
+                            onSelect={(deckID) => {
+                                userSelectedDeck = true;
+                                selectedDeckID = deckID;
+                            }}
+                            deckParentMap={deckParentMap}
+                            deckOrderMap={deckOrderMap}
+                            i18n={t}
+                            ariaLabel="选择同步加入或调整的卡组"
+                            placeholder={deckPlaceholder}
+                            disabled={safeDecks.length === 0}
+                            deckBadges={deckBadges}
+                            testid="lv-qa-deck-tree"
+                            onOpen={() => (deckPickerOpen = true)}
+                            onClose={() => (deckPickerOpen = false)}
+                        />
+                    </div>
                 </div>
             </section>
         </div>
@@ -1736,12 +1754,21 @@
             white-space: nowrap;
         }
 
-        .lv-qa-deck-select {
+        .lv-qa-deck-picker {
             flex: 1;
-            max-width: 260px;
-            height: 30px;
-            border-radius: 6px;
-            font-size: 12px;
+            min-width: 0;
+            max-width: 320px;
+        }
+    }
+
+    @media (max-width: 600px) {
+        .lv-qa-deck-row {
+            flex-wrap: wrap;
+
+            .lv-qa-deck-picker {
+                flex-basis: 100%;
+                max-width: none;
+            }
         }
     }
 
