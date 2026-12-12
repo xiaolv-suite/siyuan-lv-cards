@@ -134,16 +134,25 @@ export interface DeckTree<D extends DeckTreeDeck = DeckTreeDeck> {
 }
 
 /**
+ * 同级排序比较器（可传 buildDeckTree）：只决定同一父级下兄弟的先后，
+ * 不会把子卡组提到父级之前，因此搜索过滤、缩进与层级结构保持不变。
+ */
+export type DeckSiblingComparator<D extends DeckTreeDeck = DeckTreeDeck> =
+    (left: DeckTreeNode<D>, right: DeckTreeNode<D>) => number;
+
+/**
  * 用活跃卡组 + 父子映射 + 同级排序建树。
  * - 重复 deckID 只保留第一条并告警。
  * - 父卡组不存在、父卡组是自身、父子成环：该边退回根层并告警，不丢节点。
- * - 兄弟顺序优先按 `orderMap`（父 key：根层 "" / 父 deckID），未列入的按 `decks` 输入顺序，
- *   保证不同设备/两次加载结果稳定；不传 orderMap 时行为与旧版一致。
+ * - 兄弟顺序优先按 `siblingCompare`（视图层排序模式），相等时按 `orderMap`（用户手动顺序），
+ *   未列入 `orderMap` 的按 `decks` 输入顺序，保证不同设备/两次加载结果稳定。
+ * - 不传 `siblingCompare` / `orderMap` 时行为与旧版一致。
  */
 export function buildDeckTree<D extends DeckTreeDeck>(
     decks: readonly D[],
     parentMap?: Readonly<DeckParentMap> | null,
     orderMap?: Readonly<DeckOrderMap> | null,
+    siblingCompare?: DeckSiblingComparator<D> | null,
 ): DeckTree<D> {
     const byID = new Map<string, DeckTreeNode<D>>();
     const inputIndex = new Map<string, number>();
@@ -254,14 +263,20 @@ export function buildDeckTree<D extends DeckTreeDeck>(
         }
     }
 
-    // 同级排序：先按用户设置的 orderMap，未命中的按输入顺序，保证稳定。
+    // 同级排序：排序模式优先，其次用户设置的 orderMap，未命中的按输入顺序，保证稳定。
     const normalizedOrderMap = normalizeDeckOrderMap(orderMap ?? {});
     const sortSiblings = (siblings: DeckTreeNode<D>[], parentKey: string): void => {
+        if (siblings.length < 2) return;
         const ids = normalizedOrderMap[parentKey];
-        if (!ids || ids.length === 0 || siblings.length < 2) return;
+        if (!siblingCompare && (!ids || ids.length === 0)) return;
         const rank = new Map<string, number>();
-        ids.forEach((id, index) => rank.set(id, index));
+        if (ids && ids.length > 0) ids.forEach((id, index) => rank.set(id, index));
         siblings.sort((left, right) => {
+            if (siblingCompare) {
+                const byMode = siblingCompare(left, right);
+                if (byMode !== 0) return byMode;
+            }
+            if (rank.size === 0) return (inputIndex.get(left.id) ?? 0) - (inputIndex.get(right.id) ?? 0);
             const leftRank = rank.get(left.id);
             const rightRank = rank.get(right.id);
             if (leftRank !== undefined && rightRank !== undefined && leftRank !== rightRank) {

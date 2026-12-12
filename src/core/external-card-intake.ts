@@ -48,9 +48,12 @@ export function intakeIdentity(input: IntakeInput, kind: "extract" | "atomic"): 
     return `${value.length.toString(36)}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
 }
 
+/** 目标本解析结果：兼容旧宿主直接返回 ID；新宿主可带回中文失败原因（如「目标笔记本不可用，请重新选择」）。 */
+export type IntakeTargetNotebook = string | { id?: string; message?: string };
+
 export interface IntakeDependencies {
     load(): Promise<unknown>; save(journal: IntakeJournal): Promise<void>;
-    targetNotebook(): Promise<string>;
+    targetNotebook(): Promise<IntakeTargetNotebook>;
     find(notebook: string, path: string): Promise<string | null>;
     create(notebook: string, path: string, markdown: string): Promise<string | null>;
     attrs(id: string, attrs: Record<string, string>): Promise<void>;
@@ -109,8 +112,16 @@ export function createExternalCardIntake(deps: IntakeDependencies) {
                     return { ok: false, code: "missing-created-object", message: "Previously created object cannot be confirmed; no replacement created" };
                 }
                 if (!entry) {
-                    const notebook = await deps.targetNotebook();
-                    if (!notebook) return { ok: false, code: "no-target", message: "No writable notebook" };
+                    const resolvedTarget = await deps.targetNotebook();
+                    const notebook = typeof resolvedTarget === "string"
+                        ? resolvedTarget.trim()
+                        : String(resolvedTarget?.id ?? "").trim();
+                    if (!notebook) {
+                        const message = typeof resolvedTarget === "object" && resolvedTarget && typeof resolvedTarget.message === "string"
+                            ? resolvedTarget.message.trim()
+                            : "";
+                        return { ok: false, code: "no-target", message: message || "No writable notebook" };
+                    }
                     entry = { key, identity, kind, notebook, path: `/小驴闪卡/${kind === "extract" ? "渐进摘录" : "外部原子卡"}/${identity}`, phase: "intent" };
                     partial = entry;
                     // Scope and identity are durable before any creation request.

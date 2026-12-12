@@ -776,14 +776,14 @@
     }
     const SECTION_KEYWORDS: Record<string, string[]> = {
         persona: ["personaSection", "personaManage", "personaActive", "personaImport", "极客", "应试", "轻量", "极简", "画像"],
-        modules: ["modules", "gateway", "review", "stats", "功能模块", "开关", "制卡", "消字", "挖空", "听写", "打字"],
+        modules: ["modules", "gateway", "review", "stats", "topbarDirectReviewLabel", "topbarDirectReviewHint", "功能模块", "开关", "制卡", "消字", "挖空", "听写", "打字", "顶栏", "直达复习"],
         studyRhythm: ["studyRhythm", "dailyNewTarget", "dailyReviewTarget", "checkinIntegration", "backlogDays", "exam", "examEnabled", "examDate", "reviewEngine", "节奏", "目标", "打卡", "积压", "考试", "复习引擎", "原生复习"],
         studyAnswer: ["studyAnswer", "ratingStyle", "ratingKeyScheme", "timeoutMode", "timeoutForget", "timeoutSeconds", "randomOrder", "burySiblings", "typingEnabled", "typingStrict", "dictationEnabled", "choiceEnabled", "mixedRotation", "requeueAgain", "answerTimeCapSec", "评分", "快捷键", "键盘", "人体工学", "超时", "防剧透", "兄弟卡", "打字", "听写", "选择题", "轮换", "封顶", "jkl"],
         studyVoice: ["studyVoice", "ttsEnabled", "ttsRate", "ttsVoice", "sfxEnabled", "sfxStyle", "语音", "朗读", "语速", "音效", "木鱼", "清音", "铃声"],
         studyNotify: ["studyNotify", "notifyDue", "dailyTipEnabled", "quietStart", "quietEnd", "reminderEnabled", "reminderTime", "提醒", "免打扰", "每日一语", "小贴士", "通知"],
         aiSection: ["aiSection", "aiEndpoint", "aiModel", "aiPromptTemplate", "aiKillTitle", "aiFallbackEndpoint", "aiSensitiveTerms", "aiCostBudgetEnabled", "aiCostMonthlyCap", "端点", "模型", "预算", "敏感词", "脱敏", "提示词", "token"],
         ankiSection: ["ankiSection", "ankiSectionHint", "ankiImport", "ankiImportHint", "ankiImportPick", "lvcardsImportLabel", "lvcardsImportHint", "obImportLabel", "obImportHint", "obImportPick", "导入", "导出", "anki", "obsidian", "闪卡包"],
-        appearance: ["appearance", "cardFontScale", "uiMode", "cardMaxWidth", "customCardCss", "ratingDensity", "hideMetaUntilAnswer", "heatmapWeeks", "外观", "字号", "缩放", "宽度", "css", "紧凑", "热力图", "样式"],
+        appearance: ["appearance", "cardFontScale", "uiMode", "topbarDirectReviewLabel", "topbarDirectReviewHint", "cardMaxWidth", "customCardCss", "ratingDensity", "hideMetaUntilAnswer", "heatmapWeeks", "外观", "字号", "缩放", "宽度", "css", "紧凑", "热力图", "样式", "顶栏", "直达复习"],
         dataSection: ["dataSection", "importMerge", "importMergeHint", "importCsv", "backupExport", "backupHint", "exportRevlog", "exportSettings", "数据", "日志", "清空", "备份", "导出", "重置"],
     };
     function sectionMatches(id: string): boolean {
@@ -1586,6 +1586,11 @@
                         { value: "advanced", label: t.settings.uiModeAdvanced },
                     ]}
                 />
+            {/snippet}
+        </LvRow>
+        <LvRow label={t.settings.topbarDirectReviewLabel ?? "顶栏点击直达复习"} hint={t.settings.topbarDirectReviewHint ?? ""}>
+            {#snippet children()}
+                <LvSwitch bind:checked={draft.topbarDirectReview} ariaLabel={t.settings.topbarDirectReviewLabel ?? "顶栏点击直达复习"} />
             {/snippet}
         </LvRow>
         {#each MODULE_DEFS as m (m.id)}

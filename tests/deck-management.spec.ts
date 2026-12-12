@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+    compareDecksBySortMode,
     discoverLegacyDecks,
     extractDeckFromIal,
     extractDecksFromIal,
@@ -7,6 +8,7 @@ import {
     extractDeckFromTags,
     findEmptyDecks,
     mergeRiffDecks,
+    sortDecksWithPins,
     syncDiscoveredDeckToRiff,
     type RawScannedBlock,
 } from "../src/core/deck-management";
@@ -169,5 +171,60 @@ describe("deck-management 卡包管理与存量/第三方插件卡包同步引�
             { id: "d3", name: "空卡包 2", size: 0, created: "", updated: "" },
         ];
         expect(findEmptyDecks(decks).map(d => d.id)).toEqual(["d2", "d3"]);
+    });
+
+    describe("卡组排序口径", () => {
+        const decks = [
+            { id: "d1", name: "语言学习", size: 20 },
+            { id: "d2", name: "细胞生物学", size: 12 },
+            { id: "d3", name: "未分类", size: 0 },
+            { id: "d4", name: "生物与医学", size: 30 },
+            { id: "d5", name: "示例卡组", size: 51 },
+        ];
+
+        it("卡片最多：按 size 降序，数量相同按名称升序", () => {
+            const order = [...decks].sort((a, b) => compareDecksBySortMode(a, b, "size-desc"));
+            expect(order.map(d => d.id)).toEqual(["d5", "d4", "d1", "d2", "d3"]);
+
+            const tied = [
+                { id: "t1", name: "乙组", size: 9 },
+                { id: "t2", name: "甲组", size: 9 },
+            ].sort((a, b) => compareDecksBySortMode(a, b, "size-desc"));
+            expect(tied.map(d => d.id)).toEqual(["t2", "t1"]);
+        });
+
+        it("名称 A-Z：显式 zh-CN 拼音序 + 数字序号感知", () => {
+            const order = [...decks].sort((a, b) => compareDecksBySortMode(a, b, "name-asc"));
+            // 拼音：sheng < shi < wei < xi < yu；若按码点会排成 未/生/细/语。
+            expect(order.map(d => d.name)).toEqual(["生物与医学", "示例卡组", "未分类", "细胞生物学", "语言学习"]);
+
+            const numeric = [
+                { id: "n10", name: "卡包10", size: 0 },
+                { id: "n2", name: "卡包2", size: 0 },
+                { id: "n1", name: "卡包1", size: 0 },
+            ].sort((a, b) => compareDecksBySortMode(a, b, "name-asc"));
+            expect(numeric.map(d => d.name)).toEqual(["卡包1", "卡包2", "卡包10"]);
+        });
+
+        it("最近复习：时间新→旧，从未复习排最后，时间相同按名称升序", () => {
+            const lastReviewedAt = (id: string): number | null => {
+                if (id === "d1") return 300;
+                if (id === "d2") return 100;
+                if (id === "d3") return 100;
+                if (id === "d4") return 900;
+                return null;
+            };
+            const order = [...decks].sort((a, b) => compareDecksBySortMode(a, b, "review-desc", lastReviewedAt));
+            // d2/d3 同为 100ms，按名称拼音（未 wei < 细 xi）升序。
+            expect(order.map(d => d.id)).toEqual(["d4", "d1", "d3", "d2", "d5"]);
+        });
+
+        it("默认排序保持输入顺序；置顶卡组始终排在未置顶之前", () => {
+            expect([...decks].sort((a, b) => compareDecksBySortMode(a, b, "default")).map(d => d.id))
+                .toEqual(["d1", "d2", "d3", "d4", "d5"]);
+
+            const bySize = sortDecksWithPins(decks, ["d3"], "size-desc");
+            expect(bySize.map(d => d.id)).toEqual(["d3", "d5", "d4", "d1", "d2"]);
+        });
     });
 });

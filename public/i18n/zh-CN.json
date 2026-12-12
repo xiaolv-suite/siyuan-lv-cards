@@ -830,6 +830,8 @@
   },
   "settings": {
     "topbarDirectReview": "顶栏图标点击直接进入复习（若有到期卡；默认打开主页面）",
+    "topbarDirectReviewLabel": "顶栏点击直达复习",
+    "topbarDirectReviewHint": "关闭：顶栏不显示闪卡入口（仍可从「小驴罗盘」进入）；开启：顶栏显示闪卡图标，今日有到期卡时点击直达复习，无到期卡时打开闪卡中心。随时可在设置里改回。",
     "dynamicBoardDoc": "动态错题看板文档",
     "dynamicBoardDocHint": "利用思源笔记原生 SQL 嵌入块动态汇总全库闪卡与水蛭错题，在思源正文中实时查看与编辑",
     "openDynamicBoardBtn": "打开看板文档",

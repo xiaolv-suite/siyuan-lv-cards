@@ -460,7 +460,57 @@ export function findEmptyDecks(decks: RiffDeck[]): RiffDeck[] {
 export const PINNED_DECKS_STORAGE_KEY = "lv-cards.pinned-decks";
 export const DECK_SORT_STORAGE_KEY = "lv-cards.deck-sort-mode";
 
-export type DeckSortMode = "default" | "size-desc" | "name-asc";
+export type DeckSortMode = "default" | "size-desc" | "name-asc" | "review-desc";
+
+/** 卡组排序所需的最小字段（RiffDeck / 树节点 deck 均满足）。 */
+export interface DeckSortable {
+    id: string;
+    name: string;
+    size?: number;
+}
+
+/**
+ * 中文卡组名排序口径：显式 `zh-CN`（拼音序），并开启数字序号感知，
+ * 让「卡包2」排在「卡包10」前。显式 locale 避免不同设备系统语言导致顺序漂移。
+ */
+export const deckNameCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
+export function compareDeckName(a: Pick<DeckSortable, "name">, b: Pick<DeckSortable, "name">): number {
+    return deckNameCollator.compare(a.name, b.name);
+}
+
+/** deckID -> 最近一次正式评分时间戳（ms）；无记录返回 null/undefined。 */
+export type DeckLastReviewedLookup = (deckID: string) => number | null | undefined;
+
+/**
+ * 卡组排序比较器（纯函数）。
+ * - size-desc：卡片数降序，数量相同按名称升序。
+ * - name-asc：名称升序（zh-CN 拼音 + 数字感知）。
+ * - review-desc：最近复习时间新→旧，从未复习的排最后，时间相同按名称升序。
+ * - default：返回 0，保留调用方的既有顺序（目录树按 orderMap，网格按输入顺序）。
+ * 返回 0 时由 `Array.prototype.sort` 的稳定语义保留原相对顺序。
+ */
+export function compareDecksBySortMode(
+    a: DeckSortable,
+    b: DeckSortable,
+    sortMode: DeckSortMode = "default",
+    lastReviewedAt?: DeckLastReviewedLookup,
+): number {
+    if (sortMode === "size-desc") {
+        const bySize = (b.size ?? 0) - (a.size ?? 0);
+        return bySize !== 0 ? bySize : compareDeckName(a, b);
+    }
+    if (sortMode === "name-asc") {
+        return compareDeckName(a, b);
+    }
+    if (sortMode === "review-desc") {
+        const aAt = lastReviewedAt?.(a.id) ?? 0;
+        const bAt = lastReviewedAt?.(b.id) ?? 0;
+        if (aAt !== bAt) return bAt - aAt;
+        return compareDeckName(a, b);
+    }
+    return 0;
+}
 
 /**
  * 读取置顶卡包 ID 列表（CF-05）
@@ -505,12 +555,14 @@ export function togglePinnedDeckId(ids: string[], deckId: string, storage?: Stor
 }
 
 /**
- * 卡包列表按置顶与排序模式重排（置顶优先排在前列）
+ * 卡包列表按置顶与排序模式重排（置顶优先排在前列）。
+ * sortMode 为 default 时保持输入顺序；其余模式在每个置顶分组内按统一比较器排序。
  */
-export function sortDecksWithPins<T extends { id: string; name: string; size?: number }>(
+export function sortDecksWithPins<T extends DeckSortable>(
     decks: T[],
     pinnedIds: string[],
-    sortMode: DeckSortMode = "default"
+    sortMode: DeckSortMode = "default",
+    lastReviewedAt?: DeckLastReviewedLookup,
 ): T[] {
     const pinSet = new Set(pinnedIds);
     const pinned: T[] = [];
@@ -520,15 +572,7 @@ export function sortDecksWithPins<T extends { id: string; name: string; size?: n
         else unpinned.push(d);
     }
 
-    const sortFn = (a: T, b: T) => {
-        if (sortMode === "size-desc") {
-            return (b.size ?? 0) - (a.size ?? 0);
-        }
-        if (sortMode === "name-asc") {
-            return a.name.localeCompare(b.name, undefined, { numeric: true });
-        }
-        return 0;
-    };
+    const sortFn = (a: T, b: T) => compareDecksBySortMode(a, b, sortMode, lastReviewedAt);
 
     pinned.sort(sortFn);
     unpinned.sort(sortFn);

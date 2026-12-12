@@ -71,6 +71,7 @@ import {
     CARD_RECEIPT_UNDO_MS,
     CardReceiptController,
     createQuickCard,
+    destroyCardReceipt,
     showCardReceipt,
     tryJustCreatedCard,
     undoJustCreatedCard,
@@ -228,6 +229,7 @@ describe("WO-11 回执条：撤销/试刷的真实链路", () => {
     });
 
     afterEach(() => {
+        destroyCardReceipt();
         document.body.innerHTML = "";
         vi.restoreAllMocks();
     });
@@ -319,6 +321,61 @@ describe("WO-11 回执条：撤销/试刷的真实链路", () => {
     });
 });
 
+describe("WO-03 批量回执：Alt+Q 多块 / AI 批量制卡共用同一条 8 秒撤销链路", () => {
+    const A = "20260101120000-batchaa";
+    const B = "20260101120001-batchbb";
+    const target: CardReceiptTarget = { blockID: A, blockIDs: [A, B], deckID: DECK };
+
+    beforeEach(() => {
+        mocks.removeV2CardsByBlockIDs.mockReset().mockResolvedValue({ hadCards: true, blockIDs: [A, B], cardIDs: ["c1", "c2"], sourceIDs: ["s1", "s2"] });
+        mocks.removeCardsFromDeckFlow.mockReset().mockResolvedValue({ hadCards: true, removedCount: 2, cardIDs: [A, B] });
+        mocks.deleteBlock.mockReset().mockResolvedValue(undefined);
+        mocks.getRiffCardsByBlockIDs.mockReset().mockResolvedValue({ total: 2, blocks: [{ id: "c1" }, { id: "c2" }] });
+        document.body.innerHTML = "";
+    });
+
+    afterEach(() => {
+        destroyCardReceipt();
+        document.body.innerHTML = "";
+        vi.restoreAllMocks();
+    });
+
+    it("撤销覆盖所有块：先解归属 → 再删卡源 → 最后逐块删除", async () => {
+        const plugin = makePlugin();
+        const result = await undoJustCreatedCard(plugin, target);
+        expect(result).toEqual({ deletedBlock: true, keptBlock: false, mode: "deleted" });
+        expect(mocks.removeV2CardsByBlockIDs).toHaveBeenCalledTimes(2);
+        expect(mocks.removeV2CardsByBlockIDs.mock.calls[0][0]).toMatchObject({ blockIDs: [A, B], deckID: DECK });
+        expect(mocks.removeV2CardsByBlockIDs.mock.calls[1][0]).toEqual({ blockIDs: [A, B] });
+        expect(mocks.deleteBlock).toHaveBeenCalledWith(A);
+        expect(mocks.deleteBlock).toHaveBeenCalledWith(B);
+    });
+
+    it("原地已有块批量（deleteBlockOnUndo:false）：只回滚卡片与归属，所有正文保留", async () => {
+        const plugin = makePlugin();
+        const result = await undoJustCreatedCard(plugin, { ...target, deleteBlockOnUndo: false });
+        expect(result).toEqual({ deletedBlock: false, keptBlock: true, mode: "card-only" });
+        expect(mocks.removeV2CardsByBlockIDs).toHaveBeenCalledTimes(2);
+        expect(mocks.deleteBlock).not.toHaveBeenCalled();
+    });
+
+    it("立即试刷批量卡：一次性带上本次全部 cardID，仍走 practice（不写排期）", async () => {
+        const plugin = makePlugin();
+        await expect(tryJustCreatedCard(plugin, target)).resolves.toBe("native");
+        expect(mocks.openNativeV2ReviewTab).toHaveBeenCalledTimes(1);
+        expect(mocks.openNativeV2ReviewTab.mock.calls[0][0]).toMatchObject({ cardIDs: ["c1", "c2"], reviewMode: "practice" });
+    });
+
+    it("批量回执标题如实显示张数，不是只显示一张", () => {
+        const plugin = makePlugin();
+        const controller = showCardReceipt(plugin, target);
+        expect(controller).toBeTruthy();
+        const title = document.querySelector("#lv-card-receipt .lv-receipt-title");
+        expect(title?.textContent).toContain("2 张闪卡");
+        controller?.destroy();
+    });
+});
+
 describe("WO-11 回执条：快速制卡成功必出回执（旁路失败不得吞掉回执）", () => {
     function makeQuickCardPlugin(overrides: Record<string, unknown> = {}) {
         return {
@@ -342,6 +399,7 @@ describe("WO-11 回执条：快速制卡成功必出回执（旁路失败不得�
     });
 
     afterEach(() => {
+        destroyCardReceipt();
         document.body.innerHTML = "";
         vi.restoreAllMocks();
     });
@@ -362,5 +420,78 @@ describe("WO-11 回执条：快速制卡成功必出回执（旁路失败不得�
         });
         await expect(createQuickCard(plugin, "Q :: A", DECK, "默认卡组")).resolves.toMatchObject({ blockID: BLOCK });
         expect(document.getElementById("lv-card-receipt")).toBeTruthy();
+    });
+});
+
+describe("WO-11 回执条：8s timeout / 250ms 轮询生命周期（P1 泄漏回归）", () => {
+    const target: CardReceiptTarget = { blockID: BLOCK, docID: DOC, deckID: DECK };
+    const NEXT = "20260101120001-bbbbbbb";
+
+    afterEach(() => {
+        destroyCardReceipt();
+        vi.useRealTimers();
+        document.body.innerHTML = "";
+        vi.restoreAllMocks();
+    });
+
+    it("8 秒到期即停止 250ms 轮询：回执保留但无任何残留计时器", () => {
+        vi.useFakeTimers();
+        const plugin = makePlugin();
+        const controller = showCardReceipt(plugin, { ...target });
+        expect(controller).toBeTruthy();
+        expect(document.getElementById("lv-card-receipt")).toBeTruthy();
+        // 挂载后恰好两个计时器：8s 撤销窗口 + 250ms 文案轮询
+        expect(vi.getTimerCount()).toBe(2);
+
+        vi.advanceTimersByTime(CARD_RECEIPT_UNDO_MS);
+
+        // 窗口结束：回执保留（仍可定位/试刷），但倒计时 interval 与 8s timeout 都已清空
+        expect(controller!.isClosed).toBe(false);
+        const bar = document.getElementById("lv-card-receipt");
+        expect(bar).toBeTruthy();
+        const undoBtn = bar!.querySelector(".lv-receipt-btn--undo") as HTMLButtonElement;
+        expect(undoBtn.disabled).toBe(true);
+        expect(undoBtn.textContent).toContain("已过撤销窗口");
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("新回执替换旧回执：旧控制器被 destroy、旧 interval 不残留，仅新回执计时", () => {
+        vi.useFakeTimers();
+        const plugin = makePlugin();
+        const oldController = showCardReceipt(plugin, { ...target })!;
+        expect(vi.getTimerCount()).toBe(2);
+
+        const newController = showCardReceipt(plugin, { ...target, blockID: NEXT })!;
+
+        expect(oldController.isClosed).toBe(true);
+        expect(newController.isClosed).toBe(false);
+        // 旧 8s timeout + 旧 250ms ticker 均已清掉，只剩新回执的两个计时器
+        expect(vi.getTimerCount()).toBe(2);
+        expect(document.querySelectorAll("#lv-card-receipt").length).toBe(1);
+        expect(document.getElementById("lv-card-receipt")?.getAttribute("data-lv-card-receipt")).toBe(NEXT);
+    });
+
+    it("插件卸载收口 destroyCardReceipt：DOM 与全部定时器清空，重复调用幂等", () => {
+        vi.useFakeTimers();
+        const plugin = makePlugin();
+        showCardReceipt(plugin, { ...target });
+        expect(vi.getTimerCount()).toBe(2);
+
+        destroyCardReceipt();
+
+        expect(document.getElementById("lv-card-receipt")).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(() => destroyCardReceipt()).not.toThrow();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("关闭按钮关闭回执后同样停止轮询（负向：closed 后不再占用 interval）", () => {
+        vi.useFakeTimers();
+        const plugin = makePlugin();
+        showCardReceipt(plugin, { ...target });
+        const closeBtn = document.querySelector("#lv-card-receipt .lv-receipt-close") as HTMLButtonElement;
+        closeBtn.click();
+        expect(document.getElementById("lv-card-receipt")).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
     });
 });

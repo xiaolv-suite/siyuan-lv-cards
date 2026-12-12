@@ -74,7 +74,7 @@
     import { applyQueuePipeline, toggleCardStar, formatStarToggleFeedback, combineExcludedCardIDs, filterActiveSessionCards, mergeQualityExcludedCardIDs } from "@/core/review-queue-pipeline";
     import type { SessionPurpose } from "@/core/session-purpose";
     import { resolveTouchSwipe, resolveMobileCardSwitch, shouldIgnoreSwipeTarget, mapSwipeActionToOutcome, extractSingleTouchCoords, extractChangedTouchCoords } from "@/core/review-gesture";
-    import { playReviewSfx, speakReviewText, speakAnswerText, closeReviewAudio, shouldAutoSpeakDictation } from "@/core/review-audio";
+    import { playReviewSfx, createTtsSession, closeReviewAudio, shouldAutoSpeakDictation, type TtsFacetProfile, type TtsSession } from "@/core/review-audio";
     import { resolveReviewKeyAction, shouldIgnoreReviewKeydown, resolveModalKeydownAction, isAnyReviewModalOpen, resolveRatingFromShortcutAction, isInputOrEditable } from "@/core/review-shortcuts";
     import { createReviewCountdown, formatCountdown, isCountdownEligible, shouldRestartCountdownOnResume, type ReviewCountdownController } from "@/core/review-countdown";
     import { stepNextCloze, advanceClozeStep } from "@/core/cloze-stepper";
@@ -963,7 +963,10 @@
     let syncWaitingMsg = $state("");
     // 评分音效（M 组 P2，Web Audio 合成）
     let audioCtx: AudioContext | null = null;
-    let activeUtterance: SpeechSynthesisUtterance | null = null;
+    // 分面 TTS：正面/背面/字段配置、切卡停止与销毁回收统一交给 createTtsSession；
+    // profile 是可变对象，朗读前同步最新语速/音色，无需重建会话。
+    const ttsProfile: TtsFacetProfile = { fallback: { rate: 1, pitch: 1, volume: 1 } };
+    let ttsSession: TtsSession | null = null;
     // 快捷键帮助覆盖层（AB 组）
     let helpOpen = $state(false);
     // AS-4：读屏播报（评分/跳过/加载/完成 → polite；错误 → assertive）
@@ -2246,7 +2249,7 @@
         restartTimeout();
         // 听写模式：问题态自动朗读答案（M4·FR6，需打字模式开启）
         if (shouldAutoSpeakDictation(eff().typingEnabled, eff().dictationEnabled, expectedText)) {
-            speakText(expectedText);
+            speakText(expectedText, { trigger: "auto" });
         }
     }
 
@@ -2254,10 +2257,8 @@
     function resetCardState(targetBlockID?: string) {
         stopTimeout();
         clearAutoSubmitTimer();
-        if (typeof window !== "undefined" && "speechSynthesis" in window) {
-            window.speechSynthesis.cancel();
-            activeUtterance = null;
-        }
+        // 切卡/撤销统一走会话：首卡只登记，之后换卡立即停止上一张的朗读，避免后台残留。
+        ensureTtsSession().onCardChange(targetBlockID ?? null);
         choiceRequestSeq++;
         loadSeq++;
         contextRequestSeq++;
@@ -2533,14 +2534,48 @@
         returnFocus();
     }
 
-    /** TTS 朗读（Web Speech，防御式） */
-    function speakText(text: string) {
-        activeUtterance = speakReviewText(text, eff());
+    /** 分面 TTS 会话：懒创建，销毁后不再复用（onDestroy 会 dispose） */
+    function ensureTtsSession(): TtsSession {
+        if (!ttsSession) {
+            ttsSession = createTtsSession({
+                // 听写模式需要自动朗读；调用处仍显式传 trigger:"auto"，两者缺一不可。
+                allowAutomatic: true,
+                profile: ttsProfile,
+                onDegrade: (info) => {
+                    // 设计内静默（auto-blocked/disposed/empty-text/no-voice）不打扰用户；
+                    // 只有「没有合成引擎 / 合成调用失败」才记诊断，不在复习中弹 toast。
+                    if (info.code === "no-synthesis" || info.code === "speak-failed") {
+                        lvLog("warn", `[tts] ${info.code}: ${info.message}`);
+                    }
+                },
+            });
+        }
+        return ttsSession;
     }
 
-    /** TTS 朗读答案（C9 朗读部分，Web Speech，防御式） */
+    /** 把最新语速/音色同步到会话分面档案（字段/卡面仍由每次 speak 的 side/fieldKey 决定） */
+    function syncTtsProfile() {
+        const s = eff();
+        ttsProfile.fallback = {
+            rate: s.ttsRate,
+            ...(s.ttsVoice ? { voiceName: s.ttsVoice } : {}),
+        };
+    }
+
+    /** 题面朗读（听写自动朗读显式 trigger:"auto"；手动调用为 user 手势） */
+    function speakText(text: string, options: { trigger?: "user" | "auto" } = {}) {
+        syncTtsProfile();
+        if (options.trigger === "auto") {
+            ensureTtsSession().speak({ text, fieldKey: "question", side: "front", trigger: "auto" });
+            return;
+        }
+        ensureTtsSession().speak({ text, fieldKey: "question", side: "front", trigger: "user" });
+    }
+
+    /** 答案朗读（C9 朗读部分，分面 TTS 会话，防御式） */
     function speakAnswer() {
-        activeUtterance = speakAnswerText(expectedText, cardHtml, eff());
+        syncTtsProfile();
+        ensureTtsSession().speak({ text: expectedText || cardHtml, fieldKey: "answer", side: "back", trigger: "user" });
     }
 
     /** 评分音效（Web Audio 合成，M 组 P2）：chime 清音 / wood 木鱼 / bell 铃；受 sfxEnabled 开关（250） */
@@ -4349,10 +4384,9 @@
             window.visualViewport.removeEventListener("resize", onViewportChange);
             window.visualViewport.removeEventListener("scroll", onViewportChange);
         }
-        if (activeUtterance && "speechSynthesis" in window) {
-            speechSynthesis.cancel();
-            activeUtterance = null;
-        }
+        // 统一回收分面 TTS：dispose 内部会 cancel 当前朗读并清空状态（幂等）。
+        ttsSession?.dispose();
+        ttsSession = null;
         closeReviewAudio(audioCtx);
         audioCtx = null;
     });

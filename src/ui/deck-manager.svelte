@@ -37,6 +37,7 @@
         loadPinnedDeckIds,
         togglePinnedDeckId,
         sortDecksWithPins,
+        compareDecksBySortMode,
         getDeckEcosystemBadge,
         type DeckSortMode,
         type DiscoveredLegacyDeck,
@@ -55,6 +56,7 @@
         type DeckCardMembership,
         type DeckOrderMap,
         type DeckParentMap,
+        type DeckTreeNode,
     } from "@/core/deck-tree";
     import { deckCardRowsFromRiffBlocks, exportLvCardsDeckPackage, LvCardsExportError } from "@/core/lvcards-export";
     import { downloadFile } from "@/core/data-transfer";
@@ -122,7 +124,32 @@
     let parentMap = $state<DeckParentMap>(normalizeDeckParentMap(deckParentMap));
     // svelte-ignore state_referenced_locally -- 同上，仅取初值。
     let orderMap = $state<DeckOrderMap>(normalizeDeckOrderMap(deckOrderMap));
-    const deckTree = $derived(buildDeckTree(decks, parentMap, orderMap));
+    let filterMode = $state<"all" | "active" | "empty" | "legacy">("all");
+    let searchText = $state("");
+    let pinnedDeckIds = $state<string[]>(loadPinnedDeckIds());
+    let sortMode = $state<DeckSortMode>("default");
+
+    /** deckID -> 最近一次正式评分时间，供「最近复习」排序使用。 */
+    function lastReviewedOf(deckID: string): number | null {
+        return dashboardRows.get(deckID)?.lastReviewedAt ?? null;
+    }
+
+    /**
+     * 目录树排序模式比较器：只在同一父级的兄弟之间生效，父子层级与缩进不受影响。
+     * 非「默认排序」时置顶卡组排在兄弟组前面（与网格视图的置顶口径一致）。
+     */
+    const deckSiblingComparator = $derived.by((): ((left: DeckTreeNode<RiffDeck>, right: DeckTreeNode<RiffDeck>) => number) | undefined => {
+        if (sortMode === "default") return undefined;
+        const pinSet = new Set(pinnedDeckIds);
+        return (left, right) => {
+            const leftPinned = pinSet.has(left.id);
+            const rightPinned = pinSet.has(right.id);
+            if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
+            return compareDecksBySortMode(left.deck, right.deck, sortMode, lastReviewedOf);
+        };
+    });
+
+    const deckTree = $derived(buildDeckTree(decks, parentMap, orderMap, deckSiblingComparator));
     let viewMode = $state<"tree" | "grid">("tree");
     let expandedDeckIds = $state<Set<string>>(new Set());
     let treeExpandedInitialized = false;
@@ -237,11 +264,6 @@
             // 清理失败不回滚树；下次保存会重试。
         }
     }
-
-    let filterMode = $state<"all" | "active" | "empty" | "legacy">("all");
-    let searchText = $state("");
-    let pinnedDeckIds = $state<string[]>(loadPinnedDeckIds());
-    let sortMode = $state<DeckSortMode>("default");
 
     interface DeckTreeRow {
         node: any;
@@ -987,7 +1009,7 @@
             const q = searchText.trim().toLowerCase();
             list = list.filter(d => d.name.toLowerCase().includes(q));
         }
-        return sortDecksWithPins(list, pinnedDeckIds, sortMode);
+        return sortDecksWithPins(list, pinnedDeckIds, sortMode, lastReviewedOf);
     });
 
     onMount(() => {
@@ -1134,12 +1156,14 @@
             />
             <select
                 class="b3-select lv-dm-sort-select"
-                bind:value={sortMode}
+                value={sortMode}
                 aria-label="卡组排序方案"
+                onchange={(e) => { sortMode = e.currentTarget.value as DeckSortMode; }}
             >
                 <option value="default">默认排序</option>
                 <option value="size-desc">卡片最多</option>
                 <option value="name-asc">名称 A-Z</option>
+                <option value="review-desc">最近复习</option>
             </select>
         </div>
     </div>

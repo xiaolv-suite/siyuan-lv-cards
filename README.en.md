@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.13.1** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.14** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.13.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.14-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,9 +38,18 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.13.1 (2026-12-11 Patch Release)
+## 🚀 What's New in v2026.12.14 (2026-12-11 Unified Ecosystem Version)
 
-> This is a small patch on top of `v2026.12.13`, containing the 3.9 V2 "skip" fix and the functional walkthrough fixes. It does not change the unified 8-plugin version line: the other 7 plugins stay on `2026.12.13`.
+> All 8 plugins move to `2026.12.14`. This release completes the flashcards Wave 1 wiring for maintenance diagnosis, unified creation receipts and facet TTS, without changing card data or review scheduling.
+
+- **Maintenance AI diagnosis wired**: leech split / duplicate merge / source-change triage now call real host callbacks; only local aggregate counts are sent to the model (never card text, block IDs or notebook paths), no AI configuration means zero external requests, and suggestions stay read-only until the user confirms.
+- **Misconception clusters / wrong-answer camp lit up**: the maintenance page builds clusters from misconception tags plus local card titles, and renders nothing when there is no data.
+- **8-second creation receipt everywhere**: Alt+Q single/multi-block, cloze multi-block and dialogs, all four superblock branches, occlusion save and AI batch creation now show the receipt; batches can be undone at once, and cards attached to existing user blocks never delete the source text on undo.
+- **Facet TTS in review**: front/back/field speech is managed by `createTtsSession`; switching cards or destroying the page stops playback, and dictation auto-read explicitly uses `trigger: "auto"`.
+- **Top-bar direct review switch**: a new setting exposes "top-bar click opens review", wired into settings search and bilingual i18n.
+- **Shared encrypted-notebook admission**: `src/core/encrypted-notebook.ts` now delegates to the lv-kit implementation while keeping its old exports, and fixes the missed `unlocked === true` case.
+
+### v2026.12.13.1 Patch Content
 
 - **V2 "skip" fix**: V2 sessions now send a non-empty `skipReason` when skipping, fixing `skipped flashcard requires a reason`.
 - **V2 kernel re-probe feedback**: Settings → Data → "Re-probe kernel V2" now shows in-progress, success and failure states.

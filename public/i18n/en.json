@@ -830,6 +830,8 @@
   },
   "settings": {
     "topbarDirectReview": "Top bar icon starts review directly when cards are due (default: open dashboard)",
+    "topbarDirectReviewLabel": "Top bar click opens review",
+    "topbarDirectReviewHint": "Off: the flashcard top bar icon is hidden (open it from the XiaoLv compass). On: the icon appears in the top bar; clicking it goes straight to review when cards are due today, otherwise it opens the flashcard hub. You can change this anytime in Settings.",
     "dynamicBoardDoc": "Dynamic Leech Dashboard Doc",
     "dynamicBoardDocHint": "Live SQL embedded block dynamic flashcard and leech dashboard inside SiYuan note",
     "openDynamicBoardBtn": "Open Board Doc",

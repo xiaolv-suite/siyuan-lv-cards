@@ -129,6 +129,8 @@
             openCard: (blockID: string) => void;
             /** A3（发版前 P1）：维护页 AI 诊断三段入口的可选宿主回调；不注入时维护页整块不渲染，绝不显示假按钮 */
             aiDiagnose?: (kind: "leech-split" | "duplicate-merge" | "source-change") => Promise<string> | string | void;
+            /** BT-3 误解簇：宿主注入错误归因聚类后，维护页才点亮「误解簇 / 错题训练营」面板 */
+            getMisconceptionClusters?: () => Promise<import("@/core/misconception-cluster").MisconceptionCluster[]>;
         };
         recovery: { load: () => Promise<RecoverySnapshot> };
         /** BI-14：界面模式（simple=隐藏考试/维护高级入口；纯显示控制） */

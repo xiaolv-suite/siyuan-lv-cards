@@ -101,6 +101,7 @@ import { registerPluginCommands } from "@/bootstrap/commands";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
 import { isCardEditorBlock } from "@/core/editor-qa-service";
 import { isBlockFlashcardExcluded } from "@/core/block-attributes";
+import { isEncryptedNotebookBlocked } from "@/core/encrypted-notebook";
 import { createCardsVaultAdapter } from "@/core/vault-adapter";
 
 const todayDate = () => localDate(Date.now());
@@ -271,13 +272,16 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
         const cardMd = buildWrongQuestionFallbackCardMarkdown(payload);
         if (!cardMd) return false;
 
-        const nbs = await getNotebooks();
-        const nbList = Array.isArray(nbs) ? nbs : ((nbs as any)?.notebooks ?? []);
-        const preferredNb = nbList.find((n: any) => n?.id === plugin.settings?.targetNotebookId)
-            ?? nbList.find((n: any) => /(🐴\s*)?小驴(生态|空间|笔记本|闪卡)/.test(n?.name || ""))
-            ?? nbList[0];
-        const defaultNb = preferredNb?.id;
-        if (!defaultNb) return false;
+        // 与外部收卡 / UI 快速制卡共用同一严格解析器（Fix #3 口径）：
+        // 显式目标本被删除/关闭/加密锁定时 fail-closed，绝不静默回退默认本。
+        const intakeTarget = await resolveExternalIntakeTargetNotebook(plugin);
+        if (!intakeTarget.id) {
+            if (intakeTarget.message) {
+                lvLog("warn", `[lvAutomation] createCardFromWrongQuestion 目标本不可用: ${intakeTarget.message}`);
+            }
+            return false;
+        }
+        const defaultNb = intakeTarget.id;
 
         const examAttrs: Record<string, string> = {};
         if (payload.examType) examAttrs["custom-exam-type"] = String(payload.examType);
@@ -341,17 +345,49 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
     }
 }
 
+export interface ExternalIntakeTargetNotebook {
+    id: string;
+    /** 显式目标本不可用时的可读原因；绝不回退默认本。 */
+    message?: string;
+}
+
+/**
+ * 外部 createCard / extract 的落点解析（6807 边界走查 P1-3）。
+ *
+ * 与 UI 快速制卡共用同一个严格解析器 `plugin.targetNotebook()`：
+ * - 显式 targetNotebookId 不可用（删除 / 关闭 / 加密锁定 / 加密解锁）→ 返回空 ID + 中文原因，fail-closed；
+ * - 未指定目标本 → 仍按原逻辑回退（小驴空间命名本 → 第一个可用本）；
+ * - 旧宿主没有严格解析器时才走本地回退；显式目标同样不允许静默换本。
+ */
+export async function resolveExternalIntakeTargetNotebook(plugin: any): Promise<ExternalIntakeTargetNotebook> {
+    const targetID = String(plugin?.settings?.targetNotebookId ?? "").trim();
+    if (typeof plugin?.targetNotebook === "function") {
+        const picked = await plugin.targetNotebook();
+        const id = String(picked?.id ?? "").trim();
+        if (id) return { id };
+        // 显式指定过目标本：严格解析失败就是不可用，绝不能换默认本。
+        if (targetID) return { id: "", message: "目标笔记本不可用，请重新选择" };
+        return { id: "" };
+    }
+    // 兼容旧宿主：只有缺少严格 targetNotebook 时才使用旧回退；显式目标仍 fail-closed。
+    const nbs = await getNotebooks();
+    const rawList = Array.isArray(nbs) ? nbs : ((nbs as any)?.notebooks ?? []);
+    const list = rawList.filter((n: any) => n?.id && !isEncryptedNotebookBlocked(n));
+    if (targetID) {
+        const matched = list.find((n: any) => String(n?.id ?? "") === targetID);
+        return matched?.id ? { id: String(matched.id) } : { id: "", message: "目标笔记本不可用，请重新选择" };
+    }
+    const fallback = list.find((n: any) => /(🐴\s*)?小驴(生态|空间|笔记本|闪卡)/.test(String(n?.name ?? ""))) ?? list[0];
+    return fallback?.id ? { id: String(fallback.id) } : { id: "" };
+}
+
 export function getExternalIntake(plugin: any) {
     if (!plugin.externalIntake) plugin.externalIntake = createExternalCardIntake({
         load: () => readPluginJsonFile(plugin.name, INTAKE_JOURNAL),
         save: async (data: any) => {
             await writePluginJsonFile(plugin.name, INTAKE_JOURNAL, data);
         },
-        targetNotebook: async () => {
-            const nbs = await getNotebooks();
-            return (nbs.find(n => n.id === plugin.settings?.targetNotebookId)
-                ?? nbs.find(n => /(🐴\s*)?小驴(生态|空间|笔记本|闪卡)/.test(n.name)) ?? nbs[0])?.id ?? "";
-        },
+        targetNotebook: () => resolveExternalIntakeTargetNotebook(plugin),
         find: async (nb: string, path: string) => {
             const { findDocIDByHPath } = await import("@/api/siyuan");
             const direct = await findDocIDByHPath(nb, path);

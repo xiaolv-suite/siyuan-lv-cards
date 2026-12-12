@@ -11,7 +11,7 @@ import { TAB_DASHBOARD, TAB_REVIEW, registerDashboardTab, registerReviewTab } fr
 import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback } from "@/bootstrap/chunk-loaders";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
 import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, makePluginSuperblockCard, makePluginMergedAttrQaCard, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
-import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, openPluginQuickCardFromSelection, openPluginOnboarding, openPluginPalette, openPluginAIWizard, openPluginMarkerCards, openPluginFormulaDualTool, openPluginChallenge, openPluginPairing, openPluginRepairDrill, openPluginHelpDoc, createSampleWorkspace, openOrCreateDynamicBoardDoc, copyDiagnostics, reportDialogOpenFailure } from "@/bootstrap/dialog-actions";
+import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, openPluginQuickCardFromSelection, openPluginOnboarding, openPluginPalette, openPluginAIWizard, openPluginMarkerCards, openPluginFormulaDualTool, openPluginChallenge, openPluginPairing, openPluginRepairDrill, openPluginHelpDoc, createSampleWorkspace, openOrCreateDynamicBoardDoc, copyDiagnostics, reportDialogOpenFailure, destroyCardReceipt } from "@/bootstrap/dialog-actions";
 // WO-13：双向导出 / 模板设计器 / 外部导入（只读导出 + V2 实体写入，绝不改用户 Markdown）
 import { openPluginAnkiExport, openPluginPrintSheet, openPluginTemplateEditor, openPluginExternalImport } from "@/bootstrap/export-actions";
 import { createBadgeReminderService, type BadgeReminderService } from "@/bootstrap/badge-reminder-service"; import { createSessionLifecycleService, type SessionLifecycleService } from "@/bootstrap/session-lifecycle";
@@ -263,6 +263,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             openReviewTab: () => this.openTabOf(TAB_REVIEW),
             hasDueCards: () => this.lastDue > 0,
             showTopbarMenu: (menu) => this.showTopbarMenu(menu), showMessage: (msg, timeout, type) => this.showNotice(msg, timeout, type),
+            setTopbarEntryPinned: (pinned) => this.syncTopbarEntryPinned(pinned),
             onDueCountChanged: (newDue) => { this.lastDue = newDue; try { this.registerLaunchpadEntry(); } catch {} },
             getV2State: () => this.flashcardV2?.state ?? null,
         }, TopbarController.ICON_SVG);
@@ -318,6 +319,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
 
     public onLayoutReady(): void {
         safePerfMark("siyuan-lv-cards-layoutready-start");
+        // 开关已开启的用户（含升级前就保存 true 的）启动即钉住顶栏入口；关闭则收回罗盘。
+        this.topbarController?.applyTopbarVisibility(true);
         // 启动竞态：过去先 refreshDueBadge() 再探 V2，首刷必然在 V2 状态未知时发一次无意义的 V1 请求，
         // 拿到旧口径角标后再被探测结果覆盖（顶栏闪一下两位数）。改为等 V2 探测落定再首刷，
         // 探测异常/超时用兜底定时器保证角标最终一定刷出来。
@@ -471,6 +474,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public async onunload(): Promise<void> {
         const unloadStart = Date.now();
         this.isUnloading = true;
+        // 制卡回执条自带 8s timeout 与 250ms 轮询，卸载时必须显式销毁，避免 interval 带出插件生命周期。
+        destroyCardReceipt();
         clearCardsBridgeCallerProof(this);
         this.storageCoordinator.incrementLoadGeneration();
         this.cancelTier2Schedule();
@@ -806,6 +811,16 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public openReviewScope(scopeKindOrKey: string, scopeIdOrCram?: string | boolean, cram = false, planId = "") { this.reviewCoordinator.openReviewScope(scopeKindOrKey, scopeIdOrCram, cram, planId); }
     public openReviewWithEntry(scope: string, cram: boolean, entry?: { entryKind: EntryKind; sourceID: string; returnPoint: string }) { this.reviewCoordinator.openReviewWithEntry(scope, cram, entry); }
     public handleQuickAction(action: string): void { handleCardsQuickAction(this, action); } public registerLaunchpadEntry(): void { registerCardsLaunchpad(this); }
+    /** 顶栏直达复习开关 → 小驴罗盘钉住/收回；罗盘收敛会据此同步 display 与 data-lv-pinned */
+    private syncTopbarEntryPinned(pinned: boolean): void {
+        try {
+            const target = pinned ? "pinned" : "docked";
+            const current = lvLaunchpad.getItems().find((it: any) => it.id === "siyuan-lv-cards")?.state;
+            if (current !== target) lvLaunchpad.setPluginState("siyuan-lv-cards", target);
+        } catch (e) {
+            lvLog("warn", `[topbar] sync launchpad pin failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }
     public ensureTopBarElement(): HTMLElement | null { return this.topbarController?.getElement() || null; }
     public refreshDueBadge(): void { this.topbarController?.refreshDueBadge(localDate(Date.now())); this.lastDue = this.topbarController?.getLastDue() ?? 0; }
     public setupBadgeTimer(): void { this.badgeReminderService.setupBadgeTimer(); } public inQuietHours(): boolean { return this.badgeReminderService.inQuietHours(); }
@@ -1008,11 +1023,14 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 this.settings = normalizeSettings(cloneStore(runtimeNext));
                 this.persistedSettingsSnapshot = cloneStore(runtimeNext);
             }
+            // 设置页点「确定」后立即生效：开关打开→顶栏出现可点入口；关闭→收回罗盘。
+            this.topbarController?.applyTopbarVisibility();
             try { (this.eventBus as any).emit(LV_EVENTS.settingsChanged, settingsChangedEvent()); } catch {}
             this.scheduleVaultAutoBackup();
         } catch (e) {
             if (version === this.settingsMutationVersion && this.persistedSettingsSnapshot) {
                 this.settings = normalizeSettings(cloneStore(this.persistedSettingsSnapshot)); this.setupBadgeTimer();
+                this.topbarController?.applyTopbarVisibility();
             }
             throw e;
         }

@@ -24,6 +24,8 @@ import { scanAllMaintenanceCardIds, resolveMaintenanceMarkdown } from "@/core/ma
 import { hasImageContent } from "@/core/flashcard-quality";
 import { extractMediaRefs } from "@/core/media-refs";
 import { sourceHealthHistories } from "@/core/source-health-store";
+import { openIssues } from "@/core/source-health";
+import { buildMisconceptionClusters, type CardConceptContext } from "@/core/misconception-cluster";
 import { isSuspended } from "@/core/suspend-today";
 import { isContextFresh, removeContext, type EntryKind } from "@/core/entry-context";
 import { normalizeSettings, hasSiyuanAiApiKey } from "@/core/settings";
@@ -38,6 +40,8 @@ import { SESSION_STATE_DATA, SETTINGS_DATA } from "@/bootstrap/storage-keys";
 import { DEFAULT_HUB_HOME_TAB, TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
 import type { TabRegistrarHost } from "@/bootstrap/tab-host";
 import { createProgressiveChannel, getHostDelegates } from "@/bootstrap/host-delegates";
+import { loadAiChat } from "@/bootstrap/chunk-loaders";
+import { assertLvAiChannelAllowed } from "@/libs/lv-ai-gate";
 import {
     createAIWizardView,
     createQuickCardView,
@@ -49,6 +53,74 @@ import type { BatchRepairProposal } from "@/core/maintenance-repair";
 
 function cloneStore<T>(value: T): T {
     return JSON.parse(JSON.stringify(value));
+}
+
+type MaintenanceAiKind = "leech-split" | "duplicate-merge" | "source-change";
+
+interface MaintenanceScanItemLike {
+    blockID: string;
+    md?: string;
+}
+
+/** 从块 Markdown 摘要出可读标题（只截首行，去掉常见标记；不修改原文）。 */
+function maintenanceCardTitle(markdown: unknown, limit = 80): string {
+    const text = String(markdown ?? "")
+        .replace(/\{\{\{[^}]*\}\}\}/g, " ")
+        .replace(/==([^=]+)==/g, "$1")
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/[#>*_`~]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    return text.slice(0, limit);
+}
+
+/**
+ * 维护页 3 项 AI 诊断的本地摘要（纯统计，不含卡片正文明文）。
+ * - 水蛭卡：只统计张数与最高遗忘次数；
+ * - 重复卡：只统计本次扫描得到的近似重复对数；
+ * - 来源变更：只统计未解决的来源健康问题种类与数量。
+ */
+function buildMaintenanceLocalSummary(
+    kind: MaintenanceAiKind,
+    input: {
+        leeches: { lapses: number }[];
+        duplicatePairs: number;
+        openSourceIssues: { kind: string }[];
+        errorTagCount: number;
+    },
+): string {
+    if (kind === "leech-split") {
+        if (input.leeches.length === 0) {
+            return "本地统计：当前没有达到水蛭阈值（反复遗忘）的卡片。";
+        }
+        return `本地统计：${input.leeches.length} 张水蛭卡，最高遗忘 ${input.leeches[0]?.lapses ?? 0} 次；另有 ${input.errorTagCount} 条错误归因记录。`;
+    }
+    if (kind === "duplicate-merge") {
+        if (input.duplicatePairs === 0) {
+            return "本地统计：本次扫描没有发现近似重复的卡片对（先运行维护扫描可刷新结果）。";
+        }
+        return `本地统计：本次扫描发现 ${input.duplicatePairs} 对近似重复卡片。`;
+    }
+    const counts = new Map<string, number>();
+    for (const issue of input.openSourceIssues) {
+        const key = String(issue?.kind || "unknown");
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    if (counts.size === 0) {
+        return "本地统计：当前没有未解决的来源健康问题。";
+    }
+    const detail = [...counts.entries()].map(([key, count]) => `${key} × ${count}`).join("、");
+    return `本地统计：${input.openSourceIssues.length} 条未解决来源健康问题（${detail}）。`;
+}
+
+/** 给模型的最小上下文：只有诊断类型与本地计数，绝不夹带卡片正文、块 ID 或笔记路径。 */
+function buildMaintenanceAiPrompt(kind: MaintenanceAiKind, localSummary: string): { system: string; user: string } {
+    const label = kind === "leech-split" ? "水蛭卡拆解" : kind === "duplicate-merge" ? "重复卡合并" : "来源变更分级";
+    return {
+        system: "你是小驴闪卡的维护诊断助手。只能基于用户提供的本地统计给出保守、可执行的建议；不得编造卡片内容，不得建议自动改写用户笔记或自动删除卡片。输出 3 条以内中文建议，每条一句话。",
+        user: `诊断类型：${label}\n${localSummary}\n请给出下一步维护建议（只读建议，用户手动确认后才执行）。`,
+    };
 }
 
 export { TAB_DASHBOARD, TAB_REVIEW };
@@ -115,6 +187,9 @@ export function buildHubMountProps(
     hooks?: { onCloseMobile?: () => void },
 ): Record<string, unknown> {
     const delegates = getHostDelegates(plugin);
+    // 维护页扫描的只读快照：仅供同页误解簇/重复诊断复用，不落盘、不在页面外传递。
+    let lastMaintenanceScan: MaintenanceScanItemLike[] = [];
+    let lastApproximateDuplicatePairs = 0;
     return {
         i18n: plugin.i18n,
         initialTab: (typeof data?.tab === "string" && data.tab) ? data.tab : DEFAULT_HUB_HOME_TAB,
@@ -681,12 +756,89 @@ export function buildHubMountProps(
                         void setBlockAttrs(l.blockID, buildLeechAttrs(true, l.lapses)).catch(() => {});
                     }
                 } catch (e) { error = e instanceof Error ? e.message : String(e); }
+                const approximateDuplicates = findDups(out);
+                // 只保留在内存：供同一次维护会话的重复诊断/误解簇使用，页面关闭即随对象释放。
+                lastMaintenanceScan = out;
+                lastApproximateDuplicatePairs = approximateDuplicates.length;
                 return {
                     items: out,
                     sourceHealthHistory: sourceHealthHistories(plugin.sourceHealth),
-                    approximateDuplicates: findDups(out),
+                    approximateDuplicates,
                     error: error || undefined,
                 };
+            },
+            getMisconceptionClusters: async () => {
+                const tags = Array.isArray(plugin.errorTags?.tags) ? plugin.errorTags.tags : [];
+                if (tags.length === 0) return [];
+                const scanned = new Map(lastMaintenanceScan.map(card => [String(card.blockID), card.md]));
+                const cardIDs = [...new Set(tags.map(tag => String(tag.cardID || "").trim()).filter(Boolean))];
+                const contexts: CardConceptContext[] = cardIDs.map(cardID => {
+                    const title = maintenanceCardTitle(scanned.get(cardID));
+                    return title ? { cardID, title } : { cardID };
+                });
+                return buildMisconceptionClusters(tags, contexts);
+            },
+            aiDiagnose: async (kind: MaintenanceAiKind) => {
+                const leeches = leechCards(plugin.revlog, plugin.settings.leechThreshold);
+                const openSourceIssues = (plugin.sourceHealth?.entries ?? [])
+                    .flatMap(entry => openIssues(entry.history ?? []));
+                const localSummary = buildMaintenanceLocalSummary(kind, {
+                    leeches,
+                    duplicatePairs: lastApproximateDuplicatePairs,
+                    openSourceIssues,
+                    errorTagCount: Array.isArray(plugin.errorTags?.tags) ? plugin.errorTags.tags.length : 0,
+                });
+                const settings = plugin.settings;
+                const eligibility = resolveCardsAiEligibility(
+                    {
+                        aiMode: settings.aiMode,
+                        aiEndpoint: settings.aiEndpoint,
+                        aiKey: settings.aiKey,
+                        aiKeyConfigured: settings.aiKeyConfigured,
+                    },
+                    {
+                        hasKey: Boolean(settings.aiKey || settings.aiKeyConfigured
+                            || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey)),
+                        hasSiyuanKey: hasSiyuanAiApiKey(),
+                    },
+                );
+                // 未配置 AI：只返回本地统计 + 可读配置引导，零外部请求（不调用 aiChat/网关）。
+                if (!eligibility.configured) {
+                    return `${localSummary}\n\n尚未配置可用的 AI（${eligibility.label}）。请在「设置 → AI 配置」完成端点与模型配置后再试；本次诊断没有发起任何外部请求，也没有修改任何卡片或笔记。`;
+                }
+                const { system, user } = buildMaintenanceAiPrompt(kind, localSummary);
+                try {
+                    // lvAiGate 生态围栏：思源内置通道 / 自定义端点都先过一遍目标域名与共享 Key 策略。
+                    assertLvAiChannelAllowed({
+                        pluginId: "siyuan-lv-cards",
+                        source: "闪卡",
+                        channel: settings.aiMode === "siyuan" ? "siyuan" : "custom",
+                        endpoint: settings.aiMode === "siyuan" ? "/api/ai/chat" : settings.aiEndpoint,
+                        usesSharedKey: false,
+                    });
+                    const aiChat = await loadAiChat();
+                    const text = String(await aiChat(
+                        {
+                            mode: settings.aiMode,
+                            endpoint: settings.aiEndpoint,
+                            apiKey: settings.aiKey || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey),
+                            model: settings.aiModel,
+                            fallbackEndpoint: settings.aiFallbackEndpoint || undefined,
+                            fallbackApiKey: (settings.aiFallbackKey || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiFallbackKey)) || undefined,
+                            fallbackModel: settings.aiFallbackModel || undefined,
+                        },
+                        system,
+                        user,
+                        { timeoutMs: 30000, allowOfflineDraft: false },
+                    ) ?? "").trim();
+                    if (!text) {
+                        return `${localSummary}\n\nAI 没有返回可用建议；本次没有修改任何卡片或笔记。`;
+                    }
+                    return `${localSummary}\n\n【AI 建议（只读，需你手动确认）】\n${text}`;
+                } catch (e) {
+                    const message = e instanceof Error ? e.message : String(e);
+                    return `${localSummary}\n\nAI 诊断未完成：${message}。没有修改任何卡片或笔记。`;
+                }
             },
             previewRepair: (proposals: BatchRepairProposal[]) => plugin.maintenanceService.preview(proposals),
             applyRepair: (previewID: string) => plugin.maintenanceService.apply(previewID),

@@ -2,7 +2,7 @@ import { computeBadgeDescriptor } from "@/core/badge-reminder";
 import { cachedDueCount } from "@/api/due-shared";
 import type { FlashcardV2State } from "@/api/v2-contract";
 import { lvLog } from "@/libs/log";
-import { lvTicker, safeNodeContains } from "@/libs/lv-notice-kit";
+import { isMobileFrontend, lvTicker, safeNodeContains } from "@/libs/lv-notice-kit";
 import { todayKey, type ExamPlan } from "@/core/exam";
 import type { subMenu } from "siyuan";
 
@@ -33,6 +33,11 @@ export interface TopbarHost {
         contextMenu?: (menu: subMenu) => void;
     }) => HTMLElement;
     removeTopBar: (id: string) => void;
+    /**
+     * 顶栏入口显隐同步（小驴罗盘契约）：true=钉在顶栏，false=收进罗盘并隐藏。
+     * 缺省时仅操作 DOM 的 display / data-lv-pinned，兼容独立安装/测试环境。
+     */
+    setTopbarEntryPinned?: (pinned: boolean) => void;
     openTabOf: (tab: string) => void;
     /** 顶栏直达复习（topbarDirectReview 开关）；缺省时退回打开闪卡主页 */
     openReviewTab?: () => void;
@@ -56,6 +61,7 @@ export class TopbarController {
     private badgeSeq = 0;
     private lastDue = 0;
     private iconSvg: string;
+    private appliedTopbarVisible: boolean | null = null;
 
     constructor(host: TopbarHost, iconSvg: string) {
         this.host = host;
@@ -113,6 +119,60 @@ export class TopbarController {
         return this.topBarElement;
     }
 
+    private directReviewEnabled(): boolean {
+        try {
+            return Boolean(this.liveSettings()?.topbarDirectReview);
+        } catch {
+            return false;
+        }
+    }
+
+    /** 开关 → 顶栏入口显隐：开=钉在顶栏；关=收进罗盘（display:none，不占位） */
+    private applyEntryDomState(el: HTMLElement | null, visible: boolean): void {
+        if (!el) return;
+        try {
+            if (visible) {
+                el.setAttribute("data-lv-pinned", "true");
+                el.style.display = "";
+            } else {
+                el.removeAttribute("data-lv-pinned");
+                el.style.display = "none";
+            }
+        } catch { /* ignore */ }
+    }
+
+    private findExistingTopBarElement(): HTMLElement | null {
+        if (this.topBarElement?.isConnected) return this.topBarElement;
+        if (typeof document === "undefined") return null;
+        try {
+            const existing = document.getElementById("plugin_siyuan-lv-cards:topbar-lv-cards")
+                || document.getElementById("topbar-lv-cards");
+            return existing && existing.isConnected ? existing : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * 与「小驴罗盘」顶栏收敛共用同一份状态：开启时把闪卡入口钉到顶栏，
+     * 关闭时收回罗盘（不占顶栏空间）。移动端没有桌面顶栏，不参与。
+     */
+    public applyTopbarVisibility(force = false): void {
+        if (typeof document === "undefined" || isMobileFrontend()) return;
+        try {
+            const visible = this.directReviewEnabled();
+            if (!force && visible === this.appliedTopbarVisible) return;
+            this.appliedTopbarVisible = visible;
+            const el = visible ? this.ensureTopBarElement() : (this.topBarElement ?? this.findExistingTopBarElement());
+            try {
+                this.host.setTopbarEntryPinned?.(visible);
+            } catch { /* launchpad unavailable: DOM fallback below still applies */ }
+            this.applyEntryDomState(el, visible);
+        } catch (e) {
+            lvLog("warn", "applyTopbarVisibility failed: " + (e instanceof Error ? e.message : String(e)));
+        }
+    }
+
     /** 挂载每分钟到期徽标刷新（lvTicker onMinute 订阅，destroy 时随 badgeTimerUnsub 一并释放） */
     public startBadgeTimer() {
         if (this.badgeTimerUnsub) {
@@ -149,6 +209,7 @@ export class TopbarController {
         }
         // 优先复用当前持有的连通节点
         if (this.topBarElement && this.topBarElement.isConnected && safeNodeContains(document, this.topBarElement)) {
+            this.decorateTopbarVisibility(this.topBarElement);
             return this.topBarElement;
         }
         // 优先在 DOM 树中探测思源可能已挂载的既有元素（杜绝重复调用 addTopBar 产生双重节点与顶栏闪烁）
@@ -157,6 +218,7 @@ export class TopbarController {
                 || document.getElementById("topbar-lv-cards");
             if (existing && existing.isConnected && safeNodeContains(document, existing)) {
                 this.topBarElement = existing;
+                this.decorateTopbarVisibility(this.topBarElement);
                 return this.topBarElement;
             }
         }
@@ -182,7 +244,19 @@ export class TopbarController {
         } catch (e) {
             lvLog("warn", "ensureTopBarElement failed: " + (e instanceof Error ? e.message : String(e)));
         }
+        this.decorateTopbarVisibility(this.topBarElement);
         return this.topBarElement;
+    }
+
+    /**
+     * 新建/复用的顶栏节点先按「关闭即隐藏」兜底，避免宿主重建顶栏时露出口子；
+     * 开启态由 applyTopbarVisibility / 罗盘收敛统一钉住，避免与用户在罗盘里的手动取消钉住互相打架。
+     */
+    private decorateTopbarVisibility(el: HTMLElement | null): void {
+        if (!el) return;
+        try {
+            if (!isMobileFrontend() && !this.directReviewEnabled()) this.applyEntryDomState(el, false);
+        } catch { /* ignore */ }
     }
 
     public refreshDueBadge(todayDateStr?: string) {

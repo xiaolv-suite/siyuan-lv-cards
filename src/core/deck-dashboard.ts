@@ -31,6 +31,8 @@ export interface DeckDashboardRow {
     passRate7: number | null;
     /** 窗口内遗忘 ≥ leechForgotten 次的卡数（近似易混淆卡） */
     leeches: number;
+    /** 最近一次有效评分时间戳（ms，仅 rating>0；从未复习为 null），用于「最近复习」排序 */
+    lastReviewedAt: number | null;
 }
 
 export interface DeckDashOptions {
@@ -63,6 +65,13 @@ export function buildDeckDashboard(
     const retentionStart = now.getTime() - (retentionDays - 1) * DAY;
 
     const rows = new Map<string, DeckDashboardRow>();
+    // 最近复习：取全部历史里的最大有效评分时间（不受统计窗口截断），skip(rating=0) 不算复习。
+    const lastAtByDeck = new Map<string, number>();
+    for (const e of entries) {
+        if (e.rating <= 0) continue;
+        const prev = lastAtByDeck.get(e.deckID) ?? 0;
+        if (e.ts > prev) lastAtByDeck.set(e.deckID, e.ts);
+    }
     const ensure = (deckID: string): DeckDashboardRow => {
         let r = rows.get(deckID);
         if (!r) {
@@ -76,6 +85,7 @@ export function buildDeckDashboard(
                 retention: null,
                 passRate7: null,
                 leeches: 0,
+                lastReviewedAt: lastAtByDeck.get(deckID) ?? null,
             };
             rows.set(deckID, r);
         }

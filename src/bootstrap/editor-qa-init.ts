@@ -55,6 +55,21 @@ import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 
 export { parseRiffBlocksResponse };
 
+/**
+ * 全链路统一制卡回执（8 秒撤销 + 定位原块 + 立即试刷）。
+ * 懒加载 dialog-actions，避免把对话框 chunk 拖进外壳；挂载失败只记诊断，不回滚已建成的卡。
+ * 所有「卡片挂用户现成块」的入口必须传 `deleteBlockOnUndo: false`。
+ */
+function showCreatedCardReceipt(
+    plugin: any,
+    target: { blockID: string; deckID?: string; blockIDs?: string[]; deleteBlockOnUndo?: boolean },
+): void {
+    if (!target.blockID) return;
+    void import("@/bootstrap/dialog-actions")
+        .then(m => m.showCardReceipt?.(plugin, target))
+        .catch((e: any) => lvLog("warn", `[receipt] mount failed: ${e?.message || e}`));
+}
+
 function isDocumentRootElement(el: Element | null): boolean {
     if (!el) return true;
     return el.classList.contains("protyle-wysiwyg")
@@ -829,6 +844,8 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         plugin.showNotice(`该块已在卡组「${enrolledDeckName || "目标卡包"}」中，已保留现有卡片并更新问答属性`, 2200, "info");
                     } else {
                         plugin.showNotice(`已保存并加入卡组「${enrolledDeckName || "小驴闪卡"}」`, 2400, "info");
+                        // Alt+Q 单块：卡片挂在用户现成块上，撤销只回滚卡片与归属，绝不删正文。
+                        showCreatedCardReceipt(plugin, { blockID: saveTargetId, deckID: targetDeckID || undefined, deleteBlockOnUndo: false });
                     }
                 },
                 onClear: async (clearBlockID?: string) => {
@@ -1266,10 +1283,8 @@ export async function makePluginClozeCard(
                 }
                 lvBlockAssistant.refreshCapsule(primaryId);
                 // 统一制卡回执条：挖空卡挂在用户自己的现成块上，撤销只回滚卡片与归属
-                // （deleteBlockOnUndo:false），绝不删用户正文。懒加载避免把对话框 chunk 拖进外壳。
-                void import("@/bootstrap/dialog-actions")
-                    .then(m => m.showCardReceipt?.(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false }))
-                    .catch(() => {});
+                // （deleteBlockOnUndo:false），绝不删用户正文。
+                showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                 return { ok: true, blockID: primaryId };
             });
         }
@@ -1382,6 +1397,7 @@ export async function makePluginClozeCard(
             invalidateDueCache();
             plugin.refreshDueBadge?.();
             plugin.showNotice(`已合并 ${targetIDs.length} 个块为垂直挖空超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
+            showCreatedCardReceipt(plugin, { blockID: firstId, deckID: deck.id, deleteBlockOnUndo: false });
             return { ok: true, blockID: firstId, deckID: deck.id };
         };
 
@@ -1478,6 +1494,7 @@ export async function makePluginClozeCard(
                 invalidateDueCache();
                 plugin.refreshDueBadge?.();
                 plugin.showNotice(`已将挖空闪卡加入卡组「${deck.name}」`, 2400, "info");
+                showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                 return { ok: true, blockID: primaryId, deckID: deck.id };
             } catch (err: any) {
                 const msg = formatRiffCardEntryError(err, plugin.i18n ?? {}, err?.message || "挖空入组失败");
@@ -1555,6 +1572,7 @@ export async function makePluginClozeCard(
                         invalidateDueCache();
                         plugin.refreshDueBadge?.();
                         plugin.showNotice(`已制作挖空闪卡并加入卡组「${targetDeck.name || "小驴闪卡"}」`, 2400, "info");
+                        showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: targetDeck.id, deleteBlockOnUndo: false });
                         finish({ ok: true, blockID: primaryId, deckID: targetDeck.id });
                         return true;
                     } catch (err: any) {
@@ -1625,6 +1643,8 @@ export async function openPluginOcclusionEditor(plugin: any, blockID: string, de
         plugin?.v2SourceIndex?.markBlockAdded?.(blockID, firstCardID, "image-occlusion", deckID);
         lvBlockAssistant.refreshCapsule(blockID);
         plugin.showNotice((plugin.i18n as any).occlusion?.occlusionSaved ?? "遮挡卡保存成功", 2000, "info");
+        // 遮挡卡挂在用户图片块上：撤销只回滚卡片与归属，绝不删用户图片/正文。
+        showCreatedCardReceipt(plugin, { blockID, deckID, deleteBlockOnUndo: false });
     }));
     const mobileHost = typeof plugin?.isMobileHost === "function"
         ? Boolean(plugin.isMobileHost())
@@ -1989,6 +2009,7 @@ export async function makePluginSuperblockCard(
             invalidateDueCache();
             plugin.refreshDueBadge?.();
             plugin.showNotice(`已合并 ${targetIDs.length} 个块为垂直超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
+            showCreatedCardReceipt(plugin, { blockID: firstId, deckID: deck.id, deleteBlockOnUndo: false });
             return { ok: true, blockID: firstId, deckID: deck.id };
         });
     }
@@ -2048,6 +2069,7 @@ export async function makePluginSuperblockCard(
             try {
                 await enrollAndVerifyBlock(primaryId, deck);
                 plugin.showNotice(`已将超级块制成闪卡并加入卡组「${deck.name}」`, 2400, "info");
+                showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                 return { ok: true, blockID: primaryId, deckID: deck.id };
             } catch (enrollErr: any) {
                 const msg = formatRiffCardEntryError(enrollErr, plugin.i18n ?? {}, enrollErr?.message || "超级块入组失败");
@@ -2147,6 +2169,7 @@ export async function makePluginSuperblockCard(
                         throw enrollErr;
                     }
                     plugin.showNotice(`已包裹为超级块闪卡并加入卡组「${deck.name}」`, 2400, "info");
+                    showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                     return true;
                 } catch (err: any) {
                     const msg = formatRiffCardEntryError(err, plugin.i18n ?? {}, err?.message || "超级块制卡失败");
@@ -2186,6 +2209,7 @@ export async function makePluginSuperblockCard(
                     plugin?.v2SourceIndex?.markBlockRemoved?.(nextSibling.id);
                     await deleteBlock(nextSibling.id).catch(() => {});
                     plugin.showNotice(`已并入下一相邻块合成超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
+                    showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                     return true;
                 } catch (err: any) {
                     const msg = formatRiffCardEntryError(err, plugin.i18n ?? {}, err?.message || "合并超级块失败");
@@ -2558,6 +2582,7 @@ export async function makePluginMergedAttrQaCard(
                     }));
                 } catch {}
                 plugin.showNotice(`已合并 ${targetIDs.length} 个块为属性问答超级块闪卡并加入卡组「${enrolledDeckName || "小驴闪卡"}」`, 2600, "info");
+                showCreatedCardReceipt(plugin, { blockID: firstId, deckID: targetDeckID, deleteBlockOnUndo: false });
                 return true;
             },
             onClear: async () => {

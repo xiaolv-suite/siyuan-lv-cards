@@ -64,7 +64,7 @@
         showMessage(`已引入素材「${title}」`, 2000, "info");
     }
 
-    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onCreateTyped, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap, describeRoute }: {
+    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onCreateTyped, onCardsCreated, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap, describeRoute }: {
         i18n: any;
         getV2State?: () => FlashcardV2State | null;
         /** 卡组树父子映射；用于原生 select 的层级缩进。 */
@@ -95,6 +95,8 @@
          * 目标文档固定落在「小驴闪卡/AI 制卡」下，不改用户原文）。
          */
         onCreateTyped?: (cards: RoutedCardDraft[], deckID: string, jobId: string) => Promise<{ created: number; skipped: number; failed: number } | void>;
+        /** 自动卡型入库成功后的真实块 ID 回传（宿主据此挂统一 8 秒撤销回执；不传则不显示） */
+        onCardsCreated?: (blockIDs: string[], deckID: string) => void;
         /** ADR-7：逐卡提交——卡片携带 origIndex 指向作业 candidates 原位（✕ 移除后仍正确），第五参为来源文档元数据 */
         onCreate: (cards: { q: string; a: string; origIndex: number }[], deckID: string, deckName: string, jobId: string, sourceMeta?: { docId?: string; label?: string }) => Promise<void>;
         onClose: () => void;
@@ -1087,6 +1089,11 @@ TCP 建立连接需要进行三次握手：
         }
         if (outcome.failed.length > 0) {
             showMessage(`部分自动卡型未能入库（${outcome.failed.length} 张）：${outcome.failed[0].error}`, 6000, "error");
+        }
+        // 自动卡型成功落盘：把真实 blockIDs 交给宿主挂统一回执（8 秒撤销 / 定位 / 试刷）。
+        const createdBlockIDs = outcome.created.flatMap(item => item.blockIDs ?? []).filter(Boolean);
+        if (createdBlockIDs.length > 0) {
+            onCardsCreated?.(createdBlockIDs, deckID);
         }
         return { created: outcome.created.length, skipped: outcome.skipped.length, failed: outcome.failed.length, summary: describeCommitOutcome(outcome) };
     }

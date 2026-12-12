@@ -377,6 +377,8 @@ export interface CardReceiptTarget {
     blockID: string;
     docID?: string;
     deckID?: string;
+    /** 批量制卡（Alt+Q 多块 / AI 批量）：同一回执覆盖的全部块；blockID 是首个/定位块。 */
+    blockIDs?: string[];
     /** 本次新建块的 markdown 快照：撤销前比对，正文被改过就只回滚卡片、不删块 */
     markdownSnapshot?: string;
     /**
@@ -384,6 +386,12 @@ export interface CardReceiptTarget {
      * 挖空等「卡片挂在用户自己的现有块上」的入口必须传 false——撤销只回滚卡片与归属，绝不删用户正文。
      */
     deleteBlockOnUndo?: boolean;
+}
+
+/** 回执覆盖的块 ID（去重、保持 blockID 在首位）；单块与批量共用同一条撤销链路。 */
+function receiptBlockIDs(target: CardReceiptTarget): string[] {
+    const ids = [String(target.blockID || "").trim(), ...(target.blockIDs ?? []).map(id => String(id ?? "").trim())];
+    return [...new Set(ids.filter(Boolean))];
 }
 
 export interface UndoCreatedCardResult {
@@ -401,6 +409,8 @@ export interface CardReceiptSnapshot {
     undoOffered: boolean;
     busy: boolean;
     closed: boolean;
+    /** 8 秒撤销窗口是否已结束（回执仍在，但倒计时轮询已停止） */
+    expired: boolean;
     remainingMs: number;
 }
 
@@ -447,6 +457,8 @@ export class CardReceiptController {
         this.timer = this.ports.schedule(() => {
             this.timer = null;
             this.expired = true;
+            // 8 秒窗口结束：快照置 expired，view 收到后停掉 250ms 倒计时轮询；
+            // 一次性 timeout 触发后即不存在，不会再空转。
             this.emit();
         }, CARD_RECEIPT_UNDO_MS);
         this.emit();
@@ -469,6 +481,7 @@ export class CardReceiptController {
             undoOffered: this.canUndo,
             busy: this.busy,
             closed: this.closed,
+            expired: this.expired,
             remainingMs: Math.max(0, this.deadline - this.ports.now()),
         };
     }
@@ -569,17 +582,17 @@ export class CardReceiptController {
  * 块正文若已被用户改动，只回滚卡片与归属并保留正文——绝不吞掉用户的编辑。
  */
 export async function undoJustCreatedCard(plugin: any, target: CardReceiptTarget): Promise<UndoCreatedCardResult> {
-    const blockID = String(target.blockID || "").trim();
-    if (!blockID) throw new Error("缺少块 ID，无法撤销");
+    const blockIDs = receiptBlockIDs(target);
+    if (blockIDs.length === 0) throw new Error("缺少块 ID，无法撤销");
     const v2State = plugin?.flashcardV2?.state ?? null;
     const v2 = v2State === "Active" ? await import("@/api/v2-adapter") : null;
 
     if (target.deckID) {
         if (v2) {
-            await v2.removeV2CardsByBlockIDs({ blockIDs: [blockID], deckID: target.deckID });
+            await v2.removeV2CardsByBlockIDs({ blockIDs, deckID: target.deckID });
         } else {
             await removeCardsFromDeckFlow(
-                [blockID],
+                blockIDs,
                 plugin?.cardRelations ?? { relations: [], version: 1 },
                 (mutator: any) => Promise.resolve(plugin?.cardRelationsMutations?.(mutator)),
                 { deckID: target.deckID, v2State },
@@ -588,7 +601,7 @@ export async function undoJustCreatedCard(plugin: any, target: CardReceiptTarget
     }
     if (v2) {
         // 不带 deckID = 删除卡源（内核连带删卡），卡组归属上行已解除，0 孤儿
-        await v2.removeV2CardsByBlockIDs({ blockIDs: [blockID] });
+        await v2.removeV2CardsByBlockIDs({ blockIDs });
     }
 
     // 卡片挂在用户自己的现成块上（划词挖空等）：只回滚卡片与归属，绝不删用户正文
@@ -597,24 +610,34 @@ export async function undoJustCreatedCard(plugin: any, target: CardReceiptTarget
         return { deletedBlock: false, keptBlock: true, mode: "card-only" };
     }
 
+    const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
     const expected = String(target.markdownSnapshot ?? "").trim();
-    if (expected) {
-        let current = "";
-        try {
-            current = String(await getBlockMarkdown(blockID) ?? "");
-        } catch {
-            current = "";
+    let deleted = 0;
+    let kept = 0;
+    for (const blockID of blockIDs) {
+        // 单块新建卡：正文被用户改过就保留正文；批量（AI 新块）没有逐块快照时按新块处理。
+        if (expected && blockID === target.blockID) {
+            let current = "";
+            try {
+                current = String(await getBlockMarkdown(blockID) ?? "");
+            } catch {
+                current = "";
+            }
+            if (normalize(current) && normalize(current) !== normalize(expected)) {
+                kept += 1;
+                continue;
+            }
         }
-        const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
-        // 快照是「刚创建完」的块正文：只有正文没被改过才允许连块一起删，
-        // 否则保留正文（用户编辑优先），只回滚卡片与卡组归属。
-        if (normalize(current) && normalize(current) !== normalize(expected)) {
-            invalidateDueCache();
-            return { deletedBlock: false, keptBlock: true, mode: "edited" };
+        try {
+            await deleteBlock(blockID);
+            deleted += 1;
+        } catch {
+            kept += 1;
         }
     }
-    await deleteBlock(blockID);
     invalidateDueCache();
+    if (deleted > 0 && kept > 0) return { deletedBlock: true, keptBlock: true, mode: "edited" };
+    if (kept > 0) return { deletedBlock: false, keptBlock: true, mode: "edited" };
     return { deletedBlock: true, keptBlock: false, mode: "deleted" };
 }
 
@@ -623,18 +646,20 @@ export async function undoJustCreatedCard(plugin: any, target: CardReceiptTarget
  * 拿不到卡 ID 或内核不支持时退化为「突击」复习（同样不写复习记录）。
  */
 export async function tryJustCreatedCard(plugin: any, target: CardReceiptTarget): Promise<"native" | "legacy" | "unavailable"> {
-    const blockID = String(target.blockID || "").trim();
-    if (!blockID) return "unavailable";
-    let cardID = "";
+    const blockIDs = receiptBlockIDs(target);
+    if (blockIDs.length === 0) return "unavailable";
+    let cardIDs: string[] = [];
     try {
-        const res = await getRiffCardsByBlockIDs([blockID]);
-        cardID = String((res as any)?.blocks?.[0]?.id ?? "").trim();
+        const res = await getRiffCardsByBlockIDs(blockIDs);
+        cardIDs = ((res as any)?.blocks ?? [])
+            .map((block: any) => String(block?.id ?? "").trim())
+            .filter(Boolean);
     } catch {
-        cardID = "";
+        cardIDs = [];
     }
-    if (cardID) {
+    if (cardIDs.length > 0) {
         const { openNativeV2ReviewTab } = await import("@/api/v2-adapter");
-        if (openNativeV2ReviewTab({ cardIDs: [cardID], reviewMode: "practice" })) return "native";
+        if (openNativeV2ReviewTab({ cardIDs, reviewMode: "practice" })) return "native";
     }
     if (typeof plugin?.openReviewTab === "function") {
         plugin.openReviewTab({ cram: true });
@@ -774,7 +799,38 @@ function ensureCardReceiptStyle(): void {
     document.head.appendChild(style);
 }
 
-function mountCardReceiptBar(controller: CardReceiptController, target: CardReceiptTarget): { update: (state: CardReceiptSnapshot) => void; destroy: () => void } {
+interface CardReceiptViewHandle {
+    update: (state: CardReceiptSnapshot) => void;
+    destroy: () => void;
+}
+
+interface ActiveCardReceipt {
+    controller: CardReceiptController;
+    view: CardReceiptViewHandle;
+}
+
+/**
+ * 当前挂载中的回执单例。回执条自带 8s timeout 与 250ms 轮询：
+ * 换新/卸载必须显式销毁旧实例，8s 到期由 view 收到 expired 后停止轮询，
+ * 否则 interval 会在 DOM 移除或窗口结束后继续空转。
+ */
+let activeCardReceipt: ActiveCardReceipt | null = null;
+
+/** 销毁当前回执：停 8s timeout、停 250ms 轮询并移除 DOM；幂等。 */
+function disposeActiveCardReceipt(): void {
+    const active = activeCardReceipt;
+    if (!active) return;
+    activeCardReceipt = null;
+    try { active.controller.destroy(); } catch {}
+    try { active.view.destroy(); } catch {}
+}
+
+/** 插件 onunload 显式收口：回执条不得把 interval 带出插件生命周期。 */
+export function destroyCardReceipt(): void {
+    disposeActiveCardReceipt();
+}
+
+function mountCardReceiptBar(controller: CardReceiptController, target: CardReceiptTarget): CardReceiptViewHandle {
     if (typeof document === "undefined" || !document.body) {
         return { update: () => {}, destroy: () => {} };
     }
@@ -787,11 +843,12 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
     root.setAttribute("aria-live", "polite");
     root.setAttribute("data-lv-card-receipt", target.blockID);
 
+    const count = receiptBlockIDs(target).length;
     const main = document.createElement("div");
     main.className = "lv-receipt-main";
     const title = document.createElement("span");
     title.className = "lv-receipt-title";
-    title.textContent = "已创建闪卡";
+    title.textContent = count > 1 ? `已创建 ${count} 张闪卡` : "已创建闪卡";
     const sub = document.createElement("span");
     sub.className = "lv-receipt-sub";
     sub.textContent = "8 秒内可撤销；撤销会一并回滚卡组归属与卡源";
@@ -852,6 +909,11 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
             if (state.closed) {
                 stopTicker();
                 root.remove();
+                return;
+            }
+            if (state.expired) {
+                // 8 秒窗口结束：不销毁回执（保留定位/立即试刷），只停 250ms 倒计时轮询。
+                stopTicker();
             }
         },
         destroy: () => {
@@ -863,12 +925,15 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
 
 /**
  * 制卡成功后的统一回执条。返回控制器（可单测/可主动关闭），无法挂载时返回 null。
- * 同一时刻只保留一条回执：新回执会替换旧的。
+ * 同一时刻只保留一条回执：新回执先销毁旧实例（停 8s timeout + 250ms 轮询 + 移除 DOM）再挂载。
  */
 export function showCardReceipt(plugin: any, target: CardReceiptTarget): CardReceiptController | null {
     if (typeof document === "undefined" || !document.body) return null;
-    let view: { update: (state: CardReceiptSnapshot) => void; destroy: () => void } | null = null;
-    const controller = new CardReceiptController({
+    // 旧回执必须先销毁：仅 remove DOM 会让旧 8s timeout 与 250ms interval 继续空转。
+    disposeActiveCardReceipt();
+    let view: CardReceiptViewHandle | null = null;
+    let controller!: CardReceiptController;
+    controller = new CardReceiptController({
         now: () => Date.now(),
         schedule: (fn, ms) => setTimeout(fn, ms),
         cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -891,9 +956,20 @@ export function showCardReceipt(plugin: any, target: CardReceiptTarget): CardRec
             showMessage(toast, 2400, "info");
         },
         notify: (message, level) => showMessage(message, level === "error" ? 3200 : 2400, level),
-        onChange: (state) => view?.update(state),
+        onChange: (state) => {
+            view?.update(state);
+            if (!state.closed) return;
+            // 用户关闭 / 定位、试刷、撤销完成：回执已关，显式销毁本实例，绝不留下空转 interval。
+            if (activeCardReceipt?.controller === controller) {
+                disposeActiveCardReceipt();
+            } else {
+                view?.destroy();
+            }
+        },
     }, target);
-    view = mountCardReceiptBar(controller, target);
+    const mounted = mountCardReceiptBar(controller, target);
+    view = mounted;
+    activeCardReceipt = { controller, view: mounted };
     controller.show(target);
     // 撤销前比对正文：快照取创建完成后的块正文（含反链），避免把「我们自己的反链」误判成用户改动
     void Promise.resolve()
@@ -1530,11 +1606,45 @@ export async function createAIWizardView(
             openDocById: (docId: string) => { plugin.openSiYuanTarget(docId); },
             generate: (source: string, cfg: any, opts: any) => plugin.aiCardService.generate(source, cfg, opts),
             onCreate: async (cards: any, deckID: string, deckName: string, jobId: string, sourceMeta?: any) => {
-                const r = await plugin.aiCardService.createAICards(cards, deckID, deckName, jobId, sourceMeta);
-                if (onCreated) {
-                    try { onCreated(); } catch {}
+                // AI 批量制卡：createAICards 内部在批次结束时派发 cards-created（带真实 blockIDs）。
+                // 用一次性监听捕获，不改变 card-service 的返回契约（它返回 void）。
+                const captured: string[] = [];
+                const bus: any = plugin?.eventBus;
+                const onCardsCreated = (payload: any) => {
+                    // SiYuan EventBus 监听器收到的是 CustomEvent，载荷在 detail；兼容直接传对象的实现。
+                    const blockIDs = payload?.detail?.blockIDs ?? payload?.blockIDs;
+                    if (Array.isArray(blockIDs)) {
+                        for (const id of blockIDs) {
+                            const blockID = String(id ?? "").trim();
+                            if (blockID && !captured.includes(blockID)) captured.push(blockID);
+                        }
+                    }
+                };
+                try { bus?.on?.(LV_EVENTS.cardsCreated, onCardsCreated); } catch {}
+                try {
+                    const r = await plugin.aiCardService.createAICards(cards, deckID, deckName, jobId, sourceMeta);
+                    // AI 落盘块由插件新建，撤销允许连块删除；已存在的续跑块也仍由本插件文档所有。
+                    if (captured.length > 0) {
+                        showCardReceipt(plugin, {
+                            blockID: captured[0],
+                            blockIDs: captured,
+                            deckID,
+                            deleteBlockOnUndo: true,
+                        });
+                    }
+                    if (onCreated) {
+                        try { onCreated(); } catch {}
+                    }
+                    return r;
+                } finally {
+                    try { bus?.off?.(LV_EVENTS.cardsCreated, onCardsCreated); } catch {}
                 }
-                return r;
+            },
+            // 自动卡型入库（ai-wizard 内置 commitTypedCards）：同样给出统一回执；原地已有块一律 false。
+            onCardsCreated: (blockIDs: string[], deckID: string) => {
+                const ids = [...new Set((blockIDs ?? []).map(id => String(id ?? "").trim()).filter(Boolean))];
+                if (ids.length === 0) return;
+                showCardReceipt(plugin, { blockID: ids[0], blockIDs: ids, deckID, deleteBlockOnUndo: true });
             },
             getUnfinishedJob: () => plugin.aiCardService.getUnfinishedAIJob(),
             isSourceDenied: (kind: any, id: string) => plugin.aiCardService.isSourceDenied(kind, id),
@@ -2001,7 +2111,7 @@ export async function getDiagnostics(plugin: any): Promise<Record<string, unknow
     });
     const ankiOnline = await probeAnkiConnection(plugin.settings.ankiClientUrl, plugin.settings.ankiClientKey, plugin.i18n);
     return {
-        version: plugin.version || "2026.12.2",
+        version: plugin.version || "2026.12.14",
         kernel: await kernelVersion().catch(() => "unknown"),
         ankiOnline,
         storage: stats,

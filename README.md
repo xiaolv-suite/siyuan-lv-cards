@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.13.1** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.14** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.13.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.14-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,9 +26,18 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.13.1 · 2026-12-11 小版本补丁）
+## 🚀 本次更新要点（v2026.12.14 · 2026-12-11 生态统一版本）
 
-> 这是 `v2026.12.13` 的小版本补丁，包含 3.9 V2「跳过」修复与功能走查修复；不改变 8 仓统一版本线，其他 7 仓仍为 `2026.12.13`。
+> 8 款插件统一晋级 `2026.12.14`；本版完成闪卡 Wave 1 的维护诊断、统一制卡回执与复习分面 TTS 接线，不改卡片数据与复习排期。
+
+- **维护页 AI 诊断接通**：水蛭卡拆分 / 重复卡合并 / 来源变更分级接真实宿主回调；只向模型发送本地统计摘要，不夹带卡片正文、块 ID 或笔记路径；未配置 AI 时零外部请求，建议只读需手动确认。
+- **误解簇 / 错题训练营点亮**：维护页基于错误归因标签与本地卡面标题生成误解簇，空数据不渲染空面板。
+- **制卡 8 秒回执全覆盖**：Alt+Q 单块/多块、挖空多块与弹窗、超级块 4 分支、遮挡保存、AI 批量制卡全部接入；批量可一次撤销，挂在现成块上的卡撤销不删正文。
+- **复习分面 TTS**：正面/背面/字段朗读统一由 `createTtsSession` 管理，切卡与销毁停止朗读，听写自动朗读显式走 `trigger: "auto"`。
+- **顶栏直达复习开关**：设置新增「顶栏点击直达复习」开关，并接入设置搜索关键词与中英 i18n。
+- **加密本共享准入**：`src/core/encrypted-notebook.ts` 委托 lv-kit 共享实现并保留旧导出，补齐 `unlocked === true` 漏判。
+
+### v2026.12.13.1 小版本补丁内容
 
 - **V2「跳过」修复**：3.9 V2 会话在跳过卡片时补写非空 `skipReason`，修复报错 `skipped flashcard requires a reason`。
 - **重新探测内核 V2 反馈**：设置 → 数据 →「重新探测内核 V2」补齐进行中、成功、失败反馈。

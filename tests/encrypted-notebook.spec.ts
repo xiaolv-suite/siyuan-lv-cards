@@ -19,6 +19,12 @@ describe("加密笔记本判定", () => {
         expect(isEncryptedNotebookBlocked({ id: "nb-1", name: "加密", encrypted: true, unlocked: true })).toBe(true);
         expect(isEncryptedNotebookBlocked({ id: "nb-2", name: "普通", encrypted: false })).toBe(false);
     });
+
+    it("v2 契约 A：仅 unlocked===true 也必须识别为加密本（旧 :56 漏判回归）", () => {
+        expect(isEncryptedNotebook({ id: "nb-3", name: "已解锁加密本", unlocked: true })).toBe(true);
+        expect(isEncryptedNotebookBlocked({ id: "nb-3", name: "已解锁加密本", unlocked: true })).toBe(true);
+        expect(isEncryptedNotebook({ id: "nb-4", name: "普通本", unlocked: false })).toBe(false);
+    });
 });
 
 describe("EncryptedNotebookGate", () => {
