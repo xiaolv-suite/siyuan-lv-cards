@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.14.1** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.14.2** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.14.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.14.2-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,16 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.14.1 · 2026-12-12 卡组管理体验补丁）
+## 🚀 本次更新要点（v2026.12.14.2 · 2026-12-13 稳定版四修）
+
+> 在 `2026.12.14.1` 上补丁发布，只修稳定版四项问题，不新增功能、不改卡片 schema 与复习排期。
+
+- **问答制卡命名与并列**：块菜单「设置/编辑闪卡问答」改为「问答制卡」，移到「超级块制卡」之后与挖空/遮挡并列；命令面板、斜杠菜单文案同步。
+- **回执自动收起**：8 秒撤销窗口结束后保留 4 秒宽限，随后自动关闭；hover/聚焦时暂停，不再固定遮挡底部操作。
+- **从卡组移除可复核**：删除后回读确认，仍命中则提示「移除未生效」；有 deckID 正常退组并回读，无 deckID 只解除卡组归属、保留卡源与块，提示「已移出卡组，卡片保留」。
+- **代码与 mermaid 卡面**：代码块保留多行换行/缩进，隐藏行号列并展开折叠态；mermaid 懒加载宿主资产渲染，失败回退源码；选择题抽题剔除 mermaid 源码，不再把边标签当选项。
+
+### v2026.12.14.1 卡组管理体验补丁
 
 > 在 `2026.12.14` 生态统一版本上补丁发布，只改卡组管理与选择体验，不改卡片数据与复习排期。
 

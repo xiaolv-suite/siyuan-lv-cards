@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.14.1** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.14.2** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.14.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.14.2-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.14.1 (2026-12-12 Deck Management Patch)
+## 🚀 What's New in v2026.12.14.2 (2026-12-13 Stable Patch)
+
+> A patch on top of `2026.12.14.1`. It only fixes four stable-version issues; no new features, schema changes or scheduling changes.
+
+- **Q&A card naming & placement**: the block menu item is renamed to "Q&A card" and moved next to cloze/occlusion/superblock authoring; the command palette and slash menu follow the same wording.
+- **Receipt auto-dismiss**: after the 8-second undo window, the receipt stays for a 4-second grace period and then closes automatically; hovering/focus pauses it, so it no longer blocks the bottom bar.
+- **Verified deck removal**: removal now reads back after deleting and reports "Removal did not take effect" when the card is still present; with a deckID it detaches membership and verifies, without one it only clears deck membership and keeps the card source and block, showing "Removed from deck; the card is kept".
+- **Code & mermaid faces**: code blocks keep multi-line wrapping/indentation, hide line numbers and expand folded state; mermaid is lazily rendered from the host asset with a source fallback; choice extraction excludes mermaid source so edge labels are no longer used as options.
+
+### v2026.12.14.1 Deck Management Patch
 
 > A patch on top of the `2026.12.14` ecosystem release. It only changes deck management and deck selection; card data and review scheduling are untouched.
 
