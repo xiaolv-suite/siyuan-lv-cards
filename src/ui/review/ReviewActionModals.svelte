@@ -571,6 +571,7 @@
             position: relative;
             max-width: 95vw;
             max-height: 92vh;
+            max-height: 92dvh;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -579,6 +580,7 @@
             img {
                 max-width: 100%;
                 max-height: 90vh;
+                max-height: 90dvh;
                 object-fit: contain;
                 border-radius: var(--lv-r-m);
                 box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);

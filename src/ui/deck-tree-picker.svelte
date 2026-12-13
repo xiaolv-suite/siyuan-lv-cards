@@ -623,6 +623,7 @@
         width: var(--lv-dtp-width, 18rem);
         max-width: calc(100vw - 24px);
         max-height: min(62vh, 440px);
+        max-height: min(62dvh, 440px);
         display: flex;
         flex-direction: column;
         padding: var(--lv-sp-2);

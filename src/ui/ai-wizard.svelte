@@ -2025,6 +2025,7 @@ TCP 建立连接需要进行三次握手：
         flex-direction: column;
         gap: var(--lv-sp-2);
         max-height: 46vh;
+        max-height: 46dvh;
         overflow: auto;
         margin-bottom: var(--lv-sp-2);
     }

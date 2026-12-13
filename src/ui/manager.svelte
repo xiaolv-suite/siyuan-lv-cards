@@ -4420,6 +4420,7 @@
         top: 8px;
         min-width: 0;
         max-height: calc(100vh - 140px);
+        max-height: calc(100dvh - 140px);
         overflow: auto;
     }
     .lv-mgr-cards-pane {

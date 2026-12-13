@@ -301,6 +301,7 @@
         border-radius: var(--lv-r-s);
         background: var(--lv-color-canvas);
         max-height: 40vh;
+        max-height: 40dvh;
         overflow: auto;
     }
     .lv-tool-preview > div { display: flex; flex-wrap: wrap; gap: var(--lv-sp-2); align-items: baseline; }

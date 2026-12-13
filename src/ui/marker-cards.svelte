@@ -240,6 +240,7 @@
     }
     .lv-marker-list {
         max-height: 46vh;
+        max-height: 46dvh;
         overflow: auto;
         border: 1px solid var(--lv-border);
         border-radius: var(--lv-r-m);

@@ -276,6 +276,7 @@
         gap: var(--lv-sp-3);
         overflow-y: auto;
         max-height: min(82vh, 720px);
+        max-height: min(82dvh, 720px);
     }
     .lv-drill-head {
         display: flex;

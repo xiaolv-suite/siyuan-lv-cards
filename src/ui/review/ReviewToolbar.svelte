@@ -670,6 +670,7 @@
             min-width: 200px;
             max-width: min(260px, calc(100vw - 24px));
             max-height: min(68vh, 420px);
+            max-height: min(68dvh, 420px);
             overflow-y: auto;
             padding: var(--lv-sp-2);
             border: 1px solid var(--lv-border);
