@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     assertSelfStartedSandboxOnly,
     findChromePidsForProfile,
+    hasSharedSandbox,
     loadSharedSandbox,
     performEmergencyCleanup,
     runInVerifiedHermeticSandbox,
@@ -316,7 +317,7 @@ describe("e2e-isolated Wave 0-B 沙箱守卫与 fail-closed 清理负例", () =>
         expect(fs.existsSync(runB.runDir)).toBe(true);
     });
 
-    it("负例：浏览器启动已开始但 PID 尚未登记期间触发中断（SIGINT/emergencyCleanup），只停核不删沙箱目录与 marker", async () => {
+    it.skipIf(!hasSharedSandbox())("负例：浏览器启动已开始但 PID 尚未登记期间触发中断（SIGINT/emergencyCleanup），只停核不删沙箱目录与 marker", async () => {
         const realShared = await loadSharedSandbox();
         const run = makeFakeRun(32464);
         const emergencyReports: any[] = [];

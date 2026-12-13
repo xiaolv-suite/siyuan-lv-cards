@@ -21,13 +21,21 @@ const SHARED_SANDBOX_CANDIDATES = [
     process.env.XIAOLV_E2E_ROOT
         ? path.join(process.env.XIAOLV_E2E_ROOT, "scripts", "e2e", "shared", "hermetic-sandbox.mjs")
         : null,
-    path.join("D:\\思源插件", "scripts", "e2e", "shared", "hermetic-sandbox.mjs"),
+    // Windows 开发机的 Wave 0-B 共享沙箱仅在 win32 上作为兜底候选；Linux/CI 上该绝对路径无意义。
+    process.platform === "win32"
+        ? path.join("D:\\思源插件", "scripts", "e2e", "shared", "hermetic-sandbox.mjs")
+        : null,
 ].filter(Boolean).map((candidate) => path.resolve(candidate));
 const SHARED_SANDBOX_PATH = SHARED_SANDBOX_CANDIDATES.find((candidate) => fs.existsSync(candidate))
-    || SHARED_SANDBOX_CANDIDATES[0];
+    || SHARED_SANDBOX_CANDIDATES[0]
+    || "";
+/** 共享沙箱模块是否可用（CI 无 D:\\思源插件 时，依赖真实模块的用例应显式跳过）。 */
+export function hasSharedSandbox() {
+    return Boolean(SHARED_SANDBOX_PATH) && fs.existsSync(SHARED_SANDBOX_PATH);
+}
 export async function loadSharedSandbox(sharedPath = SHARED_SANDBOX_PATH) {
-    if (!fs.existsSync(sharedPath)) {
-        throw new Error(`[SANDBOX-MISSING] Wave 0-B shared hermetic-sandbox.mjs not found: ${sharedPath}`);
+    if (!sharedPath || !fs.existsSync(sharedPath)) {
+        throw new Error(`[SANDBOX-MISSING] Wave 0-B shared hermetic-sandbox.mjs not found: ${sharedPath || "(no candidate on this platform)"}`);
     }
     try {
         return await import(/* @vite-ignore */ pathToFileURL(sharedPath).href);
