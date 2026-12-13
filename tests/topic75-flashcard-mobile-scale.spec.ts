@@ -19,6 +19,8 @@ describe("topic#75 第二批 · 闪卡手机尺度", () => {
     });
 
     it("卡面阅读字号仍走 cardFontScale（em），本批不压阅读区", () => {
-        expect(read("src/ui/review/ReviewCardBody.svelte")).toMatch(/font-size: \$\{cardFontScale \|\| 1\}em/);
+        const src = read("src/ui/review/ReviewCardBody.svelte");
+        // 声明式 style: 或旧式 style= 均可，但字号必须继续使用 cardFontScale（em）
+        expect(src).toMatch(/(?:style:font-size=\{`|style=\{`font-size: )\$\{cardFontScale \|\| 1\}em/);
     });
 });

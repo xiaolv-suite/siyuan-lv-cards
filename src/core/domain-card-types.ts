@@ -422,6 +422,12 @@ export function ensureDomainCardStyles(doc?: Document): void {
     target.head.append(style);
 }
 
+/** 插件卸载时移除域卡型样式，避免热重载/停用后残留 <style>。 */
+export function removeDomainCardStyles(doc?: Document): void {
+    const target = doc ?? (typeof document !== "undefined" ? document : undefined);
+    target?.getElementById(DOMAIN_CARD_STYLE_ID)?.remove();
+}
+
 // ---------------------------------------------------------------------------
 // DOM 辅助（只用 textContent，绝不 innerHTML：用户文本永不按 HTML 解析）
 // ---------------------------------------------------------------------------

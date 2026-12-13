@@ -9,8 +9,8 @@
 // 必须根绝对：桌面端页面位于 /stage/build/app/ 下，相对路径会解析成
 // /stage/build/app/plugins/…（内核 404，v0.185.0 真机空白实证）；内核对 /plugins/* 全端同源服务
 const BASE = `/plugins/siyuan-lv-cards`;
-/** hub/review=挂载器形态 {mount}；dialogs=组件注册表+挂载器安装（形态随 chunk 约定） */
-export type ChunkName = "hub" | "review" | "dialogs";
+/** libs=共享 kit 底座；hub/review=挂载器形态 {mount}；dialogs=组件注册表+挂载器安装（形态随 chunk 约定） */
+export type ChunkName = "libs" | "hub" | "review" | "dialogs";
 
 export interface ChunkMount {
     /** 挂载组件；返回句柄供 tab destroy 调用 */
@@ -31,6 +31,7 @@ export interface DialogsChunkModule {
 }
 
 export interface ChunkModuleMap {
+    libs: { shared?: string[] };
     hub: HubChunkModule;
     review: ReviewChunkModule;
     dialogs: DialogsChunkModule;
@@ -39,6 +40,7 @@ export interface ChunkModuleMap {
 declare global {
     interface Window {
         __lvChunks?: Partial<ChunkModuleMap>;
+        __lvLibs?: Record<string, unknown>;
         __lvSiyuan?: unknown;
     }
 }
@@ -62,6 +64,9 @@ export function invalidateChunk(name: ChunkName): void {
     }
     if (typeof window !== "undefined" && window.__lvChunks) {
         delete window.__lvChunks[name];
+    }
+    if (name === "libs" && typeof window !== "undefined") {
+        delete window.__lvLibs;
     }
 }
 
@@ -131,12 +136,16 @@ function injectScript(name: ChunkName, version: string): Promise<void> {
 /** 加载 chunk 并返回其注册表模块（幂等：同 chunk 只注入一次；形态由调用方按 chunk 约定解构） */
 export function loadChunk<T extends ChunkName>(name: T): Promise<ChunkModuleMap[T]> {
     return (pending[name] ??= (async () => {
+        // 三个 UI chunk 的 kit 已外置到 libs：必须先就位，否则 chunk 物化时读不到 __lvLibs。
+        if (name !== "libs" && !(typeof window !== "undefined" && window.__lvLibs)) {
+            await loadChunk("libs");
+        }
         const version = resolveChunkCacheVersion(
             typeof __LV_BUILD_ID__ !== "undefined" ? __LV_BUILD_ID__ : undefined,
             typeof __LV_VERSION__ !== "undefined" ? __LV_VERSION__ : undefined,
         );
         await injectScript(name, version);
-        injectCss(name, version);
+        if (name !== "libs") injectCss(name, version);
         const reg = typeof window !== "undefined" ? window.__lvChunks : undefined;
         const mod = reg?.[name];
         if (!mod || typeof mod !== "object") {

@@ -157,8 +157,57 @@
         }
     }
 
-    function resolveReturnFocus(): HTMLElement | null {
-        const target = returnFocus ?? trigger;
+    /**
+     * 浮层 detached 到 body：避免被复习页 transform/overflow/stacking context 困住，
+     * position:fixed 才真正相对视口；关闭时节点交还 Svelte 卸载。
+     */
+    function detachLayer(node: HTMLElement) {
+        if (typeof document === "undefined" || !document.body) return {};
+        const marker = document.createComment("lv-source-preview-portal");
+        node.parentNode?.insertBefore(marker, node);
+        document.body.appendChild(node);
+        return {
+            destroy() {
+                marker.remove();
+                node.remove();
+            },
+        };
+    }
+
+    /**
+     * 浮层 detached 到 body 后，Svelte 的代理事件不再经过组件挂载根，
+     * 因此这里用原生监听器显式 stopPropagation，保证不冒泡到复习页/文档。
+     */
+    function stopLayerPropagation(node: HTMLElement) {
+        const stop = (e: Event) => e.stopPropagation();
+        const types = ["click", "keydown", "pointerdown", "touchstart", "touchmove", "touchend"] as const;
+        for (const type of types) node.addEventListener(type, stop);
+        return {
+            destroy() {
+                for (const type of types) node.removeEventListener(type, stop);
+            },
+        };
+    }
+
+    /** detached 后失去 Svelte 事件代理，按钮改用原生 click 并阻断冒泡。 */
+    function nativeClick(node: HTMLElement, handler: () => void) {
+        let current = handler;
+        const onClick = (e: MouseEvent) => {
+            e.stopPropagation();
+            current?.();
+        };
+        node.addEventListener("click", onClick);
+        return {
+            update(next: () => void) {
+                current = next;
+            },
+            destroy() {
+                node.removeEventListener("click", onClick);
+            },
+        };
+    }
+
+    function resolveReturnFocus(): HTMLElement | null {        const target = returnFocus ?? trigger;
         if (typeof target === "function") {
             try {
                 return target() ?? null;
@@ -186,10 +235,6 @@
     function guardPreviewNavigation(e: Event): void {
         if (!isPreviewLink(e.target)) return;
         e.preventDefault();
-        e.stopPropagation();
-    }
-
-    function isolateReviewEvent(e: Event): void {
         e.stopPropagation();
     }
 
@@ -300,19 +345,15 @@
         class:is-mobile={isMobile}
         role="presentation"
         data-testid="review-source-preview-layer"
-        onclick={isolateReviewEvent}
-        onkeydown={isolateReviewEvent}
-        onpointerdown={isolateReviewEvent}
-        ontouchstart={isolateReviewEvent}
-        ontouchmove={isolateReviewEvent}
-        ontouchend={isolateReviewEvent}
+        use:detachLayer
+        use:stopLayerPropagation
     >
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
         <div
             class="lv-source-preview-mask"
             role="presentation"
             data-testid="review-source-preview-mask"
-            onclick={onClose}
+            use:nativeClick={onClose}
         ></div>
 
         <div
@@ -338,7 +379,7 @@
                             type="button"
                             class="lv-source-preview-open"
                             data-testid="review-source-preview-open"
-                            onclick={() => onOpenInSource?.(blockId)}
+                            use:nativeClick={() => onOpenInSource?.(blockId)}
                         >
                             <LvIcon name="target" size={13} />
                             <span>{copy.openInSiYuan}</span>
@@ -351,7 +392,7 @@
                         aria-keyshortcuts="Escape"
                         title={`${copy.close} (Esc)`}
                         data-testid="review-source-preview-close"
-                        onclick={onClose}
+                        use:nativeClick={onClose}
                     >
                         <LvIcon name="close" size={15} />
                     </button>

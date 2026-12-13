@@ -57,8 +57,6 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         rewriteWithAI: (blockID: string) => void;
         writeReportDoc: (md: string) => Promise<void>;
         getExamCountdown: () => { name: string; days: number } | null;
-        /** XP 激励开关（M8·FR3） */
-        getXpEnabled: () => boolean;
         /** 订阅会话完成事件（549）：复习结束后跨页签刷新总览，返回取消函数 */
         onSessionFinished?: (cb: () => void) => () => void;
         /** 订阅评分事件（AT-11）：原生/插件两路评分统一经此失效统计缓存，返回取消函数 */

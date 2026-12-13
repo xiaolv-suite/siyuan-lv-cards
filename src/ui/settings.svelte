@@ -247,10 +247,23 @@
         if (!value.trim() || !clearSecrets[field]) return;
         clearSecrets = { ...clearSecrets, [field]: false };
     }
-    /** 外观预览里的自定义卡面 CSS，只作用于预览卡片，输错选择器也不会影响设置弹窗本身 */
-    const previewCssTag = $derived.by(() => {
+    /** 外观预览里的自定义卡面 CSS：真实 <style>.textContent 注入，不拼 {@html}（避免 `</sty<style>le>` 闭合）。 */
+    let settingsPreviewEl = $state<HTMLDivElement | null>(null);
+    $effect(() => {
+        const host = settingsPreviewEl;
         const scoped = scopeCustomCardCss(draft.customCardCss, ".lv-settings-card-preview");
-        return scoped ? `<style>${scoped}</style>` : "";
+        if (!host) return;
+        let styleEl = host.querySelector<HTMLStyleElement>("style[data-lv-settings-preview-css]");
+        if (!scoped) {
+            styleEl?.remove();
+            return;
+        }
+        if (!styleEl) {
+            styleEl = document.createElement("style");
+            styleEl.setAttribute("data-lv-settings-preview-css", "true");
+            host.prepend(styleEl);
+        }
+        styleEl.textContent = scoped;
     });
 
     /**
@@ -1673,9 +1686,6 @@
         <LvRow label={t.settings.requeueAgain} hint={t.settings.requeueAgainHint}>
             <LvSwitch bind:checked={draft.requeueAgain} />
         </LvRow>
-        <LvRow label={t.settings.xpEnabled} hint={t.settings.xpEnabledHint}>
-            <LvSwitch bind:checked={draft.xpEnabled} />
-        </LvRow>
         <LvRow label={t.settings.dailyTipEnabled} hint={t.settings.dailyTipHint}>
             <LvSwitch bind:checked={draft.dailyTipEnabled} />
         </LvRow>
@@ -2257,10 +2267,7 @@
                 <div class="lv-eyebrow">{t.settings.previewTitle}</div>
                 <div class="ft__smaller ft__on-surface" style="margin-top: calc(var(--lv-space-unit) * 2)">{t.settings.previewSub}</div>
             </div>
-            <div class="lv-card2 lv-settings-card-preview" style={`max-width: 340px; font-size: ${draft.cardFontScale || 1}em; flex: 1; padding: calc(var(--lv-space-unit) * 6) calc(var(--lv-space-unit) * 8);`}>
-                {#if previewCssTag}
-                    {@html previewCssTag}
-                {/if}
+            <div class="lv-card2 lv-settings-card-preview" bind:this={settingsPreviewEl} style={`max-width: 340px; font-size: ${draft.cardFontScale || 1}em; flex: 1; padding: calc(var(--lv-space-unit) * 6) calc(var(--lv-space-unit) * 8);`}>
                 <div class="lv-card-content">
                     <strong>{t.settings.previewQ}</strong>
                     <div class="ft__smaller ft__on-surface" style="margin-top: calc(var(--lv-space-unit) * 2)">{t.settings.previewA}</div>

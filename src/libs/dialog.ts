@@ -10,6 +10,7 @@ import { Dialog } from "siyuan";
 import type { Component } from "svelte";
 import { trapFocus, restoreFocusDeferred, type FocusTrap } from "./focus-trap";
 import { lvSurfaceStack, safeNodeContains } from "./lv-notice-kit";
+import { sanitizeReviewCardDomHtml } from "@/core/card-face";
 
 /**
  * AT-17（v0.174.0）：对话框组件挂载器注入点。
@@ -98,7 +99,8 @@ export const confirmDialog = (args: IConfirmDialogArgs) => {
 
     const target: HTMLElement = dialog.element.querySelector(".b3-dialog__content>div.ft__breakword");
     if (typeof content === "string") {
-        target.innerHTML = content;
+        // 字符串内容可能拼接了块标题/文件路径等外部文本：统一消毒后再入 DOM。
+        target.innerHTML = sanitizeReviewCardDomHtml(content);
     } else {
         target.appendChild(content);
     }

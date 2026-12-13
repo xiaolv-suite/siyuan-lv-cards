@@ -1717,8 +1717,11 @@ pre,
         min-height: 38px !important;
         min-width: 38px !important;
     }
-    :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .b3-text-field, .b3-select) {
-        font-size: 16px !important;
+    // iOS 聚焦缩放防护：16px 只作用于小驴 UI 作用域，绝不污染思源原生表单与其它插件。
+    #{$lv-cards-scope} {
+        :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .b3-text-field, .b3-select) {
+            font-size: 16px !important;
+        }
     }
 }
 

@@ -102,7 +102,7 @@ export function isCardFaceReady(cardHtml: string | undefined | null, faceError: 
 export { MARK_SELECTOR } from "./card-selectors";
 
 /** 提取卡面挖空文本合集（去空白），供打字判分/干扰项采样/配对游戏 */
-export function extractMarkTexts(holder: HTMLElement): string[] {
+export function extractMarkTexts(holder: ParentNode): string[] {
     return Array.from(holder.querySelectorAll(MARK_SELECTOR))
         .map(m => (m.textContent ?? "").trim())
         .filter(Boolean);
@@ -1001,9 +1001,10 @@ export const V2_ACCEPTED_ANSWERS_ATTR = "data-v2-accepted-answers";
 export function extractV2AcceptedAnswers(cardHtml: string | null | undefined): string[] {
     const raw = String(cardHtml ?? "");
     if (!raw || typeof document === "undefined") return [];
-    const holder = document.createElement("div");
-    holder.innerHTML = raw;
-    const carrier = holder.querySelector(`[${V2_ACCEPTED_ANSWERS_ATTR}]`);
+    // detached <template> 解析：惰性文档不加载图片/iframe/样式，避免仅解析就触发外部资源。
+    const tpl = document.createElement("template");
+    tpl.innerHTML = raw;
+    const carrier = tpl.content.querySelector(`[${V2_ACCEPTED_ANSWERS_ATTR}]`);
     const encoded = carrier?.getAttribute(V2_ACCEPTED_ANSWERS_ATTR) ?? "";
     if (!encoded) return [];
     try {
@@ -1035,15 +1036,15 @@ export function extractExpectedCardAnswer(
     if (acceptedAnswers.length > 0) {
         return acceptedAnswers.join(" / ");
     }
-    const holder = document.createElement("div");
+    const holder = document.createElement("template");
     holder.innerHTML = cardHtml;
-    const dataAns = Array.from(holder.querySelectorAll("[data-real-answer]"))
+    const dataAns = Array.from(holder.content.querySelectorAll("[data-real-answer]"))
         .map(el => (el.getAttribute("data-real-answer") ?? "").trim())
         .filter(v => v && !isPlaceholderCardAnswer(v));
     if (dataAns.length > 0) {
         return dataAns.join(" / ");
     }
-    const rawMarks = extractMarkTexts(holder);
+    const rawMarks = extractMarkTexts(holder.content);
     const marks = rawMarks.filter(m => !isPlaceholderCardAnswer(m));
     if (marks.length > 0) {
         return marks.join(" / ");
@@ -1053,7 +1054,7 @@ export function extractExpectedCardAnswer(
         return cleanCustomA;
     }
     for (const attrKey of ["custom-exam-answer", "custom-lv-answer", "custom-card-answer", "custom-riff-answer"]) {
-        const el = holder.querySelector(`[${attrKey}]`);
+        const el = holder.content.querySelector(`[${attrKey}]`);
         const val = (el?.getAttribute(attrKey) ?? "").trim();
         if (val && !isPlaceholderCardAnswer(val)) {
             return val;
@@ -1064,22 +1065,22 @@ export function extractExpectedCardAnswer(
         return "";
     }
     // 清理编辑器装饰节点，避免将 `.protyle-attr`（如 `✦ 问: ...`）误当作答案文本
-    holder.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
+    holder.content.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
     if (isSuperBlockHtml(cardHtml)) {
-        const sbTexts = extractSuperBlockTexts(holder.innerHTML || cardHtml);
+        const sbTexts = extractSuperBlockTexts(cardHtml);
         if (isAttrQaCard(cardHtml, customQuestion, customAnswer)) {
             const fullSbText = sbTexts
                 ? [sbTexts.questionText, sbTexts.answerText].filter(Boolean).join("\n")
-                : (holder.textContent ?? "").trim();
+                : (holder.content.textContent ?? "").trim();
             return isPlaceholderCardAnswer(fullSbText) ? "" : fullSbText;
         }
         if (sbTexts?.answerText && !isPlaceholderCardAnswer(sbTexts.answerText)) {
             return sbTexts.answerText;
         }
-        const fallback = (holder.textContent ?? "").trim();
+        const fallback = (holder.content.textContent ?? "").trim();
         return isPlaceholderCardAnswer(fallback) ? "" : fallback;
     }
-    const rawText = (holder.textContent ?? "").trim();
+    const rawText = (holder.content.textContent ?? "").trim();
     const delimited = parseDelimitedQa(rawText);
     if (delimited?.answer) {
         return isPlaceholderCardAnswer(delimited.answer) ? "" : delimited.answer;
@@ -1168,10 +1169,18 @@ export function parseCardAttrsMetadata<TOccl = any>(
  * 直接写的声明（如 `font-family: serif;`）作用于作用域容器本身。
  */
 export function scopeCustomCardCss(rawCss: string | undefined | null, scopeSelector: string): string {
-    const cleaned = String(rawCss ?? "")
-        .replace(/<\/?\s*style[^>]*>/gi, "")
-        .replace(/<\s*\/?\s*script[^>]*>/gi, "")
+    // 逐轮剥离 <style>/<script> 片段直到稳定：`</sty<style>le>` 这类嵌套输入在单轮 regex
+    // 替换后会拼回 `</style>`，必须重复清洗，杜绝「删掉一个标签反而闭合出另一个标签」。
+    const tagPattern = /<\s*\/?\s*(?:style|script)\b[^>]*>?/gi;
+    let cleaned = String(rawCss ?? "");
+    for (let prev = ""; prev !== cleaned;) {
+        prev = cleaned;
+        cleaned = cleaned.replace(tagPattern, "");
+        tagPattern.lastIndex = 0;
+    }
+    cleaned = cleaned
         .replace(/@import[^;]*;?/gi, "")
+        .replace(/\u0000/g, "")
         .trim();
     if (!cleaned) return "";
 

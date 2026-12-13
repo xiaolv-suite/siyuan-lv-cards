@@ -15,6 +15,7 @@
         type OcclusionRect,
     } from "@/core/occlusion";
     import { getFlashcardRenderModel, hasV2TransportAvailable, queryFlashcards } from "@/api/v2-client";
+    import { sanitizeReviewCardDomHtml } from "@/core/card-face";
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
@@ -238,7 +239,9 @@
             // 记录旧裸键残留：读取侧 parseOcclusion 兼容旧数据，但保存时须清尾迁移
             hadLegacyOcclusion = Boolean((attrs as Record<string, string> | null)?.[LEGACY_ATTR_LV_OCCLUSION]);
             if (content) {
-                content.innerHTML = dom;
+                // 宿主块 DOM 来自内核但可能含用户 HTML 块/嵌入：先剥离脚本、事件属性与可编辑装饰，
+                // 再挂到编辑器预览，阻断 `onerror`/`javascript:` 等注入面。
+                content.innerHTML = sanitizeReviewCardDomHtml(dom);
                 image = findEditorOcclusionTarget(content);
                 if (!image) {
                     errorMsg = t.occlusion?.noImage ?? t.occlusionNoImage ?? "块内没有图片";

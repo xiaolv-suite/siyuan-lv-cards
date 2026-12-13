@@ -59,9 +59,9 @@ describe("registerPluginCommands 命令注册", () => {
         setCardQuestionCmd?.callback();
         expect(mockHost.openCurrentBlockQuestionDialog).toHaveBeenCalledTimes(1);
 
-        // 块助手键盘直达（⌥B / Alt+B）准确路由
+        // 块助手快捷键已收口到 lv-kit 底座，命令面板入口保留但不再重复注册 ⌥B
         const blockCenterCmd = registered.find(c => c.langKey === "blockActionCenter");
-        expect(blockCenterCmd?.hotkey).toBe("⌥B");
+        expect(blockCenterCmd?.hotkey).toBe("");
         blockCenterCmd?.callback();
         expect(mockHost.openBlockActionCenter).toHaveBeenCalledTimes(1);
 

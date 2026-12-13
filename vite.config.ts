@@ -14,10 +14,34 @@ const env = process.env;
 const isSrcmap = env.VITE_SOURCEMAP === "inline";
 const isDev = env.NODE_ENV === "development";
 const buildTarget = env.VITE_BUILD_TARGET === "kernel" ? "kernel" : "app";
-// AT-17（v0.158.0）：UI chunk 构建模式——VITE_CHUNK=hub|review 时产出独立 IIFE
+// AT-17（v0.158.0）：UI chunk 构建模式——VITE_CHUNK=libs|hub|review|dialogs 时产出独立 IIFE
 // （window.__lvChunks 注册表 + siyuan 走 __lvSiyuan 全局），主包经 script 标签加载
 // （思源移动端加载器同款机制，无 eval/CSP 依赖）；未设置时为主包构建。
-const chunkTarget = ["hub", "review", "dialogs"].includes(env.VITE_CHUNK ?? "") ? env.VITE_CHUNK : "";
+const chunkTarget = ["libs", "hub", "review", "dialogs"].includes(env.VITE_CHUNK ?? "") ? env.VITE_CHUNK : "";
+
+// OPT-05/13：hub/review/dialogs 三个 UI chunk 都会内联同一套 lv-kit 底座。
+// 构建时把 kit 外置为 window.__lvLibs（由 chunks/libs.js 单份提供），
+// zip 体积直降；libs chunk 自身不适用此表（否则会把自己外置掉）。
+const SHARED_KIT_GLOBALS: Record<string, string> = {
+    "lv-notice-kit": "__lvLibs.lvNoticeKit",
+    "lv-ai-router": "__lvLibs.lvAiRouter",
+    "lv-ai-gate": "__lvLibs.lvAiGate",
+    "lv-encrypted-notebook": "__lvLibs.lvEncryptedNotebook",
+    "lv-focus-trap": "__lvLibs.lvFocusTrap",
+    "lv-theme": "__lvLibs.lvTheme",
+    "lv-ui-prefs": "__lvLibs.lvUiPrefs",
+    "ecosystem-bridge-kit": "__lvLibs.ecosystemBridgeKit",
+    notice: "__lvLibs.notice",
+    dialog: "__lvLibs.dialog",
+    "focus-trap": "__lvLibs.focusTrap",
+    "card-face": "__lvLibs.cardFace",
+};
+function resolveSharedKitGlobal(id: string): string | undefined {
+    const normalized = String(id).replace(/\\/g, "/").replace(/\.ts$/, "");
+    if (!/(?:^|\/)(?:libs|core)\//.test(normalized)) return undefined;
+    const base = normalized.split("/").pop() ?? "";
+    return SHARED_KIT_GLOBALS[base];
+}
 
 const outputDir = isDev ? "dev" : "dist";
 const pluginManifest = JSON.parse(readFileSync(resolve(import.meta.dirname, "plugin.json"), "utf8"));
@@ -155,11 +179,16 @@ export default defineConfig(buildTarget === "kernel" ? {
             cssFileName: chunkTarget,
         },
         rollupOptions: {
-            external: ["siyuan", "process"],
+            external: (id: string) => id === "siyuan" || id === "process"
+                || (chunkTarget !== "libs" && Boolean(resolveSharedKitGlobal(id))),
             output: {
                 entryFileNames: `chunks/${chunkTarget}.js`,
                 assetFileNames: (assetInfo) => assetInfo.name?.endsWith(".css") ? `chunks/${chunkTarget}[extname]` : (assetInfo.name ?? "asset"),
-                globals: { siyuan: "__lvSiyuan", process: "process" },
+                globals: (id: string) => id === "siyuan"
+                    ? "__lvSiyuan"
+                    : id === "process"
+                        ? "process"
+                        : (resolveSharedKitGlobal(id) ?? "__lvExternal"),
             },
         },
     },

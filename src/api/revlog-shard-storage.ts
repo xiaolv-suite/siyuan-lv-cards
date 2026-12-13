@@ -91,7 +91,14 @@ export function createPluginRevlogShardStorage(plugin: {
                 if (res.status === 404) return null;
                 const txt = await res.text();
                 if (!txt.trim()) return null;
-                const parsed = JSON.parse(txt);
+                let parsed: any;
+                try {
+                    parsed = JSON.parse(txt);
+                } catch {
+                    // 坏 JSON/截断分片按「不可读」处理，由调用方保留原件并走隔离/修复路径，
+                    // 绝不让 SyntaxError 穿透到启动链路。
+                    return null;
+                }
                 if (res.status === 202 && parsed?.code === 404) return null;
                 if (typeof parsed?.code === "number" && parsed.code !== 0 && "data" in parsed) return null;
                 knownKeys.add(rel);

@@ -76,12 +76,13 @@ export function registerPluginCommands(host: CommandHost): void {
         hotkey: "⌥Q",
         callback: () => host.openCurrentBlockQuestionDialog?.(),
     });
-    // 块助手键盘直达（⌥B / Alt+B：光标所在块直接展开块操作中心，无鼠标依赖）
+    // 块助手操作中心命令：Alt+B 由全生态块助手底座统一接管，这里不再重复绑定快捷键，
+    // 避免与 kit 全局 keydown 双触发（关闭态也绝不呼出菜单）。
     if (typeof host.openBlockActionCenter === "function") {
         host.addCommand({
             langKey: "blockActionCenter",
             langText: host.i18n.cmdBlockActionCenter ?? "打开块助手操作中心（当前块）",
-            hotkey: "⌥B",
+            hotkey: "",
             callback: () => {
                 if (host.isBlockAssistantEnabled && !host.isBlockAssistantEnabled()) {
                     return;

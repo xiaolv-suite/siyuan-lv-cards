@@ -581,7 +581,7 @@
             try {
                 const escDeck = (id: string) => id.replace(/\\/g, "\\\\").replace(/'/g, "''").replace(/%/g, "\\%").replace(/_/g, "\\_");
                 const deckClause = deckIDs.length > 0
-                    ? ` AND (${deckIDs.map(id => `ial LIKE '%${escDeck(id)}%'`).join(" OR ")})`
+                    ? ` AND (${deckIDs.map(id => `ial LIKE '%${escDeck(id)}%' ESCAPE '\\'`).join(" OR ")})`
                     : "";
                 const distinctTagRows = await sqlFn(
                     `SELECT DISTINCT tag FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND tag != ''`,

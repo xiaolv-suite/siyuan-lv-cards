@@ -76,12 +76,6 @@
         onToggleReversed,
     }: Props = $props();
 
-    /** 自定义卡面 CSS 限定在复习卡面内（docs/53 TODO-09）；在脚本里拼好整段样式标签再交给模板 */
-    const cardCssTag = $derived.by(() => {
-        const scoped = scopeCustomCardCss(customCardCss, ".lv-review .lv-card");
-        return scoped ? `<style>${scoped}</style>` : "";
-    });
-
     /** 判断当前卡片是否为 RemNote 风格列表阶梯展开卡 */
     const kind = $derived(faceKind ?? resolveReviewFaceKind(cardHtml, cardAttrs, customRiffTitle, customRiffAnswer));
     const isSeq = $derived(kind === "sequence");
@@ -221,6 +215,30 @@
     let displayHtml = $derived(sanitizeReviewCardDomHtml(rawDisplayHtml));
 
     let contentEl = $state<HTMLDivElement | null>(null);
+    /** 公式揭晓瞬间锁高，改由 style:min-height 声明式落地，不再直写 DOM style。 */
+    let lockedMinHeight = $state("");
+
+    /**
+     * 自定义卡面 CSS 限定在复习卡面内：创建真实的 style 元素并用 textContent 写入，
+     * 绝不把 CSS 拼成 HTML 字符串再交给模板插值，闭合标签注入面彻底消失。
+     */
+    $effect(() => {
+        const root = contentEl;
+        void displayHtml;
+        const scoped = scopeCustomCardCss(customCardCss, ".lv-review .lv-card");
+        if (!root) return;
+        let styleEl = root.querySelector<HTMLStyleElement>("style[data-lv-custom-card-css]");
+        if (!scoped) {
+            styleEl?.remove();
+            return;
+        }
+        if (!styleEl) {
+            styleEl = document.createElement("style");
+            styleEl.setAttribute("data-lv-custom-card-css", "true");
+            root.prepend(styleEl);
+        }
+        styleEl.textContent = scoped;
+    });
 
     $effect(() => {
         if (!cardHtml && !displayHtml) return;
@@ -228,8 +246,8 @@
         void showAnswer;
         if (mathTokensPresent(displayHtml) || mathTokensPresent(cardHtml)) {
             const prevHeight = contentEl?.clientHeight ?? 0;
-            if (prevHeight > 0 && contentEl) {
-                contentEl.style.minHeight = `${prevHeight}px`;
+            if (prevHeight > 0) {
+                lockedMinHeight = `${prevHeight}px`;
             }
             const timer = setTimeout(() => {
                 try {
@@ -238,12 +256,12 @@
                     }
                 } catch {}
                 void renderMathIn(contentEl).finally(() => {
-                    if (contentEl) contentEl.style.minHeight = "";
+                    lockedMinHeight = "";
                 });
             }, 0);
             return () => {
                 clearTimeout(timer);
-                if (contentEl) contentEl.style.minHeight = "";
+                lockedMinHeight = "";
             };
         }
     });
@@ -346,12 +364,10 @@
                 class:lv-cloze-clickable={!effectiveShowAnswer && canClickCloze}
                 onclick={onCardContentClick}
                 ondblclick={onCardContentDblClick}
-                style={`font-size: ${cardFontScale || 1}em`}
+                style:font-size={`${cardFontScale || 1}em`}
+                style:min-height={lockedMinHeight || null}
                 data-testid="review-card-content"
             >
-                {#if cardCssTag}
-                    {@html cardCssTag}
-                {/if}
                 {@html displayHtml}
             </div>
 

@@ -82,6 +82,40 @@ function makeOpId(): string {
     return `lv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * 3.9 listEntities 分页读取：内核单页上限 200/500，超过后必须 offset 翻页。
+ * 用「整页返回 + 总数 + 首尾签名」三重终止条件，兼容内核返回/不返回 total 的实现差异。
+ */
+const V2_ENTITY_PAGE_SIZE = 200;
+const V2_ENTITY_MAX_PAGES = 200;
+async function listAllV2Entities(entityType: string): Promise<{
+    entities: Array<{ entityID: string; entityType: string; deleted?: boolean; revisionID?: string; updatedAt?: number; payload?: Record<string, unknown> }>;
+    defaultPresetID: string;
+}> {
+    const entities: Array<{ entityID: string; entityType: string; deleted?: boolean; revisionID?: string; updatedAt?: number; payload?: Record<string, unknown> }> = [];
+    let defaultPresetID = "";
+    let offset = 0;
+    let prevSig = "";
+    for (let page = 0; page < V2_ENTITY_MAX_PAGES; page++) {
+        const res = await listFlashcardEntities({
+            entityType,
+            options: { limit: V2_ENTITY_PAGE_SIZE, offset },
+        });
+        if (!defaultPresetID) defaultPresetID = String(res?.defaultPresetID ?? "").trim();
+        const batch = Array.isArray(res?.entities) ? res.entities : [];
+        if (batch.length === 0) break;
+        entities.push(...batch);
+        const total = Number(res?.total);
+        if (Number.isFinite(total) && total >= 0 && entities.length >= total) break;
+        if (batch.length < V2_ENTITY_PAGE_SIZE) break;
+        const sig = `${batch.length}:${String(batch[0]?.entityID ?? "")}:${String(batch[batch.length - 1]?.entityID ?? "")}`;
+        if (page > 0 && sig === prevSig) break; // 内核忽略 offset 时防死循环
+        prevSig = sig;
+        offset += batch.length;
+    }
+    return { entities, defaultPresetID };
+}
+
 export interface DualTrackDueCard extends RiffDueCard {
     stability?: number;
     difficulty?: number;
@@ -732,11 +766,8 @@ export async function listDecksDualTrack(v2State?: FlashcardV2State | null): Pro
         return riffMod.getRiffDecks();
     }
     try {
-        const res = await listFlashcardEntities({
-            entityType: "reviewSet",
-            options: { limit: 500, offset: 0 },
-        });
-        const entities = Array.isArray(res?.entities) ? res.entities.filter(e => !e?.deleted) : [];
+        const listed = await listAllV2Entities("reviewSet");
+        const entities = listed.entities.filter(e => !e?.deleted);
         if (entities.length === 0) {
             return riffMod.getRiffDecks();
         }
@@ -1248,8 +1279,21 @@ export async function fetchV2CardBlockIDs(blockIDs: readonly string[]): Promise<
         });
         for (const field of ["blockID", "primaryBlockID"] as const) {
             try {
-                const res = await queryFlashcards({ query: predicate(field), options });
-                if (Array.isArray(res?.cards)) collect(res.cards);
+                // 单块可对应多张卡（多模板/多语言），100 个块很容易超过单页 200；必须翻页收全。
+                let offset = 0;
+                for (let page = 0; page < 50; page++) {
+                    const res = await queryFlashcards({
+                        query: predicate(field),
+                        options: { ...options, limit: V2_ENTITY_PAGE_SIZE, offset },
+                    });
+                    const batch = Array.isArray(res?.cards) ? res.cards : [];
+                    if (batch.length === 0) break;
+                    collect(batch);
+                    const total = Number(res?.total);
+                    if (Number.isFinite(total) && total >= 0 && offset + batch.length >= total) break;
+                    if (batch.length < V2_ENTITY_PAGE_SIZE) break;
+                    offset += batch.length;
+                }
             } catch {
                 // 字段不被旧内核支持时跳过；调用方按 IAL 兜底。
             }
@@ -1308,11 +1352,8 @@ export interface V2NativePreset {
 /** 列出内核 schedulerPreset 实体（含旧版默认预设）。 */
 export async function listV2SchedulerPresets(v2State?: FlashcardV2State | null): Promise<V2NativePreset[]> {
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) return [];
-    const res = await listFlashcardEntities({
-        entityType: "schedulerPreset",
-        options: { limit: 200, offset: 0 },
-    });
-    const entities = Array.isArray(res?.entities) ? res.entities : [];
+    const listed = await listAllV2Entities("schedulerPreset");
+    const entities = listed.entities;
     const presets = entities
         .filter(e => !e?.deleted)
         .map(e => ({
@@ -1320,7 +1361,7 @@ export async function listV2SchedulerPresets(v2State?: FlashcardV2State | null):
             name: String(e.payload?.name || e.payload?.title || e.entityID || "").trim(),
         }))
         .filter(p => p.id && p.name);
-    const defaultPresetID = String(res?.defaultPresetID ?? "").trim();
+    const defaultPresetID = listed.defaultPresetID;
     if (defaultPresetID && !presets.some(p => p.id === defaultPresetID)) {
         presets.unshift({ id: defaultPresetID, name: "默认预设" });
     }
@@ -1339,10 +1380,10 @@ export async function listV2SchedulerPresets(v2State?: FlashcardV2State | null):
  */
 async function resolveDefaultSchedulerPresetID(): Promise<string> {
     try {
-        const res = await listFlashcardEntities({ entityType: "schedulerPreset", options: { limit: 200, offset: 0 } });
-        const globalDefault = String(res?.defaultPresetID ?? "").trim();
+        const listed = await listAllV2Entities("schedulerPreset");
+        const globalDefault = listed.defaultPresetID;
         if (globalDefault) return globalDefault;
-        const entities = Array.isArray(res?.entities) ? res.entities.filter(item => !item?.deleted) : [];
+        const entities = listed.entities.filter(item => !item?.deleted);
         const named = entities.find(item => /^(default|默认预设|默认)$/i.test(String(item?.payload?.name ?? "").trim()));
         return String(named?.entityID ?? entities[0]?.entityID ?? "").trim();
     } catch {
@@ -1366,13 +1407,22 @@ export async function ensureV2ReviewSetPreset(reviewSetID: string): Promise<stri
         });
         const cardIDs = Array.isArray((preview as any)?.cardIDs) ? (preview as any).cardIDs.slice(0, 200) : [];
         if (cardIDs.length > 0) {
-            const cards = await queryFlashcards({
-                query: { version: 1, root: { operator: "predicate", field: "cardID", comparator: "in", value: cardIDs } },
-                options: { now: Date.now(), includeInactive: true, limit: 500 },
-            });
-            for (const item of (cards?.cards ?? []) as any[]) {
-                const sourceID = String(item?.card?.sourceID ?? item?.sourceID ?? "").trim();
-                if (sourceID) sourceIDs.add(sourceID);
+            let offset = 0;
+            for (let page = 0; page < 10; page++) {
+                const cards = await queryFlashcards({
+                    query: { version: 1, root: { operator: "predicate", field: "cardID", comparator: "in", value: cardIDs } },
+                    options: { now: Date.now(), includeInactive: true, limit: V2_ENTITY_PAGE_SIZE, offset },
+                });
+                const batch = Array.isArray(cards?.cards) ? cards.cards : [];
+                if (batch.length === 0) break;
+                for (const item of batch as any[]) {
+                    const sourceID = String(item?.card?.sourceID ?? item?.sourceID ?? "").trim();
+                    if (sourceID) sourceIDs.add(sourceID);
+                }
+                const total = Number(cards?.total);
+                if (Number.isFinite(total) && total >= 0 && offset + batch.length >= total) break;
+                if (batch.length < V2_ENTITY_PAGE_SIZE) break;
+                offset += batch.length;
             }
         }
     } catch {
@@ -1421,11 +1471,8 @@ export interface V2NativeTag {
 /** 列出内核原生闪卡标签。 */
 export async function listV2CardTags(v2State?: FlashcardV2State | null): Promise<V2NativeTag[]> {
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) return [];
-    const res = await listFlashcardEntities({
-        entityType: "tag",
-        options: { limit: 500, offset: 0 },
-    });
-    const entities = Array.isArray(res?.entities) ? res.entities : [];
+    const listed = await listAllV2Entities("tag");
+    const entities = listed.entities;
     return entities
         .filter(e => !e?.deleted)
         .map(e => ({

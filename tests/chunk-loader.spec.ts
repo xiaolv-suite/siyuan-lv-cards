@@ -22,6 +22,8 @@ describe("chunk-loader（AT-17）", () => {
         vi.resetModules();
         document.head.innerHTML = "";
         (window as any).__lvChunks = undefined;
+        // UI chunk 的 kit 已外置到 libs：单元测试预置共享登记表，避免加载真实 libs 脚本。
+        (window as any).__lvLibs = { lvNoticeKit: {} };
         // CSS link 注入只验证节点/地址/幂等性；让 happy-dom 将禁用的外部加载视为成功，
         // 避免单测为不存在的 localhost:3000 资源创建网络请求和错误噪声。
         const settings = (window as any).happyDOM?.settings;
@@ -113,6 +115,23 @@ describe("chunk-loader（AT-17）", () => {
         preinject("hub");
         const err = await loadChunk("hub").catch(e => e);
         expect(err.message).toContain("missing export");
+    });
+
+    it("共享 kit 缺失时先加载 libs，再加载 UI chunk", async () => {
+        const loadChunk = await freshLoader();
+        (window as any).__lvLibs = undefined;
+        preinject("libs");
+        preinject("hub");
+        // libs 预插占位 + 预置注册表：真实脚本不执行，只验证依赖顺序与状态
+        (window as any).__lvChunks = {
+            libs: { shared: ["lvNoticeKit"] },
+            hub: { mount: () => ({ destroy() { /* noop */ } }) },
+        };
+        (window as any).__lvLibs = undefined;
+        const mod = await loadChunk("hub");
+        expect(typeof mod.mount).toBe("function");
+        expect(document.getElementById("lv-chunk-js-libs")).toBeTruthy();
+        expect(document.getElementById("lv-chunk-css-libs")).toBeNull();
     });
 
     it("同 chunk 二次调用幂等：不重复注入 css（pending 缓存命中）", async () => {

@@ -390,10 +390,10 @@
     }
     function plainTextFromHtml(html: string): string {
         try {
-            const holder = document.createElement("div");
+            const holder = document.createElement("template");
             holder.innerHTML = html ?? "";
-            holder.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach(node => node.remove());
-            return (holder.textContent ?? "").replace(/\s+/g, " ").trim();
+            holder.content.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach(node => node.remove());
+            return (holder.content.textContent ?? "").replace(/\s+/g, " ").trim();
         } catch {
             return "";
         }
@@ -659,6 +659,8 @@
     let isDocumentReview = $state(false);
     let docReviewQueue = $state<DocReviewItem[]>([]);
     let currentDocReviewItem = $state<DocReviewItem | null>(null);
+    /** 文档温故评级防重锁：双击/连点只产生一次写入与一次队列推进 */
+    let docRateBusy = $state(false);
     // WO-09：当前文档的阅读断点恢复计划（续读比例 / 块锚点 / PDF 页码）
     let docReadingResume = $state<DocReadingResume | null>(null);
     let decks: RiffDeck[] = $state([]);
@@ -1683,11 +1685,11 @@
             answerCache.set(effectiveBlockID, expected);
 
             // 遮挡数据与块备注（宽容解析，无属性即为普通卡）
-            const holder = document.createElement("div");
+            const holder = document.createElement("template");
             holder.innerHTML = dom;
-            const marksCount = extractMarkTexts(holder).length;
-            holder.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
-            const meta = parseCardAttrsMetadata(safeAttrs, expected, (holder.textContent ?? "").trim(), marksCount, parseOcclusion);
+            const marksCount = extractMarkTexts(holder.content).length;
+            holder.content.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill").forEach((el) => el.remove());
+            const meta = parseCardAttrsMetadata(safeAttrs, expected, (holder.content.textContent ?? "").trim(), marksCount, parseOcclusion);
             // 块属性（插件旧卡）优先；原生 V2 advanced 遮挡卡回退到 generationConfig 映射。
             const resolvedOccl = resolveReviewOcclusion(meta.occlusion, v2ImageOcclusion);
             occl = resolvedOccl.data;
@@ -3370,10 +3372,10 @@
                 md = await getBlockMarkdown(blockID);
             } catch {}
             if (!md && typeof document !== "undefined" && cardHtml) {
-                const tmp = document.createElement("div");
+                const tmp = document.createElement("template");
                 tmp.innerHTML = cardHtml;
-                tmp.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters").forEach(el => el.remove());
-                md = (tmp.textContent ?? "").trim();
+                tmp.content.querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters").forEach(el => el.remove());
+                md = (tmp.content.textContent ?? "").trim();
             }
             inlineEditOriginal = md;
             inlineEditOpen = true;
@@ -4256,7 +4258,8 @@
     }
 
     async function handleDocRate(rating: 1 | 2 | 3 | 4) {
-        if (!currentDocReviewItem || !siyuanApi.setBlockAttrs) return;
+        if (!currentDocReviewItem || !siyuanApi.setBlockAttrs || docRateBusy) return;
+        docRateBusy = true;
         const item = currentDocReviewItem;
         try {
             let encrypted: { ok: boolean } | null = null;
@@ -4281,6 +4284,8 @@
             }
         } catch (e) {
             showMessage(friendlyError(e, t), 3000, "error");
+        } finally {
+            docRateBusy = false;
         }
     }
 

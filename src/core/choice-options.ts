@@ -127,13 +127,13 @@ export function addDistractorToPool(
 export function extractAnswerFromDomHtml(domHtml: string): string {
     if (!domHtml) return "";
     if (typeof document === "undefined") return "";
-    const holder = document.createElement("div");
+    const holder = document.createElement("template");
     holder.innerHTML = domHtml;
-    const marks = extractMarkTexts(holder).filter(m => !isPlaceholderCardAnswer(m));
+    const marks = extractMarkTexts(holder.content).filter(m => !isPlaceholderCardAnswer(m));
     if (marks.length > 0) {
         return marks.join(" / ");
     }
-    const rawText = (holder.textContent ?? "").trim();
+    const rawText = (holder.content.textContent ?? "").trim();
     const delimited = parseDelimitedQa(rawText);
     if (delimited?.answer && !isPlaceholderCardAnswer(delimited.answer)) {
         return delimited.answer;

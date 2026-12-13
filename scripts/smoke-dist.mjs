@@ -30,6 +30,7 @@ globalThis.window = win;
 globalThis.document = win.document;
 globalThis.__lvSiyuan = {}; // chunk IIFE 的 siyuan 形参，注册阶段仅透传
 const checks = {
+    libs: (reg, w) => Boolean(reg?.libs) && Boolean(w?.__lvLibs?.lvNoticeKit) && Boolean(w?.__lvLibs?.lvAiRouter),
     hub: (reg) => typeof reg?.hub?.mount === "function"
         && ["previewBatchRepair", "confirmBatchRepair", "applyBatchRepair", "findApproximateDuplicateCandidates", "helpMarkdown",
             "renderExamReportMarkdown", "buildDiagnosticsText", "createMaintenanceRepairStorage"]
@@ -41,7 +42,7 @@ const checks = {
         typeof reg?.dialogs?.aiChat === "function" &&
         typeof reg?.dialogs?.components?.AIWizard === "function", // Svelte 5 组件=函数
 };
-for (const name of ["hub", "review", "dialogs"]) {
+for (const name of ["libs", "hub", "review", "dialogs"]) {
     const file = resolve(dist, "chunks", `${name}.js`);
     if (!existsSync(file)) { fail(`缺少 dist/chunks/${name}.js`); continue; }
     const hadRegistryBefore = !!win.__lvChunks?.[name];
@@ -53,14 +54,14 @@ for (const name of ["hub", "review", "dialogs"]) {
     }
     if (hadRegistryBefore) {
         fail(`dist/chunks/${name}.js 重复注册（构建串味？）`);
-    } else if (checks[name](win.__lvChunks)) {
+    } else if (checks[name](win.__lvChunks, win)) {
         ok(`dist/chunks/${name}.js → __lvChunks.${name} 形态正确`);
     } else {
         fail(`dist/chunks/${name}.js 未按 __lvChunks.${name} 契约注册（整表覆盖回归？）`);
     }
 }
-if (checks.hub(win.__lvChunks) && checks.review(win.__lvChunks) && checks.dialogs(win.__lvChunks)) {
-    ok("三 chunk 注册共存（无整表覆盖）");
+if (checks.libs(win.__lvChunks, win) && checks.hub(win.__lvChunks) && checks.review(win.__lvChunks) && checks.dialogs(win.__lvChunks)) {
+    ok("libs + 三 UI chunk 注册共存（无整表覆盖；共享 kit 单份）");
 }
 
 // Exercise the production service boundary, which dev-mode component tests do not load.

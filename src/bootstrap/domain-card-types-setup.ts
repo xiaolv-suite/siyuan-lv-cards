@@ -44,6 +44,7 @@ import {
     normalizeDictationData,
     normalizeHandwritingData,
     registerDomainCardTypes,
+    removeDomainCardStyles,
     type CodeBlank,
     type DomainCardTypeName,
 } from "@/core/domain-card-types";
@@ -538,7 +539,14 @@ export function setupDomainFlashcardTypes(plugin: DomainTypesSetupHost | null | 
             openEditor: ctx => openDomainCardTypeEditor(ctx),
             derivePayload: (typeName, blockIDs) => deriveDomainPayload(typeName, blockIDs),
         });
-        plugin.disposerRegistry?.register(dispose);
+        plugin.disposerRegistry?.register(() => {
+            try {
+                dispose();
+            } finally {
+                // 卸载必清域卡型 <style>：只清插件自己注入的节点，不碰用户/宿主样式。
+                removeDomainCardStyles();
+            }
+        });
         lvLog("info", `[domain-card-types] registered ${registered.length} types: ${registered.join(", ")}`);
         return registered.length > 0;
     } catch (err) {

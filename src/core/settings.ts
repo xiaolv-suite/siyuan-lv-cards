@@ -59,8 +59,6 @@ export interface LvCardsSettings {
     mixedRotation: boolean;
     /** 遗忘卡短期循环：评 1 的卡延迟几分钟再出现（会话内强化，不动内核调度） */
     requeueAgain: boolean;
-    /** XP/等级激励（M8·FR3，默认关）：由本地复习日志推导 */
-    xpEnabled: boolean;
     /** 标记符制卡（M2·FR4）：`术语:: 定义` 与 以「？」结尾的块可扫描成卡，命令触发 */
     markerEnabled: boolean;
     /** Gateway 探测结果落库（320）：最近一次 V2 探测状态（加载时刷新，重探即写+广播） */
@@ -238,7 +236,6 @@ export function defaultSettings(): LvCardsSettings {
         docCardBadgeEnabled: true,
         mixedRotation: false,
         requeueAgain: true,
-        xpEnabled: false,
         markerEnabled: true,
         gatewayState: "",
         cardFontScale: 1,
@@ -335,7 +332,7 @@ const ENUM_FIELDS: [keyof LvCardsSettings, readonly string[], string][] = [
 const BOOL_FIELDS: (keyof LvCardsSettings)[] = [
     "deepStatsOpen",
     "randomOrder", "burySiblings", "typingEnabled", "typingStrict", "dictationEnabled", "choiceEnabled", "shuffleChoiceOptions", "mixedRotation", "requeueAgain",
-    "xpEnabled", "markerEnabled", "hideMetaUntilAnswer", "reverseOrder", "ttsEnabled", "reminderEnabled",
+    "markerEnabled", "hideMetaUntilAnswer", "reverseOrder", "ttsEnabled", "reminderEnabled",
     "sfxEnabled", "examEnabled", "dailyTipEnabled", "onboarded", "aiCostBudgetEnabled", "weeklyReportEnabled",
     // 假开关修复：这两键过去漏在 BOOL_FIELDS 外，脏值（"false"/1/null）会原样穿过 normalize 落盘，
     // UI 显示与实际行为就此分叉；docCardBadgeEnabled 现已被逐出设置页（功能从未实现，见下方强制 false）。

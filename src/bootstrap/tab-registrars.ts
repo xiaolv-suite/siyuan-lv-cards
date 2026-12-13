@@ -320,7 +320,6 @@ export function buildHubMountProps(
                 }
                 return null;
             },
-            getXpEnabled: () => plugin.settings.xpEnabled,
             onSessionFinished: (cb: () => void) => {
                 const handler = () => cb();
                 (plugin.eventBus as any).on(LV_EVENTS.sessionFinished, handler);
