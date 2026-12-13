@@ -56,8 +56,32 @@ export interface RemoveCardsResult {
     hadCards: boolean;
     /** 删除后回读结果：false 表示卡仍在（调用方不得提示“已移除”） */
     verified?: boolean;
+    /** 无 deckID 时只移出卡组、卡片本身保留（V2 卡源未删） */
+    keptCard?: boolean;
     v2CardIDs?: string[];
     v2SourceIDs?: string[];
+}
+
+/** 清掉块 IAL 上的卡组归属元数据（无 deckID 清空；有 deckID 只移除该组）。 */
+async function clearDeckAttr(blockIDs: readonly string[], deckID?: string): Promise<void> {
+    // 不能直接读 mock 模块上不存在的导出（vitest 会抛错），与下方 legacy 探测保持同一写法。
+    const getBlockAttrsFn = Object.prototype.hasOwnProperty.call(siyuanApi, "getBlockAttrs")
+        ? (siyuanApi as any).getBlockAttrs as (id: string) => Promise<Record<string, string>>
+        : undefined;
+    if (!getBlockAttrsFn) return;
+    for (const id of blockIDs) {
+        try {
+            const attrs = await getBlockAttrsFn(id);
+            const raw = String(attrs?.["custom-riff-decks"] || "").trim();
+            if (!raw) continue;
+            const next = deckID
+                ? raw.split(",").map(s => s.trim()).filter(d => d && d !== deckID).join(",")
+                : "";
+            await setBlockAttrs(id, { "custom-riff-decks": next });
+        } catch {
+            // 块已删除/只读时忽略：卡组归属清理不应阻断移除流程
+        }
+    }
 }
 
 /**
@@ -92,26 +116,23 @@ export async function removeCardsFromDeckFlow(
                 deckID: options.deckID,
                 isDynamicDeck: options.isDynamicDeck,
                 mode: options.mode,
-                // 无 deckID 时不删卡源，只删本次卡（保留可再生成的源），避免误伤同源其它卡。
-                keepSource: !options.deckID,
+                // 孙堃 Ruling（msg#13855）：无 deckID 时只解除卡组归属、保留卡源与块。
+                detachOnly: !options.deckID,
             });
             if (!v2Res.hadCards) {
                 return { removedCount: 0, cardIDs: [], hadCards: false };
             }
             invalidateDueCache();
-            const detachTargets = [...new Set([...v2Res.blockIDs, ...v2Res.cardIDs, ...cleanInputIDs])];
-            if (!options.deckID && detachTargets.some(id => cardRelations.relations.some(r => r.from === id || r.to === id))) {
-                await mutateRelations(next => {
-                    for (const id of detachTargets) {
-                        detachCard(next, id);
-                    }
-                });
+            // 组内移除/无 deckID 只退组：卡片仍然存在，关系图端点必须保留，不能 detach。
+            if (v2Res.verified) {
+                await clearDeckAttr(cleanInputIDs, options.deckID);
             }
             return {
                 removedCount: v2Res.verified ? v2Res.blockIDs.length : 0,
                 cardIDs: v2Res.blockIDs,
                 hadCards: true,
                 verified: v2Res.verified,
+                keptCard: !options.deckID,
                 v2CardIDs: v2Res.cardIDs,
                 v2SourceIDs: v2Res.sourceIDs,
             };
@@ -231,6 +252,8 @@ export async function removeCardsFromDeckFlow(
             }
         });
     }
+    // 旧轨卡组归属同时写块 IAL；只删内核卡不清 IAL 会让界面继续显示“仍在卡组”。
+    await clearDeckAttr(cleanInputIDs, options?.deckID);
     return { removedCount: ids.length, cardIDs: ids, hadCards: true, verified: true };
 }
 

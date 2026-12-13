@@ -1302,6 +1302,7 @@
   "deckRemoved": "已从卡组移除 ${n} 张",
   "deckNotCard": "该块不是闪卡",
   "deckRemoveFailed": "移除未生效：卡片仍在卡组中",
+  "deckRemovedKeepCard": "已移出卡组，卡片保留",
   "cmdQuickCard": "快速制卡",
   "cmdDynamicBoard": "打开《闪卡动态看板与错题本》",
   "dynamicBoardOpened": "已在思源笔记中打开《闪卡动态看板与错题本》",

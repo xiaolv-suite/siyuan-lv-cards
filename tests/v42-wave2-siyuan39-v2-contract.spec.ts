@@ -609,27 +609,44 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
         expect(qaReverse.backRefIDs).toEqual(["blk-q"]);
     });
 
-    it("8. [高价值闭环] V2 Active 移卡闭环：组内移出走 setReviewSetMemberships，删源走 manageSourceLifecycle(delete)/manageCards(remove)，3.8.x Classic 保持不变", async () => {
+    it("8. [高价值闭环] V2 Active 移卡闭环：组内移出走 setReviewSetMemberships，无 deckID 只退组保留卡源并回读，3.8.x Classic 保持不变", async () => {
         const captured: Array<{ url: string; payload: any }> = [];
         const riffSpy = vi.spyOn(riffApi, "removeRiffCards").mockResolvedValue(null);
         const getRiffByBlockSpy = vi.spyOn(riffApi, "getRiffCardsByBlockIDs").mockResolvedValue({ blocks: [] });
         // 模拟内核真实状态：删除动作执行前 queryCards 能查到卡，执行后查不到。
         let v2CardPresent = true;
+        // V2 review set 归属：无 deckID 时只解除成员关系，卡与源保留。
+        let membershipPresent = true;
+        const v2CardRow = {
+            card: { id: "c-v2-del-1", sourceID: "src-v2-del-1" },
+            sourceType: "block",
+            sourceBlockID: "blk-v2-del-1",
+            references: [{ entityID: "blk-v2-del-1", entityType: "block" }],
+        };
 
         vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
             captured.push({ url, payload });
             if (url === "/api/flashcard/queryCards") {
                 return {
                     code: 0,
-                    data: {
-                        cards: v2CardPresent ? [{
-                            card: { id: "c-v2-del-1", sourceID: "src-v2-del-1" },
-                            sourceType: "block",
-                            sourceBlockID: "blk-v2-del-1",
-                            references: [{ entityID: "blk-v2-del-1", entityType: "block" }],
-                        }] : [],
-                    },
+                    data: { cards: v2CardPresent ? [v2CardRow] : [] },
                 } as any;
+            }
+            if (url === "/api/flashcard/listEntities") {
+                return {
+                    code: 0,
+                    data: { entities: [{ entityID: "rs-all", entityType: "reviewSet", payload: { name: "默认组" } }] },
+                } as any;
+            }
+            if (url === "/api/flashcard/previewReviewSet") {
+                return {
+                    code: 0,
+                    data: { cards: membershipPresent ? [v2CardRow] : [], total: membershipPresent ? 1 : 0 },
+                } as any;
+            }
+            if (url === "/api/flashcard/setReviewSetMemberships") {
+                membershipPresent = false;
+                return { code: 0, data: {} } as any;
             }
             if (url === "/api/flashcard/manageCards" && payload?.action === "remove") {
                 v2CardPresent = false;
@@ -691,9 +708,10 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
             mode: "exclude",
         });
 
-        // 8c. 块菜单不传 deckID -> 只删本次卡、保留卡源（TODO 等孙堃 Ruling），删除后回读通过
+        // 8c. 块菜单不传 deckID -> 只解除卡组归属、保留卡源与块；回读确认归属已清（孙堃 Ruling msg#13855）
         captured.length = 0;
         v2CardPresent = true;
+        membershipPresent = true;
         const markBlockRemoved = vi.fn();
         const plugin: any = {
             flashcardV2: { state: "Active" },
@@ -705,13 +723,20 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
         };
         const pluginRes = await removePluginCardsFromDeck(plugin, ["blk-v2-del-1"]);
         expect(pluginRes.success).toBe(true);
+        // 不删源、不删卡：只调用成员关系移除
         expect(captured.some(c => c.url === "/api/flashcard/manageSourceLifecycle")).toBe(false);
-        expect(captured.find(c => c.url === "/api/flashcard/manageCards")?.payload).toMatchObject({
-            action: "remove",
+        expect(captured.some(c => c.url === "/api/flashcard/manageCards")).toBe(false);
+        expect(captured.find(c => c.url === "/api/flashcard/setReviewSetMemberships")?.payload).toMatchObject({
+            reviewSetID: "rs-all",
             cardIDs: ["c-v2-del-1"],
+            mode: "automatic",
         });
-        expect(markBlockRemoved).toHaveBeenCalledWith("blk-v2-del-1");
-        expect(relations.relations).toHaveLength(0);
+        // 回读发生：previewReviewSet 在移除后再次调用
+        expect(captured.filter(c => c.url === "/api/flashcard/previewReviewSet").length).toBeGreaterThanOrEqual(2);
+        // 卡仍保留在库，不能把本地索引标记为已移除
+        expect(markBlockRemoved).not.toHaveBeenCalled();
+        expect(plugin.showNotice).toHaveBeenCalledWith(zh.deckRemovedKeepCard, 2400, "info");
+        expect(relations.relations).toHaveLength(1);
         expect(riffSpy).not.toHaveBeenCalled();
 
         // 8c-2. manageSourceLifecycle 返回成功但实际未删：不得当作成功，必须回落 manageCards(remove)
@@ -738,9 +763,10 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
             cardIDs: ["c-v2-del-1"],
         });
 
-        // 8c-3. 删除接口都返回成功但内核实际未删：回读仍命中 -> 报「移除未生效」，绝不提示已移除
+        // 8c-3. 成员接口返回成功但实际未解除归属：回读仍命中 -> 报「移除未生效」，绝不提示已移出
         captured.length = 0;
         v2CardPresent = true;
+        membershipPresent = true;
         const failingPlugin: any = {
             flashcardV2: { state: "Active" },
             cardRelations: { version: 1, relations: [] },
@@ -751,8 +777,14 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
         };
         vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
             captured.push({ url, payload });
-            if (url === "/api/flashcard/manageCards") return { code: 0, data: {} } as any;
-            if (url === "/api/flashcard/manageSourceLifecycle") return { code: 0, data: {} } as any;
+            if (url === "/api/flashcard/listEntities") {
+                return { code: 0, data: { entities: [{ entityID: "rs-all", entityType: "reviewSet", payload: { name: "默认组" } }] } } as any;
+            }
+            if (url === "/api/flashcard/previewReviewSet") {
+                // 内核忽略成员移除：回读仍是这张卡
+                return { code: 0, data: { cards: [v2CardRow], total: 1 } } as any;
+            }
+            if (url === "/api/flashcard/setReviewSetMemberships") return { code: 0, data: {} } as any;
             return origImpl(url, payload);
         });
         const failedRes = await removePluginCardsFromDeck(failingPlugin, ["blk-v2-del-1"]);

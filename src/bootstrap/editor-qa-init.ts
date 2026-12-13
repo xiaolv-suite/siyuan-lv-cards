@@ -1689,12 +1689,16 @@ export async function removePluginCardsFromDeck(
             return { success: false, removedCount: 0, error: msg };
         }
         for (const id of result.cardIDs) {
-            if (!(v2State === "Active" && deckID)) {
+            if (!(v2State === "Active" && (deckID || result.keptCard))) {
                 plugin?.v2SourceIndex?.markBlockRemoved?.(id);
             }
             lvBlockAssistant.refreshCapsule(id);
         }
-        plugin.showNotice(plugin.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");
+        if (result.keptCard) {
+            plugin.showNotice(plugin.i18n.deckRemovedKeepCard ?? "已移出卡组，卡片保留", 2400, "info");
+        } else {
+            plugin.showNotice(plugin.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");
+        }
         return { success: true, removedCount: result.removedCount };
     } catch (e: any) {
         const msg = formatRiffCardEntryError(e, plugin.i18n, e?.message ?? String(e));

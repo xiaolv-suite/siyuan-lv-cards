@@ -2098,66 +2098,67 @@ pre,
             box-sizing: border-box !important;
         }
 
-        // 代码块换行：宿主靠 .protyle-wysiwyg 祖先 + [spellcheck] 的 break-spaces，
-        // 复习卡面不在该作用域内，必须自行保留 pre-wrap；行号列无编辑器网格可对，直接隐藏。
-        [data-type="NodeCodeBlock"] {
-            &[fold="1"],
-            &[collapsed] {
-                height: auto !important;
-                max-height: none !important;
-            }
+    }
 
-            .hljs,
-            .hljs > div {
-                white-space: pre-wrap !important;
-                word-break: break-word;
-                tab-size: 4;
-            }
-
-            .protyle-linenumber,
-            .protyle-linenumber__rows {
-                display: none !important;
-            }
-
-            // mermaid 渲染成功隐藏源码；失败时隐藏原代码块并显示 <pre> 兜底源码
-            &.lv-mermaid-ready > .hljs,
-            &.lv-mermaid-failed > .hljs {
-                display: none !important;
-            }
+    // 代码块换行：宿主靠 .protyle-wysiwyg 祖先 + [spellcheck] 的 break-spaces，
+    // 复习卡面不在该作用域内，必须自行保留 pre-wrap；行号列无编辑器网格可对，直接隐藏。
+    [data-type="NodeCodeBlock"] {
+        &[fold="1"],
+        &[collapsed] {
+            height: auto !important;
+            max-height: none !important;
         }
 
-        .lv-mermaid-rendered {
-            width: 100%;
-            overflow-x: auto;
-            text-align: center;
-
-            svg {
-                display: inline-block;
-                max-width: 100%;
-                height: auto;
-            }
-        }
-
-        .lv-mermaid-fallback {
-            display: block;
-            margin: var(--lv-sp-2) 0;
-            padding: var(--lv-sp-3) var(--lv-sp-4);
-            overflow-x: auto;
-            border: 1px solid var(--lv-border);
-            border-radius: var(--lv-r-m);
-            background: var(--lv-color-canvas);
-            color: var(--lv-color-text-muted);
-            font-family: var(--b3-font-family-code, monospace);
-            font-size: 85%;
-            white-space: pre-wrap;
+        .hljs,
+        .hljs > div {
+            white-space: pre-wrap !important;
             word-break: break-word;
+            tab-size: 4;
         }
 
-        .lv-mermaid-fallback-hint {
-            margin: 0 0 var(--lv-sp-2);
-            color: var(--lv-color-text-muted);
-            font-size: var(--lv-type-meta-size, 12px);
+        .protyle-linenumber,
+        .protyle-linenumber__rows {
+            display: none !important;
         }
+
+        // mermaid 渲染成功隐藏源码；失败时隐藏原代码块并显示 <pre> 兜底源码
+        &.lv-mermaid-ready > .hljs,
+        &.lv-mermaid-failed > .hljs {
+            display: none !important;
+        }
+    }
+
+    .lv-mermaid-rendered {
+        width: 100%;
+        overflow-x: auto;
+        text-align: center;
+
+        svg {
+            display: inline-block;
+            max-width: 100%;
+            height: auto;
+        }
+    }
+
+    .lv-mermaid-fallback {
+        display: block;
+        margin: var(--lv-sp-2) 0;
+        padding: var(--lv-sp-3) var(--lv-sp-4);
+        overflow-x: auto;
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-m);
+        background: var(--lv-color-canvas);
+        color: var(--lv-color-text-muted);
+        font-family: var(--b3-font-family-code, monospace);
+        font-size: 85%;
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+
+    .lv-mermaid-fallback-hint {
+        margin: 0 0 var(--lv-sp-2);
+        color: var(--lv-color-text-muted);
+        font-size: var(--lv-type-meta-size, 12px);
     }
 
     // 块级公式横向自适应（移动端与窄屏防溢出）

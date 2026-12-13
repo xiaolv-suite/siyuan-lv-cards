@@ -1105,13 +1105,113 @@ async function verifyV2CardBlocksGone(blockIDs: readonly string[]): Promise<bool
     return sentinel === false;
 }
 
+interface V2ReviewSetRef {
+    id: string;
+    isDynamic: boolean;
+}
+
+async function listV2ReviewSetRefs(): Promise<V2ReviewSetRef[] | null> {
+    try {
+        const listed = await listAllV2Entities("reviewSet");
+        return listed.entities
+            .filter(e => !e?.deleted)
+            .map(e => ({
+                id: String(e.entityID || e.payload?.id || "").trim(),
+                isDynamic: Boolean(e.payload?.queryAST),
+            }))
+            .filter(e => Boolean(e.id));
+    } catch {
+        return null;
+    }
+}
+
+/** 回读一个 review set 里与这些块相关的卡片；查询不可用返回 null。 */
+async function previewV2ReviewSetMembers(
+    reviewSetID: string,
+    blockIDs: readonly string[],
+): Promise<{ blockIDs: Set<string>; cardIDs: Set<string> } | null> {
+    const clean = [...new Set(blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
+    if (!reviewSetID || clean.length === 0) return { blockIDs: new Set(), cardIDs: new Set() };
+    try {
+        const res = await previewFlashcardReviewSet({
+            reviewSetID,
+            query: {
+                version: 1,
+                // previewReviewSet 不支持 comparator:"in"；单块用 predicate，多块用 or + equal。
+                // 3.9 内核要求 or 至少两个子节点，单块传 or 会直接报错。
+                root: clean.length === 1
+                    ? { operator: "predicate", field: "blockID", comparator: "equal", value: clean[0] }
+                    : {
+                        operator: "or",
+                        children: clean.map(blockID => ({
+                            operator: "predicate",
+                            field: "blockID",
+                            comparator: "equal",
+                            value: blockID,
+                        })),
+                    },
+            },
+            options: {
+                now: Date.now(),
+                includeInactive: false,
+                includeSuspended: true,
+                includeBuried: true,
+                includePaused: true,
+                groupBySource: false,
+                limit: Math.max(100, clean.length * 10),
+                offset: 0,
+                returnCards: true,
+            },
+        });
+        const out = { blockIDs: new Set<string>(), cardIDs: new Set<string>() };
+        for (const raw of (res?.cards ?? []) as any[]) {
+            const card = raw?.card ?? raw;
+            const cid = String(card?.id ?? raw?.cardID ?? "").trim();
+            const bid = String(resolveV2BlockID(raw) || raw?.sourceBlockID || card?.sourceID || "").trim();
+            if (cid) out.cardIDs.add(cid);
+            if (bid) out.blockIDs.add(bid);
+        }
+        return out;
+    } catch {
+        return null;
+    }
+}
+
+/** 无 deckID 时只解除所有 V2 review set 归属；不删卡、不删源。返回回读是否确认已清。 */
+async function detachV2CardsFromAllReviewSets(blockIDs: readonly string[], cardIDs: readonly string[]): Promise<boolean> {
+    const clean = [...new Set(blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
+    const knownCards = new Set(cardIDs.map(id => String(id || "").trim()).filter(Boolean));
+    if (knownCards.size === 0) return true;
+    const refs = await listV2ReviewSetRefs();
+    if (refs === null) return false;
+    for (const ref of refs) {
+        const members = await previewV2ReviewSetMembers(ref.id, clean);
+        if (!members) return false;
+        // previewReviewSet 只返回 cardID（不保证带 sourceBlockID/references），用全局卡片 ID 交集判定归属。
+        const hitCards = [...members.cardIDs].filter(id => knownCards.has(id));
+        if (hitCards.length === 0) continue;
+        try {
+            await setV2ReviewSetMembershipsSafe(
+                ref.id,
+                hitCards,
+                ref.isDynamic ? "exclude" : "automatic",
+            );
+        } catch {
+            return false;
+        }
+        const after = await previewV2ReviewSetMembers(ref.id, clean);
+        if (!after || [...after.cardIDs].some(id => knownCards.has(id))) return false;
+    }
+    return true;
+}
+
 export async function removeV2CardsByBlockIDs(params: {
     blockIDs: string[];
     deckID?: string;
     isDynamicDeck?: boolean;
     mode?: "automatic" | "exclude";
-    /** 无 deckID 时只删卡、保留卡源（“从卡组移除”菜单路径）；默认删源以兼容撤销/批量删除。 */
-    keepSource?: boolean;
+    /** 无 deckID 时只解除 review set 归属（“从卡组移除”菜单路径）；默认删源以兼容撤销/批量删除。 */
+    detachOnly?: boolean;
 }): Promise<{ hadCards: boolean; blockIDs: string[]; cardIDs: string[]; sourceIDs: string[]; verified: boolean }> {
     const cleanIDs = [...new Set(params.blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
     if (cleanIDs.length === 0 || !hasV2TransportAvailable()) {
@@ -1176,17 +1276,16 @@ export async function removeV2CardsByBlockIDs(params: {
             }
         }
         await setV2ReviewSetMembershipsSafe(params.deckID, cardIDs, mode);
-        // 组内移除是成员关系变更，卡本身仍存在于库；全局 blockID 探针会继续命中，不能用于复核。
-        return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs, verified: true };
+        // 组内移除是成员关系变更，卡本身仍存在于库；必须回读该 review set 的成员关系，
+        // 不能用全局 blockID 探针（卡片保留时会继续命中）。
+        const after = await previewV2ReviewSetMembers(params.deckID, cleanIDs);
+        const verified = Boolean(after) && ![...after!.cardIDs].some(id => cardIDs.includes(id));
+        return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs, verified };
     }
 
-    if (params.keepSource) {
-        // TODO(孙堃 Ruling): 「从卡组移除」无 deckID 时暂按只删卡、保留卡源执行；
-        // 待裁定「删源 vs 仅退组」后再调整，避免一次右键连带删掉同源全部卡片。
-        if (cardIDs.length > 0) {
-            await manageV2CardsSafe("remove", cardIDs).catch(() => false);
-        }
-        const verified = await verifyV2CardBlocksGone([...cleanIDs, ...returnedBlocks]);
+    if (params.detachOnly) {
+        // 孙堃 Ruling（msg#13855）：无 deckID 时只解除卡组归属、保留卡源与块。
+        const verified = await detachV2CardsFromAllReviewSets(cleanIDs, cardIDs);
         return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs, verified };
     }
 

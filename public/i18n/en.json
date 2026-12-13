@@ -1302,6 +1302,7 @@
   "deckRemoved": "${n} card(s) removed",
   "deckNotCard": "This block is not a flashcard",
   "deckRemoveFailed": "Removal did not take effect: the card is still in the deck",
+  "deckRemovedKeepCard": "Removed from deck; the card is kept",
   "cmdQuickCard": "Quick card",
   "cmdDynamicBoard": "Open Dynamic Dashboard & Leech Doc",
   "dynamicBoardOpened": "Opened Dynamic Dashboard & Leech Doc in SiYuan",
