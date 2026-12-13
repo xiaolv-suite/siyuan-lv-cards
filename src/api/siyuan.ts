@@ -673,6 +673,19 @@ export function createSiYuanProtyle(app: unknown, container: HTMLElement, option
     return new (ProtyleClass as new (app: unknown, element: HTMLElement, options: Record<string, unknown>) => any)(app, container, options);
 }
 
+/** 读取当前打开的编辑器列表（AX-8：经 src/api 收口，UI 层不直接导入 "siyuan" 的 getAllEditor） */
+export function getAllEditors(): any[] {
+    const fn = (siyuanNs as Record<string, unknown>).getAllEditor;
+    if (typeof fn !== "function") {
+        return [];
+    }
+    try {
+        return ((fn as () => any[])() ?? []) as any[];
+    } catch {
+        return [];
+    }
+}
+
 /**
  * 直接调用思源内核原生 /api/block/getBlockBreadcrumb 获取块的大纲面包屑路径（0ms 极速且自带自顶向下树）
  */

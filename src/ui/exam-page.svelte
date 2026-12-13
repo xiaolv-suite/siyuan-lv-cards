@@ -1,11 +1,10 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { getAllEditor } from "siyuan";
     import { getRiffDecks, type RiffDeck } from "@/api/riff";
     import { hasV2TransportAvailable, isV2Active, listDecksDualTrack, readV2StudyPolicySafe, writeV2StudyPolicySafe } from "@/api/v2-adapter";
     import type { FlashcardV2State } from "@/api/v2-contract";
     import { runDualTrackSource } from "@/core/maintenance-v2-sources";
-    import { getNotebooks, type Notebook } from "@/api/siyuan";
+    import { getAllEditors, getNotebooks, type Notebook } from "@/api/siyuan";
     import { friendlyError } from "@/api/errors";
     import {
         dailyTarget, daysLeft, dynamicPlanAdvice, examReportStats, examTargetDateMs, isCramActive, planExamQuota,
@@ -261,13 +260,13 @@
 
     /**
      * 当前编辑器里的文档 ID（「当前文档」作用域用）。
-     * 走思源自己的编辑器列表（getAllEditor）而不是扫 DOM：只读 Protyle 预览（复习来源预览、文档画布）
+     * 走思源自己的编辑器列表（API 层 getAllEditors 收口）而不是扫 DOM：只读 Protyle 预览（复习来源预览、文档画布）
      * 不在编辑器列表里，所以不会被误当成「当前文档」把策略写到隔壁文档。
      * 口径与 dialog-actions 的「当前文档」一致：优先聚焦编辑器，其次最后一个编辑器；取不到就返回空串。
      */
     function currentDocumentID(): string {
         try {
-            const editors: any[] = (getAllEditor() as any) ?? [];
+            const editors: any[] = getAllEditors();
             const active = editors.find((item: any) => item?.protyle?.element?.classList?.contains("protyle--focus"))
                 ?? editors[editors.length - 1];
             return String(active?.protyle?.block?.rootID ?? "").trim();
