@@ -43,6 +43,9 @@ jobs:
         run: pnpm test -- --run
       - name: Build (app + kernel)
         run: pnpm build
+
+      - name: Bundle size gate (index.js gzip budget + 2% ratchet)
+        run: pnpm run check:bundle
       # AT-14 主包体积门禁单一事实源：预算值在 check-governance.mjs 内维护
       # （v0.125.0 修订 ≤95KB、v0.149.0 ≤98KB）；build 后 dist 已在，⑨ 真正生效
       - name: Gzip budget gate (governance check ⑨, post-build)
