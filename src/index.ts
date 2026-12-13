@@ -46,6 +46,7 @@ import { presentationPrivacy } from "@/core/presentation-privacy"; import { crea
 import { maybeWriteWeeklyReport } from "@/features/weekly-report-service";
 import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad, lvNotify, lvSnapshotVault } from "@/libs/notice";
 import { registerDoctorChecks } from "@/libs/lv-en-wire";
+import { budgetState } from "@/core/ai/governance/cost-ledger";
 import { setupPluginFlashcardTypes } from "@/bootstrap/plugin-types-setup";
 import { getNotebooks, getBlockDOM, setBlockAttrs, sqlQuery, getBlockDocMap } from "@/api/siyuan"; import { resolveTargetNotebook } from "@/core/report-writer";
 import { createEncryptedNotebookGate, encryptedNotebookBlockedMessage, isEncryptedNotebookBlocked, type EncryptedCheckResult } from "@/core/encrypted-notebook";
@@ -263,6 +264,56 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                         title: "本地存储只读槽",
                         status: slots.length > 0 ? "warn" : "ok",
                         summary: slots.length > 0 ? `读取失败已锁定只读：${slots.join(", ")}` : "本地存储可写",
+                        safeForExport: true,
+                    };
+                },
+            },
+            {
+                id: "cards-ai-key",
+                title: "闪卡 AI Key 状态",
+                run: () => {
+                    const custom = this.settings.aiMode === "custom";
+                    const hasKey = Boolean(readCardsSecretSlot(this, CARDS_SECRET_SLOTS.aiKey));
+                    return {
+                        id: "cards-ai-key",
+                        title: "闪卡 AI Key 状态",
+                        status: !custom || hasKey ? "ok" : "warn",
+                        summary: custom ? (hasKey ? "自定义 AI Key 已绑定思源密钥槽" : "自定义 AI 模式未绑定 Key") : "使用思源内置 AI",
+                        safeForExport: true,
+                    };
+                },
+            },
+            {
+                id: "cards-encrypted-target",
+                title: "闪卡加密本落点",
+                run: () => {
+                    const cached = this.encryptedNotebooks.encryptedNotebookIDs();
+                    const hit = Boolean(this.settings.targetNotebookId) && cached.includes(this.settings.targetNotebookId);
+                    return {
+                        id: "cards-encrypted-target",
+                        title: "闪卡加密本落点",
+                        status: cached.length === 0 ? "skipped" : hit ? "fail" : "ok",
+                        summary: cached.length === 0 ? "加密本缓存未加载，暂无法判定" : hit ? "制卡落点指向加密本" : "制卡落点不是加密本",
+                        safeForExport: true,
+                    };
+                },
+            },
+            {
+                id: "cards-ai-budget",
+                title: "闪卡 AI 月度预算",
+                run: () => {
+                    const budget = budgetState(this.costLedger, {
+                        enabled: this.settings.aiCostBudgetEnabled,
+                        monthlyTokenCap: this.settings.aiCostMonthlyCap,
+                    });
+                    return {
+                        id: "cards-ai-budget",
+                        title: "闪卡 AI 月度预算",
+                        status: !budget.active ? "skipped" : budget.exceeded ? "fail" : budget.warn ? "warn" : "ok",
+                        summary: !budget.active ? "未启用月度 token 预算"
+                            : budget.exceeded ? `本月已用 ${budget.monthUsed}/${budget.cap} tokens，已超预算`
+                            : budget.warn ? `本月已用 ${budget.monthUsed}/${budget.cap} tokens，接近上限`
+                            : `本月已用 ${budget.monthUsed}/${budget.cap} tokens`,
                         safeForExport: true,
                     };
                 },
