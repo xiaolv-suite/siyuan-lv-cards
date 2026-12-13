@@ -45,6 +45,7 @@ import { createDeckExamSyncService, type DeckExamSyncService } from "@/core/deck
 import { presentationPrivacy } from "@/core/presentation-privacy"; import { createSnapshotMutationQueue } from "@/core/snapshot-mutation-queue";
 import { maybeWriteWeeklyReport } from "@/features/weekly-report-service";
 import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad, lvNotify, lvSnapshotVault } from "@/libs/notice";
+import { registerDoctorChecks } from "@/libs/lv-en-wire";
 import { setupPluginFlashcardTypes } from "@/bootstrap/plugin-types-setup";
 import { getNotebooks, getBlockDOM, setBlockAttrs, sqlQuery, getBlockDocMap } from "@/api/siyuan"; import { resolveTargetNotebook } from "@/core/report-writer";
 import { createEncryptedNotebookGate, encryptedNotebookBlockedMessage, isEncryptedNotebookBlocked, type EncryptedCheckResult } from "@/core/encrypted-notebook";
@@ -232,6 +233,43 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         this.hostBridge.showNotice(message, timeout, icon);
     }
 
+    /** EN-wire Wave 1b：仓级只读探针（只报状态/槽位名，不含用户正文）。 */
+    private registerEnwireDoctor(): void {
+        registerDoctorChecks([
+            {
+                id: "cards-v2-write-state",
+                title: "闪卡 V2 写入态",
+                run: () => {
+                    const state = this.flashcardV2?.state ?? "Unknown";
+                    const status = state === "Active" ? "ok" : state === "Unknown" ? "skipped" : "warn";
+                    return {
+                        id: "cards-v2-write-state",
+                        title: "闪卡 V2 写入态",
+                        status,
+                        summary: state === "Active" ? "V2 已激活，评分/制卡写入可用"
+                            : state === "Unknown" ? "V2 状态尚未探测"
+                            : `V2 状态 ${state}，评分/制卡写入受保护`,
+                        safeForExport: true,
+                    };
+                },
+            },
+            {
+                id: "cards-storage-readonly",
+                title: "本地存储只读槽",
+                run: () => {
+                    const slots = this.storageCoordinator?.getReadOnlySlots?.() ?? [];
+                    return {
+                        id: "cards-storage-readonly",
+                        title: "本地存储只读槽",
+                        status: slots.length > 0 ? "warn" : "ok",
+                        summary: slots.length > 0 ? `读取失败已锁定只读：${slots.join(", ")}` : "本地存储可写",
+                        safeForExport: true,
+                    };
+                },
+            },
+        ]);
+    }
+
     public async onload(): Promise<void> {
         safePerfMark("siyuan-lv-cards-onload-start");
         initCardsBridgeCallerProof(this);
@@ -287,6 +325,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         }
         safePerfMark("siyuan-lv-cards-tier1-ready");
         safePerfMeasure("siyuan-lv-cards-tier1-load", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-tier1-ready");
+        this.registerEnwireDoctor();
 
         setupEcosystemIntegrations(this);
         // 3.9 一等公民卡型（attr-qa / exam-quiz / sequence）：宿主缺 registerFlashcardType 时静默跳过，

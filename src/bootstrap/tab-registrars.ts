@@ -6,7 +6,8 @@
  * 将庞大的生命周期装配与主入口解耦，使 src/index.ts 保持高度轻量与高内聚。
  */
 
-import { showMessage } from "@/libs/notice";
+import { lvSnapshotVault, showMessage } from "@/libs/notice";
+import { withPreMigrationSnapshot } from "@/libs/lv-en-wire";
 import { getBlockDOM, sqlQuery, probeAssetRefs, getBlockDocMap, getDocTitles, setBlockAttrs, getBlockKramdown } from "@/api/siyuan";
 import { buildLeechAttrs, parseIalAttrs } from "@/core/block-attributes";
 import { getRiffCards, getRiffCardsByBlockIDs } from "@/api/riff";
@@ -840,7 +841,12 @@ export function buildHubMountProps(
                 }
             },
             previewRepair: (proposals: BatchRepairProposal[]) => plugin.maintenanceService.preview(proposals),
-            applyRepair: (previewID: string) => plugin.maintenanceService.apply(previewID),
+            // EN-03：批量修复前强制落一份快照；备份失败直接抛错，一张卡都不写。
+            applyRepair: (previewID: string) => withPreMigrationSnapshot({
+                host: { runBackupNow: (_pluginId, opts) => lvSnapshotVault.runBackupNow("siyuan-lv-cards", opts) },
+                pluginId: "siyuan-lv-cards",
+                reason: "批量修复卡片",
+            }, () => plugin.maintenanceService.apply(previewID)),
             getLastRepairRecord: () => {
                 const entry = plugin.repairJournal.entries.find((e) => e.diffRecord.status === "applied");
                 return entry ? {

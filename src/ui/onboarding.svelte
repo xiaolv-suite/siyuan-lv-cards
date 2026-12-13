@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { showMessage } from "@/libs/notice";
-    import { getNotebooks, type Notebook } from "@/api/siyuan";
+    import { getNotebooks } from "@/api/siyuan";
+    import { annotateNotebookOptions, getWorkspaceWriteBanner, type AnnotatedNotebookOption } from "@/libs/lv-encrypted-notebook";
     import LvSection from "./kit/LvSection.svelte";
     import LvRow from "./kit/LvRow.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -40,13 +41,18 @@
 
     let step = $state(1);
     let persona = $state<"exam" | "notes" | "language" | "">("");
-    let notebooks: Notebook[] = $state([]);
+    let notebooks: AnnotatedNotebookOption[] = $state([]);
     let nbId = $state("");
     let notebookLoading = $state(true);
     let notebookError = $state("");
     let busy = $state(false);
     let errorMsg = $state("");
     let sampleDocId = $state("");
+    const selectedNotebook = $derived(notebooks.find((n) => n.value === nbId));
+    const writeBanner = $derived(getWorkspaceWriteBanner({
+        notebookName: selectedNotebook?.encrypted ? selectedNotebook.label : undefined,
+        action: "创建示例卡",
+    }));
 
     const personaKeys = [
         { id: "exam", nameKey: "personaExam" },
@@ -58,10 +64,14 @@
         notebookLoading = true;
         notebookError = "";
         try {
-            notebooks = await getNotebooks();
-            if (notebooks.length > 0) {
-                const preferred = notebooks.find((n) => /(🐴\s*)?小驴(生态|空间|笔记本|闪卡)/.test(n.name || "")) ?? notebooks[0];
-                nbId = preferred.id;
+            const items = (await getNotebooks()).map((n) => ({
+                id: n.id, name: n.name, encrypted: n.encrypted, unlocked: n.unlocked, state: n.state,
+            }));
+            notebooks = annotateNotebookOptions(items, { action: "创建示例卡" });
+            const selectable = notebooks.filter((n) => !n.disabled);
+            if (selectable.length > 0) {
+                const preferred = selectable.find((n) => /(🐴\s*)?小驴(生态|空间|笔记本|闪卡)/.test(n.label)) ?? selectable[0];
+                nbId = preferred.value;
             } else {
                 nbId = "";
                 notebookError = t.onboardingNoNotebook;
@@ -92,6 +102,10 @@
     async function createSamples() {
         if (busy || !nbId) {
             errorMsg = notebooks.length === 0 ? t.onboardingNoNotebook : "";
+            return;
+        }
+        if (selectedNotebook?.disabled) {
+            errorMsg = selectedNotebook.disabledReason;
             return;
         }
         busy = true;
@@ -175,8 +189,8 @@
                 <summary class="ft__smaller ft__on-surface">{t.onboardingAdvancedPick ?? "自定义示例存放的笔记本"}</summary>
                 <div class="fn__flex" style="align-items: center; gap: var(--lv-sp-2); margin-top: var(--lv-sp-2)">
                     <select class="b3-select" style="min-width: 220px; flex: 1" bind:value={nbId} disabled={notebookLoading || notebooks.length === 0 || busy}>
-                        {#each notebooks as n (n.id)}
-                            <option value={n.id}>{n.name}</option>
+                        {#each notebooks as n (n.value)}
+                            <option value={n.value} disabled={n.disabled} title={n.disabledReason}>{n.label}{n.disabled ? ` · ${n.disabledReason}` : ""}</option>
                         {/each}
                     </select>
                 </div>
@@ -212,12 +226,15 @@
             <LvRow label={t.onboardingNotebook}>
                 {#snippet children()}
                     <select class="b3-select" style="min-width: 220px; flex: 1" bind:value={nbId} disabled={notebookLoading || notebooks.length === 0}>
-                        {#each notebooks as n (n.id)}
-                            <option value={n.id}>{n.name}</option>
+                        {#each notebooks as n (n.value)}
+                            <option value={n.value} disabled={n.disabled} title={n.disabledReason}>{n.label}{n.disabled ? ` · ${n.disabledReason}` : ""}</option>
                         {/each}
                     </select>
                 {/snippet}
             </LvRow>
+            {#if writeBanner.show}
+                <div class="lv-notice lv-notice--warn" role="status" style="margin-top: var(--lv-sp-2)">{writeBanner.text}</div>
+            {/if}
             {#if notebookLoading}
                 <div class="ft__smaller ft__on-surface" role="status" style="margin-top: var(--lv-sp-2)">{t.dashboard.loading}</div>
             {:else if notebookError}
@@ -233,7 +250,7 @@
                 <button class="b3-button b3-button--outline lv-btn-tool" onclick={() => (step = 1)}><LvIcon name="chevron-left" size={12} /> <span>{t.onboardingBack}</span></button>
                 <button
                     class="b3-button lv-btn-primary"
-                    disabled={busy || notebookLoading || !nbId}
+                    disabled={busy || notebookLoading || !nbId || selectedNotebook?.disabled}
                     aria-busy={busy}
                     title={busy ? "…" : t.onboardingCreate}
                     onclick={createSamples}

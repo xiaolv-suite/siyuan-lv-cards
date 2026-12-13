@@ -145,6 +145,12 @@ vi.mock("@/bootstrap/chunk-loaders", () => ({
     loadOcclusionEditor: vi.fn(async () => function DummyOcclusion() {}),
 }));
 
+// 本用例只验 tab 接线：批量修复的 EN-03 快照在 kit 侧有独立用例，这里以透传桩隔离容灾底座。
+vi.mock("@/libs/lv-en-wire", () => ({
+    withPreMigrationSnapshot: async (_options: unknown, fn: () => Promise<unknown> | unknown) => fn(),
+    registerDoctorChecks: vi.fn(),
+}));
+
 import LvCardsPlugin from "@/index";
 import type { TabHostPlugin, TabOpenerHost, TabRegistrarHost } from "@/bootstrap/tab-host";
 import { openPluginTab } from "@/bootstrap/tab-openers";
