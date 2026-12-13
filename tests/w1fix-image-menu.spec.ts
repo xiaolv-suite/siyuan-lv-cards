@@ -79,12 +79,12 @@ describe("图片右键菜单（open-menu-image）插件组注入", () => {
         const cards = added[0];
         expect(cards.submenu.map((c: any) => c.label)).toEqual([
             "添加到卡组",
-            "设置闪卡问答 (问题·答案)",
             "加入文档温故排期",
             "加入材料收件箱",
             "挖空并制卡",
             "制作遮挡卡",
             "超级块制卡",
+            "问答制卡",
         ]);
         // 图片右键没有文本选区：不产出「用选中文本制卡」
         expect(cards.submenu.some((c: any) => c.label === "用选中文本制卡")).toBe(false);

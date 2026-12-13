@@ -97,7 +97,7 @@ describe("block-menu 块图标与选区制卡菜单", () => {
             expect(makeFromSelection).toHaveBeenCalledWith("b-1", "这是选中的重要概念");
         });
 
-        it("单块且提供 setCardQuestion 回调时：显示「设置闪卡问答 (问题·答案)」项", () => {
+        it("单块且提供 setCardQuestion 回调时：显示「问答制卡」项", () => {
             const setCardQuestion = vi.fn();
             const config: BlockMenuConfig = {
                 ...createConfig(["b-1"]),
@@ -109,7 +109,7 @@ describe("block-menu 块图标与选区制卡菜单", () => {
             const items = computeBlockMenuItems(config);
             const qItem = items.find(i => i.id === "set-card-question");
             expect(qItem).toBeDefined();
-            expect(qItem?.label).toBe("小驴闪卡：设置闪卡问答 (问题·答案)");
+            expect(qItem?.label).toBe("小驴闪卡：问答制卡");
             expect(qItem?.icon).toBe("iconEdit");
             qItem?.click();
             expect(setCardQuestion).toHaveBeenCalledWith("b-1");

@@ -1683,6 +1683,11 @@ export async function removePluginCardsFromDeck(
             plugin.showNotice(msg, 2000, "info");
             return { success: false, removedCount: 0, error: msg };
         }
+        if (result.verified === false) {
+            const msg = plugin.i18n.deckRemoveFailed ?? "移除未生效：卡片仍在卡组中";
+            plugin.showNotice(msg, 3200, "error");
+            return { success: false, removedCount: 0, error: msg };
+        }
         for (const id of result.cardIDs) {
             if (!(v2State === "Active" && deckID)) {
                 plugin?.v2SourceIndex?.markBlockRemoved?.(id);

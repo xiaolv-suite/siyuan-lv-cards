@@ -68,6 +68,7 @@ vi.mock("@/libs/lv-notice-kit", async () => {
 });
 
 import {
+    CARD_RECEIPT_GRACE_MS,
     CARD_RECEIPT_UNDO_MS,
     CardReceiptController,
     createQuickCard,
@@ -434,7 +435,7 @@ describe("WO-11 回执条：8s timeout / 250ms 轮询生命周期（P1 泄漏回
         vi.restoreAllMocks();
     });
 
-    it("8 秒到期即停止 250ms 轮询：回执保留但无任何残留计时器", () => {
+    it("8 秒到期即停止 250ms 轮询：回执保留并启动 4 秒宽限计时", () => {
         vi.useFakeTimers();
         const plugin = makePlugin();
         const controller = showCardReceipt(plugin, { ...target });
@@ -445,14 +446,52 @@ describe("WO-11 回执条：8s timeout / 250ms 轮询生命周期（P1 泄漏回
 
         vi.advanceTimersByTime(CARD_RECEIPT_UNDO_MS);
 
-        // 窗口结束：回执保留（仍可定位/试刷），但倒计时 interval 与 8s timeout 都已清空
+        // 窗口结束：回执保留（仍可定位/试刷），倒计时 interval 与 8s timeout 已清空，只剩宽限计时
         expect(controller!.isClosed).toBe(false);
         const bar = document.getElementById("lv-card-receipt");
         expect(bar).toBeTruthy();
         const undoBtn = bar!.querySelector(".lv-receipt-btn--undo") as HTMLButtonElement;
         expect(undoBtn.disabled).toBe(true);
         expect(undoBtn.textContent).toContain("已过撤销窗口");
+        expect(vi.getTimerCount()).toBe(1);
+    });
+
+    it("过期后再等 4 秒自动收起（不再永久挡底部）", () => {
+        vi.useFakeTimers();
+        const plugin = makePlugin();
+        const controller = showCardReceipt(plugin, { ...target })!;
+        vi.advanceTimersByTime(CARD_RECEIPT_UNDO_MS);
+        expect(document.getElementById("lv-card-receipt")).toBeTruthy();
+
+        vi.advanceTimersByTime(3_999);
+        expect(document.getElementById("lv-card-receipt")).toBeTruthy();
+        vi.advanceTimersByTime(1);
+
+        expect(controller.isClosed).toBe(true);
+        expect(document.getElementById("lv-card-receipt")).toBeNull();
         expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("过期后 hover/聚焦暂停自动收起，离开后重新计时", () => {
+        vi.useFakeTimers();
+        const plugin = makePlugin();
+        showCardReceipt(plugin, { ...target });
+        vi.advanceTimersByTime(CARD_RECEIPT_UNDO_MS);
+        const bar = document.getElementById("lv-card-receipt")!;
+
+        bar.dispatchEvent(new Event("pointerenter"));
+        vi.advanceTimersByTime(CARD_RECEIPT_GRACE_MS);
+        expect(document.getElementById("lv-card-receipt")).toBeTruthy();
+
+        bar.dispatchEvent(new Event("focusin"));
+        vi.advanceTimersByTime(CARD_RECEIPT_GRACE_MS);
+        expect(document.getElementById("lv-card-receipt")).toBeTruthy();
+
+        bar.dispatchEvent(new Event("focusout"));
+        vi.advanceTimersByTime(CARD_RECEIPT_GRACE_MS - 1);
+        expect(document.getElementById("lv-card-receipt")).toBeTruthy();
+        vi.advanceTimersByTime(1);
+        expect(document.getElementById("lv-card-receipt")).toBeNull();
     });
 
     it("新回执替换旧回执：旧控制器被 destroy、旧 interval 不残留，仅新回执计时", () => {

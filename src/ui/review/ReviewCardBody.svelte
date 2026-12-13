@@ -4,6 +4,7 @@
     import { isMeaningfulCardAnswerAttr } from "@/core/flashcard-quality";
     import { cleanChoiceHtml, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { mathTokensPresent, renderMathIn } from "@/libs/math-render";
+    import { mermaidTokensPresent, renderMermaidIn } from "@/libs/mermaid-render";
     import { parseSequenceCard, advanceSequenceStep, revealAllSequence, resetSequenceProgress, type SequenceCardModel } from "@/core/sequence-card";
     import ReviewInteractiveQuiz from "./ReviewInteractiveQuiz.svelte";
     import ReviewSequenceCard from "./ReviewSequenceCard.svelte";
@@ -264,6 +265,26 @@
                 lockedMinHeight = "";
             };
         }
+    });
+
+    /**
+     * mermaid：内核 getBlockDOM 只给代码块源码，卡面按需加载宿主同款 mermaid 渲染；
+     * 卸载/切卡时取消在途渲染，避免把上一张图贴到新卡面。
+     */
+    $effect(() => {
+        const root = contentEl;
+        void displayHtml;
+        void showAnswer;
+        if (!root || (!mermaidTokensPresent(displayHtml) && !mermaidTokensPresent(cardHtml))) return;
+        let cancelled = false;
+        const timer = setTimeout(() => {
+            if (cancelled) return;
+            void renderMermaidIn(root, () => !cancelled && root.isConnected);
+        }, 0);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
     });
 
     /**

@@ -47,7 +47,7 @@ async function runE2E() {
         }
         console.log(`🎯 [E2E] 选定测试普通块: ID=${testTarget.id}, isCard=${testTarget.isAlreadyCard}, text=「${testTarget.text.slice(0, 30)}」`);
 
-        // 3. 模拟思源原生块图标菜单弹出并点击【小驴闪卡：设置闪卡问答 (问题·答案)】
+        // 3. 模拟思源原生块图标菜单弹出并点击【小驴闪卡：问答制卡】
         console.log("🖱️ [E2E] 模拟思源原生块图标菜单弹出并点击菜单项...");
         const clickResult = await page.evaluate(async (blockId) => {
             const plugin = window.siyuan.ws.app.plugins.find(p => p.name === "siyuan-lv-cards");
@@ -70,12 +70,12 @@ async function runE2E() {
 
             // 在真实 DOM 中查找菜单项
             const menuButtons = Array.from(document.querySelectorAll(".b3-menu__item"));
-            const targetBtn = menuButtons.find(btn => btn.textContent.includes("闪卡问答") || btn.textContent.includes("属性问答") || btn.textContent.includes("设置闪卡问题"));
+            const targetBtn = menuButtons.find(btn => btn.textContent.includes("问答制卡"));
 
             if (!targetBtn) {
                 return {
                     success: false,
-                    reason: "菜单中未找到设置闪卡问答按钮",
+                    reason: "菜单中未找到问答制卡按钮",
                     availableLabels: menuButtons.map(b => b.textContent.trim())
                 };
             }
@@ -181,7 +181,7 @@ async function runE2E() {
             menu.popup({ x: 350, y: 350 });
 
             const menuButtons = Array.from(document.querySelectorAll(".b3-menu__item"));
-            const targetBtn = menuButtons.find(btn => btn.textContent.includes("闪卡问答") || btn.textContent.includes("属性问答") || btn.textContent.includes("设置闪卡"));
+            const targetBtn = menuButtons.find(btn => btn.textContent.includes("问答制卡"));
             if (!targetBtn) {
                 return { success: false, reason: "右键菜单中未找到属性问答项" };
             }

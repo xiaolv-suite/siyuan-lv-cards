@@ -54,6 +54,8 @@ export interface RemoveCardsResult {
     removedCount: number;
     cardIDs: string[];
     hadCards: boolean;
+    /** 删除后回读结果：false 表示卡仍在（调用方不得提示“已移除”） */
+    verified?: boolean;
     v2CardIDs?: string[];
     v2SourceIDs?: string[];
 }
@@ -90,6 +92,8 @@ export async function removeCardsFromDeckFlow(
                 deckID: options.deckID,
                 isDynamicDeck: options.isDynamicDeck,
                 mode: options.mode,
+                // 无 deckID 时不删卡源，只删本次卡（保留可再生成的源），避免误伤同源其它卡。
+                keepSource: !options.deckID,
             });
             if (!v2Res.hadCards) {
                 return { removedCount: 0, cardIDs: [], hadCards: false };
@@ -104,9 +108,10 @@ export async function removeCardsFromDeckFlow(
                 });
             }
             return {
-                removedCount: v2Res.blockIDs.length,
+                removedCount: v2Res.verified ? v2Res.blockIDs.length : 0,
                 cardIDs: v2Res.blockIDs,
                 hadCards: true,
+                verified: v2Res.verified,
                 v2CardIDs: v2Res.cardIDs,
                 v2SourceIDs: v2Res.sourceIDs,
             };
@@ -211,6 +216,13 @@ export async function removeCardsFromDeckFlow(
     }
     invalidateDueCache();
 
+    // 删除后回读：内核可能忽略 removeRiffCards 或卡组归属解析错误；仍命中则不得报“已移除”。
+    const reread = await getRiffCardsByBlockIDs(cleanInputIDs).catch(() => null);
+    const verified = Boolean(reread) && !(reread?.blocks ?? []).some(b => Boolean(b?.id));
+    if (!verified) {
+        return { removedCount: 0, cardIDs: [], hadCards: true, verified: false };
+    }
+
     // BK-2：内核卡已删，关系图端点同步清理
     if (ids.some(id => cardRelations.relations.some(r => r.from === id || r.to === id))) {
         await mutateRelations(next => {
@@ -219,7 +231,7 @@ export async function removeCardsFromDeckFlow(
             }
         });
     }
-    return { removedCount: ids.length, cardIDs: ids, hadCards: true };
+    return { removedCount: ids.length, cardIDs: ids, hadCards: true, verified: true };
 }
 
 export interface QuickCardFlowInput {

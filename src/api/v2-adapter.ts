@@ -1094,15 +1094,28 @@ export async function removeReviewSetOrRiffDeck(
     await riffMod.removeRiffDeck(deckID);
 }
 
+/** 删除后回读：确认这些块在 V2 索引里已不存在（查询不可用返回 null 时按未验证处理）。 */
+async function verifyV2CardBlocksGone(blockIDs: readonly string[]): Promise<boolean> {
+    const clean = [...new Set(blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
+    if (clean.length === 0) return true;
+    const remaining = await fetchV2CardBlockIDs(clean);
+    if (remaining.size > 0) return false;
+    // fetch 查询失败时也会返回空集合；用单块探针区分「确实没有」与「查询不可用」。
+    const sentinel = await probeV2CardBlock(clean[0]);
+    return sentinel === false;
+}
+
 export async function removeV2CardsByBlockIDs(params: {
     blockIDs: string[];
     deckID?: string;
     isDynamicDeck?: boolean;
     mode?: "automatic" | "exclude";
-}): Promise<{ hadCards: boolean; blockIDs: string[]; cardIDs: string[]; sourceIDs: string[] }> {
+    /** 无 deckID 时只删卡、保留卡源（“从卡组移除”菜单路径）；默认删源以兼容撤销/批量删除。 */
+    keepSource?: boolean;
+}): Promise<{ hadCards: boolean; blockIDs: string[]; cardIDs: string[]; sourceIDs: string[]; verified: boolean }> {
     const cleanIDs = [...new Set(params.blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
     if (cleanIDs.length === 0 || !hasV2TransportAvailable()) {
-        return { hadCards: false, blockIDs: [], cardIDs: [], sourceIDs: [] };
+        return { hadCards: false, blockIDs: [], cardIDs: [], sourceIDs: [], verified: true };
     }
     const now = Date.now();
     const queryByField = async (field: "blockID" | "sourceID" | "cardID") => {
@@ -1135,7 +1148,7 @@ export async function removeV2CardsByBlockIDs(params: {
         matched = await queryByField("cardID").catch(() => []);
     }
     if (matched.length === 0) {
-        return { hadCards: false, blockIDs: [], cardIDs: [], sourceIDs: [] };
+        return { hadCards: false, blockIDs: [], cardIDs: [], sourceIDs: [], verified: true };
     }
 
     const cardIDs: string[] = [];
@@ -1151,6 +1164,7 @@ export async function removeV2CardsByBlockIDs(params: {
         if (bid && !matchedBlockIDs.includes(bid)) matchedBlockIDs.push(bid);
     }
 
+    const returnedBlocks = matchedBlockIDs.length > 0 ? matchedBlockIDs : cleanIDs;
     if (params.deckID) {
         let mode: "automatic" | "exclude" | undefined = params.mode;
         if (!mode) {
@@ -1162,30 +1176,45 @@ export async function removeV2CardsByBlockIDs(params: {
             }
         }
         await setV2ReviewSetMembershipsSafe(params.deckID, cardIDs, mode);
-    } else {
-        let deletedViaSource = false;
-        if (sourceIDs.length > 0) {
-            try {
-                for (const sourceID of sourceIDs) {
-                    await manageFlashcardSourceLifecycle({
-                        operationID: makeOpId(),
-                        sourceID,
-                        action: "delete",
-                        changedAt: Date.now(),
-                    });
-                }
-                deletedViaSource = true;
-            } catch {
-                deletedViaSource = false;
-            }
-        }
-        if (!deletedViaSource && cardIDs.length > 0) {
-            await manageV2CardsSafe("remove", cardIDs);
-        }
+        // 组内移除是成员关系变更，卡本身仍存在于库；全局 blockID 探针会继续命中，不能用于复核。
+        return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs, verified: true };
     }
 
-    const returnedBlocks = matchedBlockIDs.length > 0 ? matchedBlockIDs : cleanIDs;
-    return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs };
+    if (params.keepSource) {
+        // TODO(孙堃 Ruling): 「从卡组移除」无 deckID 时暂按只删卡、保留卡源执行；
+        // 待裁定「删源 vs 仅退组」后再调整，避免一次右键连带删掉同源全部卡片。
+        if (cardIDs.length > 0) {
+            await manageV2CardsSafe("remove", cardIDs).catch(() => false);
+        }
+        const verified = await verifyV2CardBlocksGone([...cleanIDs, ...returnedBlocks]);
+        return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs, verified };
+    }
+
+    let deletedViaSource = false;
+    if (sourceIDs.length > 0) {
+        try {
+            for (const sourceID of sourceIDs) {
+                await manageFlashcardSourceLifecycle({
+                    operationID: makeOpId(),
+                    sourceID,
+                    action: "delete",
+                    changedAt: Date.now(),
+                });
+            }
+            deletedViaSource = true;
+        } catch {
+            deletedViaSource = false;
+        }
+    }
+    // manageSourceLifecycle 没抛错 ≠ 已删除：必须回读确认，未删掉则回落 manageCards(remove)。
+    if (deletedViaSource) {
+        deletedViaSource = await verifyV2CardBlocksGone([...cleanIDs, ...returnedBlocks]);
+    }
+    if (!deletedViaSource && cardIDs.length > 0) {
+        await manageV2CardsSafe("remove", cardIDs).catch(() => false);
+    }
+    const verified = await verifyV2CardBlocksGone([...cleanIDs, ...returnedBlocks]);
+    return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs, verified };
 }
 
 export async function manageV2CardsSafe(action: string, cardIDs: string[], extra: Record<string, unknown> = {}): Promise<boolean> {

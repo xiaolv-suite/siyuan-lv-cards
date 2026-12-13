@@ -175,7 +175,7 @@ describe("块菜单三级化（小驴插件子菜单）", () => {
             expect(entry).toBeTruthy();
             const labels: string[] = entry.submenu.map((c: any) => c.label);
             expect(labels).toEqual(expect.arrayContaining([
-                "设置闪卡问答 (问题·答案)",
+                "问答制卡",
                 "用选中文本制卡",
                 "添加到卡组",
                 "挖空并制卡",
@@ -183,7 +183,7 @@ describe("块菜单三级化（小驴插件子菜单）", () => {
                 "超级块制卡",
                 "加入材料收件箱",
             ]));
-            expect(entry.submenu.find((c: any) => c.label.includes("设置闪卡问答")).accelerator).toBe("⌥Q");
+            expect(entry.submenu.find((c: any) => c.label === "问答制卡").accelerator).toBe("⌥Q");
             entry.submenu.find((c: any) => c.label === "添加到卡组").click();
             expect(plugin.openDeckPicker).toHaveBeenCalledWith(["blk-content"]);
         });
@@ -249,7 +249,7 @@ describe("块菜单三级化（小驴插件子菜单）", () => {
             const labels = cards[0].submenu.map((c: any) => c.label);
             expect(labels).toContain("制作遮挡卡");
             expect(labels).toContain("添加到卡组");
-            expect(labels).toContain("设置闪卡问答 (问题·答案)");
+            expect(labels).toContain("问答制卡");
             expect(menus.some(i => i.type === "submenu" && i.label === "小驴块助手")).toBe(true);
 
             // V2 卡判定不得再走异步 queryCards（它会把 addItem 推到快照之后）

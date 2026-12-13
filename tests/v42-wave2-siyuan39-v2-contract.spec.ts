@@ -13,6 +13,7 @@ import {
     mergeV2DetailFields,
     queryCardsDualTrack,
     removeReviewSetOrRiffDeck,
+    removeV2CardsByBlockIDs,
     renameReviewSetOrRiffDeck,
     rescheduleV2CardsSafe,
     setV2ReviewSetMembershipsSafe,
@@ -612,6 +613,8 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
         const captured: Array<{ url: string; payload: any }> = [];
         const riffSpy = vi.spyOn(riffApi, "removeRiffCards").mockResolvedValue(null);
         const getRiffByBlockSpy = vi.spyOn(riffApi, "getRiffCardsByBlockIDs").mockResolvedValue({ blocks: [] });
+        // 模拟内核真实状态：删除动作执行前 queryCards 能查到卡，执行后查不到。
+        let v2CardPresent = true;
 
         vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
             captured.push({ url, payload });
@@ -619,14 +622,22 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
                 return {
                     code: 0,
                     data: {
-                        cards: [{
+                        cards: v2CardPresent ? [{
                             card: { id: "c-v2-del-1", sourceID: "src-v2-del-1" },
                             sourceType: "block",
                             sourceBlockID: "blk-v2-del-1",
                             references: [{ entityID: "blk-v2-del-1", entityType: "block" }],
-                        }],
+                        }] : [],
                     },
                 } as any;
+            }
+            if (url === "/api/flashcard/manageCards" && payload?.action === "remove") {
+                v2CardPresent = false;
+                return { code: 0, data: {} } as any;
+            }
+            if (url === "/api/flashcard/manageSourceLifecycle") {
+                v2CardPresent = false;
+                return { code: 0, data: {} } as any;
             }
             if (url === "/api/flashcard/getEntity") {
                 return {
@@ -680,8 +691,9 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
             mode: "exclude",
         });
 
-        // 8c. 不传 deckID -> 彻底删除卡源 manageSourceLifecycle(action:"delete") + 清理 relations + 刷新胶囊
+        // 8c. 块菜单不传 deckID -> 只删本次卡、保留卡源（TODO 等孙堃 Ruling），删除后回读通过
         captured.length = 0;
+        v2CardPresent = true;
         const markBlockRemoved = vi.fn();
         const plugin: any = {
             flashcardV2: { state: "Active" },
@@ -693,31 +705,61 @@ describe("v4.2 Wave 2 · 小驴闪卡 SiYuan v3.9.0-beta.1 V2 协议全对齐专
         };
         const pluginRes = await removePluginCardsFromDeck(plugin, ["blk-v2-del-1"]);
         expect(pluginRes.success).toBe(true);
-        expect(captured.find(c => c.url === "/api/flashcard/manageSourceLifecycle")?.payload).toMatchObject({
-            sourceID: "src-v2-del-1",
-            action: "delete",
+        expect(captured.some(c => c.url === "/api/flashcard/manageSourceLifecycle")).toBe(false);
+        expect(captured.find(c => c.url === "/api/flashcard/manageCards")?.payload).toMatchObject({
+            action: "remove",
+            cardIDs: ["c-v2-del-1"],
         });
         expect(markBlockRemoved).toHaveBeenCalledWith("blk-v2-del-1");
         expect(relations.relations).toHaveLength(0);
         expect(riffSpy).not.toHaveBeenCalled();
 
-        // 8c-2. manageSourceLifecycle 失败时安全回落 manageCards(action: "remove")
+        // 8c-2. manageSourceLifecycle 返回成功但实际未删：不得当作成功，必须回落 manageCards(remove)
         captured.length = 0;
+        v2CardPresent = true;
         const origImpl = vi.spyOn(siyuanMod, "fetchSyncPost").getMockImplementation()!;
         vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
             if (url === "/api/flashcard/manageSourceLifecycle") {
-                throw new Error("source lifecycle conflict");
+                // 返回 code:0，但不清空 v2CardPresent —— 模拟内核忽略删除
+                captured.push({ url, payload });
+                return { code: 0, data: {} } as any;
             }
             return origImpl(url, payload);
         });
-        const fallbackDelRes = await removeCardsFromDeckFlow(["blk-v2-del-1"], { version: 1, relations: [] }, vi.fn(async () => {}), {
-            v2State: "Active",
-        });
+        const fallbackDelRes = await removeV2CardsByBlockIDs({ blockIDs: ["blk-v2-del-1"] });
         expect(fallbackDelRes.hadCards).toBe(true);
+        expect(fallbackDelRes.verified).toBe(true);
+        expect(captured.find(c => c.url === "/api/flashcard/manageSourceLifecycle")?.payload).toMatchObject({
+            sourceID: "src-v2-del-1",
+            action: "delete",
+        });
         expect(captured.find(c => c.url === "/api/flashcard/manageCards")?.payload).toMatchObject({
             action: "remove",
             cardIDs: ["c-v2-del-1"],
         });
+
+        // 8c-3. 删除接口都返回成功但内核实际未删：回读仍命中 -> 报「移除未生效」，绝不提示已移除
+        captured.length = 0;
+        v2CardPresent = true;
+        const failingPlugin: any = {
+            flashcardV2: { state: "Active" },
+            cardRelations: { version: 1, relations: [] },
+            cardRelationsMutations: vi.fn(async () => {}),
+            v2SourceIndex: { markBlockRemoved: vi.fn() },
+            i18n: zh,
+            showNotice: vi.fn(),
+        };
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+            captured.push({ url, payload });
+            if (url === "/api/flashcard/manageCards") return { code: 0, data: {} } as any;
+            if (url === "/api/flashcard/manageSourceLifecycle") return { code: 0, data: {} } as any;
+            return origImpl(url, payload);
+        });
+        const failedRes = await removePluginCardsFromDeck(failingPlugin, ["blk-v2-del-1"]);
+        expect(failedRes.success).toBe(false);
+        expect(failedRes.removedCount).toBe(0);
+        expect(failingPlugin.showNotice).toHaveBeenCalledWith(zh.deckRemoveFailed, 3200, "error");
+        expect(failingPlugin.v2SourceIndex.markBlockRemoved).not.toHaveBeenCalled();
 
         // 8d. 3.8.x Classic Riff 回退不受影响
         captured.length = 0;

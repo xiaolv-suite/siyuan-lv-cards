@@ -87,6 +87,8 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
             });
             getRiffDecks.mockResolvedValueOnce([{ id: "deck-a", name: "Deck A", size: 2, created: "", updated: "" }]);
             removeRiffCards.mockResolvedValueOnce(undefined);
+            // 删除后回读：确认已不在卡组
+            getRiffCardsByBlockIDs.mockResolvedValueOnce({ blocks: [] });
 
             const relations: CardRelationsData = {
                 version: 1,
@@ -99,12 +101,35 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
             const result = await removeCardsFromDeckFlow(["b1", "b2"], relations, mutateRelations);
 
             expect(result.hadCards).toBe(true);
+            expect(result.verified).toBe(true);
             expect(result.removedCount).toBe(2);
             expect(removeRiffCards).toHaveBeenCalledWith("deck-a", ["card-1", "card-2"]);
             expect(invalidateDueCache).toHaveBeenCalledTimes(1);
             expect(mutateRelations).toHaveBeenCalledTimes(1);
             // 验证关系图中涉及 card-1 的端点已被 detach
             expect(relations.relations).toHaveLength(0);
+        });
+
+        it("删除后回读仍命中时：verified=false、removedCount=0，不清理关系图也不谎报成功", async () => {
+            getRiffCardsByBlockIDs.mockResolvedValueOnce({ blocks: [{ id: "card-1" }] });
+            getRiffDecks.mockResolvedValueOnce([{ id: "deck-a", name: "Deck A", size: 1, created: "", updated: "" }]);
+            removeRiffCards.mockResolvedValueOnce(undefined);
+            // 内核忽略了 removeRiffCards：回读仍返回同一张卡
+            getRiffCardsByBlockIDs.mockResolvedValueOnce({ blocks: [{ id: "card-1" }] });
+
+            const relations: CardRelationsData = {
+                version: 1,
+                relations: [{ from: "card-1", to: "card-other", type: "prerequisite" }],
+            };
+            const mutateRelations = vi.fn();
+
+            const result = await removeCardsFromDeckFlow(["b1"], relations, mutateRelations);
+
+            expect(result.hadCards).toBe(true);
+            expect(result.verified).toBe(false);
+            expect(result.removedCount).toBe(0);
+            expect(result.cardIDs).toEqual([]);
+            expect(mutateRelations).not.toHaveBeenCalled();
         });
     });
 

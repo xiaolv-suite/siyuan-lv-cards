@@ -72,7 +72,7 @@ export function registerPluginCommands(host: CommandHost): void {
     // 快捷设题与制卡（Alt+Q 极速直达）
     host.addCommand({
         langKey: "setCardQuestion",
-        langText: host.i18n.cmdSetCardQuestion ?? "设置闪卡问题 (免侵入属性问答)",
+        langText: host.i18n.cmdSetCardQuestion ?? "问答制卡",
         hotkey: "⌥Q",
         callback: () => host.openCurrentBlockQuestionDialog?.(),
     });

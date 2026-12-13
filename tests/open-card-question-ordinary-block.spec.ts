@@ -38,14 +38,14 @@ describe("普通块属性问答弹窗安全契约与秒开防护", () => {
         expect(clearPatch["custom-riff-answer"]).toBe("");
     });
 
-    it("普通块在块菜单中点击「小驴闪卡：设置闪卡问答 (问题·答案)」应正确直达触发动作", () => {
+    it("普通块在块菜单中点击「小驴闪卡：问答制卡」应正确直达触发动作", () => {
         const setCardQuestion = vi.fn();
         const config: BlockMenuConfig = {
             blockIDs: ["ordinary-block-123456"],
             modules: { inbox: true },
             i18n: {
                 menuAddToDeck: "小驴闪卡：添加到卡组",
-                menuSetCardQuestion: "小驴闪卡：设置闪卡问答 (问题·答案)",
+                menuSetCardQuestion: "小驴闪卡：问答制卡",
             },
             isAlreadyCard: false,
             actions: {
@@ -58,7 +58,7 @@ describe("普通块属性问答弹窗安全契约与秒开防护", () => {
         const items = computeBlockMenuItems(config);
         const item = items.find(i => i.id === "set-card-question");
         expect(item).toBeDefined();
-        expect(item?.label).toBe("小驴闪卡：设置闪卡问答 (问题·答案)");
+        expect(item?.label).toBe("小驴闪卡：问答制卡");
 
         // 模拟用户点击
         item?.click();

@@ -371,7 +371,11 @@ export function sanitizeBlockBodyHtmlForFace(html: string): string {
     if (!raw) return "";
     const stripAttrs = (el: Element) => {
         el.removeAttribute("contenteditable");
-        el.removeAttribute("spellcheck");
+        // 代码块依赖宿主 [spellcheck] 的 white-space: break-spaces 保留换行；卡面不在 .protyle-wysiwyg
+        // 作用域内，这里保留代码子树的 spellcheck（值为 false，不会触发拼写红线），其余节点照旧剥离。
+        if (!el.closest?.('[data-type="NodeCodeBlock"]')) {
+            el.removeAttribute("spellcheck");
+        }
         el.removeAttribute("draggable");
         for (const attr of Array.from(el.attributes)) {
             if (attr.name.startsWith("custom-")) {
@@ -382,6 +386,7 @@ export function sanitizeBlockBodyHtmlForFace(html: string): string {
     if (typeof document !== "undefined") {
         const template = document.createElement("template");
         template.innerHTML = raw;
+        normalizeReviewCodeBlocks(template.content);
         template.content
             .querySelectorAll(".protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill")
             .forEach((el) => el.remove());
@@ -396,19 +401,39 @@ export function sanitizeBlockBodyHtmlForFace(html: string): string {
         .trim();
 }
 
+/** 卡面代码块归一：展开 fold、去掉行高限制，并把语言写到 data-subtype 供 CSS/mermaid 识别。 */
+function normalizeReviewCodeBlocks(root: ParentNode): void {
+    root.querySelectorAll('[data-type="NodeCodeBlock"]').forEach((el) => {
+        el.removeAttribute("fold");
+        el.removeAttribute("collapsed");
+        const style = (el as HTMLElement).style;
+        style?.removeProperty("max-height");
+        style?.removeProperty("height");
+        const lang = el.querySelector(".protyle-action__language")?.textContent?.trim().toLowerCase();
+        if (lang && !el.getAttribute("data-subtype")) {
+            el.setAttribute("data-subtype", lang);
+        }
+    });
+}
+
 /**
  * 清理复习卡面/预览 DOM 中携带的编辑器装饰与可编辑/制卡属性：
  * 剥离 .protyle-attr / .protyle-action / .protyle-gutters / .lv-card-badge-pill、
  * contenteditable / spellcheck / draggable 与 custom-* 属性，严防块助手侵入复习区。
+ * 代码块例外：保留 spellcheck（宿主换行依赖），并展开 fold/行高限制。
  */
 export function stripEditorDecorationsFromReviewFragment(root: ParentNode): void {
+    normalizeReviewCodeBlocks(root);
     root.querySelectorAll('.protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill, script, object, embed, base, meta, link[rel~="import"]').forEach((el) => el.remove());
     root.querySelectorAll("div > table").forEach((tbl) => {
         tbl.parentElement?.classList.add("lv-table-wrap");
     });
     root.querySelectorAll("*").forEach((el) => {
         el.removeAttribute("contenteditable");
-        el.removeAttribute("spellcheck");
+        // 代码块保留 spellcheck（宿主用该属性给代码内容加 white-space: break-spaces）。
+        if (!el.closest?.('[data-type="NodeCodeBlock"]')) {
+            el.removeAttribute("spellcheck");
+        }
         el.removeAttribute("draggable");
         el.removeAttribute("srcdoc");
         for (const attr of Array.from(el.attributes)) {

@@ -235,15 +235,6 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
         click: () => actions.addToDeck(blockIDs),
     });
 
-    if (actions.setCardQuestion) {
-        items.push({
-            id: "set-card-question",
-            icon: "iconEdit",
-            label: isAlreadyCard ? (i18n.menuEditCardQuestion ?? "小驴闪卡：编辑闪卡问答 (问题·答案)") : (i18n.menuSetCardQuestion ?? "小驴闪卡：设置闪卡问答 (问题·答案)"),
-            click: () => actions.setCardQuestion?.(blockIDs[0]),
-        });
-    }
-
     // 文档温故入口（单块且提供回调时）
     if (isAlreadyDocReview && actions.removeDocReview) {
         items.push({
@@ -303,6 +294,16 @@ export function computeBlockMenuItems(config: BlockMenuConfig): BlockMenuItemDes
             icon: "iconLvCards",
             label: i18n.menuMakeSuperblock ?? "小驴闪卡：超级块制卡",
             click: () => actions.makeSuperblockCard?.(blockIDs[0], blockIDs),
+        });
+    }
+
+    // 问答制卡与挖空/遮挡/超级块并列，避免被温故/收件箱等入口隔开（用户找不到）。
+    if (actions.setCardQuestion) {
+        items.push({
+            id: "set-card-question",
+            icon: "iconEdit",
+            label: isAlreadyCard ? (i18n.menuEditCardQuestion ?? "小驴闪卡：问答制卡") : (i18n.menuSetCardQuestion ?? "小驴闪卡：问答制卡"),
+            click: () => actions.setCardQuestion?.(blockIDs[0]),
         });
     }
 

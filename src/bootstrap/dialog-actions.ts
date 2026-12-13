@@ -370,6 +370,9 @@ export async function createQuickCard(
 /** 撤销窗口：与「拖拽排序 8 秒撤销」同一手感 */
 export const CARD_RECEIPT_UNDO_MS = 8_000;
 
+/** 撤销窗口结束后的宽限：回执自动收起，避免 fixed 高 z-index 常驻挡住底部操作 */
+export const CARD_RECEIPT_GRACE_MS = 4_000;
+
 const CARD_RECEIPT_STYLE_ID = "lv-card-receipt-style";
 const CARD_RECEIPT_NODE_ID = "lv-card-receipt";
 
@@ -765,25 +768,6 @@ function ensureCardReceiptStyle(): void {
     cursor: pointer;
     border-radius: var(--lv-r-pill, 999px);
 }
-#${CARD_RECEIPT_NODE_ID} .lv-receipt-countdown {
-    position: absolute;
-    left: calc(var(--lv-space-unit, 4px) * 3);
-    right: calc(var(--lv-space-unit, 4px) * 3);
-    bottom: 2px;
-    height: 2px;
-    border-radius: var(--lv-r-pill, 999px);
-    background: var(--lv-color-brand, currentColor);
-    opacity: 0.55;
-    transform-origin: left center;
-    animation: lv-receipt-countdown 8000ms linear forwards;
-}
-@keyframes lv-receipt-countdown {
-    from { transform: scaleX(1); }
-    to { transform: scaleX(0); }
-}
-@media (prefers-reduced-motion: reduce) {
-    #${CARD_RECEIPT_NODE_ID} .lv-receipt-countdown { animation: none; }
-}
 @media (max-width: 780px) {
     #${CARD_RECEIPT_NODE_ID} {
         left: 12px;
@@ -878,11 +862,7 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
     closeBtn.setAttribute("aria-label", "关闭回执");
     actions.append(locateBtn, tryBtn, undoBtn, closeBtn);
 
-    const countdown = document.createElement("span");
-    countdown.className = "lv-receipt-countdown";
-    countdown.setAttribute("aria-hidden", "true");
-
-    root.append(main, actions, countdown);
+    root.append(main, actions);
     document.body.appendChild(root);
 
     locateBtn.addEventListener("click", () => { void controller.locate(); });
@@ -893,6 +873,32 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
     // 可见倒计时：每 250ms 刷新按钮文案（撤销 (7s)…），8 秒窗口不允许“看不见在走”
     const ticker = setInterval(() => controller.tick(), 250);
     const stopTicker = () => clearInterval(ticker);
+
+    // 过期宽限：8 秒窗口结束后再停留 4 秒自动收起；hover/聚焦时暂停，离开后重新计时。
+    // 只作用于 view 层，不改变 CardReceiptController 的 8 秒 expired 语义。
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    let expired = false;
+    const clearGrace = () => {
+        if (graceTimer) {
+            clearTimeout(graceTimer);
+            graceTimer = null;
+        }
+    };
+    const scheduleGrace = () => {
+        clearGrace();
+        if (!expired) return;
+        graceTimer = setTimeout(() => {
+            graceTimer = null;
+            let hovered = false;
+            try { hovered = root.matches(":hover"); } catch { /* 非浏览器环境忽略 */ }
+            if (!expired || hovered || root.contains(document.activeElement)) return;
+            controller.close();
+        }, CARD_RECEIPT_GRACE_MS);
+    };
+    root.addEventListener("pointerenter", clearGrace);
+    root.addEventListener("pointerleave", scheduleGrace);
+    root.addEventListener("focusin", clearGrace);
+    root.addEventListener("focusout", scheduleGrace);
 
     return {
         update: (state) => {
@@ -905,18 +911,28 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
             sub.textContent = offered
                 ? `8 秒内可撤销（剩 ${seconds} 秒）；撤销会一并回滚卡组归属与卡源`
                 : "撤销窗口已结束：卡片已保留，可在卡组管理中调整";
-            countdown.style.display = offered ? "" : "none";
             if (state.closed) {
+                clearGrace();
                 stopTicker();
                 root.remove();
                 return;
             }
             if (state.expired) {
-                // 8 秒窗口结束：不销毁回执（保留定位/立即试刷），只停 250ms 倒计时轮询。
+                // 8 秒窗口结束：先停 250ms 轮询，保留定位/立即试刷，4 秒宽限后自动收起。
                 stopTicker();
+                if (!expired) {
+                    expired = true;
+                    scheduleGrace();
+                }
+                return;
+            }
+            if (expired) {
+                expired = false;
+                clearGrace();
             }
         },
         destroy: () => {
+            clearGrace();
             stopTicker();
             root.remove();
         },

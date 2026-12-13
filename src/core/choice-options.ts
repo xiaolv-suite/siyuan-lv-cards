@@ -129,6 +129,12 @@ export function extractAnswerFromDomHtml(domHtml: string): string {
     if (typeof document === "undefined") return "";
     const holder = document.createElement("template");
     holder.innerHTML = domHtml;
+    // mermaid 源码不是答案：图里的边标签/节点文本不得被抽成选项或答案。
+    // 内核 getBlockDOM 的语言只写在 .protyle-action__language（没有 data-subtype），两种都要识别。
+    holder.content.querySelectorAll('[data-subtype="mermaid"], .render-node[data-subtype="mermaid"], [data-type="NodeCodeBlock"]').forEach(el => {
+        const lang = el.querySelector(".protyle-action__language")?.textContent?.trim().toLowerCase();
+        if (el.getAttribute("data-subtype") === "mermaid" || lang === "mermaid") el.remove();
+    });
     const marks = extractMarkTexts(holder.content).filter(m => !isPlaceholderCardAnswer(m));
     if (marks.length > 0) {
         return marks.join(" / ");
