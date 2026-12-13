@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.14.2** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.17** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.14.2-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.17-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,18 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.14.2 (2026-12-13 Stable Patch)
+## 🚀 What's New in v2026.12.17 (Ecosystem Compatibility & Stability)
+
+> Follows `2026.12.14.1`; the `2026.12.14.2` four-fix patch never had its own Release and ships here. No new user features, and card schema and review scheduling are unchanged.
+
+- **Stable four fixes (formerly .2)**: Q&A card naming and parallel placement; creation receipt auto-collapses after the 8-second undo window; deck removal re-reads to confirm (no deckID only unlinks, keeping the card source); code/mermaid card-face rendering fixed.
+- **EN-wire**: Doctor Key / encrypted-notebook / monthly budget probes, a pre-batch-fix snapshot, and greyed library rows with a banner.
+- **Mobile (OPT-11a)**: popovers and drawers gain `dvh` fallbacks and ≥44px primary touch targets.
+- **i18n (OPT-11b)**: build aliases plus `plugin.json` language keys let SiYuan locales resolve directly.
+- **Safety & bundle (OPT-05/OPT-01b)**: XSS/pagination/shared-kit/chunk-extraction closeout; 300 KiB main-package budget, with Build before Check.
+- **Checks**: `check` (types/svelte/versions), `test`, `build` + `smoke:dist` and `check:bundle` are green.
+
+### v2026.12.14.2 Stable Four-Fix Patch (shipped with 2026.12.17)
 
 > A patch on top of `2026.12.14.1`. It only fixes four stable-version issues; no new features, schema changes or scheduling changes.
 

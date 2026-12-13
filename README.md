@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.14.2** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.17** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.14.2-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.17-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,18 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.14.2 · 2026-12-13 稳定版四修）
+## 🚀 本次更新要点（v2026.12.17 · 生态兼容与稳定性收口）
+
+> 承接 `2026.12.14.1`；`2026.12.14.2` 四修未单独发 Release，随本版一并发布。本版不新增用户功能，不改卡片 schema 与复习排期。
+
+- **稳定版四修（原 .2）**：问答制卡命名与并列；制卡回执在 8 秒撤销窗口后自动收起；从卡组移除后回读确认（无 deckID 只退组、保留卡源）；代码/mermaid 卡面渲染修复。
+- **EN-wire**：Doctor Key / 加密本 / 月度预算探针；批量修复前快照；选库标灰与横幅。
+- **移动端（OPT-11a）**：弹层/抽屉补 `dvh` 回退，触屏主触控目标 ≥44px。
+- **i18n（OPT-11b）**：构建别名 + `plugin.json` 语言键，SiYuan locale 直接命中。
+- **安全与包体（OPT-05/OPT-01b）**：XSS/分页/共享 kit/chunk 外置收口；主包预算 300 KiB，Build 先于 Check。
+- **验证**：`check`（types/svelte/versions）、`test`、`build` + `smoke:dist`、`check:bundle` 全绿。
+
+### v2026.12.14.2 稳定版四修（随 2026.12.17 发布）
 
 > 在 `2026.12.14.1` 上补丁发布，只修稳定版四项问题，不新增功能、不改卡片 schema 与复习排期。
 
