@@ -6,7 +6,7 @@ import i18n from "../public/i18n/en.json";
 vi.mock("svelte/transition", () => ({ fade: () => ({ duration: 0, css: () => "" }) }));
 const { getRiffDecks, createRiffDeck } = vi.hoisted(() => ({ getRiffDecks: vi.fn(), createRiffDeck: vi.fn() }));
 vi.mock("@/api/riff", () => ({ getRiffDecks, createRiffDeck }));
-vi.mock("@/api/ai", () => ({ classifyAiFailure: () => ({ cls: "network" }), isAICanceled: () => false }));
+vi.mock("@/api/ai", () => ({ classifyAiFailure: () => ({ cls: "network" }), isAICanceled: () => false, failureActionFor: () => "retry" }));
 vi.mock("siyuan", () => ({ showMessage: vi.fn() }));
 
 const deferred = <T,>() => {
