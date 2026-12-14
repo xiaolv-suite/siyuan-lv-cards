@@ -490,7 +490,7 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
                 const trustedExportClick = new MouseEvent("click", { bubbles: true });
                 Object.defineProperty(trustedExportClick, "isTrusted", { value: true });
                 exportBtn!.dispatchEvent(trustedExportClick);
-                await flushUi();
+                await vi.waitFor(() => expect(capturedBlob).not.toBeNull(), { timeout: 3000 });
 
                 expect(capturedBlob).not.toBeNull();
                 const exportedJson = await capturedBlob!.text();
