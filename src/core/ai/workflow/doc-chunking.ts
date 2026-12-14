@@ -485,6 +485,7 @@ export function createLocalChunkJobStore(storageKey = CHUNK_JOB_STORAGE_KEY, sto
  * 分块作业逐块执行的驱动（生成器由调用方注入，便于单测与复用）。
  * - 只请求 pending 块；每块完成即回调 `onProgress`（UI 进度条）；
  * - 单块失败只标记 failed，不中断其余块（续跑时重试该块）；
+ * - 终止失败（额度耗尽/认证/取消等）由 `shouldStop` 判定后立即停手，不再请求后续块；
  * - `maxRequests` 到顶即停手，剩余块保持 pending，供下一次续跑。
  */
 export async function runChunkJob(
@@ -494,6 +495,8 @@ export async function runChunkJob(
         onProgress?: (job: ChunkJob, progress: ChunkProgress) => void;
         maxRequests?: number;
         signal?: AbortSignal;
+        /** SK4：终止失败（重试无益）返回 true——标记该块失败后立即停手，绝不自动请求下一块 */
+        shouldStop?: (error: unknown) => boolean;
     },
 ): Promise<{ job: ChunkJob; error?: string; stopped: "finished" | "max-requests" | "aborted" | "failed" }> {
     let current = job;
@@ -513,9 +516,12 @@ export async function runChunkJob(
             current = marked.job;
             handlers.onProgress?.(current, chunkJobProgress(current));
         } catch (e) {
-            current = markChunkFailed(current, chunk.index, e instanceof Error ? e.message : String(e ?? "unknown"));
+            const message = e instanceof Error ? e.message : String(e ?? "unknown");
+            current = markChunkFailed(current, chunk.index, message);
             handlers.onProgress?.(current, chunkJobProgress(current));
             if (handlers.signal?.aborted) return { job: current, stopped: "aborted" };
+            // SK4：额度耗尽/认证/隐私等终止失败绝不能继续请求下一块（取消已在上面拦截）。
+            if (handlers.shouldStop?.(e)) return { job: current, stopped: "failed", error: message };
         }
     }
 }

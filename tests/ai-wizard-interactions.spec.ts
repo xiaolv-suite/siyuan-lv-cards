@@ -6,7 +6,7 @@ vi.mock("svelte/transition", () => ({ fade: () => ({ duration: 0, css: () => "" 
 
 const { getRiffDecks } = vi.hoisted(() => ({ getRiffDecks: vi.fn() }));
 vi.mock("@/api/riff", () => ({ getRiffDecks, createRiffDeck: vi.fn() }));
-vi.mock("@/api/ai", () => ({ classifyAiFailure: () => ({ cls: "network" }), isAICanceled: () => false }));
+vi.mock("@/api/ai", () => ({ classifyAiFailure: () => ({ cls: "network" }), isAICanceled: () => false, failureActionFor: () => "retry" }));
 vi.mock("siyuan", () => ({ showMessage: vi.fn() }));
 
 function mockMessage(path: string): any {

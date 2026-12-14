@@ -6,7 +6,7 @@
  * AQ-15：fallback 仅对可恢复错误（网络/5xx/429）生效；401/配额/4xx/取消/解析错误直接给原因。
  */
 import { AICanceledError, AIHttpError, extractAIErrorCode, isAICanceled, isRecoverableAIError, parseRetryAfter } from "./errors";
-import { classifyAiFailure, nextLadderStep, type LadderStep } from "../generation/degradation";
+import { classifyAiFailure, nextLadderStep, isTerminalAiClass, failureActionFor, type LadderStep } from "../generation/degradation";
 import { RequestError, requestWithPolicy } from "@/libs/request";
 import { lvAi, assertLvAiChannelAllowed, resolveLvAiDestinationLabel, LvAiPolicyBlockedError } from "@/libs/lv-notice-kit";
 import { getSharedAiRouter } from "@/libs/lv-ai-router";
@@ -22,8 +22,8 @@ export const LOCAL_KEYLESS_PLACEHOLDER_KEY = "lv-local";
 // 错误分类从零依赖模块再导出（单测不经 siyuan 包解析；调用方仍从 @/api/ai 引入）
 export { AICanceledError, AIHttpError, extractAIErrorCode, isAICanceled, isRecoverableAIError, parseRetryAfter, LvAiPolicyBlockedError };
 // BU-28 阶梯分类/决策随调用层暴露（向导/审计可呈现实际降级路径）
-export { classifyAiFailure, nextLadderStep };
-export type { LadderStep };
+export { classifyAiFailure, nextLadderStep, failureActionFor, isTerminalAiClass };
+export type { LadderStep, AiFailureClass, AiFailureAction } from "../generation/degradation";
 
 export function describeAiDestination(cfg: { mode?: string; endpoint?: string }) {
     return resolveLvAiDestinationLabel({
@@ -84,6 +84,10 @@ export async function aiChat(cfg: AIConfig, system: string, user: string, opts: 
         try {
             return await chatCompletions(cfg, system, user, opts);
         } catch (e) {
+            // 取消优先：主请求失败与切换备用之间的空档也必须停手，绝不把备用请求发出去。
+            if (opts.signal?.aborted || isAICanceled(e)) {
+                throw new AICanceledError();
+            }
             // BU-28 阶梯决策（主端点不重试，maxPrimaryAttempts=1 维持既有行为）：
             // 可重试类（网络/5xx/限流）→ 已配置备用则转备用；终止类（401/配额/隐私/解析/取消）直接给原因
             const fb = cfg.fallbackEndpoint ? normalizeEndpoint(cfg.fallbackEndpoint) : "";
@@ -144,13 +148,24 @@ export async function aiChat(cfg: AIConfig, system: string, user: string, opts: 
                 ruleDraft = { content: outcomeContent, provider: "rule_fallback" };
             }
         }
+        // SK4：路由以 ok:false 返回的额度耗尽/认证/隐私错误不能被吞掉后改走内核——
+        // 否则最终只会暴露内核的网络错误，用户把「用量耗尽」误读成「临时网络失败」并反复重试。
+        const outcomeError = typeof outcome?.error === "string" ? outcome.error : "";
+        if (outcomeError && isTerminalAiClass(classifyAiFailure(new Error(outcomeError)).cls)) {
+            throw new Error(outcomeError);
+        }
     } catch (routerErr) {
         if (opts.signal?.aborted || isAICanceled(routerErr)) {
             throw new AICanceledError();
         }
+        const cls = classifyAiFailure(routerErr).cls;
+        if (isTerminalAiClass(cls)) throw routerErr;
     }
 
     // 2. 备用直接请求思源内核官方接口（纯原生 fetch，支持 v3.8+ agent 与标准 chat）
+    if (opts.signal?.aborted) {
+        throw new AICanceledError();
+    }
     try {
         return await requestSiyuanKernel(system, user, opts);
     } catch (e) {

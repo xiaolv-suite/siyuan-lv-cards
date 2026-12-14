@@ -1501,6 +1501,7 @@
     "generate": "AI 生成",
     "generating": "生成中…",
     "emptyResult": "AI 未返回可用卡片，请调整材料重试",
+    "usageLine": "本次用量约 ${n} tokens（估算）；结果需你确认后才会写卡。",
     "back": "上一步",
     "import": "落库所选",
     "loadDoc": "载入当前文档",
@@ -3060,12 +3061,14 @@
     "offline": "当前处于离线状态，无法请求 AI 服务。",
     "sensitive-source": "来源材料被标记为敏感，禁止送入 AI。",
     "cost-exceeded": "AI 成本预算已耗尽。",
+    "key-unreadable": "AI 密钥当前不可读（只读窗口或密钥表权限受限），本次不会发起请求。",
     "alt": {
       "no-material": "请先粘贴或选择来源材料；也可用块菜单「加入制卡」或快速制卡。",
       "not-configured": "请在设置 → AI 中填写端点与密钥，或切换为思源网关模式；也可以完全离线手工建卡。",
       "offline": "网络恢复后重试；期间可用快速制卡、标记制卡或遮挡编辑器手工建卡。",
       "sensitive-source": "请手工摘录制卡，或确认误标后解除来源的敏感标记。",
       "cost-exceeded": "可在设置中调整预算后重试；期间可用手工建卡。",
+      "key-unreadable": "请到设置 → AI 重新保存密钥，或先切换到内置 AI 再生成；本次没有发起任何外部请求。",
       "custom-key-missing": "请在设置 → AI 填写 API Key，或点「切到内置 AI」改用思源内置 AI；本次没有发起任何外部请求。"
     },
     "custom-key-missing": "自定义 AI 未配置 Key：当前不会发起请求，也不会静默改用内置 AI。"
@@ -3148,10 +3151,13 @@
     "retryAfter": "建议等待约 ${n} 秒。",
     "auth": "AI 认证失败，请检查端点、密钥和权限设置。",
     "endpoint": "AI 基础地址（Base URL）或模型不存在 (HTTP 404)。请核对设置中的 API 地址是否缺少 /v1，或模型名称是否拼写正确。",
-    "quota": "AI 配额或余额不足，请检查服务账户或调整预算。",
+    "quota": "AI 用量已耗尽（配额/余额/免费次数不足），本次不会自动重试；请充值或调整预算后再试。",
     "privacy": "AI 服务拒绝处理该材料，请移除敏感内容或改用本地手工制卡。",
     "parse": "AI 返回格式无法解析，请缩小材料范围后重试。",
-    "unknown": "AI 请求失败，请检查设置后重试。"
+    "unknown": "AI 请求失败，请检查设置后重试。",
+    "retry": "重试",
+    "openSettings": "打开 AI 设置",
+    "partial": "已完成的块会保留；未确认前不会写入卡片。"
   },
   "aiSens": {
     "secret-assignment": "密钥/口令字段",
