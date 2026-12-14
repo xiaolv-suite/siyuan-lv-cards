@@ -53,7 +53,7 @@
     import { markSessionCompleted, createSessionSnapshot, restoreSessionProgress, recordSessionEndReason, createResetSessionProgress, type EndReason } from "@/core/session-state";
     import { isLongReturn, formatReturnCheckItems, resolveI18nPath, type ReturnCheckFacts } from "@/core/return-check";
     import { formatNextDueByRating } from "@/core/due-format";
-    import { clampFontScale, formatFontScalePercent, shouldInvalidateCardDerivedState, toggleCardIssue, removeCardFromQueue, computeAnswerDuration, updateSessionCountersOnRate, evaluateCardTyping, createLastAnsweredSnapshot, sliceQueueAfterCurrent, buildMemoAttributes, isCardActionBusy, createLiveAnnouncement, getNextQueueHead, canRateCurrentCard, executeUnmakeCard, executeDeleteBlock } from "@/core/card-actions";
+    import { clampFontScale, formatFontScalePercent, shouldInvalidateCardDerivedState, toggleCardIssue, removeCardFromQueue, computeAnswerDuration, updateSessionCountersOnRate, evaluateCardTyping, createLastAnsweredSnapshot, sliceQueueAfterCurrent, buildMemoAttributes, isCardActionBusy, createLiveAnnouncement, getNextQueueHead, canRateCurrentCard, shouldBlockRepeatRate, executeUnmakeCard, executeDeleteBlock } from "@/core/card-actions";
     import { budgetLeftSec, isBudgetExpired, formatBudgetClock, resolveBudgetEstimate, initBudgetSession } from "@/core/session-budget";
     import { resolveHeadScopeLabel, normalizeScopeKey } from "@/core/scope-preset";
     import { nominateVariant } from "@/core/question-rotation";
@@ -700,6 +700,8 @@
     let loading = $state(false);
     let errorMsg = $state("");
     let submitting = $state(false); // 评分/跳过提交锁（AJ8：重复点击只产生一次写入）
+    /** SK3：当前在途的评分 Promise。在途期间连点复用同一 Promise；返回确认等待它落定。 */
+    let rateInFlight: Promise<void> | null = null;
     let loadSeq = 0;                // 卡面异步加载序号（AJ10：旧 DOM 不覆盖新卡）
     let queueSeq = 0;               // 队列请求序号（AQ-19：旧范围/旧重试响应不覆盖新队列）
     let isDisposed = false;
@@ -2202,6 +2204,14 @@
                     content: confirmMsg,
                 });
                 if (confirmed) {
+                    // SK3：评分写入仍在途时先等回执落定（最多 1.5s），再落盘关闭；
+                    // 否则重开面板会从旧队列拉回同一张卡，形成第二次评分。
+                    if (rateInFlight) {
+                        await Promise.race([
+                            rateInFlight.catch(() => {}),
+                            new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+                        ]);
+                    }
                     persistSession();
                     if (ctx.onClose) {
                         ctx.onClose();
@@ -2865,20 +2875,41 @@
         showMessage(t.review.undoDone, 1500, "info");
     }
 
-    async function rate(rating: Rating, force = false) {
-        if (!canRateCurrentCard(Boolean(current), sessionPaused, showAnswer, force, actionBusy)) {
+    /** SK3：评分入口锁——在途期间的重复点击/回车复用同一 Promise，不产生第二次内核写入。 */
+    function rate(rating: Rating, force = false): Promise<void> {
+        if (rateInFlight) {
+            return rateInFlight;
+        }
+        const run = rateInner(rating, force).finally(() => {
+            if (rateInFlight === run) rateInFlight = null;
+        });
+        rateInFlight = run;
+        return run;
+    }
+
+    async function rateInner(rating: Rating, force = false) {
+        const card = current;
+        if (!card) return;
+        // SK3：写回执已落定的卡只允许经撤销后再评；若上一笔本地记账失败而卡面未及切走，
+        // 这里必须拦住第二次内核评分，防止同卡双计。强化重现卡（lvRequeue）只本地推进，不受此限。
+        if (shouldBlockRepeatRate(card.cardID, reviewedIDs, Boolean(card.lvRequeue))) {
+            showMessage("本卡已记分，请刷新队列继续", 2200, "info");
             return;
         }
+        if (!canRateCurrentCard(Boolean(card), sessionPaused, showAnswer, force, actionBusy)) {
+            return;
+        }
+        const ratedAt = Date.now(); // SK3：作答时长按“点下评分的时刻”计，不被在途回执/息屏拉长
         triggerHaptic(getRatingHapticPattern(rating));
         recovery = null; // BI-9：已开始评分=隐式选择继续原场
         const v2State = ctx.getV2State?.() ?? null;
-        const isV2Op = v2State === "Active" && Boolean((current as any).isV2Card);
+        const isV2Op = v2State === "Active" && Boolean((card as any).isV2Card);
         const rateOpId = `lv-rate-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         beginPendingRateOp(ratingOpStream, {
             opId: rateOpId,
-            cardID: current.cardID,
-            blockID: current.blockID,
-            deckID: current.deckID,
+            cardID: card.cardID,
+            blockID: card.blockID,
+            deckID: card.deckID,
             rating,
             track: isV2Op ? "track-c" : "track-a",
         });
@@ -2889,7 +2920,7 @@
             // A restored old session may still contain an extract. Recheck before any rating write.
             let preRateAttrs: Record<string, string> = {};
             try {
-                preRateAttrs = await getBlockAttrs(current.blockID);
+                preRateAttrs = await getBlockAttrs(card.blockID);
             } catch {}
             if (shouldBypassFsrs(preRateAttrs)) {
                 settleRateOp(ratingOpStream, rateOpId, "rejected");
@@ -2897,11 +2928,11 @@
                 await next();
                 return;
             }
-            if (current.cardID) {
-                sessionCardMap.set(current.cardID, current);
+            if (card.cardID) {
+                sessionCardMap.set(card.cardID, card);
             }
             // 会话强化重现卡（M3）：仅本地翻牌推进，不重复评内核、不计 revlog（调度不变）
-            if (current.lvRequeue) {
+            if (card.lvRequeue) {
                 settleRateOp(ratingOpStream, rateOpId, "applied");
                 writeSucceeded = true;
                 playSfx(rating);
@@ -2913,13 +2944,13 @@
                 settleRateOp(ratingOpStream, rateOpId, "applied");
                 writeSucceeded = true;
                 playSfx(rating);
-                reviewedIDs = [...reviewedIDs, current.cardID];
+                reviewedIDs = [...reviewedIDs, card.cardID];
                 if (rating === 1) {
                     const nextForgotten = new Set(forgottenCardIDs);
-                    nextForgotten.add(current.cardID);
+                    nextForgotten.add(card.cardID);
                     forgottenCardIDs = nextForgotten;
                 }
-                const wasNew = isCardNew(ctx.getRevlog(), current.cardID);
+                const wasNew = isCardNew(ctx.getRevlog(), card.cardID);
                 const nextCounters = updateSessionCountersOnRate(
                     { new: sessionNew, review: sessionReview, forget: sessionForget, skip: sessionSkip },
                     rating,
@@ -2936,25 +2967,25 @@
                 await next();
                 return;
             }
-            const wasNew = isCardNew(ctx.getRevlog(), current.cardID);
+            const wasNew = isCardNew(ctx.getRevlog(), card.cardID);
             playSfx(rating);
             let v2OperationID: string | undefined;
             let v2EventID: string | undefined;
             if (isV2Op) {
                 v2OperationID = rateOpId;
-                ctx.markNativeEventHandled?.([v2OperationID], current.cardID);
+                ctx.markNativeEventHandled?.([v2OperationID], card.cardID);
                 const v2Res = await reviewCardDualTrack({
                     v2State,
-                    card: current as unknown as DualTrackDueCard,
+                    card: card as unknown as DualTrackDueCard,
                     rating,
                     reviewedIDs,
                     isCram: cramActive,
-                    durationMs: Date.now() - cardShownAt,
+                    durationMs: ratedAt - cardShownAt,
                     operationID: v2OperationID,
                 });
                 v2EventID = v2Res.eventID;
                 if (v2EventID) {
-                    ctx.markNativeEventHandled?.([v2OperationID, v2EventID], current.cardID);
+                    ctx.markNativeEventHandled?.([v2OperationID, v2EventID], card.cardID);
                 }
                 if (v2Res.nextStateRevisionID && current) {
                     (current as any).v2StateRevisionID = v2Res.nextStateRevisionID;
@@ -2973,42 +3004,18 @@
                     }
                 }
             } else {
-                await reviewRiffCard(current.deckID, current.cardID, rating, reviewedIDs);
+                await reviewRiffCard(card.deckID, card.cardID, rating, reviewedIDs);
             }
             settleRateOp(ratingOpStream, rateOpId, "applied", { v2EventID });
             writeSucceeded = true;
-            // 每张卡的评分事件单独同步打卡（value=1），同日多场/多卡不再被日级键合并；rateOpId 保证重试幂等。
-            void syncReviewCheckinProgress({
-                configuredItemId: eff().checkinItemId,
-                reviewedCount: 1,
-                today: sessionDate,
-                occurrenceKey: `rate:${rateOpId}`,
-                occurredAt: new Date().toISOString(),
-            });
-            // AQ-13：作答耗时按设置封顶（后台停留/离席不制造超长样本），原生事件无此字段保持 N/A
-            const dur = computeAnswerDuration(cardShownAt, eff().answerTimeCapSec);
-            const cardQid = currentCardAttrs?.["custom-exam-card-qid"] || currentCardAttrs?.["custom-exam-qid"];
-            ctx.appendRevlog({
-                cardID: current.cardID,
-                deckID: current.deckID,
-                blockID: current.blockID,
-                rating,
-                source: "plugin",
-                ...(v2OperationID ? { operationID: v2OperationID } : {}),
-                ...(v2EventID ? { eventID: v2EventID } : {}),
-                ...(dur !== undefined ? { dur } : {}),
-                ...(cardQid ? { qid: cardQid } : {}),
-            } as any);
-            if (history.length > 0) {
-                history[history.length - 1].revlogAppended = true;
-                if (v2EventID) history[history.length - 1].v2EventID = v2EventID;
-            }
+            // SK3（pendingAdvance）：内核回执已到即视为本卡已作答。
+            // 先更新会话（reviewedIDs/计数/快照）再做本地明细——后者失败也绝不能把同一张卡留在可再评状态。
+            reviewedIDs = [...reviewedIDs, card.cardID];
             if (rating === 1) {
                 const nextForgotten = new Set(forgottenCardIDs);
-                nextForgotten.add(current.cardID);
+                nextForgotten.add(card.cardID);
                 forgottenCardIDs = nextForgotten;
             }
-            reviewedIDs = [...reviewedIDs, current.cardID];
             const prevTargetMet = (sessionNew + sessionReview) >= eff().dailyReviewTarget && eff().dailyReviewTarget > 0;
             const nextCounters = updateSessionCountersOnRate(
                 { new: sessionNew, review: sessionReview, forget: sessionForget, skip: sessionSkip },
@@ -3023,13 +3030,51 @@
             sessionForget = nextCounters.forget;
             sessionSkip = nextCounters.skip;
             if (rating === 1 && eff().requeueAgain) {
-                queueDelayedRequeue(current);
+                queueDelayedRequeue(card);
             }
-            // AQ-2：先更新计数再落盘——重载恢复的进度与界面一致，不丢刚评的一张
+            // AQ-2：先落会话再写明细——重载恢复的进度与界面一致，不丢刚评的一张
             persistSession();
+            // V2 事件 ID 先挂到撤销快照：即使本地明细写入失败，撤销仍能定位内核事件。
+            if (history.length > 0 && v2EventID) {
+                history[history.length - 1].v2EventID = v2EventID;
+            }
+            let localRecordFailed = false;
+            try {
+                // 每张卡的评分事件单独同步打卡（value=1），同日多场/多卡不再被日级键合并；rateOpId 保证重试幂等。
+                void syncReviewCheckinProgress({
+                    configuredItemId: eff().checkinItemId,
+                    reviewedCount: 1,
+                    today: sessionDate,
+                    occurrenceKey: `rate:${rateOpId}`,
+                    occurredAt: new Date().toISOString(),
+                });
+                // AQ-13：作答耗时按设置封顶（后台停留/离席不制造超长样本），原生事件无此字段保持 N/A
+                const dur = computeAnswerDuration(cardShownAt, eff().answerTimeCapSec, ratedAt);
+                const cardQid = currentCardAttrs?.["custom-exam-card-qid"] || currentCardAttrs?.["custom-exam-qid"];
+                ctx.appendRevlog({
+                    cardID: card.cardID,
+                    deckID: card.deckID,
+                    blockID: card.blockID,
+                    rating,
+                    source: "plugin",
+                    ...(v2OperationID ? { operationID: v2OperationID } : {}),
+                    ...(v2EventID ? { eventID: v2EventID } : {}),
+                    ...(dur !== undefined ? { dur } : {}),
+                    ...(cardQid ? { qid: cardQid } : {}),
+                } as any);
+                if (history.length > 0) {
+                    history[history.length - 1].revlogAppended = true;
+                }
+            } catch (localError) {
+                localRecordFailed = true;
+                lvLog("warn", `rating committed but local revlog failed: ${localError instanceof Error ? localError.message : String(localError)}`);
+            }
             announce(t.review.liveRated, "polite");
-            const forgotCardID = rating === 1 ? current.cardID : null;
-            const forgotBlockID = rating === 1 ? current.blockID : null;
+            const forgotCardID = rating === 1 ? card.cardID : null;
+            const forgotBlockID = rating === 1 ? card.blockID : null;
+            if (localRecordFailed) {
+                showMessage("评分已在内核生效，但本地明细写入失败；本卡不会重复计分", 4200, "error");
+            }
             await next();
             // BJ-4：遗忘后显示错误原因标注（旁路增强，不阻塞下一张）。
             // 必须在 next() 之后置位——next() 开头会重置 showErrTags（F-3 审计修复：
@@ -3041,16 +3086,23 @@
                 showErrTags = true;
             }
         } catch (e: any) {
-            // 评分失败保留现场（AJ11）：当前卡/答案态/队列不动，并按 C1 状态机区分「已知拒绝」与「超时/网络未知」
-            const outcome = classifyRatingWriteError(e);
-            settleRateOp(ratingOpStream, rateOpId, outcome, { errorMessage: e instanceof Error ? e.message : String(e) });
-            if (!writeSucceeded) popReviewHistory(history);
-            const baseErr = friendlyError(e, t);
-            const err = outcome === "unknown"
-                ? `${baseErr}（评分回执未知：为避免重复记分，请先刷新队列核对状态后再评）`
-                : baseErr;
-            showMessage(err, 4500, "error");
-            announce(err, "assertive");
+            // 评分失败保留现场（AJ11）：仅限“写入尚未获回执”的失败；已获回执后只允许前进。
+            // 已落定操作不得被后续本地异常改写成 unknown/rejected（否则状态机会误判）。
+            if (!writeSucceeded) {
+                const outcome = classifyRatingWriteError(e);
+                settleRateOp(ratingOpStream, rateOpId, outcome, { errorMessage: e instanceof Error ? e.message : String(e) });
+                popReviewHistory(history);
+                const baseErr = friendlyError(e, t);
+                const err = outcome === "unknown"
+                    ? `${baseErr}（评分回执未知：为避免重复记分，请先刷新队列核对状态后再评）`
+                    : baseErr;
+                showMessage(err, 4500, "error");
+                announce(err, "assertive");
+            } else {
+                const err = "评分已记录，但进入下一张失败；本卡不会重复计分，请刷新队列继续";
+                showMessage(err, 4500, "error");
+                announce(err, "assertive");
+            }
         } finally {
             submitting = false;
         }
@@ -3318,17 +3370,22 @@
             if (document.visibilityState === "hidden") {
                 leftPanelSinceLastClick = true;
                 isPeekingAnswer = false;
+                // 息屏/切应用：挂起答题秒表，后台停留不计入作答时长（恢复时再加回暂停段）。
+                suspendStopwatch();
             } else if (document.visibilityState === "visible") {
                 resumeStopwatch();
                 if (current && leftPanelSinceLastClick) {
                     leftPanelSinceLastClick = false;
-                    void refreshCard();
+                    // SK3：评分/改期等写操作在途时不得刷新当前卡，避免旧卡回填
+                    // 与 next() 切卡竞态；写操作落定后队列已自然前进。
+                    if (!actionBusy) void refreshCard();
                 }
             }
         };
         const onWindowBlur = () => {
             leftPanelSinceLastClick = true;
             isPeekingAnswer = false;
+            suspendStopwatch();
         };
         const onWindowFocus = () => {
             resumeStopwatch();
@@ -3357,7 +3414,7 @@
         resumeStopwatch();
         resumePausedSession();
         const now = Date.now();
-        if (leftPanelSinceLastClick && shouldRefreshOnPanelPointer(lastPanelPointer, now)) {
+        if (!actionBusy && leftPanelSinceLastClick && shouldRefreshOnPanelPointer(lastPanelPointer, now)) {
             void refreshCard();
         }
         leftPanelSinceLastClick = false;

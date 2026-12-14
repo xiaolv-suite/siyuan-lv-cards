@@ -299,6 +299,19 @@ export function canRateCurrentCard(
     return showAnswer || force;
 }
 
+/**
+ * SK3：同一张卡在本场已有落定的内核评分回执后，禁止再次发起评分写入。
+ * 强化重现卡（lvRequeue）只做本地翻牌推进、不写内核，因此放行。
+ */
+export function shouldBlockRepeatRate(
+    cardID: string,
+    reviewedIDs: readonly string[],
+    isRequeue = false
+): boolean {
+    if (isRequeue) return false;
+    return Boolean(cardID) && reviewedIDs.includes(cardID);
+}
+
 export interface LiveAnnouncement {
     msg: string;
     tone: "polite" | "assertive";
