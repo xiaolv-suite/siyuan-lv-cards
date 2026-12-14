@@ -33,7 +33,7 @@ import { normalizeSettings, hasSiyuanAiApiKey } from "@/core/settings";
 import { resolveCardsAiEligibility } from "@/core/ai/governance/route";
 import { checkAiEgressAllowed } from "@/core/ai-egress-guard";
 import { normalizeDeckOrderMap, normalizeDeckParentMap } from "@/core/deck-tree";
-import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot, resolveSecretPresence } from "@/core/secrets";
 import { normalizeSessionState, type SessionState } from "@/core/session-state";
 import { isGoalActive, daysUntilDeadline, type LearningGoal } from "@/core/learning-goal";
 import { LV_EVENTS, sessionFinishedEvent } from "@/libs/events";
@@ -207,23 +207,25 @@ export function buildHubMountProps(
             createAIWizardView(plugin, "", undefined, sources, onImportComplete, recoveryJobId, true),
         loadQuickCardView: () => createQuickCardView(plugin, true),
         openSettings: (onSaved?: () => void) => plugin.openSettingsDialog(onSaved),
-        getSettingsHealth: () => ({
+        getSettingsHealth: () => {
             // WO-03 交接：AI 资格判定收敛到单一事实源（本机端点免 Key / 3.9 多 Provider 真实链路），
             // 与生成侧 resolveCardsAiEligibility 同口径，避免健康状态卡片与生成本身判定不一致。
-            aiConfigured: resolveCardsAiEligibility(
-                {
-                    aiMode: plugin.settings.aiMode,
-                    aiEndpoint: plugin.settings.aiEndpoint,
-                    aiKey: plugin.settings.aiKey,
-                    aiKeyConfigured: plugin.settings.aiKeyConfigured,
-                },
-                {
-                    hasKey: Boolean(plugin.settings.aiKey || plugin.settings.aiKeyConfigured
-                        || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey)),
-                    hasSiyuanKey: hasSiyuanAiApiKey(),
-                },
-            ).configured,
-        }),
+            // topic#108：hasKey 以真实槽位/明文为准，旧 aiKeyConfigured 只在密钥表不可读时兜底。
+            const aiPresence = resolveSecretPresence(plugin as any, "aiKey", plugin.settings.aiKey, plugin.settings.aiKeyConfigured);
+            return {
+                aiConfigured: resolveCardsAiEligibility(
+                    {
+                        aiMode: plugin.settings.aiMode,
+                        aiEndpoint: plugin.settings.aiEndpoint,
+                        aiKey: aiPresence.value,
+                    },
+                    {
+                        hasKey: aiPresence.hasKey,
+                        hasSiyuanKey: hasSiyuanAiApiKey(),
+                    },
+                ).configured,
+            };
+        },
         presentationPrivacy: plugin.togglePresentationPrivacy ? {
             isEnabled: () => Boolean(plugin.presentationPrivacyController?.getState().enabled),
             toggle: () => plugin.togglePresentationPrivacy?.(),
@@ -789,16 +791,15 @@ export function buildHubMountProps(
                     errorTagCount: Array.isArray(plugin.errorTags?.tags) ? plugin.errorTags.tags.length : 0,
                 });
                 const settings = plugin.settings;
+                const aiPresence = resolveSecretPresence(plugin as any, "aiKey", settings.aiKey, settings.aiKeyConfigured);
                 const eligibility = resolveCardsAiEligibility(
                     {
                         aiMode: settings.aiMode,
                         aiEndpoint: settings.aiEndpoint,
-                        aiKey: settings.aiKey,
-                        aiKeyConfigured: settings.aiKeyConfigured,
+                        aiKey: aiPresence.value,
                     },
                     {
-                        hasKey: Boolean(settings.aiKey || settings.aiKeyConfigured
-                            || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey)),
+                        hasKey: aiPresence.hasKey,
                         hasSiyuanKey: hasSiyuanAiApiKey(),
                     },
                 );

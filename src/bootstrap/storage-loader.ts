@@ -12,7 +12,7 @@ import { lvLog } from "@/libs/log";
 import { zipLoaded, loadStore } from "@/libs/store";
 import { localDate } from "@/core/revlog";
 import { extractLegacyStarredCards, normalizeSettings, stripSecretsForStorage } from "@/core/settings";
-import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlotState, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot, type CardsSecretSlotState } from "@/core/secrets";
 import { normalizeRevlog } from "@/core/revlog";
 import { normalizeSuspendToday } from "@/core/suspend-today";
 import { normalizeKillSwitch } from "@/core/ai-kill-switch";
@@ -164,21 +164,25 @@ export async function applyTier1PluginStores(
     loaded: Record<string, unknown>,
 ): Promise<void> {
     const settings = normalizeSettings(loaded[SETTINGS_DATA]);
-    const slotAiKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey);
-    const slotFallbackKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiFallbackKey);
-    const slotAnkiKey = readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.ankiClientKey);
+    const slotAiKey = readCardsSecretSlotState(plugin, CARDS_SECRET_SLOTS.aiKey);
+    const slotFallbackKey = readCardsSecretSlotState(plugin, CARDS_SECRET_SLOTS.aiFallbackKey);
+    const slotAnkiKey = readCardsSecretSlotState(plugin, CARDS_SECRET_SLOTS.ankiClientKey);
 
     const boundFields: Partial<Record<CardsSecretField, boolean>> = {};
     const legacyFields: CardsSecretField[] = [];
     const migrationUpdates: Partial<Record<CardsSecretSlot, string>> = {};
+    const healedFields: CardsSecretField[] = [];
+    // 读不到密钥表时不能判定「已清空」；若本轮因其它字段迁移/自愈需要落盘，
+    // 这些字段的旧 *Configured=true 必须原样保留，不能被 stripSecretsForStorage 的未知分支顺带清掉。
+    const preservedConfiguredFields: CardsSecretField[] = [];
 
     const syncSecretSlot = (
         field: CardsSecretField,
         configuredField: "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured",
-        slotVal: string,
+        slot: CardsSecretSlotState,
     ) => {
-        if (slotVal) {
-            settings[field] = slotVal;
+        if (slot.value) {
+            settings[field] = slot.value;
             settings[configuredField] = true;
             boundFields[field] = true;
             return;
@@ -187,12 +191,29 @@ export async function applyTier1PluginStores(
         if (legacyVal) {
             legacyFields.push(field);
             migrationUpdates[CARDS_SECRET_SLOTS[field]] = legacyVal;
+            return;
+        }
+        // 一次性自愈（topic#108）：槽位确认存在但为空 + 无明文 + 旧声明 true → 清为 false。
+        // 读不到密钥表（只读窗口/非管理员）时不动，避免把真实存在的 Key 误判为丢失。
+        // 自愈后下一轮启动 flag 已为 false，条件不再成立，天然幂等。
+        if (!slot.available) {
+            if (settings[configuredField] === true) preservedConfiguredFields.push(field);
+            return;
+        }
+        if (settings[configuredField] === true) {
+            settings[configuredField] = false;
+            healedFields.push(field);
         }
     };
 
     syncSecretSlot("aiKey", "aiKeyConfigured", slotAiKey);
     syncSecretSlot("aiFallbackKey", "aiFallbackKeyConfigured", slotFallbackKey);
     syncSecretSlot("ankiClientKey", "ankiClientKeyConfigured", slotAnkiKey);
+
+    let shouldPersist = healedFields.length > 0;
+    for (const field of healedFields) {
+        boundFields[field] = false;
+    }
 
     if (legacyFields.length > 0) {
         const bindRes = await bindCardsSecretSlots({
@@ -211,13 +232,24 @@ export async function applyTier1PluginStores(
                 settings[configuredField] = false;
             }
         }
-        if (
-            bindRes.ok
-            && typeof plugin?.storageCoordinator?.save === "function"
-            && !plugin.storageCoordinator.isSlotReadOnly?.(SETTINGS_DATA)
-        ) {
-            const stripped = stripSecretsForStorage(settings, { boundFields });
-            void plugin.storageCoordinator.save(SETTINGS_DATA, stripped).catch(() => {});
+        if (bindRes.ok) shouldPersist = true;
+    }
+
+    if (
+        shouldPersist
+        && typeof plugin?.storageCoordinator?.save === "function"
+        && !plugin.storageCoordinator.isSlotReadOnly?.(SETTINGS_DATA)
+    ) {
+        const stripped = stripSecretsForStorage(settings, { boundFields });
+        for (const field of preservedConfiguredFields) {
+            if (field === "aiKey") stripped.aiKeyConfigured = true;
+            else if (field === "aiFallbackKey") stripped.aiFallbackKeyConfigured = true;
+            else stripped.ankiClientKeyConfigured = true;
+        }
+        try {
+            await plugin.storageCoordinator.save(SETTINGS_DATA, stripped);
+        } catch {
+            // 落盘失败时内存态仍以槽位为准（读取侧不再依赖 flag），下次启动会重试自愈
         }
     }
 

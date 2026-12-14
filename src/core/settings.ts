@@ -493,21 +493,22 @@ export function applyBlockActionPreferences(prefs?: {
 
 export interface StripSecretsOptions {    /**
      * 显式指定各密钥槽是否已确认成功写入思源 setSecrets。
-     * 仅当对应槽位确认为 true 时才剥离明文并置 *Configured = true；
-     * 若明确为 false 且仍存在明文（写入 setSecrets 失败），保留明文且不假报已绑定。
+     * true：剥离明文并置 *Configured = true；
+     * false：若仍存在明文（写入 setSecrets 失败），保留明文且不假报已绑定；
+     * 未提供（未知）：剥离明文并置 *Configured = false——旧声明和未确认的明文都不能当槽位证据。
      */
     boundFields?: Partial<Record<"aiKey" | "aiFallbackKey" | "ankiClientKey", boolean>>;
 }
 
 /**
  * 持久化脱敏：写盘/导出 settings.json 前按槽位绑定状态剥离明文密钥，仅保留是否已配置状态标记。
+ * 只有调用方显式确认槽位写入成功（boundFields[field] = true）时才会保留 *Configured = true。
  */
 export function stripSecretsForStorage(settings: LvCardsSettings, options?: StripSecretsOptions): LvCardsSettings {
     const normalized = normalizeSettings(settings);
     const bound = options?.boundFields;
     const processSecretField = (
         field: "aiKey" | "aiFallbackKey" | "ankiClientKey",
-        configuredField: "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured",
     ): { val: string; configured: boolean } => {
         const val = normalized[field];
         const flag = bound?.[field];
@@ -519,14 +520,17 @@ export function stripSecretsForStorage(settings: LvCardsSettings, options?: Stri
                 ? { val, configured: false }
                 : { val: "", configured: false };
         }
+        // 未提供槽位证据时，旧 *Configured 声明与明文都不算「已绑定」：明文会在本函数里被剥掉，
+        // 再声称「已配置」只会在导出/换机导入后变成一个没有 Key 的假状态（topic#108）。
+        // 调用方确知 setSecrets 成功时必须显式传 boundFields[field] = true。
         return {
             val: "",
-            configured: Boolean(normalized[configuredField] || val),
+            configured: false,
         };
     };
-    const ai = processSecretField("aiKey", "aiKeyConfigured");
-    const fb = processSecretField("aiFallbackKey", "aiFallbackKeyConfigured");
-    const anki = processSecretField("ankiClientKey", "ankiClientKeyConfigured");
+    const ai = processSecretField("aiKey");
+    const fb = processSecretField("aiFallbackKey");
+    const anki = processSecretField("ankiClientKey");
     return {
         ...normalized,
         aiKeyConfigured: ai.configured,

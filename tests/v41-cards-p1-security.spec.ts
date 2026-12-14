@@ -48,9 +48,11 @@ describe("v4.1 小驴闪卡 P1 安全与幂等回归", () => {
         expect(exportedSettings.aiKey).toBe("");
         expect(exportedSettings.aiFallbackKey).toBe("");
         expect(exportedSettings.ankiClientKey).toBe("");
-        expect(exportedSettings.aiKeyConfigured).toBe(true);
-        expect(exportedSettings.aiFallbackKeyConfigured).toBe(true);
-        expect(exportedSettings.ankiClientKeyConfigured).toBe(true);
+        // topic#110：导出时没有槽位证据（dumpData 不知道 setSecrets 结果）→ 不再把旧 *Configured
+        // 声明当成「已绑定」带出；这里三个槽位写入均失败，导出必须是未配置，换机导入才不会假报有 Key。
+        expect(exportedSettings.aiKeyConfigured).toBe(false);
+        expect(exportedSettings.aiFallbackKeyConfigured).toBe(false);
+        expect(exportedSettings.ankiClientKeyConfigured).toBe(false);
         expect(JSON.stringify(dumped)).not.toContain("sk-live-secret-123456");
         expect(JSON.stringify(dumped)).not.toContain("sk-fallback-secret-654321");
         expect(JSON.stringify(dumped)).not.toContain("anki-secret-token");

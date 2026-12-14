@@ -35,7 +35,7 @@ import { serializeQaCard } from "@/core/flashcard-quality";
 import { isSelectableModel } from "@/core/ai-model-registry";
 import { describeCardsAiRoute, resolveCardsAiEligibility } from "@/core/ai-route";
 import { normalizeSettings, normalizeReviewEngine, stripSecretsForStorage, hasSiyuanAiApiKey, type LvCardsSettings } from "@/core/settings";
-import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField } from "@/core/secrets";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot, readSecretSlotBoundFields, resolveSecretPresence, bindCardsSecretSlots, type CardsSecretField } from "@/core/secrets";
 import { normalizeRevlog, mergeRevlog, localDate } from "@/core/revlog";
 import { budgetState } from "@/core/ai-cost-ledger";
 import { normalizeObLedger, normalizeLedger } from "@/core/import-ledgers";
@@ -1226,8 +1226,10 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                                 secretUpdates[slot] = typed;
                                 return { key: typed, configured: true };
                             }
+                            // topic#108：没输入新 Key 时只看真实槽位/明文，不再把上一次的 *Configured 抄一遍；
+                            // 槽位空且无明文 = 未配置（用户会看到提示，而不是假「已绑定」）。
                             const existing = readCardsSecretSlot(plugin, slot) || (typeof previous?.[field] === "string" ? previous[field] : "");
-                            return { key: existing, configured: Boolean(existing || previous?.[`${field}Configured`]) };
+                            return { key: existing, configured: Boolean(existing) };
                         };
 
                         const nextAiKey = resolveNextSecret("aiKey");
@@ -1252,12 +1254,20 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                             }
                         }
 
-                        s.aiKey = nextAiKey.key;
-                        s.aiKeyConfigured = nextAiKey.configured;
-                        s.aiFallbackKey = nextFallbackKey.key;
-                        s.aiFallbackKeyConfigured = nextFallbackKey.configured;
-                        s.ankiClientKey = nextAnkiKey.key;
-                        s.ankiClientKeyConfigured = nextAnkiKey.configured;
+                        // 本次真正提交了槽位写入（输入新 Key 或清空）时，*Configured 只能由 setSecrets 结果决定：
+                        // 读回校验失败 → false，明文保留在内存里走可重试路径，绝不假报已绑定。
+                        const applySecretResult = (
+                            field: CardsSecretField,
+                            configuredField: "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured",
+                            result: { key: string; configured: boolean },
+                        ) => {
+                            const submitted = Object.prototype.hasOwnProperty.call(secretUpdates, CARDS_SECRET_SLOTS[field]);
+                            s[field] = result.key;
+                            s[configuredField] = result.configured && (!submitted || bindOk);
+                        };
+                        applySecretResult("aiKey", "aiKeyConfigured", nextAiKey);
+                        applySecretResult("aiFallbackKey", "aiFallbackKeyConfigured", nextFallbackKey);
+                        applySecretResult("ankiClientKey", "ankiClientKeyConfigured", nextAnkiKey);
 
                         plugin.settings = s;
                         try {
@@ -1273,6 +1283,11 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                     resolveSecret: (field: CardsSecretField) => {
                         const slot = CARDS_SECRET_SLOTS[field];
                         return readCardsSecretSlot(plugin, slot) || String(plugin.settings?.[field] || "");
+                    },
+                    // topic#108：设置页初值以真实槽位为准；只有密钥表读不到时才让旧 flag 兜底
+                    resolveSecretPresence: (field: CardsSecretField) => {
+                        const configuredField = `${field}Configured` as "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured";
+                        return resolveSecretPresence(plugin, field, plugin.settings?.[field], plugin.settings?.[configuredField]);
                     },
                     exportRevlog: () => { void loadHubServices().then(h => h.exportRevlogJson(plugin.revlog, todayDate())); },
                     clearRevlog: () => plugin.sessionService.clearRevlog(),
@@ -1418,7 +1433,11 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                         storageLastWrite: plugin.storageLastWrite,
                     }),
                     generateExamReport: (plan: ExamPlan) => writeExamReportDoc(plugin, plan),
-                    exportSettings: () => { void loadHubServices().then(h => h.exportSettingsJson(stripSecretsForStorage(plugin.settings), todayDate())); },
+                    exportSettings: () => {
+                        // 导出只写「槽位确认存在」的绑定状态；未提供证据的旧 flag 不再随文件旅行
+                        const boundFields = readSecretSlotBoundFields(plugin);
+                        void loadHubServices().then(h => h.exportSettingsJson(stripSecretsForStorage(plugin.settings, { boundFields }), todayDate()));
+                    },
                     getNotebooks: async () => {
                         try {
                             return await getNotebooks();
@@ -1587,22 +1606,39 @@ export async function createAIWizardView(
         throw new Error((plugin.i18n as any).recoveryCenter?.aiReviewUnavailable ?? "This AI review can no longer be restored safely.");
     }
     // WO-03 交接：AI 资格判定收敛到单一事实源（本机端点免 Key、3.9 多 Provider 路由链）。
+    // topic#108：Key 存在性以真实槽位/明文为准，旧 flag 只在密钥表不可读时兜底。
+    const aiPresence = resolveSecretPresence(plugin, "aiKey", plugin.settings?.aiKey, plugin.settings?.aiKeyConfigured);
     const aiEligibility = resolveCardsAiEligibility(
         {
             aiMode: plugin.settings?.aiMode,
             aiEndpoint: plugin.settings?.aiEndpoint,
-            aiKey: plugin.settings?.aiKey || readCardsSecretSlot(plugin, CARDS_SECRET_SLOTS.aiKey),
-            aiKeyConfigured: plugin.settings?.aiKeyConfigured,
+            aiKey: aiPresence.value,
         },
-        { hasSiyuanKey: hasSiyuanAiApiKey() },
+        { hasKey: aiPresence.hasKey, hasSiyuanKey: hasSiyuanAiApiKey() },
     );
     const aiConfigured = aiEligibility.configured;
+    const aiKeyMissing = plugin.settings?.aiMode === "custom"
+        && aiEligibility.reason === "key-missing";
     return {
         Component,
         ...(view.mount ? { mount: view.mount } : {}),
         props: {
             i18n: plugin.i18n,
             aiConfigured,
+            aiMode: plugin.settings?.aiMode,
+            aiKeyMissing,
+            // 显式用户动作：切到内置 AI 并立即保存；不静默改选择，也不代替用户确认外发
+            switchToSiyuanAi: async () => {
+                const previousMode = plugin.settings.aiMode;
+                plugin.settings.aiMode = "siyuan";
+                try {
+                    await plugin.saveSettingsNow();
+                    return true;
+                } catch (e) {
+                    plugin.settings.aiMode = previousMode;
+                    throw e;
+                }
+            },
             getV2State: () => plugin.flashcardV2?.state ?? null,
             deckParentMap: plugin.settings?.deckParentMap,
             deckOrderMap: plugin.settings?.deckOrderMap,

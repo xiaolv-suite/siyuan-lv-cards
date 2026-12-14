@@ -280,7 +280,7 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
     });
 
     describe("6. [P0] 全量备份导出密钥脱敏 + 密钥绑定写后回读核验", () => {
-        it("exportAllBackupBundle 强制剥离 settings.json 明文密钥并保留 *Configured", () => {
+        it("exportAllBackupBundle 强制剥离 settings.json 明文密钥（无槽位证据时不假报 *Configured）", () => {
             let capturedJson = "";
             const origCreate = document.createElement.bind(document);
             const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockImplementation((blob: any) => {
@@ -315,9 +315,10 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
                 expect(capturedJson).not.toContain("anki-leak-secret");
                 const parsed = JSON.parse(capturedJson);
                 expect(parsed.files["settings.json"].aiKey).toBe("");
-                expect(parsed.files["settings.json"].aiKeyConfigured).toBe(true);
-                expect(parsed.files["settings.json"].aiFallbackKeyConfigured).toBe(true);
-                expect(parsed.files["settings.json"].ankiClientKeyConfigured).toBe(true);
+                // topic#110：导出不知道 setSecrets 是否成功，不能把「旧 flag/明文」变成备份里的假「已绑定」
+                expect(parsed.files["settings.json"].aiKeyConfigured).toBe(false);
+                expect(parsed.files["settings.json"].aiFallbackKeyConfigured).toBe(false);
+                expect(parsed.files["settings.json"].ankiClientKeyConfigured).toBe(false);
             } finally {
                 vi.stubGlobal("Blob", origBlob);
                 createUrlSpy.mockRestore();

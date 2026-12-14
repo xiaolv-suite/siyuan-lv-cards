@@ -126,6 +126,7 @@
     import CardEditor from "./card-editor.svelte";
     import { buildBadCardRewritePrompt, parseBadCardRewrite } from "@/core/ai/workflow/coach";
     import { resolveCardsAiEligibility } from "@/core/ai-route";
+    import { resolveSecretPresence } from "@/core/secrets";
     import { hasSiyuanAiApiKey } from "@/core/settings";
     import { buildDocReadingResume, queryDocReviewRowsWithClosedFallback, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReadingResume, type DocReviewItem } from "@/core/document-review";
     import { consumeDocReviewIntent, type DocReviewResume } from "@/core/doc-review-intent";
@@ -413,13 +414,20 @@
         const plugin = coachHost();
         if (!plugin?.aiCardService?.coachChat) return false;
         try {
+            // topic#108：只传 flag 会把「槽位已空但旧声明 true」当成已配置，改为传真实槽位/明文
+            const aiPresence = resolveSecretPresence(
+                plugin as any,
+                "aiKey",
+                plugin.settings?.aiKey,
+                plugin.settings?.aiKeyConfigured,
+            );
             return resolveCardsAiEligibility(
                 {
                     aiMode: plugin.settings?.aiMode,
                     aiEndpoint: plugin.settings?.aiEndpoint,
-                    aiKeyConfigured: plugin.settings?.aiKeyConfigured,
+                    aiKey: aiPresence.value,
                 },
-                { hasSiyuanKey: hasSiyuanAiApiKey() },
+                { hasKey: aiPresence.hasKey, hasSiyuanKey: hasSiyuanAiApiKey() },
             ).configured;
         } catch {
             return false;

@@ -966,6 +966,9 @@
     "aiModel": "Model",
     "aiKey": "API Key",
     "aiKeyHint": "Stored in plaintext in local settings — prefer SiYuan built-in AI",
+    "aiCustomKeyMissing": "Custom AI has no API key",
+    "aiCustomKeyMissingHint": "Custom AI is selected, but the secure slot has no key. AI card generation will be blocked by the pre-check; nothing is sent silently and the mode is not switched automatically.",
+    "aiSwitchToSiyuan": "Switch to built-in AI",
     "typingEnabled": "Typing mode (answer first, compare after — applies to all cards)",
     "typingStrict": "Strict grading (case, spaces & punctuation matter)",
     "choiceEnabled": "Multiple-choice mode (distractors from same queue)",
@@ -3062,9 +3065,18 @@
       "not-configured": "Fill in endpoint and key in Settings → AI, or switch to the SiYuan gateway mode; fully offline manual card-making also works.",
       "offline": "Retry once back online; meanwhile Quick card, marker cards or the occlusion editor work offline.",
       "sensitive-source": "Hand-copy the cards, or clear the sensitive mark if it was a mistake.",
-      "cost-exceeded": "Adjust the budget in Settings and retry; manual card-making is unaffected."
-    }
+      "cost-exceeded": "Adjust the budget in Settings and retry; manual card-making is unaffected.",
+      "custom-key-missing": "Enter an API key in Settings → AI, or click Switch to built-in AI; no external request was sent."
+    },
+    "custom-key-missing": "Custom AI has no API key: no request will be sent and the mode is not switched silently."
   },
+  "aiCustomKeyMissingTitle": "Custom AI has no API key",
+  "aiCustomKeyMissingDesc": "Custom AI is selected, but the secure slot has no API key. Switch to built-in AI or enter a key and retry; nothing is sent silently.",
+  "aiSwitchToSiyuan": "Switch to built-in AI",
+  "aiSwitching": "Switching…",
+  "aiSwitchFailed": "Switch failed, please retry",
+  "aiConfiguredSwitchedToSiyuan": "Switched to built-in AI and saved",
+  "aiConfiguredSwitchedToSiyuanHint": "If it still reports unconfigured, enable built-in AI in SiYuan Settings → AI. Your custom endpoint and model were not cleared.",
   "consentRevoked": "AI consent has been revoked: all AI requests are blocked.",
   "targetDisabled": "The current AI configuration is under emergency stop.",
   "tplAnswerRubric": "Answer rubric",

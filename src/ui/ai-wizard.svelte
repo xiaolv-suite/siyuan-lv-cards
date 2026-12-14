@@ -64,7 +64,7 @@
         showMessage(`已引入素材「${title}」`, 2000, "info");
     }
 
-    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onCreateTyped, onCardsCreated, onClose, closeLabel, embedded = false, aiConfigured, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap, describeRoute }: {
+    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onCreateTyped, onCardsCreated, onClose, closeLabel, embedded = false, aiConfigured, aiMode, aiKeyMissing = false, switchToSiyuanAi, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap, describeRoute }: {
         i18n: any;
         getV2State?: () => FlashcardV2State | null;
         /** 卡组树父子映射；用于原生 select 的层级缩进。 */
@@ -72,6 +72,12 @@
         /** 卡组树同级排序；用于原生 select 的展示顺序。 */
         deckOrderMap?: DeckOrderMap;
         aiConfigured?: boolean;
+        /** topic#108：当前 AI 模式（custom 缺 Key 时提供「切到内置 AI」出口） */
+        aiMode?: "siyuan" | "custom";
+        /** topic#108：custom 远端端点但没有 Key（由宿主按真实槽位派生） */
+        aiKeyMissing?: boolean;
+        /** topic#108：显式用户动作——切到内置 AI 并保存；返回是否成功 */
+        switchToSiyuanAi?: () => Promise<boolean> | boolean;
         openSettings?: () => void;
         /** 预填材料（leech 改写联动） */
         initialSource?: string;
@@ -127,6 +133,26 @@
         recoveryJob?: { id: string; sourceLabel: string; candidates: { q: string; a: string; d?: number; origIndex: number }[] } | null;
     } = $props();
     const t = $derived(i18n);
+    // topic#108：只响应用户点击；切换后不改写 aiConfigured（内置 AI 是否真的可用仍由服务端资格判定）
+    let switchedToSiyuanAi = $state(false);
+    let switchingAiMode = $state(false);
+    async function handleSwitchToSiyuanAi() {
+        if (!switchToSiyuanAi || switchingAiMode) return;
+        switchingAiMode = true;
+        try {
+            const ok = await switchToSiyuanAi();
+            if (ok) {
+                switchedToSiyuanAi = true;
+                showMessage(t.aiConfiguredSwitchedToSiyuan ?? "已切换到内置 AI 并保存", 2400, "info");
+            } else {
+                showMessage(t.aiSwitchFailed ?? "切换失败，请稍后重试", 2400, "error");
+            }
+        } catch (e: any) {
+            showMessage(`${t.aiSwitchFailed ?? "切换失败，请稍后重试"}：${e?.message ?? String(e)}`, 3000, "error");
+        } finally {
+            switchingAiMode = false;
+        }
+    }
 
     /** T02 来源清单（docs/13 §4）：分条记账——标签/字数/单条移除/文档来源可回源 */
     interface WizardSource {
@@ -1254,18 +1280,39 @@ TCP 建立连接需要进行三次握手：
             {#if aiConfigured === false && !embedded}
                 <div class="lv-aiwiz-config-notice" role="status">
                     <div class="lv-aiwiz-config-notice-copy">
-                        <LvIcon name="warning" size={15} />
+                        <LvIcon name={switchedToSiyuanAi ? "check" : "warning"} size={15} />
                         <div>
-                            <strong>{t.aiNotConfiguredTitle ?? "尚未配置 AI 模型或 API 密钥"}</strong>
-                            <p>{t.aiNotConfiguredDesc ?? "请先在设置中选择思源内置 AI 或填写自定义服务商密钥后再生成；也可随时切换回「手工制卡」离线制卡。"}</p>
+                            {#if switchedToSiyuanAi}
+                                <strong>{t.aiConfiguredSwitchedToSiyuan ?? "已切换到内置 AI 并保存"}</strong>
+                                <p>{t.aiConfiguredSwitchedToSiyuanHint ?? "若仍提示未配置，请在思源「设置 → AI」启用内置 AI 后重试；你的自定义端点与模型没有被清空。"}</p>
+                            {:else if aiMode === "custom" && aiKeyMissing}
+                                <strong>{t.aiCustomKeyMissingTitle ?? "custom 未配置 Key"}</strong>
+                                <p>{t.aiCustomKeyMissingDesc ?? "当前为自定义 AI，但安全槽位中没有 API Key。可先切到内置 AI，或填写 Key 后重试；本次不会静默外发。"}</p>
+                            {:else}
+                                <strong>{t.aiNotConfiguredTitle ?? "尚未配置 AI 模型或 API 密钥"}</strong>
+                                <p>{t.aiNotConfiguredDesc ?? "请先在设置中选择思源内置 AI 或填写自定义服务商密钥后再生成；也可随时切换回「手工制卡」离线制卡。"}</p>
+                            {/if}
                         </div>
                     </div>
-                    {#if openSettings}
-                        <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={() => openSettings?.()}>
-                            <LvIcon name="settings" size={13} />
-                            <span>{t.aiNotConfiguredAction ?? "前往设置配置"}</span>
-                        </button>
-                    {/if}
+                    <div class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; flex-wrap: wrap">
+                        {#if !switchedToSiyuanAi && aiMode === "custom" && aiKeyMissing && switchToSiyuanAi}
+                            <button
+                                type="button"
+                                class="b3-button b3-button--small lv-btn-primary"
+                                disabled={switchingAiMode}
+                                onclick={handleSwitchToSiyuanAi}
+                            >
+                                <LvIcon name="zap" size={13} />
+                                <span>{switchingAiMode ? (t.aiSwitching ?? "切换中…") : (t.aiSwitchToSiyuan ?? "切到内置 AI")}</span>
+                            </button>
+                        {/if}
+                        {#if !switchedToSiyuanAi && openSettings}
+                            <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={() => openSettings?.()}>
+                                <LvIcon name="settings" size={13} />
+                                <span>{t.aiNotConfiguredAction ?? "前往设置配置"}</span>
+                            </button>
+                        {/if}
+                    </div>
                 </div>
             {/if}
             <!-- T02 完整工作面（docs/13 §4）：左=来源清单与载入，右=材料编辑与参数 -->

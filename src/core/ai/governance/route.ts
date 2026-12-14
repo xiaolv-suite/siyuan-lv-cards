@@ -87,7 +87,9 @@ export function resolveCardsAiEligibility(
     if (settings.aiMode === "custom") {
         const endpoint = String(settings.aiEndpoint ?? "").trim();
         const local = isLocalAiEndpoint(endpoint);
-        const hasKey = facts.hasKey ?? Boolean(String(settings.aiKey ?? "").trim() || settings.aiKeyConfigured);
+        // 只认真实传入的 Key（明文或已解析的槽位值）。`aiKeyConfigured` 是持久化声明而非实时状态，
+        // 不能作为放行依据（topic#108）；调用方需要声明兜底时通过 facts.hasKey 显式传入。
+        const hasKey = facts.hasKey ?? Boolean(String(settings.aiKey ?? "").trim());
         const label = endpoint
             ? `${resolveLvAiDestinationLabel({ channel: "custom", endpoint }).label}（本次直连该端点，不经统一路由）`
             : "未填写自定义端点（不会发起请求）";

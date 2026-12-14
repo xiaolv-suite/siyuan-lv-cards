@@ -64,7 +64,7 @@ import {
 import { hasSiyuanAiApiKey, type LvCardsSettings } from "../../settings";
 import { resolveCardsAiEligibility } from "../governance/route";
 import { checkAiEgressAllowed } from "../governance/egress-guard";
-import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "../../secrets";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot, resolveSecretPresence } from "../../secrets";
 import { parseRoutedCards, ROUTED_CARDS_INSTRUCTION, type RoutedCardDraft } from "./card-type-router";
 import {
     createChunkJob,
@@ -331,7 +331,8 @@ export class AICardService {
             ...(prov?.notebookIds ?? []).map(notebookId => ({ notebookId })),
         ].map(p => isDenied(denyList, p)).some(v => v.denied);
 
-        const resolvedAiKey = settings.aiKey || readCardsSecretSlot(this.options, CARDS_SECRET_SLOTS.aiKey);
+        const aiKeyPresence = resolveSecretPresence(this.options, "aiKey", settings.aiKey, settings.aiKeyConfigured);
+        const resolvedAiKey = aiKeyPresence.value;
         const resolvedFallbackKey = settings.aiFallbackKey || readCardsSecretSlot(this.options, CARDS_SECRET_SLOTS.aiFallbackKey);
 
         // 2.5 外发硬门禁：加密笔记本一律不外发（禁止外发名单上面已并入资格判定，避免提示文案两套）
@@ -345,7 +346,7 @@ export class AICardService {
 
         // 3. 前置可用性检查：按 describeAiRoute() 真实去向判资格（3.9 多 Provider/本地端点免 Key）
         const eligibility = resolveCardsAiEligibility(settings, {
-            hasKey: Boolean(resolvedAiKey || settings.aiKeyConfigured),
+            hasKey: aiKeyPresence.hasKey,
             hasSiyuanKey: settings.aiMode === "siyuan" ? hasSiyuanAiApiKey() : false,
         });
         const budgetExceeded = budget.exceeded;
@@ -359,7 +360,12 @@ export class AICardService {
         if (!elig.ok) {
             const e = (i18n as any).aiElig;
             const b = elig.block!;
-            throw new Error(`${e[b.reason]} ${e.alt[b.reason]}`);
+            // custom 远端端点缺 Key：文案点名「自定义 AI 未配置 Key」并给出切换内置 AI 的出口；
+            // 不静默改用户选择的 aiMode，也不发起任何外部请求。
+            const messageKey = settings.aiMode === "custom" && eligibility.reason === "key-missing"
+                ? "custom-key-missing"
+                : b.reason;
+            throw new Error(`${e[messageKey] ?? e[b.reason]} ${e.alt?.[messageKey] ?? e.alt?.[b.reason]}`);
         }
 
         // 4. 熔断前置
@@ -652,10 +658,11 @@ export class AICardService {
         );
         if (!egress.ok) throw new Error(egress.message);
 
-        const resolvedAiKey = settings.aiKey || readCardsSecretSlot(this.options, CARDS_SECRET_SLOTS.aiKey);
+        const aiKeyPresence = resolveSecretPresence(this.options, "aiKey", settings.aiKey, settings.aiKeyConfigured);
+        const resolvedAiKey = aiKeyPresence.value;
         const resolvedFallbackKey = settings.aiFallbackKey || readCardsSecretSlot(this.options, CARDS_SECRET_SLOTS.aiFallbackKey);
         const eligibility = resolveCardsAiEligibility(settings, {
-            hasKey: Boolean(resolvedAiKey || settings.aiKeyConfigured),
+            hasKey: aiKeyPresence.hasKey,
             hasSiyuanKey: settings.aiMode === "siyuan" ? hasSiyuanAiApiKey() : false,
         });
         const elig = checkEligibility({
@@ -668,7 +675,10 @@ export class AICardService {
         if (!elig.ok) {
             const e = (i18n as any).aiElig;
             const block = elig.block!;
-            throw new Error(`${e[block.reason]} ${e.alt[block.reason]}`);
+            const messageKey = settings.aiMode === "custom" && eligibility.reason === "key-missing"
+                ? "custom-key-missing"
+                : block.reason;
+            throw new Error(`${e[messageKey] ?? e[block.reason]} ${e.alt?.[messageKey] ?? e.alt?.[block.reason]}`);
         }
         const killReason = killSwitchBlock(killSwitch, [...this.aiProviderTargets(), `task:${input.task}`]);
         if (killReason) {

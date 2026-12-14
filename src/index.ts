@@ -20,7 +20,7 @@ import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { T
 import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex, reconcilePluginSourceHealthForScan, acknowledgePluginSourceHealth } from "@/bootstrap/maintenance-fallback";
 import { applyBlockActionPreferences, defaultSettings, normalizeSettings, normalizeReviewEngine, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
 import type { RevlogMigrationReport } from "@/core/revlog-shards";
-import { CARDS_SECRET_SLOTS, readCardsSecretSlot, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
+import { CARDS_SECRET_SLOTS, readCardsSecretSlot, readCardsSecretSlotState, readSecretSlotBoundFields, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
 import { type SuspendTodayData } from "@/core/suspend-today"; import { type ExamPlansData } from "@/core/exam";
 import { type AIKillSwitchData, emptyKillSwitch } from "@/core/ai-kill-switch"; import { type KnowledgeObjectsData, emptyKnowledgeObjects } from "@/core/knowledge-objects";
 import { type CardRelationsData, emptyCardRelations } from "@/core/card-relations"; import { type ErrorTagsData, emptyErrorTags, type ErrorReason } from "@/core/error-reasons";
@@ -1028,7 +1028,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             typeof this.storageCoordinator?.save === "function"
             && !this.storageCoordinator.isSlotReadOnly?.(SETTINGS_DATA)
         ) {
-            const cleaned = stripSecretsForStorage(this.settings);
+            // 槽位有值的字段显式传 true，避免「未提供证据」分支把已绑定状态写丢
+            const cleaned = stripSecretsForStorage(this.settings, { boundFields: readSecretSlotBoundFields(this) });
             const payload = failed.length > 0
                 ? { ...cleaned, starredCards: failed }
                 : cleaned;
@@ -1068,6 +1069,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
 
         for (const field of ["aiKey", "aiFallbackKey", "ankiClientKey"] as const) {
             const slot = CARDS_SECRET_SLOTS[field];
+            const configuredField = `${field}Configured` as "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured";
             const val = typeof runtimeNext[field] === "string" ? runtimeNext[field].trim() : "";
             const inSlot = readCardsSecretSlot(this, slot);
             if (val) {
@@ -1077,8 +1079,17 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                     pendingFields.push(field);
                     pendingUpdates[slot] = val;
                 }
-            } else if (this.secretSlotBound[field] === false && !runtimeNext[`${field}Configured`]) {
-                boundFields[field] = false;
+            } else {
+                // 无明文时以槽位为准（topic#108）：槽位有值 → 持久化 true；确认空 → 清掉旧 true。
+                // 读不到密钥表则不填，交给 stripSecretsForStorage 的未知分支（不会盖章 true）。
+                const slotState = readCardsSecretSlotState(this, slot);
+                if (slotState.value) {
+                    boundFields[field] = true;
+                    runtimeNext[configuredField] = true;
+                } else if (slotState.available) {
+                    boundFields[field] = false;
+                    runtimeNext[configuredField] = false;
+                }
             }
         }
 

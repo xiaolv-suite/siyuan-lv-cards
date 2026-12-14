@@ -966,6 +966,9 @@
     "aiModel": "模型",
     "aiKey": "API Key",
     "aiKeyHint": "明文存储于本地设置，请谨慎；更推荐使用思源内置 AI",
+    "aiCustomKeyMissing": "custom 未配置 Key",
+    "aiCustomKeyMissingHint": "当前为自定义 AI，但安全槽位中没有 Key。AI 制卡会被前置检查拦截，不会静默外发，也不会自动改用内置 AI。",
+    "aiSwitchToSiyuan": "切到内置 AI",
     "typingEnabled": "打字模式（先作答再对照，全卡生效）",
     "typingStrict": "严格判分（区分大小写、空白与标点）",
     "choiceEnabled": "选择题练习模式（干扰项取自同队列）",
@@ -3062,9 +3065,18 @@
       "not-configured": "请在设置 → AI 中填写端点与密钥，或切换为思源网关模式；也可以完全离线手工建卡。",
       "offline": "网络恢复后重试；期间可用快速制卡、标记制卡或遮挡编辑器手工建卡。",
       "sensitive-source": "请手工摘录制卡，或确认误标后解除来源的敏感标记。",
-      "cost-exceeded": "可在设置中调整预算后重试；期间可用手工建卡。"
-    }
+      "cost-exceeded": "可在设置中调整预算后重试；期间可用手工建卡。",
+      "custom-key-missing": "请在设置 → AI 填写 API Key，或点「切到内置 AI」改用思源内置 AI；本次没有发起任何外部请求。"
+    },
+    "custom-key-missing": "自定义 AI 未配置 Key：当前不会发起请求，也不会静默改用内置 AI。"
   },
+  "aiCustomKeyMissingTitle": "custom 未配置 Key",
+  "aiCustomKeyMissingDesc": "当前为自定义 AI，但安全槽位中没有 API Key。可先切到内置 AI，或填写 Key 后重试；本次不会静默外发。",
+  "aiSwitchToSiyuan": "切到内置 AI",
+  "aiSwitching": "切换中…",
+  "aiSwitchFailed": "切换失败，请稍后重试",
+  "aiConfiguredSwitchedToSiyuan": "已切换到内置 AI 并保存",
+  "aiConfiguredSwitchedToSiyuanHint": "若仍提示未配置，请在思源「设置 → AI」启用内置 AI 后重试；你的自定义端点与模型没有被清空。",
   "consentRevoked": "AI 使用同意已撤销：一切 AI 请求被阻断。",
   "targetDisabled": "当前 AI 配置处于紧急停用状态。",
   "tplAnswerRubric": "答案评分要点（rubric）",

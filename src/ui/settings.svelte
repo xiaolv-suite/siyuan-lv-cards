@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
     import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault } from "@/libs/notice";
-    import { describeCardsAiRoute } from "@/core/ai-route";
+    import { describeCardsAiRoute, isLocalAiEndpoint } from "@/core/ai-route";
     import { createLvAiProgressTracker, safeNodeContains, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
     import { MODULE_DEFS } from "@/core/modules";
     import { scopeCustomCardCss } from "@/core/card-face";
@@ -90,6 +90,15 @@
         };
         /** 安全密钥槽读取（避免明文写入 DOM / settings.json） */
         resolveSecret?: (field: "aiKey" | "aiFallbackKey" | "ankiClientKey") => string;
+        /**
+         * topic#108：密钥存在性派生（槽位/明文优先，flag 仅在密钥表不可读时兜底）。
+         * 宿主不传时退回旧的 flag||明文 口径，保证旧调用方行为不变。
+         */
+        resolveSecretPresence?: (field: "aiKey" | "aiFallbackKey" | "ankiClientKey") => {
+            hasKey: boolean;
+            slotKnown: boolean;
+            via: "slot" | "plaintext" | "flag" | "none";
+        };
         redetectV2: () => Promise<string>;
         getV2Status: () => string;
         getSuspendedCount: () => number;
@@ -214,15 +223,26 @@
     }
 
     // 初值语义：draft 是打开设置时的快照，保存前不随源变化；密钥仅展示状态标记，不将明文写入 DOM value
+    // topic#108：*Configured 只作为「密钥表读不到」时的兜底，真实状态以槽位/明文为准，
+    // 避免「槽位已空 + 旧 flag true」继续显示「已绑定安全槽位」。
+    // svelte-ignore state_referenced_locally
+    const initialSecretConfigured = (
+        field: "aiKey" | "aiFallbackKey" | "ankiClientKey",
+        configuredField: "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured",
+    ): boolean => {
+        const presence = ctx.resolveSecretPresence?.(field);
+        if (presence) return presence.hasKey;
+        return Boolean(ctx.settings[configuredField] || ctx.settings[field] || ctx.resolveSecret?.(field));
+    };
     // svelte-ignore state_referenced_locally
     const initialDraftSnapshot: LvCardsSettings = {
         ...JSON.parse(JSON.stringify(ctx.settings)),
         aiKey: "",
         aiFallbackKey: "",
         ankiClientKey: "",
-        aiKeyConfigured: Boolean(ctx.settings.aiKeyConfigured || ctx.settings.aiKey || ctx.resolveSecret?.("aiKey")),
-        aiFallbackKeyConfigured: Boolean(ctx.settings.aiFallbackKeyConfigured || ctx.settings.aiFallbackKey || ctx.resolveSecret?.("aiFallbackKey")),
-        ankiClientKeyConfigured: Boolean(ctx.settings.ankiClientKeyConfigured || ctx.settings.ankiClientKey || ctx.resolveSecret?.("ankiClientKey")),
+        aiKeyConfigured: initialSecretConfigured("aiKey", "aiKeyConfigured"),
+        aiFallbackKeyConfigured: initialSecretConfigured("aiFallbackKey", "aiFallbackKeyConfigured"),
+        ankiClientKeyConfigured: initialSecretConfigured("ankiClientKey", "ankiClientKeyConfigured"),
     };
     let draft: LvCardsSettings = $state(JSON.parse(JSON.stringify(initialDraftSnapshot)));
     let clearSecrets = $state<{ aiKey?: boolean; aiFallbackKey?: boolean; ankiClientKey?: boolean }>({});
@@ -1118,6 +1138,19 @@
     const aiRouteInfo = $derived(
         describeCardsAiRoute({ aiMode: draft.aiMode, aiEndpoint: draft.aiEndpoint, aiModel: draft.aiModel }),
     );
+    // topic#108：custom 远端端点但没有 Key 时明确提示，并给「切到内置 AI」动作；
+    // 本机端点（Ollama/LM Studio）免 Key，不算缺 Key。
+    const customMissingKey = $derived(
+        draft.aiMode === "custom"
+        && String(draft.aiEndpoint ?? "").trim().length > 0
+        && !draft.aiKeyConfigured
+        && !draft.aiKey
+        && !isLocalAiEndpoint(draft.aiEndpoint),
+    );
+    function switchToSiyuanAi() {
+        // 只改当前草稿；用户点保存才落盘，绝不静默改选择
+        draft.aiMode = "siyuan";
+    }
 
     async function runVaultBackupNow() {
         if (vaultBusy) return;
@@ -1921,6 +1954,31 @@
             {/snippet}
         </LvRow>
             {#if draft.aiMode === "custom"}
+                {#if customMissingKey}
+                    <!-- topic#108：独立警示条（不放进 LvRow 的 label，避免按钮可访问名被整行文案吞掉） -->
+                    <div
+                        class="fn__flex"
+                        style="gap: var(--lv-sp-2); align-items: flex-start; justify-content: space-between; flex-wrap: wrap; padding: var(--lv-sp-2) var(--lv-sp-3); border: 1px solid var(--lv-border); border-radius: var(--lv-r-card, 12px); background: color-mix(in srgb, var(--lv-color-warning) 8%, transparent);"
+                    >
+                        <div class="fn__flex" style="gap: var(--lv-sp-2); align-items: flex-start; min-width: 0; flex: 1 1 260px;">
+                            <LvIcon name="warning" size={14} />
+                            <div>
+                                <div style="font-weight: var(--lv-fw-semibold)">{t.settings.aiCustomKeyMissing ?? "custom 未配置 Key"}</div>
+                                <div class="ft__smaller ft__on-surface" role="status">
+                                    {t.settings.aiCustomKeyMissingHint ?? "当前为自定义 AI，但安全槽位中没有 Key。AI 制卡会被前置检查拦截，不会静默外发，也不会自动改用内置 AI。"}
+                                </div>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            class="b3-button b3-button--small b3-button--outline"
+                            onclick={switchToSiyuanAi}
+                        >
+                            <LvIcon name="zap" size={13} />
+                            <span>{t.settings.aiSwitchToSiyuan ?? "切到内置 AI"}</span>
+                        </button>
+                    </div>
+                {/if}
                 <LvRow label={t.settings.aiEndpointPreset ?? "服务商快速预设"}>
                     {#snippet children()}
                         <select

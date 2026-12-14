@@ -37,26 +37,35 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
     });
 
     describe("P0-CARDS-1: 设置密钥脱敏、Killswitch 与布局防护", () => {
-        it("stripSecretsForStorage 与 formatSettingsExportJson 剥离明文密钥并保留已配置标记", () => {
+        it("stripSecretsForStorage 与 formatSettingsExportJson 剥离明文密钥，且只按槽位证据保留已配置标记", () => {
             const raw = {
                 ...defaultSettings(),
                 aiKey: "sk-secret-primary-123456",
                 aiFallbackKey: "sk-secret-fallback-789",
                 ankiClientKey: "anki-secret-xyz",
             };
+            // topic#110：没有 setSecrets 成功证据时，明文会被剥掉，*Configured 不得假报 true
             const stripped = stripSecretsForStorage(raw);
             expect(stripped.aiKey).toBe("");
             expect(stripped.aiFallbackKey).toBe("");
             expect(stripped.ankiClientKey).toBe("");
-            expect(stripped.aiKeyConfigured).toBe(true);
-            expect(stripped.aiFallbackKeyConfigured).toBe(true);
-            expect(stripped.ankiClientKeyConfigured).toBe(true);
+            expect(stripped.aiKeyConfigured).toBe(false);
+            expect(stripped.aiFallbackKeyConfigured).toBe(false);
+            expect(stripped.ankiClientKeyConfigured).toBe(false);
+
+            // 调用方显式确认落库后，才允许保留 true
+            const bound = stripSecretsForStorage(raw, {
+                boundFields: { aiKey: true, aiFallbackKey: true, ankiClientKey: true },
+            });
+            expect(bound.aiKeyConfigured).toBe(true);
+            expect(bound.aiFallbackKeyConfigured).toBe(true);
+            expect(bound.ankiClientKeyConfigured).toBe(true);
 
             const exported = formatSettingsExportJson(raw);
             expect(exported).not.toContain("sk-secret-primary-123456");
             expect(exported).not.toContain("sk-secret-fallback-789");
             expect(exported).not.toContain("anki-secret-xyz");
-            expect(normalizeSettings(JSON.parse(exported)).aiKeyConfigured).toBe(true);
+            expect(normalizeSettings(JSON.parse(exported)).aiKeyConfigured).toBe(false);
         });
 
         it("bindCardsSecretSlots 合并既有 secrets 并调用 /api/setting/setSecrets", async () => {
