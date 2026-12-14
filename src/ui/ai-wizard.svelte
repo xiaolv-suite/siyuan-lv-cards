@@ -6,7 +6,7 @@
     import { createReviewSetOrRiffDeck, fetchV2CardBlockIDs, listDecksDualTrack } from "@/api/v2-adapter";
     import * as dueSharedApi from "@/api/due-shared";
     import type { FlashcardV2State } from "@/api/v2-contract";
-    import { classifyAiFailure, isAICanceled } from "@/api/ai";
+    import { classifyAiFailure, failureActionFor, isAICanceled, type AiFailureAction, type AiFailureClass } from "@/api/ai";
     import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import { lintAICards } from "@/core/ai-lint";
     import { checkAiEgressAllowed, resolveAiEgressHost } from "@/core/ai-egress-guard";
@@ -95,6 +95,9 @@
             typedCards?: RoutedCardDraft[];
             typedRejected?: { index: number; reason: string }[];
             typedWarnings?: string[];
+            /** SK4：分块作业的终止失败（额度耗尽等）与本次用量 */
+            failure?: { cls: AiFailureClass; detail: string };
+            usage?: { tokens: number; est: boolean };
         }>;
         /**
          * WO-08：自动卡型入库通道（宿主可注入；不注入时向导用内置原生创建网关直建，
@@ -480,8 +483,10 @@ TCP 建立连接需要进行三次握手：
     });
 
     /** 将网络/服务端错误转换为稳定、可操作的提示；不把响应正文或 URL 原样展示。 */
-    function aiErrorText(err: unknown): string {
-        const v = classifyAiFailure(err);
+    function aiErrorText(err: unknown, forcedCls?: AiFailureClass): string {
+        const verdict = classifyAiFailure(err);
+        const cls = forcedCls ?? verdict.cls;
+        const v = { ...verdict, cls };
         const dict = (t as any).aiError ?? {};
         const raw = err instanceof Error ? err.message : String(err ?? "");
         // 思源网关未配置时，部分版本只返回 "Field [msg] is required"；
@@ -494,14 +499,14 @@ TCP 建立连接需要进行三次握手：
         if (/HTTP 404/i.test(raw)) {
             return dict.endpoint ?? "AI 基础地址（Base URL）或模型不存在 (HTTP 404)。请核对设置中的 API 地址是否缺少 /v1，或模型名称是否拼写正确。";
         }
-        const key = v.cls === "rate-limit" ? "rateLimit"
-            : v.cls === "server" ? "server"
-            : v.cls === "auth" ? "auth"
-            : v.cls === "quota" ? "quota"
-            : v.cls === "privacy" ? "privacy"
-            : v.cls === "parse" ? "parse"
-            : v.cls === "network" ? "network"
-            : v.cls === "canceled" ? "canceled" : "unknown";
+        const key = cls === "rate-limit" ? "rateLimit"
+            : cls === "server" ? "server"
+            : cls === "auth" ? "auth"
+            : cls === "quota" ? "quota"
+            : cls === "privacy" ? "privacy"
+            : cls === "parse" ? "parse"
+            : cls === "network" ? "network"
+            : cls === "canceled" ? "canceled" : "unknown";
         // 前置 eligibility、停用开关和格式拒答会用本地化的可操作说明，
         // 它们不属于网络错误分类；保留原文，避免把“未配置/预算超限”抹成笼统失败。
         const text = v.cls === "unknown"
@@ -511,6 +516,26 @@ TCP 建立连接需要进行三次握手：
             return `${text} ${dict.retryAfter.replace("${n}", String(Math.ceil(v.retryAfterMs / 1000)))}`;
         }
         return text;
+    }
+
+    // SK4：失败动作随消息一起给出——临时失败给「重试」，配额/认证给「设置」，取消不给任何动作。
+    // 动作只在 errorMsg 仍是这条 AI 错误时展示，避免其它校验提示沿用旧按钮。
+    let aiFailure = $state<{ action: AiFailureAction; cls: AiFailureClass; message: string } | null>(null);
+    let aiRetryRegen = $state<number | null>(null);
+    let usageLine = $state("");
+    function noteAiFailure(err: unknown, regenIndex: number | null = null): string {
+        const v = classifyAiFailure(err);
+        const message = aiErrorText(err, v.cls);
+        aiFailure = { action: failureActionFor(v.cls), cls: v.cls, message };
+        aiRetryRegen = regenIndex;
+        return message;
+    }
+    function retryAi() {
+        if (busy || creating || regenBusy !== null) return;
+        const index = aiRetryRegen;
+        aiFailure = null;
+        if (index !== null) void regenerateCard(index);
+        else void run();
     }
 
     function errorMessage(err: unknown): string {
@@ -833,6 +858,9 @@ TCP 建立连接需要进行三次握手：
         const myCtrl = genCtrl;
         busy = true;
         errorMsg = "";
+        aiFailure = null;
+        aiRetryRegen = null;
+        usageLine = "";
         offlineDraftBatch = false;
         try {
             const focusInstruction = FOCUS_OPTIONS.find(f => f.id === promptFocus)?.instruction;
@@ -874,6 +902,8 @@ TCP 建立连接需要进行三次握手：
                     gen: undefined,
                     offlineDraft: false,
                     ...(routed ? { typedCards: result.typedCards, typedRejected: [], typedWarnings: result.warnings } : {}),
+                    ...(result.failure ? { failure: result.failure } : {}),
+                    ...(result.usage ? { usage: result.usage } : {}),
                 };
                 chunkWarnings.push(...result.warnings);
                 if (result.stopped === "max-requests") {
@@ -886,8 +916,23 @@ TCP 建立连接需要进行三次握手：
             if (seq !== genSeq) {
                 return; // 旧请求：候选与步骤不写回
             }
+            usageLine = generated.usage
+                ? (t.aiWizard.usageLine ?? "").replace("${n}", String(generated.usage.tokens))
+                : "";
+            // SK4：分块里的终止失败（额度耗尽等）明确呈现，绝不伪装成完整成功；
+            // 已完成的块只作为候选，未确认不会写卡。
+            if (generated.failure) {
+                errorMsg = aiErrorText(new Error(generated.failure.detail), generated.failure.cls);
+                aiFailure = { action: failureActionFor(generated.failure.cls), cls: generated.failure.cls, message: errorMsg };
+                aiRetryRegen = null;
+            }
             if (cards.length === 0) {
-                throw new Error(t.aiWizard.emptyResult);
+                if (generated.failure) {
+                    return; // 停在当前步骤：展示原因与动作，保留原输入
+                }
+                errorMsg = t.aiWizard.emptyResult;
+                aiFailure = { action: "source", cls: "unknown", message: errorMsg };
+                return; // 材料问题：保留原输入，不提示去设置
             }
             prov = []; // 仅生成成功后替换旧草稿的版本链，失败/取消仍可返回旧候选。
             previewIdx = null;
@@ -916,7 +961,7 @@ TCP 建立连接需要进行三次握手：
             if (seq !== genSeq || isAICanceled(e)) {
                 return; // 取消/被新请求取代：静默，草稿保留可重试
             }
-            errorMsg = aiErrorText(e);
+            errorMsg = noteAiFailure(e);
         } finally {
             if (seq === genSeq) {
                 busy = false;
@@ -963,6 +1008,8 @@ TCP 建立连接需要进行三次握手：
         };
         regenBusy = i;
         errorMsg = "";
+        aiFailure = null;
+        aiRetryRegen = null;
         recordUserVersion(i); // BU-15：重生前留痕当前文本（用户改过未接受也不丢）
         try {
             const focusInstruction = FOCUS_OPTIONS.find(f => f.id === promptFocus)?.instruction;
@@ -996,7 +1043,7 @@ TCP 建立连接需要进行三次握手：
             if (seq !== genSeq || isAICanceled(e)) {
                 return;
             }
-            errorMsg = aiErrorText(e);
+            errorMsg = noteAiFailure(e, i);
         } finally {
             if (seq === genSeq) {
                 genCtrl = null;
@@ -1200,6 +1247,7 @@ TCP 建立连接需要进行三次握手：
                 return;
             }
             errorMsg = aiErrorText(e);
+            aiFailure = null;
         } finally {
             if (!disposed) {
                 creating = false;
@@ -1563,7 +1611,16 @@ TCP 建立连接需要进行三次握手：
                 </div>
             </div>
             {#if errorMsg}
-                <div class="ft__smaller" style="color: var(--lv-color-danger); margin-bottom: var(--lv-sp-2); max-width: 48em; text-wrap: pretty; line-height: var(--lv-lh-reading, 1.65);" role="alert" aria-live="assertive">{errorMsg}</div>
+                <div class="fn__flex" style="align-items: center; gap: var(--lv-sp-2); flex-wrap: wrap; margin-bottom: var(--lv-sp-2)">
+                    <div class="ft__smaller" style="color: var(--lv-color-danger); max-width: 48em; text-wrap: pretty; line-height: var(--lv-lh-reading, 1.65);" role="alert" aria-live="assertive">{errorMsg}</div>
+                    {#if aiFailure && errorMsg === aiFailure.message && aiFailure.action !== "none"}
+                        {#if aiFailure.action === "retry"}
+                            <button class="b3-button b3-button--text" disabled={busy || creating || regenBusy !== null} onclick={retryAi}>{t.aiError?.retry ?? "重试"}</button>
+                        {:else if aiFailure.action === "settings" && openSettings}
+                            <button class="b3-button b3-button--text" onclick={() => openSettings?.()}>{t.aiError?.openSettings ?? "打开 AI 设置"}</button>
+                        {/if}
+                    {/if}
+                </div>
             {/if}
             {#if previewOpen}
                 <!-- T02 AI 请求预检确认（docs/13 §4 & R54 原型规范）：实际片段/参数/估算/知情同意 → 确认后才发送 -->
@@ -1687,6 +1744,12 @@ TCP 建立连接需要进行三次握手：
                     <span class="ft__smaller ft__on-surface">{t.aiWizard.offlineDraftHint}</span>
                 </div>
             {/if}
+            {#if typedWarnings.length > 0}
+                <div class="ft__smaller ft__on-surface" style="margin-bottom: var(--lv-sp-2)" role="status">{typedWarnings.slice(0, 2).join("；")}</div>
+            {/if}
+            {#if usageLine}
+                <div class="ft__smaller ft__on-surface" style="margin-bottom: var(--lv-sp-2); font-variant-numeric: tabular-nums" role="status">{usageLine}</div>
+            {/if}
             {#if typedMode}
                 <!-- WO-08：自动卡型路由结果（按内容选 3.9 原生卡型，直出结构化草稿） -->
                 <div class="lv-notice" role="status" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: var(--lv-sp-2); padding: 6px 10px" data-lv="typed-routing-summary">
@@ -1700,9 +1763,6 @@ TCP 建立连接需要进行三次握手：
                     <div class="ft__smaller" style="color: var(--lv-color-warning); margin-bottom: var(--lv-sp-2)" role="status">
                         有 {typedRejected.length} 条未能按卡型解析（已跳过）：{typedRejected.slice(0, 2).map(item => item.reason).join("；")}
                     </div>
-                {/if}
-                {#if typedWarnings.length > 0}
-                    <div class="ft__smaller ft__on-surface" style="margin-bottom: var(--lv-sp-2)" role="status">{typedWarnings.slice(0, 2).join("；")}</div>
                 {/if}
             {/if}
             <div class="fn__flex" style="align-items: center; gap: var(--lv-sp-2); margin-bottom: var(--lv-sp-2)">
@@ -1921,7 +1981,19 @@ TCP 建立连接需要进行三次握手：
                 {/each}
             </div>
             {#if errorMsg}
-                <div class="ft__smaller" style="color: var(--lv-color-danger); margin-bottom: var(--lv-sp-2); max-width: 48em; text-wrap: pretty; line-height: var(--lv-lh-reading, 1.65);" role="alert" aria-live="assertive">{errorMsg}</div>
+                <div class="fn__flex" style="align-items: center; gap: var(--lv-sp-2); flex-wrap: wrap; margin-bottom: var(--lv-sp-2)">
+                    <div class="ft__smaller" style="color: var(--lv-color-danger); max-width: 48em; text-wrap: pretty; line-height: var(--lv-lh-reading, 1.65);" role="alert" aria-live="assertive">{errorMsg}</div>
+                    {#if aiFailure && errorMsg === aiFailure.message && aiFailure.action !== "none"}
+                        {#if aiFailure.action === "retry"}
+                            <button class="b3-button b3-button--text" disabled={busy || creating || regenBusy !== null} onclick={retryAi}>{t.aiError?.retry ?? "重试"}</button>
+                        {:else if aiFailure.action === "settings" && openSettings}
+                            <button class="b3-button b3-button--text" onclick={() => openSettings?.()}>{t.aiError?.openSettings ?? "打开 AI 设置"}</button>
+                        {/if}
+                    {/if}
+                </div>
+            {/if}
+            {#if busy}
+                <div class="ft__smaller ft__on-surface" role="status" style="margin-bottom: var(--lv-sp-2)">{t.aiWizard.generating}</div>
             {/if}
             <div class="fn__flex lv-aiwiz-actions lv-aiwiz-actions--step2" style="justify-content: flex-end; gap: var(--lv-sp-2); margin-top: var(--lv-sp-2)">
                 <button

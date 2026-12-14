@@ -10,6 +10,7 @@ import { fnv1a } from "./provenance";
 import { localDate } from "../../revlog";
 import { estimateTokens, parseCards, parseOfflineDraftCards } from "../transport/parse";
 import { AICanceledError, isAICanceled } from "../transport/errors";
+import { classifyAiFailure, shouldStopAfterAiFailure, type AiFailureClass } from "../generation/degradation";
 import {
     killSwitchBlock,
     normalizeKillSwitch,
@@ -82,6 +83,24 @@ function cloneStore<T>(value: T): T {
 }
 
 const todayDate = () => localDate(Date.now());
+
+/**
+ * SK4：密钥表不可读且只有持久化 `*Configured` 声明时，槽位里没有可用的 Key。
+ * 这时拿空 Key 发请求只会得到网关/鉴权错误（常被误读成网络失败）；先引导到设置。
+ */
+function assertRemoteKeyReadable(
+    settings: LvCardsSettings,
+    presence: { value: string; via: string },
+    eligibility: { local: boolean },
+    i18n: Record<string, any>,
+): void {
+    if (settings.aiMode !== "custom" || eligibility.local) return;
+    if (presence.value || presence.via !== "flag") return;
+    const e = (i18n as any).aiElig ?? {};
+    const reason = e["key-unreadable"] ?? e["not-configured"] ?? "AI 密钥当前不可读。";
+    const alt = e.alt?.["key-unreadable"] ?? e.alt?.["not-configured"] ?? "请到设置 → AI 重新保存密钥，或改用内置 AI。";
+    throw new Error(`${reason} ${alt}`);
+}
 
 export interface AICardServiceOptions {
     getSettings: () => LvCardsSettings;
@@ -310,6 +329,8 @@ export class AICardService {
         /** WO-08：结构化解析被拒绝的条目（UI 明示，不静默丢弃） */
         typedRejected?: { index: number; reason: string }[];
         typedWarnings?: string[];
+        /** SK4：本次请求用量（估算 token），向导展示 */
+        usage?: { tokens: number; est: boolean };
     }> {
         const { checkEligibility, assembleGeneratePrompt, evaluateRefusal } = await loadHubServices();
         const settings = this.options.getSettings();
@@ -349,6 +370,7 @@ export class AICardService {
             hasKey: aiKeyPresence.hasKey,
             hasSiyuanKey: settings.aiMode === "siyuan" ? hasSiyuanAiApiKey() : false,
         });
+        assertRemoteKeyReadable(settings, aiKeyPresence, eligibility, i18n);
         const budgetExceeded = budget.exceeded;
         const elig = checkEligibility({
             hasMaterial: source.trim().length > 0,
@@ -597,6 +619,8 @@ export class AICardService {
                     templateHash: fnv1a(system),
                 },
                 offlineDraft,
+                /** SK4：本次实际用量（估算，与账本同口径），供向导展示 */
+                usage: { tokens: tokensIn + tokensOut, est: true },
                 ...(routed ? { typedCards, typedRejected, typedWarnings } : {}),
             };
         } catch (e) {
@@ -665,6 +689,7 @@ export class AICardService {
             hasKey: aiKeyPresence.hasKey,
             hasSiyuanKey: settings.aiMode === "siyuan" ? hasSiyuanAiApiKey() : false,
         });
+        assertRemoteKeyReadable(settings, aiKeyPresence, eligibility, i18n);
         const elig = checkEligibility({
             hasMaterial: Boolean(String(input.system ?? "").trim() && String(input.user ?? "").trim()),
             aiConfigured: eligibility.configured,
@@ -752,6 +777,10 @@ export class AICardService {
         progress: ChunkProgress;
         stopped: "finished" | "max-requests" | "aborted" | "failed";
         warnings: string[];
+        /** SK4：终止失败类别（额度耗尽/认证/隐私等）；调用方据此展示动作，且不得再自动请求 */
+        failure?: { cls: AiFailureClass; detail: string };
+        /** SK4：本批成功块累计用量（估算 token） */
+        usage?: { tokens: number; est: boolean };
     }> {
         const i18n = this.options.getI18n();
         const plan = planDocumentChunks(source, opts.chunk ?? {});
@@ -804,18 +833,29 @@ export class AICardService {
 
         const warnings = [...plan.warnings];
         let lastJobId = "";
+        let failure: { cls: AiFailureClass; detail: string } | undefined;
+        let usageTokens = 0;
         const result = await runChunkJob(job, {
             signal: opts.signal,
             maxRequests,
+            shouldStop: shouldStopAfterAiFailure,
             onProgress: (current, progress) => {
                 store?.save(current);
                 opts.chunk?.onProgress?.(progress, current);
             },
             generate: async (chunk) => {
-                const res = await this.generate(chunk.text, { ...cfg, count: perChunk }, {
-                    signal: opts.signal,
-                    provenance: opts.provenance,
-                });
+                let res: Awaited<ReturnType<AICardService["generate"]>>;
+                try {
+                    res = await this.generate(chunk.text, { ...cfg, count: perChunk }, {
+                        signal: opts.signal,
+                        provenance: opts.provenance,
+                    });
+                } catch (e) {
+                    // SK4：记录失败类别供界面呈现；终止类由 shouldStop 立刻停手。
+                    failure = { cls: classifyAiFailure(e).cls, detail: e instanceof Error ? e.message : String(e ?? "") };
+                    throw e;
+                }
+                usageTokens += res.usage?.tokens ?? 0;
                 lastJobId = res.jobId;
                 if (res.typedRejected && res.typedRejected.length > 0) {
                     warnings.push(`「${chunk.title || `第 ${chunk.index + 1} 块`}」有 ${res.typedRejected.length} 条被拒绝：${res.typedRejected.slice(0, 2).map(item => item.reason).join("；")}`);
@@ -846,6 +886,10 @@ export class AICardService {
             },
         });
         store?.save(result.job);
+        // SK4：取消后绝不把部分结果交给调用方（否则可能被当作成功候选落卡）。
+        if (result.stopped === "aborted" || opts.signal?.aborted) {
+            throw new AICanceledError();
+        }
         const cards = [
             ...collected.map(draft => ({ q: draft.question, a: draft.answer })),
             ...plain.map(item => ({ q: item.q, a: item.a })),
@@ -858,6 +902,8 @@ export class AICardService {
             progress: chunkJobProgress(result.job),
             stopped: result.stopped,
             warnings,
+            ...(failure ? { failure } : {}),
+            ...(usageTokens > 0 ? { usage: { tokens: usageTokens, est: true } } : {}),
         };
     }
 

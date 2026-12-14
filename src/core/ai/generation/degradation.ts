@@ -60,6 +60,34 @@ export interface LadderStep {
 const RETRYABLE: ReadonlySet<AiFailureClass> = new Set(["network", "server", "rate-limit"]);
 /** 直接中止、绝不自动换端点重发的类别（AQ-15 细化） */
 const TERMINAL: ReadonlySet<AiFailureClass> = new Set(["auth", "quota", "privacy", "parse", "risk", "canceled", "unknown"]);
+/** 明确要求用户处理账号/配置（而非重试）的类别 */
+const CONFIG_BOUND: ReadonlySet<AiFailureClass> = new Set(["auth", "quota", "unknown"]);
+
+/** 界面动作：可人工重试 / 去设置 / 改材料 / 不给动作 */
+export const AI_FAILURE_ACTIONS = ["retry", "settings", "source", "none"] as const;
+export type AiFailureAction = (typeof AI_FAILURE_ACTIONS)[number];
+
+/** SK4：分类 → 用户可执行的下一步；额度耗尽/认证失败绝不呈现为「重试」。 */
+export function failureActionFor(cls: AiFailureClass): AiFailureAction {
+    if (RETRYABLE.has(cls)) return "retry";
+    if (CONFIG_BOUND.has(cls)) return "settings";
+    if (cls === "privacy" || cls === "parse") return "source";
+    return "none";
+}
+
+/** 仅 auth/quota/privacy/parse/risk 这类终止类需要立刻停手（unknown 仍允许走内核兜底）。 */
+export function isTerminalAiClass(cls: AiFailureClass): boolean {
+    return cls !== "canceled" && cls !== "unknown" && TERMINAL.has(cls);
+}
+
+/**
+ * SK4：一次失败后是否不得再自动发起请求。
+ * 取消与全部终止类（含额度耗尽/配置错误）都停手；仅网络/5xx/限流允许人工重试或续跑。
+ */
+export function shouldStopAfterAiFailure(e: unknown): boolean {
+    const cls = classifyAiFailure(e).cls;
+    return cls === "canceled" || !RETRYABLE.has(cls);
+}
 
 const excerpt = (e: unknown): string => (e instanceof Error ? e.message : String(e ?? "")).slice(0, 200);
 
@@ -82,7 +110,7 @@ export function classifyAiFailure(e: unknown): FailureVerdict {
     if (/content[_ ]?polic|content filter|内容政策|内容审查|ai_siyuan_only|ai_shared_key_denied|仅限思源/i.test(msg)) {
         return { cls: "privacy", detail: msg };
     }
-    if (/insufficient[_ ]?quota|配额|quota exceeded|billing/i.test(msg)) {
+    if (/insufficient[_ ]?quota|配额|quota exceeded|billing|余额不足|额度(?:已|不足|耗尽|用完)|免费次数已用完|次数已用完|欠费/i.test(msg)) {
         return { cls: "quota", detail: msg };
     }
     const m = msg.match(/HTTP (\d{3})/);
@@ -106,7 +134,7 @@ export function classifyAiFailure(e: unknown): FailureVerdict {
     if (/too many requests|rate[- ]?limit/i.test(msg)) {
         return { cls: "rate-limit", detail: msg, retryAfterMs: retryAfterMs ?? (ra ? Number(ra[1]) * 1000 : undefined) };
     }
-    if (/failed to fetch|networkerror|timeout|fetch failed|econn|enotfound/i.test(msg)) {
+    if (/failed to fetch|networkerror|timeout|fetch failed|econn|enotfound|网络中断|网络错误|网络异常|连接中断|连接失败/i.test(msg)) {
         return { cls: "network", detail: msg, retryAfterMs: retryAfterMs ?? (ra ? Number(ra[1]) * 1000 : undefined) };
     }
     if (/parse|not an array|unexpected (token|end of json)/i.test(msg)) {

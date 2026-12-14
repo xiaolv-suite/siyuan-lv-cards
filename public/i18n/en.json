@@ -1501,6 +1501,7 @@
     "generate": "Generate",
     "generating": "Generating…",
     "emptyResult": "AI returned no usable cards — adjust material and retry",
+    "usageLine": "This run used about ${n} tokens (estimated); nothing is written until you confirm.",
     "back": "Back",
     "import": "Import selected",
     "loadDoc": "Load current doc",
@@ -3060,12 +3061,14 @@
     "offline": "You appear to be offline; the AI service is unreachable.",
     "sensitive-source": "Source material is marked sensitive and cannot be sent to AI.",
     "cost-exceeded": "The AI cost budget is exhausted.",
+    "key-unreadable": "The AI key is currently unreadable (read-only window or secret-table permissions); no request will be sent.",
     "alt": {
       "no-material": "Paste or select source material first; or use block-menu Add-to-cards / Quick card.",
       "not-configured": "Fill in endpoint and key in Settings → AI, or switch to the SiYuan gateway mode; fully offline manual card-making also works.",
       "offline": "Retry once back online; meanwhile Quick card, marker cards or the occlusion editor work offline.",
       "sensitive-source": "Hand-copy the cards, or clear the sensitive mark if it was a mistake.",
       "cost-exceeded": "Adjust the budget in Settings and retry; manual card-making is unaffected.",
+      "key-unreadable": "Re-save the key in Settings → AI, or switch to built-in AI first; no external request was sent.",
       "custom-key-missing": "Enter an API key in Settings → AI, or click Switch to built-in AI; no external request was sent."
     },
     "custom-key-missing": "Custom AI has no API key: no request will be sent and the mode is not switched silently."
@@ -3148,10 +3151,13 @@
     "retryAfter": "Suggested wait: about ${n} seconds.",
     "auth": "AI authentication failed. Check the endpoint, key, and permissions.",
     "endpoint": "AI base URL or model not found (HTTP 404). Please check whether the API endpoint is missing /v1, or if the model name is correct.",
-    "quota": "The AI quota or balance is insufficient. Check the service account or budget.",
+    "quota": "The AI usage limit is exhausted (quota/balance/free runs). This run will not auto-retry; top up or adjust the budget.",
     "privacy": "The AI service rejected this material. Remove sensitive content or use local manual cards.",
     "parse": "The AI response could not be parsed. Narrow the material and retry.",
-    "unknown": "The AI request failed. Check the settings and retry."
+    "unknown": "The AI request failed. Check the settings and retry.",
+    "retry": "Retry",
+    "openSettings": "Open AI settings",
+    "partial": "Finished chunks are kept; nothing is written until you confirm."
   },
   "aiSens": {
     "secret-assignment": "Secret/password field",
