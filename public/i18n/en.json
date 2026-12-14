@@ -1406,6 +1406,7 @@
   "onboardingOpenSamples": "Open sample document",
   "onboardingHelp": "Read full guide",
   "onboardingNoNotebook": "No open notebook — please create one first",
+  "degraded38Notice": "SiYuan 3.8 does not report encrypted-notebook state: encrypted-write guards and read-only checks are unavailable. Upgrade to 3.9 or newer.",
   "onboardingDeckName": "Sample deck",
   "onboardingSample1": "Sample 1 · Concept recall: Spaced repetition is ==a method that schedules reviews along the memory curve==.",
   "onboardingSample2": "Sample 2 · Q&A recall: Which scheduler does Lv Cards use? ==FSRS, scheduled by the SiYuan kernel==",

@@ -2,7 +2,8 @@
     import { onMount } from "svelte";
     import { showMessage } from "@/libs/notice";
     import { getNotebooks } from "@/api/siyuan";
-    import { annotateNotebookOptions, getWorkspaceWriteBanner, type AnnotatedNotebookOption } from "@/libs/lv-encrypted-notebook";
+    import { annotateNotebookOptions, type AnnotatedNotebookOption } from "@/libs/lv-encrypted-notebook";
+    import { kernel38WriteBanner } from "@/core/encrypted-notebook";
     import LvSection from "./kit/LvSection.svelte";
     import LvRow from "./kit/LvRow.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -49,10 +50,10 @@
     let errorMsg = $state("");
     let sampleDocId = $state("");
     const selectedNotebook = $derived(notebooks.find((n) => n.value === nbId));
-    const writeBanner = $derived(getWorkspaceWriteBanner({
+    const writeBanner = $derived(kernel38WriteBanner({
         notebookName: selectedNotebook?.encrypted ? selectedNotebook.label : undefined,
         action: "创建示例卡",
-    }));
+    }, t.degraded38Notice));
 
     const personaKeys = [
         { id: "exam", nameKey: "personaExam" },
