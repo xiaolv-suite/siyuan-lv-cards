@@ -23,7 +23,7 @@
     import { getMotionDuration } from "./kit/motion";
     import LvIcon from "./kit/LvIcon.svelte";
     import { extractDroppedBlockText } from "@/core/drag-drop";
-    import { createLvAiProgressTracker, mountLvAiThinkingCard, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
+    import { createLvAiProgressTracker, ensureLvAiThinkingReady, mountLvAiThinkingCard, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
 
     /** BU-36 分层预算报告（宿主 assembleGeneratePrompt 纯函数产出） */
     interface BudgetPreview {
@@ -57,6 +57,7 @@
     }
 
     let thinkingMountEl = $state<HTMLDivElement | null>(null);
+    let aiThinkingReady = $state(false);
 
     function appendCommonSnippet(snip: CommonSnippet) {
         const title = snip.title || "常用语素材";
@@ -479,6 +480,9 @@ TCP 建立连接需要进行三次握手：
             cancelLabel: "取消生成",
             onCancel: cancelGeneration,
         });
+        // CK_AI 分包晚于 busy 就绪时 mountLvAiThinkingCard 只能返回 no-op（element 为 null）；
+        // 订阅就绪信号，分包加载完成后重跑本 effect 补挂思考卡与「取消生成」。
+        if (!handle.element) void aiThinkingReady;
         return () => handle.destroy();
     });
 
@@ -776,6 +780,10 @@ TCP 建立连接需要进行三次握手：
     }
 
     onMount(async () => {
+        // 首次打开 AI 向导即预载思考卡所在分包（CK_AI），避免首次生成时 chunk 尚未就绪。
+        void ensureLvAiThinkingReady().finally(() => {
+            if (!disposed) aiThinkingReady = true;
+        });
         // Unknown write outcomes are shown as a warning only; they are never replayed here.
         resume = getUnfinishedJob?.() ?? null;
         if (recoveryJob) {
