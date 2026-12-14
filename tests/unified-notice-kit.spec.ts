@@ -509,15 +509,14 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
 
                 const restoreBtn = document.querySelector("#lv-quick-workspace-mask .lv-qw-btn-primary") as HTMLButtonElement | null;
                 expect(restoreBtn).not.toBeNull();
-                expect(restoreBtn!.disabled).toBe(false);
+                // LP1 恢复预览先异步读包/预检，确认按钮解锁晚于弹层挂载，等它真正可点再继续。
+                await vi.waitFor(() => expect(restoreBtn!.disabled).toBe(false), { timeout: 3000 });
 
                 const trustedRestoreClick = new MouseEvent("click", { bubbles: true });
                 Object.defineProperty(trustedRestoreClick, "isTrusted", { value: true });
                 restoreBtn!.dispatchEvent(trustedRestoreClick);
-                await flushUi();
-
-                expect(restoredCardsData?.decks?.[0]?.name).toBe("英语");
-                expect(restoredExamData?.papers?.[0]?.title).toBe("期末考");
+                await vi.waitFor(() => expect(restoredCardsData?.decks?.[0]?.name).toBe("英语"), { timeout: 3000 });
+                await vi.waitFor(() => expect(restoredExamData?.papers?.[0]?.title).toBe("期末考"), { timeout: 3000 });
             } finally {
                 document.getElementById("lv-quick-workspace-mask")?.remove();
                 URL.createObjectURL = origCreateObjectURL;

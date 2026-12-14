@@ -84,7 +84,8 @@ describe("aiChat custom transport", () => {
         vi.stubGlobal("fetch", fetchMock);
 
         const result = aiChat({ ...cfg(), fallbackEndpoint: "https://fallback.example/v1" }, "system", "user", { signal: controller.signal });
-        await Promise.resolve();
+        // LP4 的分包 guard 会在首次请求前多让出一个微任务；等真实请求发出后再取消，避免时序依赖。
+        await vi.waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith("https://"))).toBe(true));
         controller.abort();
         await expect(result).rejects.toBeInstanceOf(AICanceledError);
         const chatCalls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("https://"));
