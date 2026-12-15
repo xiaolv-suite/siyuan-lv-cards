@@ -59,9 +59,19 @@ describe("手机端复习首屏：横幅折叠为紧凑可展开入口", () => {
         expect(details().every((el) => !el.classList.contains("lv-banner-detail--open"))).toBe(true);
         expect(returnPill.getAttribute("aria-expanded")).toBe("false");
 
+        returnPill.focus();
+        expect(document.activeElement).toBe(returnPill);
         await fireEvent.click(returnPill);
         expect(returnPill.getAttribute("aria-expanded")).toBe("true");
+        // 展开/收起后胶囊节点不重建，焦点仍留在按钮上（不落到详情块/body）
+        expect(getByTestId("review-banner-pill-return")).toBe(returnPill);
+        expect(document.activeElement).toBe(returnPill);
         expect(container.querySelector(".lv-return.lv-banner-detail")?.classList.contains("lv-banner-detail--open")).toBe(true);
+        await fireEvent.click(returnPill);
+        expect(returnPill.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(returnPill);
+        await fireEvent.click(returnPill);
+        expect(returnPill.getAttribute("aria-expanded")).toBe("true");
         await fireEvent.click(getByTestId("review-banner-pill-relief"));
         expect(returnPill.getAttribute("aria-expanded")).toBe("false");
         expect(container.querySelector(".lv-relief.lv-banner-detail")?.classList.contains("lv-banner-detail--open")).toBe(true);
@@ -132,6 +142,10 @@ describe("手机端复习布局与可读性锁", () => {
         expect(matches.length).toBeGreaterThanOrEqual(2);
         expect(toolbar).toContain("min-width: 56px;");
         expect(toolbar).toContain("flex: 0 1 auto;");
+        // 移动端工具栏断点与手机字号 token / 横幅折叠边界一致（≤680px），避免 641–680 混搭桌面 32px 工具栏
+        const mobileBlocks = toolbar.match(/@(?:media|container) \(max-width: 680px\)/g) || [];
+        expect(mobileBlocks.length).toBeGreaterThanOrEqual(2);
+        expect(toolbar).not.toContain("max-width: 640px");
     });
 
     it("评分间隔与滑动提示字号提升到 12px；现有移动端 token 不低于 12px", () => {

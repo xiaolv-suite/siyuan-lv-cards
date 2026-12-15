@@ -758,7 +758,7 @@
         }
     }
 
-    @media (max-width: 640px) {
+    @media (max-width: 680px) {
         .lv-head-tools {
             gap: var(--lv-sp-1);
             .lv-head-tools-scroll { gap: var(--lv-sp-1); }
@@ -781,7 +781,7 @@
             .lv-toolbar-menu-item { min-height: 44px; }
         }
     }
-    @container (max-width: 640px) {
+    @container (max-width: 680px) {
         .lv-head-tools {
             gap: var(--lv-sp-1);
             .lv-head-tools-scroll { gap: var(--lv-sp-1); }
