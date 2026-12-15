@@ -3223,6 +3223,14 @@ pre,
     margin-left: auto;
 }
 
+/* topic 116: desktop tab root above notice host z=10; mobile <=640 (incl. .lv-hub-mobile-host) unchanged. */
+@media (min-width: 641px) {
+    .lv-cards-root {
+        position: relative;
+        z-index: 11;
+    }
+}
+
 .lv-cards-root.lv-hub-mobile-host {
     width: 100%;
     height: 100%;
