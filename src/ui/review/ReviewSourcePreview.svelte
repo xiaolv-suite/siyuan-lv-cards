@@ -494,7 +494,7 @@
 
         p {
             margin: 3px 0 0;
-            font-size: 10px;
+            font-size: var(--lv-type-caption-size);
             line-height: 1.45;
             color: var(--lv-color-text-muted);
             overflow: hidden;
@@ -623,7 +623,7 @@
         border-top: 1px solid var(--lv-border);
         background: var(--lv-surface-hover);
         color: var(--lv-color-text-muted);
-        font-size: 10px;
+        font-size: var(--lv-type-caption-size);
     }
 
     .lv-source-preview-readonly,

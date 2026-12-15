@@ -507,7 +507,7 @@
 
                     &::after {
                         content: "💭点击揭晓";
-                        font-size: 11px;
+                        font-size: var(--lv-type-meta-size);
                         opacity: 0.85;
                         font-weight: 500;
                         margin-left: 2px;
@@ -530,7 +530,7 @@
 
                     &::after {
                         content: "［ ？ ］";
-                        font-size: 11px;
+                        font-size: var(--lv-type-meta-size);
                         opacity: 0.72;
                         font-weight: 500;
                         margin-left: 2px;
@@ -753,7 +753,7 @@
         :global(.lv-qa-kbd) {
             display: inline-block;
             padding: 1px 5px;
-            font-size: 11px;
+            font-size: var(--lv-type-meta-size);
             font-family: var(--lv-font-mono, monospace);
             color: var(--lv-color-text);
             background: color-mix(in srgb, var(--lv-color-text) 8%, var(--lv-color-surface));

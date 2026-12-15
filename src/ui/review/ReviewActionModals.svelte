@@ -488,7 +488,7 @@
             align-items: center;
             padding: 1px 7px;
             border-radius: var(--lv-r-pill, 999px);
-            font-size: 11px;
+            font-size: var(--lv-type-meta-size);
             font-weight: var(--lv-fw-semibold);
             line-height: 1.5;
 

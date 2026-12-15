@@ -693,7 +693,7 @@
                         }
 
                         .lv-ready-card-subtitle {
-                            font-size: 11.5px;
+                            font-size: var(--lv-type-meta-size);
                         }
                     }
 

@@ -714,7 +714,7 @@
 
             .lv-menu-scope {
                 margin-left: auto;
-                font-size: 10.5px;
+                font-size: var(--lv-type-meta-size);
                 color: var(--lv-color-text-muted);
                 font-weight: var(--lv-fw-normal, 400);
                 white-space: nowrap;
@@ -764,18 +764,21 @@
             .lv-head-tools-scroll { gap: var(--lv-sp-1); }
             .lv-scope-summary {
                 max-width: 112px;
-                min-height: 36px !important;
-                height: 36px !important;
+                min-width: 56px;
+                flex: 0 1 auto;
+                min-height: 44px !important;
+                height: 44px !important;
                 padding: 0 var(--lv-sp-2);
             }
             .lv-tool-btn-label { display: none; }
             .lv-tool-btn {
-                min-width: 40px !important;
-                min-height: 36px !important;
-                height: 36px !important;
-                padding: 0 calc(var(--lv-space-unit) * 2.5);
+                min-width: 44px !important;
+                min-height: 44px !important;
+                height: 44px !important;
+                padding: 0 !important;
                 justify-content: center;
             }
+            .lv-toolbar-menu-item { min-height: 44px; }
         }
     }
     @container (max-width: 640px) {
@@ -784,18 +787,21 @@
             .lv-head-tools-scroll { gap: var(--lv-sp-1); }
             .lv-scope-summary {
                 max-width: 112px;
-                min-height: 36px !important;
-                height: 36px !important;
+                min-width: 56px;
+                flex: 0 1 auto;
+                min-height: 44px !important;
+                height: 44px !important;
                 padding: 0 var(--lv-sp-2);
             }
             .lv-tool-btn-label { display: none; }
             .lv-tool-btn {
-                min-width: 40px !important;
-                min-height: 36px !important;
-                height: 36px !important;
-                padding: 0 calc(var(--lv-space-unit) * 2.5);
+                min-width: 44px !important;
+                min-height: 44px !important;
+                height: 44px !important;
+                padding: 0 !important;
                 justify-content: center;
             }
+            .lv-toolbar-menu-item { min-height: 44px; }
         }
     }
 </style>

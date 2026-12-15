@@ -1865,7 +1865,7 @@
                                 <div class="lv-seq-preview-items" style="display: flex; flex-direction: column; gap: 6px;">
                                     {#each a.split("\n").map(l => l.trim()).filter(Boolean) as item, idx}
                                         <div class="lv-seq-prev-row" style="display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 4px; background: color-mix(in srgb, var(--lv-color-brand) 6%, transparent);">
-                                            <span style="font-size: 11px; font-weight: 700; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--lv-color-brand) 18%, transparent); display: flex; align-items: center; justify-content: center; color: var(--lv-color-brand);">{idx + 1}</span>
+                                            <span style="font-size: var(--lv-type-meta-size); font-weight: 700; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--lv-color-brand) 18%, transparent); display: flex; align-items: center; justify-content: center; color: var(--lv-color-brand);">{idx + 1}</span>
                                             <span style="font-size: 13px;">{previewAnswer ? item : "［ 阶梯骨架 · 按空格逐行展开 ］"}</span>
                                         </div>
                                     {/each}
@@ -2082,7 +2082,7 @@
         min-width: 0;
     }
     .lv-qc-source-label {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         flex-shrink: 0;
     }
@@ -2114,7 +2114,7 @@
         min-width: 0;
     }
     .lv-qc-source-path {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         overflow: hidden;
         text-overflow: ellipsis;
@@ -2225,7 +2225,7 @@
         white-space: nowrap;
     }
     .lv-qc-source-row-path {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         overflow: hidden;
         text-overflow: ellipsis;
@@ -2260,7 +2260,7 @@
         padding-top: 6px;
         border-top: 1px dashed color-mix(in srgb, var(--lv-color-text) 12%, transparent);
         color: var(--lv-color-text-muted);
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
     }
     .lv-qc-source-kbd-hint {
         overflow: hidden;
@@ -2273,7 +2273,7 @@
         border: none;
         background: transparent;
         color: var(--lv-color-brand);
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         cursor: pointer;
         touch-action: manipulation;
 
@@ -2308,7 +2308,7 @@
     }
     .lv-qc-source-hint {
         flex: 1 1 100%;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
     }
     .lv-qc-source-hint--standalone {
@@ -2446,7 +2446,7 @@
         font-size: var(--lv-type-meta-size);
         transition: border-color var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease);
         strong { font-size: var(--lv-type-control-size); color: var(--lv-color-text); }
-        span { font-size: 11px; opacity: 0.85; }
+        span { font-size: var(--lv-type-meta-size); opacity: 0.85; }
         &:hover:not(:disabled) { border-color: var(--lv-primary-border); }
     }
     .lv-qc-subtype-btn.lv-qc-subtype-active {
@@ -2756,7 +2756,7 @@
             font-size: 12px;
         }
         .lv-qc-source-path {
-            font-size: 10.5px;
+            font-size: var(--lv-type-meta-size);
         }
         .lv-qc-source-picker {
             padding: 6px;
@@ -2775,8 +2775,8 @@
         .lv-qc-symbol-dock {
             padding: 2px 6px;
             margin-bottom: 4px;
-            .lv-qc-symbol-tab-btn { min-height: 26px; padding: 2px 6px; font-size: 11px; }
-            .lv-chip-tool { min-height: 26px; padding: 2px 6px; font-size: 11px; }
+            .lv-qc-symbol-tab-btn { min-height: 26px; padding: 2px 6px; font-size: var(--lv-type-meta-size); }
+            .lv-chip-tool { min-height: 26px; padding: 2px 6px; font-size: var(--lv-type-meta-size); }
         }
         .lv-qc-editor textarea.b3-text-field {
             min-height: 80px;
@@ -2784,7 +2784,7 @@
             line-height: 1.45;
         }
         .lv-qc-field { margin-bottom: 8px; }
-        .lv-qc-guidance { font-size: 11.5px; margin-top: 4px; }
+        .lv-qc-guidance { font-size: var(--lv-type-meta-size); margin-top: 4px; }
         .lv-qc-preview { margin-top: 4px; }
         .lv-qc-preview-sub { display: none; }
         .lv-qc-preview-face {
@@ -2805,7 +2805,7 @@
         }
         .lv-qc-ready-hint {
             width: 100%;
-            font-size: 11.5px;
+            font-size: var(--lv-type-meta-size);
         }
         .lv-qc-actions .b3-button--cancel {
             min-height: 40px;
@@ -2866,7 +2866,7 @@
             font-size: 12px;
         }
         .lv-qc-source-path {
-            font-size: 10.5px;
+            font-size: var(--lv-type-meta-size);
         }
         .lv-qc-source-picker {
             padding: 6px;
@@ -2885,8 +2885,8 @@
         .lv-qc-symbol-dock {
             padding: 2px 6px;
             margin-bottom: 4px;
-            .lv-qc-symbol-tab-btn { min-height: 26px; padding: 2px 6px; font-size: 11px; }
-            .lv-chip-tool { min-height: 26px; padding: 2px 6px; font-size: 11px; }
+            .lv-qc-symbol-tab-btn { min-height: 26px; padding: 2px 6px; font-size: var(--lv-type-meta-size); }
+            .lv-chip-tool { min-height: 26px; padding: 2px 6px; font-size: var(--lv-type-meta-size); }
         }
         .lv-qc-editor textarea.b3-text-field {
             min-height: 80px;
@@ -2894,7 +2894,7 @@
             line-height: 1.45;
         }
         .lv-qc-field { margin-bottom: 8px; }
-        .lv-qc-guidance { font-size: 11.5px; margin-top: 4px; }
+        .lv-qc-guidance { font-size: var(--lv-type-meta-size); margin-top: 4px; }
         .lv-qc-preview { margin-top: 4px; }
         .lv-qc-preview-sub { display: none; }
         .lv-qc-preview-face {
@@ -2915,7 +2915,7 @@
         }
         .lv-qc-ready-hint {
             width: 100%;
-            font-size: 11.5px;
+            font-size: var(--lv-type-meta-size);
         }
         .lv-qc-actions .b3-button--cancel {
             min-height: 40px;

@@ -279,7 +279,7 @@
     }
     .lv-gesture-strip-hint {
         display: none;
-        font-size: 10.5px;
+        font-size: var(--lv-type-meta-size);
         line-height: 1.2;
         color: var(--lv-color-text-muted);
         opacity: 0.78;
@@ -532,7 +532,7 @@
                     font-size: 12px;
                 }
                 small {
-                    font-size: 10px;
+                    font-size: 12px;
                     line-height: 1.2;
                 }
                 :global(.lv-kbd2) {
@@ -577,7 +577,7 @@
                     font-size: 12px;
                 }
                 small {
-                    font-size: 10px;
+                    font-size: 12px;
                     line-height: 1.2;
                 }
                 :global(.lv-kbd2) {

@@ -156,7 +156,7 @@
         min-width: 0;
     }
     .lv-cal-wd {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         letter-spacing: 0.04em;
         color: var(--lv-color-text-muted);
         text-align: center;
@@ -269,7 +269,7 @@
         gap: 8px;
         margin-top: 12px;
         flex-wrap: wrap;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
     }
     .lv-cal-legend-group {
         display: inline-flex;
@@ -338,7 +338,7 @@
         gap: 5px;
     }
     .lv-forecast-count {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         line-height: 1;
         color: var(--lv-color-text-muted);
         font-variant-numeric: tabular-nums;
@@ -372,7 +372,7 @@
         background: var(--lv-heat-0-border, rgba(100, 116, 139, 0.14));
     }
     .lv-forecast-date {
-        font-size: 10.5px;
+        font-size: var(--lv-type-caption-size);
         line-height: 1;
         color: var(--lv-color-text-muted);
         font-variant-numeric: tabular-nums;
@@ -380,7 +380,7 @@
     }
     .lv-cal-caption {
         margin: 10px 0 0;
-        font-size: 11.5px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         line-height: 1.5;
     }
@@ -399,12 +399,12 @@
     @container (max-width: 480px) {
         .lv-cal-grid { gap: 4px; }
         .lv-cal-day { padding: 4px; min-height: 34px; aspect-ratio: 1.05; border-radius: 8px; }
-        .lv-cal-day b { font-size: 11px; }
+        .lv-cal-day b { font-size: var(--lv-type-meta-size); }
         .lv-forecast { gap: 3px; }
     }
     @container (max-width: 360px) {
         .lv-cal-grid { gap: 2px; }
         .lv-cal-day { padding: 2px; min-height: 30px; aspect-ratio: 1; border-radius: 6px; }
-        .lv-cal-day b { font-size: 10px; }
+        .lv-cal-day b { font-size: var(--lv-type-caption-size); }
     }
 </style>

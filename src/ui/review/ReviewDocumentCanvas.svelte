@@ -481,7 +481,7 @@
         border: 1px solid var(--lv-border, rgba(0, 0, 0, 0.1));
         background: color-mix(in srgb, var(--lv-color-text-muted, #777) 8%, transparent);
         color: var(--lv-color-text-muted, #777);
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-variant-numeric: tabular-nums;
     }
 
@@ -592,7 +592,7 @@
     .lv-rate-kbd {
         display: inline-block;
         padding: 1px 5px;
-        font-size: 10px;
+        font-size: var(--lv-type-caption-size);
         font-family: monospace;
         font-weight: 700;
         border-radius: 3px;

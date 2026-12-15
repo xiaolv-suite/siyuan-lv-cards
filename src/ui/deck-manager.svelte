@@ -2181,7 +2181,7 @@
         align-items: center;
     }
     .lv-dm-metric-label {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
     }
     .lv-dm-metric-value {
@@ -2203,13 +2203,13 @@
     .lv-dm-move-error {
         flex: 1 1 100%;
         color: var(--lv-color-error, #b42318);
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
     }
     .lv-dm-merge-opt {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         cursor: pointer;
         user-select: none;
@@ -2505,7 +2505,7 @@
     .lv-dm-tree-counts {
         flex: 0 0 auto;
         color: var(--lv-color-text-muted);
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         line-height: 1.4;
         white-space: nowrap;
         font-variant-numeric: tabular-nums;

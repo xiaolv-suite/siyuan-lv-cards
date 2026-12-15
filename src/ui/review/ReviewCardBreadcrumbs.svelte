@@ -227,7 +227,7 @@
             padding: 2px 8px;
             .lv-breadcrumb-node {
                 max-width: 85px;
-                font-size: 11px;
+                font-size: var(--lv-type-meta-size);
             }
         }
 
@@ -304,7 +304,7 @@
         }
         .lv-breadcrumb-sep {
             opacity: 0.45;
-            font-size: 10px;
+            font-size: var(--lv-type-caption-size);
             font-weight: var(--lv-fw-regular, 400);
             padding: 0 var(--lv-space-hairline);
         }

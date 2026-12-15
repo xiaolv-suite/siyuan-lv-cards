@@ -1458,7 +1458,7 @@
         }
     }
     .lv-stats-kpi-label {
-        font-size: 11.5px;
+        font-size: var(--lv-type-meta-size);
         font-weight: 500;
         color: var(--lv-color-text-muted);
     }
@@ -1485,7 +1485,7 @@
         }
     }
     .lv-stats-kpi-sub {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         white-space: nowrap;
         overflow: hidden;
@@ -1574,7 +1574,7 @@
         background: transparent;
         color: var(--lv-color-text-muted);
         font-family: inherit;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-weight: 500;
         padding: 3px 10px;
         cursor: pointer;
@@ -1659,7 +1659,7 @@
         background: var(--lv-heat-0, #F5F6FA);
         color: var(--lv-color-text-muted);
         font-family: inherit;
-        font-size: 11.5px;
+        font-size: var(--lv-type-meta-size);
         font-weight: 500;
         cursor: pointer;
 
@@ -1689,7 +1689,7 @@
         gap: 5px;
     }
     .lv-forecast-count {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         font-variant-numeric: tabular-nums;
         line-height: 1;
@@ -1730,7 +1730,7 @@
         border-radius: 999px;
     }
     .lv-forecast-label {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
@@ -1748,7 +1748,7 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
     }
     .lv-forecast-dot {
         width: 8px;
@@ -1813,7 +1813,7 @@
         stroke-width: 1.25;
     }
     .lv-curve-ylabel {
-        font-size: 9px;
+        font-size: var(--lv-type-micro-size);
         fill: var(--lv-color-text-muted);
         font-family: inherit;
         font-variant-numeric: tabular-nums;
@@ -1829,7 +1829,7 @@
         align-items: center;
         flex-wrap: wrap;
         gap: 14px;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
 
         > span {
@@ -1892,7 +1892,7 @@
         text-align: right;
     }
     .lv-ret-count {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-weight: 400;
         color: var(--lv-color-text-muted);
         margin-left: 2px;
@@ -1943,7 +1943,7 @@
         gap: 4px;
     }
     .lv-err-label {
-        font-size: 11.5px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
     }
     .lv-err-count {
@@ -2100,7 +2100,7 @@
         border-color: var(--lv-primary-border, var(--lv-border-strong));
     }
     .lv-fh-day-label {
-        font-size: 10px;
+        font-size: var(--lv-type-caption-size);
         line-height: 1.2;
         color: var(--lv-color-text-muted);
         white-space: nowrap;
@@ -2112,7 +2112,7 @@
         color: var(--lv-color-text);
     }
     .lv-fh-day-after {
-        font-size: 10px;
+        font-size: var(--lv-type-caption-size);
         font-variant-numeric: tabular-nums;
         color: var(--lv-color-brand, var(--lv-color-text));
     }
@@ -2157,7 +2157,7 @@
         color: var(--lv-color-text-muted);
     }
     .lv-fh-stat {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-variant-numeric: tabular-nums;
         color: var(--lv-color-text-muted);
     }
@@ -2177,7 +2177,7 @@
         border-radius: var(--lv-tag-radius, 999px);
         background: var(--lv-color-surface-subtle);
         border: 1px solid var(--lv-border);
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-variant-numeric: tabular-nums;
         color: var(--lv-color-text-muted);
     }

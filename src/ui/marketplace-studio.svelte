@@ -505,7 +505,7 @@
                     class:active={selectedCategory === cat.id}
                     onclick={() => (selectedCategory = cat.id)}
                 >
-                    {cat.label} <span class="lv-muted" style="font-size: 11px;">({count})</span>
+                    {cat.label} <span class="lv-muted" style="font-size: var(--lv-type-meta-size);">({count})</span>
                 </button>
             {/each}
         </div>
@@ -586,13 +586,13 @@
                                 <button
                                     type="button"
                                     class="lv-btn sm lv-btn--ghost"
-                                    style="font-size: 11px; padding: 2px 6px;"
+                                    style="font-size: var(--lv-type-meta-size); padding: 2px 6px;"
                                     onclick={() => (qualityOpenId = isQualityOpen ? null : item.id)}
                                 >
                                     <LvIcon name="target" size={12} />
                                     <span>{isQualityOpen ? text("studio.qualityCollapse", "收起品质画像") : text("studio.qualityOpen", "📊 查看品质画像 (难度/卡型)")}</span>
                                 </button>
-                                <span class="lv-muted" style="font-size: 11px;">
+                                <span class="lv-muted" style="font-size: var(--lv-type-meta-size);">
                                     {text("studio.expansionRatio", "💡 便签覆盖率 {n}%", {n: metrics.expansionRatio})}
                                 </span>
                             </div>
@@ -669,7 +669,7 @@
                                     <button
                                         type="button"
                                         class="lv-btn sm lv-btn--ghost"
-                                        style="font-size: 11px; padding: 2px 6px;"
+                                        style="font-size: var(--lv-type-meta-size); padding: 2px 6px;"
                                         onclick={() => handleAddDeckToCart(item)}
                                         title={text("studio.addAllToCart", "将全包卡片加入闪卡篮")}
                                     >
@@ -681,7 +681,7 @@
                                     <div class="lv-deck-preview-box">
                                         <div class="lv-preview-hint">
                                             <span>{text("studio.previewHint", "🗂️ 闪卡试看形态（点击卡片翻面）")}</span>
-                                            <span class="lv-muted" style="font-size: 11px;">{text("studio.fsrsDifficulty", "推荐难度")}</span>
+                                            <span class="lv-muted" style="font-size: var(--lv-type-meta-size);">{text("studio.fsrsDifficulty", "推荐难度")}</span>
                                         </div>
 
                                         {#each cartCandidates.slice(0, 2) as prev, pi}
@@ -911,7 +911,7 @@
     }
 
     .lv-market-badge {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-weight: 600;
         padding: 2px 8px;
         border-radius: 999px;
@@ -992,7 +992,7 @@
     }
 
     .lv-stat-label {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--b3-theme-on-surface);
         opacity: 0.7;
     }
@@ -1138,7 +1138,7 @@
 
     .lv-chip.sm {
         padding: 2px 8px;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
     }
 
     .lv-chip.active {
@@ -1249,7 +1249,7 @@
     }
 
     .tag-chip {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         padding: 2px 6px;
         background: var(--b3-theme-background);
     }
@@ -1281,7 +1281,7 @@
     }
 
     .lv-quality-label {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-weight: 600;
         color: var(--b3-theme-on-surface);
         opacity: 0.8;
@@ -1304,7 +1304,7 @@
         display: flex;
         gap: 8px;
         flex-wrap: wrap;
-        font-size: 10px;
+        font-size: var(--lv-type-caption-size);
         color: var(--b3-theme-on-surface);
         opacity: 0.75;
     }
@@ -1373,7 +1373,7 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-weight: 600;
         color: var(--b3-theme-on-surface);
     }
@@ -1416,7 +1416,7 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 10px;
+        font-size: var(--lv-type-caption-size);
         font-weight: 700;
         color: var(--b3-theme-on-surface);
         opacity: 0.7;
@@ -1424,7 +1424,7 @@
     }
 
     .lv-flip-tip {
-        font-size: 10px;
+        font-size: var(--lv-type-caption-size);
         color: var(--lv-color-brand);
     }
 
@@ -1436,7 +1436,7 @@
     }
 
     .lv-face-options {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--b3-theme-on-surface);
         opacity: 0.8;
         margin-top: 4px;
@@ -1449,7 +1449,7 @@
     }
 
     .lv-face-memo {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--b3-theme-on-surface);
         opacity: 0.85;
         margin-top: 4px;
@@ -1623,7 +1623,7 @@
     }
 
     .lv-cart-item-source {
-        font-size: 10px;
+        font-size: var(--lv-type-caption-size);
         color: var(--lv-color-brand);
         font-weight: 600;
         margin-bottom: 2px;

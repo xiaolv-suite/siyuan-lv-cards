@@ -213,7 +213,7 @@
         grid-template-columns: repeat(var(--lv-heat-cols, 52), minmax(11px, 1fr));
     }
     .lv-heat-month-label {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-weight: 500;
         color: var(--lv-color-text-muted);
         white-space: nowrap;
@@ -230,7 +230,7 @@
         grid-template-rows: repeat(7, 1fr);
         gap: 4px;
         align-items: center;
-        font-size: 10.5px;
+        font-size: var(--lv-type-caption-size);
         color: var(--lv-color-text-muted);
         line-height: 1;
         user-select: none;
@@ -302,7 +302,7 @@
         margin-left: auto;
     }
     .lv-heat-legend-txt {
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         color: var(--lv-color-text-muted);
         margin: 0 2px;
     }

@@ -992,6 +992,22 @@
     // 移动端软键盘动态避让（visualViewport，防输入法遮挡题面与评分栏）
     let keyboardInset = $state(0);
     const isKeyboardOpen = $derived(keyboardInset > 120);
+    // 实测评分栏高度，供移动端内容区预留底部避让空间（防止固定底栏盖住卡面元信息）
+    let reviewDockEl = $state<HTMLElement | null>(null);
+    let reviewDockH = $state(78);
+    $effect(() => {
+        if (!reviewDockEl) return;
+        const el = reviewDockEl;
+        const measure = () => {
+            const h = Math.ceil(el.getBoundingClientRect().height || el.offsetHeight || 0);
+            if (h > 0) reviewDockH = h;
+        };
+        measure();
+        if (typeof ResizeObserver === "undefined") return;
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
+    });
 
     const throttledViewportChange = rafThrottle(() => {
         if (isDisposed || typeof window === "undefined" || !window.visualViewport) return;
@@ -4472,7 +4488,7 @@
     class:lv-privacy-mode={privacyActive}
     class:lv-privacy-mask-images={privacyMaskThumbnails}
     class:lv-keyboard-open={isKeyboardOpen}
-    style={isKeyboardOpen ? `--lv-keyboard-inset:${keyboardInset}px;` : undefined}
+    style={`--lv-review-dock-h:${reviewDockH}px;${isKeyboardOpen ? ` --lv-keyboard-inset:${keyboardInset}px;` : ""}`}
     bind:this={rootEl}
     role="presentation"
     onclick={onContainerClick}
@@ -4971,7 +4987,7 @@
                     />
 
                 <!-- 阶段 3：行动与评分栏（流式紧随卡片 + 超视口自动吸底，彻底抹平空旷峡谷） -->
-                <footer class="lv-review-stage-bottom" data-testid="review-action-dock">
+                <footer class="lv-review-stage-bottom" data-testid="review-action-dock" bind:this={reviewDockEl}>
                     <ReviewRatingBar
                         {showAnswer}
                         {stepRevealedCount}
@@ -5185,6 +5201,14 @@
                 .lv-review-topbar-back-text {
                     display: none;
                 }
+                > .b3-button {
+                    width: 44px;
+                    min-width: 44px;
+                    height: 44px;
+                    min-height: 44px;
+                    padding: 0;
+                    justify-content: center;
+                }
             }
         }
         .lv-review-topbar-crumb {
@@ -5285,9 +5309,14 @@
                 padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
             }
             @container (max-width: 440px) {
-                padding-bottom: calc(74px + var(--lv-host-statusbar-h, 0px));
+                /* 内容区按实测底栏高度 + 宿主状态栏预留滚动留白：卡面可滚动，底栏绝不覆盖卡面/元信息 */
+                padding-bottom: calc(var(--lv-review-dock-h, 78px) + var(--lv-host-statusbar-h, 0px) + 16px + env(safe-area-inset-bottom, 0px));
                 /* 移动端宿主底栏（执行历史/字数状态栏）是覆盖层，评分栏必须整体上移，不能只靠 padding 内缩。 */
                 --lv-host-statusbar-h: 28px;
+                .lv-card {
+                    flex: 0 1 auto;
+                    min-height: 140px;
+                }
                 .lv-review-stage-bottom {
                     position: fixed;
                     left: 8px;
@@ -5302,7 +5331,6 @@
                 }
             }
             @media (max-width: 680px) {
-                padding-bottom: 72px;
                 .lv-review-stage-bottom {
                     border-top: 1px solid var(--lv-border-subtle, color-mix(in srgb, var(--lv-color-text) 8%, transparent));
                     box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
@@ -5557,7 +5585,7 @@
         gap: 4px;
         padding: 2px 8px;
         border-radius: 999px;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         line-height: 18px;
         color: var(--b3-theme-on-surface);
         background: var(--b3-theme-surface-light);

@@ -72,7 +72,7 @@
 
             .lv-err-prompt {
                 flex-shrink: 0;
-                font-size: 11px;
+                font-size: var(--lv-type-meta-size);
                 white-space: nowrap;
             }
 
@@ -81,7 +81,7 @@
                 min-height: 32px !important;
                 height: 32px !important;
                 padding: 0 8px !important;
-                font-size: 11.5px !important;
+                font-size: var(--lv-type-meta-size) !important;
                 white-space: nowrap;
             }
         }

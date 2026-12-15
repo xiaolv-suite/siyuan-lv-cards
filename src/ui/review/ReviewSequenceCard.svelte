@@ -462,7 +462,7 @@
     .lv-cue-key {
         display: inline-block;
         padding: 2px 7px;
-        font-size: 11px;
+        font-size: var(--lv-type-meta-size);
         font-family: var(--b3-font-family-code, monospace);
         font-weight: 600;
         border-radius: 4px;

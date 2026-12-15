@@ -974,7 +974,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                     </span>
                     <span class="lv-today-deck-name">{shownDeckName}</span>
                     {#if eco}
-                        <span class="lv-tag lv-tag--{eco.colorTone}" style="font-size: 10px; padding: 1px 5px; margin-left: 6px; border-radius: 4px;">
+                        <span class="lv-tag lv-tag--{eco.colorTone}" style="font-size: var(--lv-type-caption-size); padding: 1px 5px; margin-left: 6px; border-radius: 4px;">
                             <LvIcon name={eco.icon} size={10} /> <span>{eco.label}</span>
                         </span>
                     {/if}
@@ -1307,7 +1307,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         transition: border-color var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease);
 
         .lv-week-day-label {
-            font-size: 11px;
+            font-size: var(--lv-type-meta-size);
             font-weight: var(--lv-fw-semibold);
             letter-spacing: 0.02em;
         }
@@ -1319,7 +1319,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             place-items: center;
             border-radius: var(--lv-r-circle);
             background: color-mix(in srgb, var(--lv-color-text) 6%, transparent);
-            font-size: 11px;
+            font-size: var(--lv-type-meta-size);
             font-style: normal;
             transition: transform var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease), border-color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease), opacity var(--lv-dur-1) var(--lv-ease);
         }
@@ -1877,7 +1877,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             color: var(--lv-color-text);
         }
         small {
-            font-size: 11.5px;
+            font-size: var(--lv-type-meta-size);
             color: var(--lv-color-text-muted);
         }
     }

@@ -17,6 +17,7 @@
     import type { LearningGoal, LearningGoalsData } from "@/core/learning-goal";
     import { getMotionDuration } from "./kit/motion";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+    import { computeKeyboardFocusScrollDelta } from "@/core/viewport-keyboard";
 
     type RecoverySnapshot = {
         aiJobs: {
@@ -448,6 +449,33 @@
         if (typeof window !== "undefined") {
             const vv = window.visualViewport;
             let baselineH = Math.max(window.innerHeight || 0, Math.round(vv?.height ?? 0));
+            // 键盘弹出后把聚焦字段滚到粘底操作栏之上，保证输入框与「制卡」按钮同时在可视区
+            const ensureFocusedVisible = (vvH: number, vvTop = 0) => {
+                const active = document.activeElement as HTMLElement | null;
+                if (!active || !hubRoot || !hubRoot.contains(active)) return;
+                const scroller = active.closest<HTMLElement>(".lv-hub-studio-panel, .lv-hub-panel") ?? active.closest<HTMLElement>(".lv-quickcard");
+                if (!scroller) return;
+                const scRect = scroller.getBoundingClientRect();
+                const innerH = window.innerHeight || 0;
+                const viewportBottom = Math.min(innerH || vvH, vvTop + vvH);
+                const dock = scroller.querySelector<HTMLElement>(".lv-qc-actions");
+                let dockTop: number | null = null;
+                if (dock) {
+                    const cs = getComputedStyle(dock);
+                    const dr = dock.getBoundingClientRect();
+                    if ((cs.position === "sticky" || cs.position === "fixed") && dr.height > 0) dockTop = dr.top;
+                }
+                const r = active.getBoundingClientRect();
+                const delta = computeKeyboardFocusScrollDelta({
+                    focusTop: r.top,
+                    focusBottom: r.bottom,
+                    scrollerTop: Math.max(vvTop, scRect.top),
+                    scrollerBottom: scRect.bottom,
+                    viewportBottom,
+                    dockTop,
+                });
+                if (delta !== 0) scroller.scrollTop += delta;
+            };
             const syncViewport = () => {
                 const innerH = window.innerHeight || 0;
                 const rawH = vv ? vv.height : innerH;
@@ -456,15 +484,28 @@
                 hubRoot?.style.setProperty("--lv-vv-h", `${vvH}px`);
                 const refH = Math.max(baselineH, innerH);
                 keyboardOpen = refH > 0 && refH - vvH > 110;
+                if (keyboardOpen) {
+                    const vvTop = Math.max(0, Math.round(vv?.offsetTop ?? 0));
+                    void tick().then(() => requestAnimationFrame(() => ensureFocusedVisible(vvH, vvTop)));
+                }
+            };
+            const onFocusIn = () => {
+                if (!keyboardOpen) return;
+                const innerH = window.innerHeight || 0;
+                const vvH = Math.max(180, Math.round((vv?.height ?? innerH) || innerH));
+                const vvTop = Math.max(0, Math.round(vv?.offsetTop ?? 0));
+                void tick().then(() => requestAnimationFrame(() => ensureFocusedVisible(vvH, vvTop)));
             };
             syncViewport();
             vv?.addEventListener("resize", syncViewport);
             vv?.addEventListener("scroll", syncViewport, { passive: true });
             window.addEventListener("resize", syncViewport);
+            hubRoot?.addEventListener("focusin", onFocusIn);
             unbindVisualViewport = () => {
                 vv?.removeEventListener("resize", syncViewport);
                 vv?.removeEventListener("scroll", syncViewport);
                 window.removeEventListener("resize", syncViewport);
+                hubRoot?.removeEventListener("focusin", onFocusIn);
             };
         }
         if (inbox) {
