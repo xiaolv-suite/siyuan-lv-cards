@@ -424,11 +424,16 @@ function normalizeReviewCodeBlocks(root: ParentNode): void {
  */
 export function stripEditorDecorationsFromReviewFragment(root: ParentNode): void {
     normalizeReviewCodeBlocks(root);
-    root.querySelectorAll('.protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill, script, object, embed, base, meta, link[rel~="import"]').forEach((el) => el.remove());
+    root.querySelectorAll('.protyle-attr, .protyle-action, .protyle-gutters, .lv-card-badge-pill, script, style, iframe, frame, frameset, object, embed, base, meta, link, noscript, template, foreignObject').forEach((el) => el.remove());
     root.querySelectorAll("div > table").forEach((tbl) => {
         tbl.parentElement?.classList.add("lv-table-wrap");
     });
     root.querySelectorAll("*").forEach((el) => {
+        const tag = el.tagName.toLowerCase();
+        if (DANGEROUS_REVIEW_TAGS.includes(tag)) {
+            el.remove();
+            return;
+        }
         el.removeAttribute("contenteditable");
         // 代码块保留 spellcheck（宿主用该属性给代码内容加 white-space: break-spaces）。
         if (!el.closest?.('[data-type="NodeCodeBlock"]')) {
@@ -436,16 +441,39 @@ export function stripEditorDecorationsFromReviewFragment(root: ParentNode): void
         }
         el.removeAttribute("draggable");
         el.removeAttribute("srcdoc");
+        const styleAttr = el.getAttribute("style");
+        if (styleAttr && ACTIVE_STYLE_RE.test(styleAttr)) {
+            el.removeAttribute("style");
+        }
         for (const attr of Array.from(el.attributes)) {
             const name = attr.name.toLowerCase();
             if (name.startsWith("custom-") || /^on[a-z]+$/i.test(name)) {
                 el.removeAttribute(attr.name);
                 continue;
             }
-            if (name === "href" || name === "src" || name === "action" || name === "formaction" || name === "xlink:href") {
-                const normalized = attr.value.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+            if (name === "srcset") {
+                if (isRemoteUrl(attr.value)) el.removeAttribute(attr.name);
+                continue;
+            }
+            if (name === "href" || name === "src" || name === "action" || name === "formaction" || name === "xlink:href" || name === "poster") {
+                const normalized = normalizeUrlForSanitize(attr.value);
                 if (/^(?:javascript|vbscript|data:text\/html):/.test(normalized) || normalized.startsWith("data:text/html")) {
                     el.removeAttribute(attr.name);
+                    continue;
+                }
+                if ((name === "src" || name === "poster") && isRemoteUrl(attr.value)) {
+                    // 兼容既有「Markdown 图片卡」能力（formatMarkdownToSafeHtml 产出 lv-card-img 的显式图片）；
+                    // 其余来自原始 HTML/lvcards/块的远程 img 一律剥离，避免静默外发。
+                    if (!(name === "src" && tag === "img" && el.classList?.contains("lv-card-img"))) {
+                        el.removeAttribute(attr.name);
+                        continue;
+                    }
+                }
+                if (el.closest?.("svg") || tag === "image" || tag === "use") {
+                    if (isUnsafeSvgUrl(attr.value)) {
+                        el.removeAttribute(attr.name);
+                        continue;
+                    }
                 }
             }
         }
@@ -462,10 +490,13 @@ export function sanitizeReviewCardDomHtml(html: string): string {
         return template.innerHTML;
     }
     return stripAnswerAttrsFromHtml(raw)
-        .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-        .replace(/<\/?(?:object|embed|base|meta)\b[^>]*>/gi, "")
+        .replace(/<(script|style|iframe|frame|frameset|object|embed|noscript|template|foreignObject)\b[\s\S]*?<\/\1>/gi, "")
+        .replace(/<\/?(?:script|style|iframe|frame|frameset|object|embed|base|meta|link|noscript|template|foreignObject)\b[^>]*>/gi, "")
         .replace(/\s+(?:on[a-z]+|srcdoc)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-        .replace(/\s+(?:custom-[a-z0-9_-]+)=(?:"[^"]*"|'[^']*')/gi, "");
+        .replace(/\s+(?:custom-[a-z0-9_-]+)=(?:"[^"]*"|'[^']*')/gi, "")
+        .replace(/\s+style\s*=\s*(?:"[^"]*(?:@import|url\s*\(|expression\s*\(|javascript:)[^"]*"|'[^']*(?:@import|url\s*\(|expression\s*\(|javascript:)[^']*')/gi, "")
+        .replace(/(<img\b[^>]*?)\s+src\s*=\s*(?:"(?:https?:)?\/\/[^"]*"|'(?:https?:)?\/\/[^']*')/gi, "$1")
+        .replace(/\s+(?:href|xlink:href|src)\s*=\s*(?:"(?:javascript|vbscript|data:text\/html):[^"]*"|'(?:javascript|vbscript|data:text\/html):[^']*')/gi, "");
 }
 
 /**
@@ -706,6 +737,97 @@ function escapeHtml(text: string): string {
         .replace(/'/g, "&#39;");
 }
 
+/** 卡片预览/复习净化的统一活动内容/外发口径（对齐考试 sanitizeRichHtml） */
+const ACTIVE_STYLE_RE = /@import|url\s*\(|expression\s*\(|javascript:|behavior\s*:|-moz-binding/i;
+const DANGEROUS_REVIEW_TAGS = [
+    "script", "style", "iframe", "frame", "frameset", "object", "embed",
+    "base", "meta", "link", "noscript", "template", "foreignobject",
+];
+const SVG_ALLOWED_TAGS = new Set([
+    "svg", "g", "defs", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon",
+    "text", "tspan", "title", "desc", "marker", "use", "image", "clippath",
+    "lineargradient", "radialgradient", "stop", "pattern", "symbol", "mask",
+    "filter", "fegaussianblur", "feoffset", "femerge", "femergenode", "feblend",
+    "fecolormatrix", "fecomposite", "feflood", "feturbulence", "fedisplacementmap",
+]);
+const SVG_ALLOWED_ATTRS = new Set([
+    "viewbox", "width", "height", "xmlns", "x", "y", "cx", "cy", "r", "rx", "ry",
+    "x1", "y1", "x2", "y2", "points", "d", "fill", "stroke", "stroke-width",
+    "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset",
+    "stroke-miterlimit", "opacity", "fill-opacity", "stroke-opacity", "fill-rule",
+    "clip-rule", "transform", "font-size", "font-family", "font-weight", "font-style",
+    "text-anchor", "dominant-baseline", "alignment-baseline", "dx", "dy", "class", "id",
+    "marker-start", "marker-mid", "marker-end", "clip-path", "mask", "filter", "offset",
+    "stop-color", "stop-opacity", "gradientunits", "gradienttransform", "patternunits",
+    "preserveaspectratio", "version", "role", "aria-label", "aria-hidden",
+]);
+
+function normalizeUrlForSanitize(raw: string): string {
+    return String(raw ?? "").replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+}
+
+function isRemoteUrl(raw: string): boolean {
+    const normalized = normalizeUrlForSanitize(raw);
+    return /^(?:https?:)?\/\//i.test(normalized) || normalized.startsWith("\\\\");
+}
+
+function isUnsafeSvgUrl(raw: string): boolean {
+    const normalized = normalizeUrlForSanitize(raw);
+    if (!normalized) return false;
+    if (/^(?:javascript|vbscript|file|blob):/i.test(normalized)) return true;
+    if (/^(?:https?:)?\/\//i.test(normalized) || normalized.startsWith("\\\\")) return true;
+    if (/^data:/i.test(normalized) && !/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(normalized)) return true;
+    return false;
+}
+
+/**
+ * 内联 SVG 白名单净化：只保留矢量图形/文本/渐变等安全标签与属性，
+ * 禁止 foreignObject/iframe/style/script、事件属性、srcdoc 与远程/脚本 URL。
+ */
+export function sanitizeInlineSvg(svgRaw: string): string {
+    const raw = String(svgRaw ?? "");
+    if (!raw) return "";
+    // 先整体剔除带内容的高危元素（含自身闭合/未闭合变体），防止 foreignObject 内嵌 iframe srcdoc 等逃逸。
+    let cleaned = raw
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/<(script|style|iframe|frame|frameset|object|embed|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, "")
+        .replace(/<(foreignObject)\b[\s\S]*?<\/foreignObject\s*>/gi, "")
+        .replace(/<\/?(?:script|style|iframe|frame|frameset|object|embed|noscript|template|foreignObject)\b[^>]*>/gi, "");
+
+    // 标签与属性白名单重建（不依赖宿主 HTML 解析器，兼容 SVG 自闭合标签）。
+    cleaned = cleaned.replace(/<\/?([a-zA-Z][\w:.-]*)((?:\s+[^<>]*?)?)\s*(\/?)>/g, (_match, rawTag: string, rawAttrs: string, selfClose: string) => {
+        const tag = rawTag.toLowerCase();
+        const isClosing = _match.startsWith("</");
+        if (!SVG_ALLOWED_TAGS.has(tag)) return "";
+        // 仅允许 svg 根，其它未知标签不保留标签壳但保留其子内容。
+        if (isClosing) return `</${tag}>`;
+        const keptAttrs: string[] = [];
+        const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+        let am: RegExpExecArray | null;
+        while ((am = attrRe.exec(rawAttrs || "")) !== null) {
+            const attrName = am[1];
+            const lower = attrName.toLowerCase();
+            const value = am[2] ?? am[3] ?? am[4] ?? "";
+            if (lower.startsWith("on") || lower === "srcdoc" || lower === "srcset") continue;
+            if (lower === "href" || lower === "xlink:href" || lower === "src") {
+                if (isUnsafeSvgUrl(value)) continue;
+                keptAttrs.push(`${attrName}="${value.replace(/"/g, "&quot;")}"`);
+                continue;
+            }
+            if (lower === "style") {
+                if (ACTIVE_STYLE_RE.test(value)) continue;
+                keptAttrs.push(`${attrName}="${value.replace(/"/g, "&quot;")}"`);
+                continue;
+            }
+            if (!SVG_ALLOWED_ATTRS.has(lower)) continue;
+            keptAttrs.push(`${attrName}="${value.replace(/"/g, "&quot;")}"`);
+        }
+        const attrText = keptAttrs.length ? ` ${keptAttrs.join(" ")}` : "";
+        return selfClose ? `<${rawTag}${attrText} />` : `<${rawTag}${attrText}>`;
+    });
+    return cleaned;
+}
+
 /**
  * 轻量级安全卡面 Markdown 解析器：
  * 转换公式、代码、粗斜体、图片和段落，与思源内核卡面渲染语义保持一致。
@@ -732,10 +854,8 @@ export function formatMarkdownToSafeHtml(markdown: string): string {
             }
             return svgRaw;
         }
-        let cleanSvg = svgRaw
-            .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-            .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-            .replace(/javascript:/gi, "");
+        let cleanSvg = sanitizeInlineSvg(svgRaw);
+        if (!cleanSvg) return "";
         if (!/class\s*=/i.test(cleanSvg)) {
             cleanSvg = cleanSvg.replace(/<svg\b/i, '<svg class="lv-card-svg"');
         } else if (!cleanSvg.includes("lv-card-svg")) {
@@ -983,7 +1103,11 @@ export function renderUnifiedCardFace(input: {
         }
     }
 
-    const richness = analyzeFaceRichness(answerHtml || questionHtml);
+    // 统一出口净化：所有 {@html} 预览（AI 向导/快速制卡/属性问答）与复习面共享同一白名单口径。
+    const safeQuestionHtml = sanitizeReviewCardDomHtml(questionHtml);
+    const safeAnswerHtml = sanitizeReviewCardDomHtml(answerHtml);
+
+    const richness = analyzeFaceRichness(safeAnswerHtml || safeQuestionHtml);
 
     let cardType: "cloze" | "qa" | "code" | "list" = "qa";
     if (hasCloze) {
@@ -1000,8 +1124,8 @@ export function renderUnifiedCardFace(input: {
     }
 
     return {
-        questionHtml,
-        answerHtml,
+        questionHtml: safeQuestionHtml,
+        answerHtml: safeAnswerHtml,
         richness,
         extractedAnswers,
         cardType,
@@ -1287,7 +1411,7 @@ function stripTagsToText(html: string): string {
  * 制卡弹窗「问题态遮罩即时预览」：复用 card-face 遮罩引擎与 4 类原生卡型遮罩（Callout/List/Heading/Blockquote），
  * 让用户在制卡当场确认问题态不泄题。
  */
-export function buildCreationMaskPreview(input: {
+function buildCreationMaskPreviewUnsafe(input: {
     template: "qa" | "attr-qa" | "cloze" | "sequence" | "superblock" | "choice" | "formula";
     q: string;
     a: string;
@@ -1406,5 +1530,21 @@ export function buildCreationMaskPreview(input: {
         answerHtml: face.answerHtml,
         leaksAnswer: Boolean(a && a.length >= 2 && qText.includes(a) && !q.includes(a)),
         nativeKind: "qa",
+    };
+}
+
+/** 制卡弹窗遮罩预览统一出口：所有分支（含原生块遮罩 raw HTML）均再过净化。 */
+export function buildCreationMaskPreview(input: {
+    template: "qa" | "attr-qa" | "cloze" | "sequence" | "superblock" | "choice" | "formula";
+    q: string;
+    a: string;
+    attrSubtype?: AttrQaSubtype | null;
+    bodyMarkdown?: string;
+}): CreationMaskPreviewResult {
+    const res = buildCreationMaskPreviewUnsafe(input);
+    return {
+        ...res,
+        questionHtml: sanitizeReviewCardDomHtml(res.questionHtml),
+        answerHtml: sanitizeReviewCardDomHtml(res.answerHtml),
     };
 }

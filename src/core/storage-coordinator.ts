@@ -450,20 +450,22 @@ export class StorageCoordinator {
                 this.clearSlotReadOnly(key);
             }
             this.options.discardPendingTimers?.();
-            // 快照还原已落盘：同步删净 revlog 分片目录（含他端分片/冲突副本），
-            // 否则下一次启动 loadAndMergeRevlogWithShards 会把还原前的旧复习明细重新合并复活。
+            // 仅当快照实际替换了 revlog.json 时才允许删净分片目录（含他端分片/冲突副本），
+            // 否则旧备份/未产生复习记录设备的快照/手工裁切快照会把本机当前复习明细分片误删。
             let shardPurgeOk = true;
-            try {
-                const purged = await purgeRevlogShards(this.resolveRevlogShardStorage());
-                if (purged.failedKeys.length > 0) {
+            if (Object.prototype.hasOwnProperty.call(restoreFiles, REVLOG_DATA)) {
+                try {
+                    const purged = await purgeRevlogShards(this.resolveRevlogShardStorage());
+                    if (purged.failedKeys.length > 0) {
+                        shardPurgeOk = false;
+                        lvLog("error", `[lvBackup] revlog shard purge incomplete: ${purged.failedKeys.join(", ")}`);
+                    } else if (purged.removedKeys.length + purged.emptiedKeys.length > 0) {
+                        lvLog("info", `[storage] purged ${purged.removedKeys.length + purged.emptiedKeys.length} stale revlog shard(s) after restore`);
+                    }
+                } catch (purgeErr) {
                     shardPurgeOk = false;
-                    lvLog("error", `[lvBackup] revlog shard purge incomplete: ${purged.failedKeys.join(", ")}`);
-                } else if (purged.removedKeys.length + purged.emptiedKeys.length > 0) {
-                    lvLog("info", `[storage] purged ${purged.removedKeys.length + purged.emptiedKeys.length} stale revlog shard(s) after restore`);
+                    lvLog("error", `[lvBackup] revlog shard purge failed: ${purgeErr instanceof Error ? purgeErr.message : String(purgeErr)}`);
                 }
-            } catch (purgeErr) {
-                shardPurgeOk = false;
-                lvLog("error", `[lvBackup] revlog shard purge failed: ${purgeErr instanceof Error ? purgeErr.message : String(purgeErr)}`);
             }
             if (this.options.reloadLocalStoresBounded) {
                 await this.options.reloadLocalStoresBounded(Object.keys(restoreFiles), { discardPending: true });

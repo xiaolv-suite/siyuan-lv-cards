@@ -74,7 +74,7 @@ export function createExternalCardIntake(deps: IntakeDependencies) {
                 const identity = intakeIdentity(input, kind);
                 const key = input.requestId?.trim() || identity;
                 const examQid = String(input.qid || input.cardAttrs?.["custom-exam-qid"] || input.cardAttrs?.["custom-exam-card-qid"] || "").trim();
-                const shouldZeroCopy = kind === "atomic" && Boolean(input.sourceBlockId?.trim()) && (Boolean(examQid) || input.zeroCopy === true);
+                const shouldZeroCopy = kind === "atomic" && Boolean(input.sourceBlockId?.trim()) && input.zeroCopy !== false && (Boolean(examQid) || input.zeroCopy === true);
                 if (shouldZeroCopy && input.sourceBlockId) {
                     const sourceId = input.sourceBlockId.trim();
                     const verified = deps.verifySourceBlock ? await deps.verifySourceBlock(sourceId) : true;
