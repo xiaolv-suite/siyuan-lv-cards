@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.18** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.19** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.18-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.19-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,18 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.18 · 稳定版修复：AI Key 读回、移动复习与 AI 失败分类）
+## 🚀 本次更新要点（v2026.12.19 · 稳定版修复：选择卡组直达、卡面净化与 revlog 分片保留）
+
+> 承接 `v2026.12.18`。本版不新增用户功能，不改卡片 schema 与复习排期；修复总览「选择卡组」打开选择器并直达复习、加固卡面/预览净化、部分恢复保留 revlog 分片，并同步共享 lv-kit 罗盘 D4；LP5（罗盘）按 ruling 记为 blocked，不在本版。
+
+- **总览「选择卡组」直达**：点击优先打开卡组选择器，选中即进入该卡组复习；宿主未注入时回退卡组页签，最后才滚动定位；新增中英提示文案。
+- **卡面净化加固（M-09）**：内联 SVG 按白名单重建，剥离 `foreignObject/iframe/style`、危险内联样式、远程图片与 `srcset`；复习卡面、AI 向导/快速制卡/属性问答预览与制卡遮挡预览统一走同一净化出口。
+- **恢复保留 revlog 分片（M-17）**：只有备份自带 `revlog.json` 才清理分片；旧备份或裁切快照只还原其它槽位时保留现有分片。
+- **零拷贝开关兼容（M-07）**：`zeroCopy:false` 时强制创建独立原子卡，不把考试解析露在题面。
+- **共享底座（罗盘 D4）**：同步罗盘快捷栏更名与二次确认、通知条数/清空确认、搜索范围与截断说明。
+- **验证**：`check`（types/svelte/versions）、`check:docs-facts`、`test`、`build` + `smoke:dist`、`check:bundle` 全绿（主包 gzip 297,416 / 棘轮 301,750 B）。
+
+### v2026.12.18 稳定版修复：AI Key 读回、移动复习与 AI 失败分类
 
 > 承接 `v2026.12.17`。本版不新增用户功能，不改卡片 schema 与复习排期；LP5（罗盘）按 ruling 记为 blocked，不在本版。
 

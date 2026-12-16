@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.19 - 2026-12-16
+
+### 2026.12.19 · 稳定版修复：总览「选择卡组」直达、卡面净化与恢复保留 revlog 分片
+> 承接 `v2026.12.18`。本版不新增用户功能，不改卡片 schema 与复习排期：修复总览「选择卡组」点击无反应（改为打开卡组选择器并直达该卡组复习）、加固预制 HTML/SVG/复习与制卡预览净化（M-09）、部分恢复无 revlog 备份时保留本机 revlog 分片（M-17）、闪卡侧尊重 `zeroCopy:false`（M-07 双保险），并同步共享 lv-kit 罗盘 D4。LP5（罗盘）按 ruling 记为 blocked，不在本版。
+
+- **总览「选择卡组」直达**：原先按钮只对首屏下方已可见的「我的卡组」做 `scrollIntoView`，点击没有可见反馈；现优先调用 `openDeckPicker` 打开卡组选择器，选中后直接进入该卡组复习，宿主未注入时回退卡组页签，最后才滚动定位；新增中英 i18n `dashboard.pickDeckReviewTitle`；隔离 E2E 73/73（含 1440/390 浅深点击→选择器→复习页）。
+- **卡面净化分叉与弱净化（M-09）**：新增内联 SVG 白名单重建（禁 `foreignObject/iframe/style/script/srcdoc/on*/srcset` 与远程/脚本/data 非图片 URL，保留合法矢量标签与渐变）；复习卡面统一剥离 `iframe/frame/frameset/style/noscript/template/foreignObject`、含 `@import/url()/expression/javascript:` 的内联 style、远程 `img/src/poster` 与 SVG 远程 `href/src/srcset`；`renderUnifiedCardFace` 统一出口再过净化，AI 向导/快速制卡/属性问答等 `{@html}` 预览与制卡遮挡预览全部走同一口径。
+- **部分恢复保留 revlog 分片（M-17）**：恢复文件只有自带 `revlog.json` 时才清理 revlog 分片；旧备份或裁切快照只还原 settings 等槽位时保留本机/他端现有分片。
+- **零拷贝开关兼容（M-07 双保险）**：`zeroCopy === false` 时即使带 `sourceBlockId + qid` 也创建独立原子卡，避免把考试解析暴露在闪卡题面。
+- **共享底座（罗盘 D4）**：同步 lv-kit 罗盘快捷栏「快速打卡」更名「完成全部今日待办」并加二次确认、「记人脉互动」走稳定 action `openQuickRecordDialog`、通知中心「最近 40 条 / 共 N 条」与清空确认、搜索范围/截断说明（思源文档与命令请用雷切）。
+- **验证**：`pnpm check`（types/svelte/versions 0 error/0 warning）、`check:docs-facts`、`pnpm test`、`pnpm build` + `smoke:dist`、`pnpm run check:bundle` 全绿；主包 gzip 297,416 B / 棘轮 301,750 B（余 4,333 B）。
+
 ## v2026.12.18 - 2026-12-15
 
 ### 2026.12.18 · 稳定版修复：AI Key 读回、移动复习防重复评分与 AI 失败分类

@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.18** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.19** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.18-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.19-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,18 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.18 (AI Key Readback, Mobile Review & AI Failure Classification)
+## 🚀 What's New in v2026.12.19 (Direct Deck Picker, Card-Face Sanitization & Revlog Shard Preservation)
+
+> Follows `v2026.12.18`. No new user features, and card schema and review scheduling are unchanged. This release fixes the dashboard "Select deck" button to open the deck picker and jump straight into review, hardens card-face and preview sanitization, keeps revlog shards on partial restores without revlog data, and syncs the shared lv-kit Compass D4. LP5 (Compass) is recorded as blocked by ruling and is not part of this release.
+
+- **Dashboard "Select deck" goes direct**: clicking now opens the deck picker and enters the chosen deck's review; when the host does not provide the picker it falls back to the Decks tab, and only then scrolls into view; new Chinese/English copy is added.
+- **Card-face sanitization (M-09)**: inline SVG is rebuilt from a whitelist, stripping `foreignObject/iframe/style`, dangerous inline styles, remote images and `srcset`; review faces, AI-wizard/quick-create/attribute-Q&A previews and creation mask previews all pass the same sanitizer.
+- **Keep revlog shards on restore (M-17)**: revlog shards are purged only when the backup itself contains `revlog.json`; older or trimmed backups restoring other slots keep existing shards.
+- **Zero-copy flag honored (M-07)**: `zeroCopy:false` forces an independent atomic card so exam analysis never leaks onto the card front.
+- **Shared base (Compass D4)**: syncs the Compass quick-bar rename and confirm, notification count and clear confirmation, and search-scope/truncation notes.
+- **Checks**: `check` (types/svelte/versions), `check:docs-facts`, `test`, `build` + `smoke:dist` and `check:bundle` are green (main gzip 297,416 / ratchet 301,750 B).
+
+### v2026.12.18 AI Key Readback, Mobile Review & AI Failure Classification
 
 > Follows `v2026.12.17`. No new user features, and card schema and review scheduling are unchanged. LP5 (Compass) is recorded as blocked by ruling and is not part of this release.
 
