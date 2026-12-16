@@ -196,6 +196,7 @@
     "streakUnit": "天",
     "totalCards": "卡片总数",
     "openReview": "开始复习",
+    "pickDeckReviewTitle": "选择卡组开始复习",
     "refresh": "刷新",
     "staleData": "刷新失败，以下数据为 ${time} 的上次成功结果。",
     "heatmap": "复习热力图",

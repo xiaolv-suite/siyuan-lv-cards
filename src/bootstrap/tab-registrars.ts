@@ -273,6 +273,13 @@ export function buildHubMountProps(
             },
             openReview: (options?: { scope?: string; cram?: boolean }) => plugin.openTabOf(TAB_REVIEW, options),
             openReviewScope: (scopeKey: string, cram?: boolean) => plugin.openTabOf(TAB_REVIEW, { scope: scopeKey, cram: Boolean(cram) }),
+            ...(plugin.openDeckPicker ? {
+                openDeckPicker: () => plugin.openDeckPicker?.([], {
+                    skipAdd: true,
+                    title: plugin.i18n?.dashboard?.pickDeckReviewTitle ?? "选择卡组开始复习",
+                    onPicked: (deckID: string) => plugin.openTabOf(TAB_REVIEW, { scope: `deck:${deckID}` }),
+                }),
+            } : {}),
             openOnboarding: () => plugin.openOnboarding(),
             getAIBatches: () => plugin.aiBatches.batches,
             getLeechCards: () => {

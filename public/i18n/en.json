@@ -196,6 +196,7 @@
     "streakUnit": "Days",
     "totalCards": "Total Cards",
     "openReview": "Start Review",
+    "pickDeckReviewTitle": "Choose a deck to review",
     "refresh": "Refresh",
     "staleData": "Refresh failed. Showing the last successful data from ${time}.",
     "heatmap": "Review Heatmap",

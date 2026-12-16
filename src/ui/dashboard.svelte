@@ -92,6 +92,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         restoreSuspendedToday?: () => Promise<number>;
         /** 直达 hub 其他页签（收件箱等） */
         openHubTab?: (id: string) => void;
+        /** 打开卡组选择弹窗（选择卡组后直接进入该卡组复习）；缺省时回退到卡组页签/我的卡组定位 */
+        openDeckPicker?: () => void;
         /** 沉睡知识批量收纳进材料收件箱 */
         enrollDormantBlocks?: (blockIDs: string[]) => Promise<number>;
         /** 把可信的今日到期数同步给 Hub 导航；读取开始/失败时传 null，避免显示过期数字。 */
@@ -841,9 +843,18 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                             <button
                                 type="button"
                                 class="b3-button b3-button--outline lv-btn-tool"
+                                title={t.dashboard?.pickDeckReviewTitle ?? "选择卡组开始复习"}
                                 onclick={() => {
+                                    if (ctx.openDeckPicker) {
+                                        ctx.openDeckPicker();
+                                        return;
+                                    }
+                                    if (ctx.openHubTab) {
+                                        ctx.openHubTab("decks");
+                                        return;
+                                    }
                                     const el = document.getElementById("sec-today-decks");
-                                    if (el) el.scrollIntoView({ behavior: "smooth" });
+                                    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
                                 }}
                             >
                                 <span>{t.dashboard?.dueBannerPickDeck ?? "选择卡组"}</span>
