@@ -1084,6 +1084,7 @@
     "lvcardsImportRetained": "The imported document was retained (${id}). Inspect it before retrying the import.",
     "lvcardsImportUncertain": "Deck enrollment is unconfirmed. Check the deck before importing again.",
     "lvcardsImportDocUncertain": "Document creation is unconfirmed. Check the import notebook before retrying.",
+    "lvcardsCleanupDocs": "Clean up documents created in this run",
     "obImportLabel": "Obsidian SR import (.md)",
     "obImportPick": "Choose Markdown file",
     "obImportHint": "Recognizes Obsidian Spaced Repetition syntax: #flashcards tags, single-line \"Q :: A\", multi-line ? blocks, ==cloze==; reversed cards import as forward-only; in-file dedupe + idempotent re-import via ledger (identical content is skipped)",
