@@ -1,8 +1,10 @@
 # 小驴闪卡当前状态
 
-更新：2026-12-17（当前代码基线 v2026.12.21，准备发版）。本文件是当前状态入口；旧STATUS/HANDOFF与路线文档保留历史，不作为当前测试或发布结论。
+更新：2026-12-17（当前代码基线 v2026.12.22，发布候选准备）。本文件是当前状态入口；旧STATUS/HANDOFF与路线文档保留历史，不作为当前测试或发布结论。
 
-- 源码版本：v2026.12.21（`package.json`、`plugin.json`、`src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` 与 README/CHANGELOG 一致）。文档基线同步到 `v2026.12.21`，历史版本号与审计数字保留为当时快照。
-- 本版范围：共享 lv-kit 底座同步（P0 确认框键盘安全与「完成全部今日待办」诚实口径/回执；通知/搜索/速记/设置 9 分区/恢复校验与结果面板/AI 诚实文案与清除 Key；块助手多候选与冲突处理/Alt+B 改绑；治理门禁与全产物基线）。同时包含闪卡手机首页 UI 修复（底部导航 16px 安全区、首次空态卡片紧凑约省 58px，主包 JS 不变）；不改卡片 schema 与复习排期。详见 `CHANGELOG.md`。
-- 发布/安装：发布与集市状态以 GitHub Release 为准；本分支尚未 tag/Release。LP5（罗盘低频工作台/块助手）按 ruling 记为 blocked，不随本版发布。
-- 验证边界：自动化单测、类型/Svelte/版本/文档事实/治理检查与生产构建是发版门禁；本地测试不等同于真机、物理磁盘或真实 provider 的完整验收，真机与设备验收范围见 `docs/34-真机验收清单.md`。
+- 源码版本：v2026.12.22（`package.json`、`plugin.json`、`src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` 与 README/CHANGELOG 一致）。文档基线同步到 `v2026.12.22`，历史版本号与审计数字保留为当时快照。
+- 本版范围：A-C-01 桌面复习横幅默认折叠为带数量状态胶囊；A-C-03 移动仪表盘 7 类控件 ≥44px；A-C-04 配对加载中切卡组取消旧请求/按最新选择重载；A-C-05 `.lvcards` 导入数量/单卡/总长上限 + 分批建档 + 失败清理；A-E-01/A-E-03 跨仓评分事件稳定 `operationID/eventID`/qid 与 `.lvcards` 考试 qid 属性保留；不改卡片 schema 与复习排期。详见 `CHANGELOG.md`。
+- 发布/安装：当前为本地发布候选，尚未 tag/Release/同步；发布与集市状态以 GitHub Release 为准。LP5（罗盘低频工作台/块助手）按 ruling 记为 blocked，不随本版发布。
+- 本轮本地构建（Windows 快照，2026-12-17）：`dist/index.js` 940784 B（gzip 297472 B，棘轮 301,750 B）、`dist/index.css` 139780 B、`package.zip` 2321646 B / SHA-256 `a4327bcc71d103daeaf8aef34c9b9d03964d3e99bebd9ea6c38e33e8da5f8d76`（`package.zip.sha256` 已按本地构建回填，正式发行以 Release 资产为准）。
+- 验证边界：自动化单测、类型/Svelte/版本/文档事实检查与生产构建是发版门禁；本地测试不等同于真机、物理磁盘或真实 provider 的完整验收，真机与设备验收范围见 `docs/34-真机验收清单.md`。
+- 剩余边界：A-C-02、A-C-06、A-E-02/04/05/06 未在本版范围；桌面 1440 折叠胶囊未做 live 真机视觉走查。

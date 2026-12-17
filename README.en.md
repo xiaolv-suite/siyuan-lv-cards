@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.21** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.22** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.21-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.22-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,18 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.19 (Direct Deck Picker, Card-Face Sanitization & Revlog Shard Preservation)
+## 🚀 What's New in v2026.12.22 (Review Banner Collapse, 44px Mobile Touch, Pairing Race, Import Safety & Cross-Plugin Rating Contract)
+
+> Follows `v2026.12.21`. This release closes out review/dashboard polish, `.lvcards` import safety and the exam↔cards rating contract: desktop review banners collapse into count status pills, seven mobile dashboard control groups are at least 44px, switching decks during pairing reloads the latest selection, `.lvcards` import adds limits/batched creation/failure cleanup, and rating events carry stable `operationID/eventID`; card schema and review scheduling are unchanged.
+
+- **Desktop review banner collapse (A-C-01)**: detail is hidden by default; the top status pill (with recheck/load-reduction/quality-exclusion counts) stays visible and expands on click; all data-testid/classes and mobile 44px pills stay, while 1–4/Space/Ctrl+Z handling is unchanged.
+- **Mobile dashboard touch (A-C-03)**: at ≤780px or coarse pointer, refresh, available time, primary start review, tool buttons, today's deck and deck quick buttons are at least 44px.
+- **Pairing race (A-C-04)**: decks can be switched while loading; each load bumps a generation to cancel stale requests so late responses never overwrite the latest choice.
+- **`.lvcards` import safety (A-C-05)**: count/card/total/package limits reject oversized input before any write; imports are batched and failures can clean up documents created in this run.
+- **Cross-plugin rating contract (A-E-01/A-E-03)**: `lv-cards:reviewed` carries stable `operationID/eventID` and qid, `.lvcards` preserves exam qid attributes as-is; card schema and scheduling stay unchanged.
+- **Checks**: `pnpm check`, `check:versions`, `check:docs-facts`, `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` are green; main gzip 297,472 B is within the 301,750 B ratchet.
+
+## 🚀 Previous Record (v2026.12.19 Direct Deck Picker, Card-Face Sanitization & Revlog Shard Preservation)
 
 > Follows `v2026.12.18`. No new user features, and card schema and review scheduling are unchanged. This release fixes the dashboard "Select deck" button to open the deck picker and jump straight into review, hardens card-face and preview sanitization, keeps revlog shards on partial restores without revlog data, and syncs the shared lv-kit Compass D4. LP5 (Compass) is recorded as blocked by ruling and is not part of this release.
 

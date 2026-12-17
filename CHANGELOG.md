@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.22 - 2026-12-17
+
+### 2026.12.22 · 复习横幅折叠、移动触控 44px、配对竞态、导入安全上限与跨仓评分契约
+
+> 承接 `v2026.12.21`。本版聚焦闪卡复习/仪表盘体验收口、`.lvcards` 导入安全与考试↔闪卡评分契约：桌面复习横幅默认折叠为带数量状态胶囊、移动仪表盘 7 类控件 ≥44px、配对加载中切卡组按最新选择重载、`.lvcards` 导入加上限/分批建档/失败清理、外部评分事件带稳定 `operationID/eventID`；不改卡片 schema 与复习排期。
+
+- **A-C-01 桌面复习横幅折叠**：`ReviewSessionBanners.svelte` 默认隐藏 `.lv-banner-detail`，顶部状态胶囊（带返场检查/减负/质量排除数量）常显，点击展开；保留全部 `data-testid`/类名与移动 44px 胶囊，1–4/Space/Ctrl+Z 逻辑不变。
+- **A-C-03 390 移动仪表盘触控**：刷新、可用时间选择、主「开始复习」、工具钮、今日卡组主按钮与卡组快捷按钮在 ≤780px/粗指针下统一 ≥44px。
+- **A-C-04 配对游戏加载中切卡组**：移除加载中入口早退，每次加载递增 `loadGeneration` 取消旧请求并只在最新代释放 busy；加载态保留下拉可改选，旧请求迟到不覆盖。
+- **A-C-05 `.lvcards` 导入安全**：新增 10,000 卡 / 单卡 200,000 字符 / 总正文 5,000,000 字符 / 包体 16,000,000 字符上限，解析阶段超限零写入拒绝；按每批 200 卡或 40 万字符分批建档，失败保留已建 docIDs 并提供「清理本次已建文档（n 篇）」按钮。
+- **A-E-01/A-E-03 跨仓契约**：`lv-cards:reviewed` 保留原字段并新增稳定 `operationID/eventID`，`opId` 继续=`operationID||eventID`，`idempotencyKey` 优先稳定键；插件评分与原生评分统一经 `appendRevlog` 带出 qid；`.lvcards` 原样保留 `custom-exam-qid`/`custom-exam-card-qid`/`custom-exam-source-id` 供考试侧重命名记账。
+- **验证**：版本统一 `2026.12.22`；`pnpm check`、`check:versions`、`check:docs-facts`、`pnpm test`、`pnpm build`、`smoke:dist`、`pnpm run check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.21 - 2026-12-17
 
 ### 2026.12.21 · 共享底座同步：确认框键盘安全、通知/设置/AI 诚实文案与块助手修复

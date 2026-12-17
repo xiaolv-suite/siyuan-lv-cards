@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.21** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.22** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.21-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.22-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,18 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.19 · 稳定版修复：选择卡组直达、卡面净化与 revlog 分片保留）
+## 🚀 本次更新要点（v2026.12.22 · 复习横幅折叠、移动触控 44px、配对竞态、导入安全与跨仓评分契约）
+
+> 承接 `v2026.12.21`。本版聚焦闪卡复习/仪表盘体验收口、`.lvcards` 导入安全与考试↔闪卡评分契约：桌面复习横幅默认折叠为带数量状态胶囊、移动仪表盘 7 类控件 ≥44px、配对加载中切卡组按最新选择重载、`.lvcards` 导入加上限/分批建档/失败清理、外部评分事件带稳定 `operationID/eventID`；不改卡片 schema 与复习排期。
+
+- **桌面复习横幅折叠（A-C-01）**：默认隐藏详情，顶部状态胶囊（带返场检查/减负/质量排除数量）常显，点击展开；保留全部 data-testid/类名与移动 44px 胶囊，1–4/Space/Ctrl+Z 不变。
+- **移动仪表盘触控（A-C-03）**：≤780px/粗指针下刷新、可用时间、主开始复习、工具钮、今日卡组与卡组快捷按钮 ≥44px。
+- **配对游戏竞态（A-C-04）**：加载中允许切卡组，每次加载递增代次取消旧请求，旧请求迟到不覆盖。
+- **`.lvcards` 导入安全（A-C-05）**：数量/单卡/总长/包体上限，超限零写入拒绝；分批建档，失败可清理本次已建文档。
+- **跨仓评分契约（A-E-01/A-E-03）**：`lv-cards:reviewed` 带稳定 `operationID/eventID` 与 qid，`.lvcards` 保留考试 qid 属性原样；不改卡片 schema 与复习排期。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 全绿，主包 gzip 297,472 B ≤ 棘轮 301,750 B。
+
+## 🚀 上一次记录（v2026.12.19 · 稳定版修复：选择卡组直达、卡面净化与 revlog 分片保留）
 
 > 承接 `v2026.12.18`。本版不新增用户功能，不改卡片 schema 与复习排期；修复总览「选择卡组」打开选择器并直达复习、加固卡面/预览净化、部分恢复保留 revlog 分片，并同步共享 lv-kit 罗盘 D4；LP5（罗盘）按 ruling 记为 blocked，不在本版。
 
