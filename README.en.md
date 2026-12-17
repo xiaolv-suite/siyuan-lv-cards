@@ -38,18 +38,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.21 (Shared Base Sync: Safe Confirm Keyboard, Notice/Search/Settings/Recovery/AI Honest Copy & Block Assistant Fixes)
+## 🚀 What's New in v2026.12.19 (Direct Deck Picker, Card-Face Sanitization & Revlog Shard Preservation)
 
-> Follows `v2026.12.19`. This release is mainly a shared lv-kit base sync; no new Lv Cards business features, and card schema and review scheduling are unchanged. Per-repo business UX fixes are deferred to the next release.
+> Follows `v2026.12.18`. No new user features, and card schema and review scheduling are unchanged. This release fixes the dashboard "Select deck" button to open the deck picker and jump straight into review, hardens card-face and preview sanitization, keeps revlog shards on partial restores without revlog data, and syncs the shared lv-kit Compass D4. LP5 (Compass) is recorded as blocked by ruling and is not part of this release.
 
-- **Safe confirm keyboard (P0)**: danger confirmations focus Cancel first; Enter on Cancel/Close/outside the dialog does not confirm and Esc cancels; protects clearing notice history and completing all today's tasks.
-- **Honest "complete all today's tasks" copy/receipt**: no longer presents the badge count (which may include make-up chances) as the number to be completed; zero pending skips the continue confirmation; success offers a real "open check-in" action, failures give an error receipt, and no batch undo is promised.
-- **Notices/search/quick actions**: dynamic source filters and clear-read (keeping unread), corrected source name and error filter; clickable search relay with query restore; renamed and routed quick-action entries with legacy aliases.
-- **Settings/recovery/AI copy**: 9 settings sections with deduped mobile entry; M-23 restore checksum fail-open fix, export failure list entry and restore result panel; honest AI copy on key storage/clear-key, public-pool PII scope and custom-channel masking limits.
-- **Block assistant & governance**: contacts multi-candidate and conflict status dispatch, de-gleaned read-only AI companion copy, Alt+B rebind yielding to native backlinks; release-gate truth fixes, real dist-chunk smoke, artifact baselines and artifact-meta checks.
-- **Checks**: `check` (types/svelte/versions), `check:docs-facts`, `test`, `build` + `smoke:dist` and `check:bundle`.
-
-### v2026.12.19 (Direct Deck Picker, Card-Face Sanitization & Revlog Shard Preservation)
+- **Dashboard "Select deck" goes direct**: clicking now opens the deck picker and enters the chosen deck's review; when the host does not provide the picker it falls back to the Decks tab, and only then scrolls into view; new Chinese/English copy is added.
+- **Card-face sanitization (M-09)**: inline SVG is rebuilt from a whitelist, stripping `foreignObject/iframe/style`, dangerous inline styles, remote images and `srcset`; review faces, AI-wizard/quick-create/attribute-Q&A previews and creation mask previews all pass the same sanitizer.
+- **Keep revlog shards on restore (M-17)**: revlog shards are purged only when the backup itself contains `revlog.json`; older or trimmed backups restoring other slots keep existing shards.
+- **Zero-copy flag honored (M-07)**: `zeroCopy:false` forces an independent atomic card so exam analysis never leaks onto the card front.
+- **Shared base (Compass D4)**: syncs the Compass quick-bar rename and confirm, notification count and clear confirmation, and search-scope/truncation notes.
+- **Checks**: `check` (types/svelte/versions), `check:docs-facts`, `test`, `build` + `smoke:dist` and `check:bundle` are green (main gzip 297,416 / ratchet 301,750 B).
 
 ### v2026.12.18 AI Key Readback, Mobile Review & AI Failure Classification
 
