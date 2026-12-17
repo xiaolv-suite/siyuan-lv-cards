@@ -8,3 +8,8 @@
 - 本轮本地构建（Windows 快照，2026-12-17）：`dist/index.js` 940784 B（gzip 297472 B，棘轮 301,750 B）、`dist/index.css` 139780 B、`package.zip` 2321646 B / SHA-256 `a4327bcc71d103daeaf8aef34c9b9d03964d3e99bebd9ea6c38e33e8da5f8d76`（`package.zip.sha256` 已按本地构建回填，正式发行以 Release 资产为准）。
 - 验证边界：自动化单测、类型/Svelte/版本/文档事实检查与生产构建是发版门禁；本地测试不等同于真机、物理磁盘或真实 provider 的完整验收，真机与设备验收范围见 `docs/34-真机验收清单.md`。
 - 剩余边界：A-C-02、A-C-06、A-E-02/04/05/06 未在本版范围；桌面 1440 折叠胶囊未做 live 真机视觉走查。
+
+## 开放待办与历史归档（G0-3，2026-12-17）
+
+- 当前开放待办只在本文件维护；历史 TODO/ROADMAP/backlog 池已移至 [docs/archive/README.md](archive/README.md)，原路径（除特殊说明外）保留短指针。
+- 归档注记：已落地旧项：阶段 2「撤销复习恢复选择题计数」等已完成，不再重复排期；`docs/17-待办清单.md`、`docs/30-待办治理与执行顺序.md`、`docs/43-当前状态审计与开发交接.md` 受 `check-governance`/`check-docs-facts` 契约及 docs/31 索引约束保留原路径未移动；开放待办只在 docs/CURRENT-STATUS.md 维护。
