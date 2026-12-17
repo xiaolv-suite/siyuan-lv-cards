@@ -1608,7 +1608,7 @@
             grid-template-columns: repeat(6, minmax(0, 1fr));
             gap: 2px;
             flex: none;
-            padding: calc(var(--lv-space-unit) * 2) var(--lv-sp-1) max(calc(var(--lv-space-unit) * 2), env(safe-area-inset-bottom));
+            padding: calc(var(--lv-space-unit) * 2) var(--lv-sp-1) max(calc(var(--lv-space-unit) * 8), 16px, env(safe-area-inset-bottom, 0px));
             border-top: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent);
             background: var(--lv-color-surface);
             box-shadow: 0 -1px 3px color-mix(in srgb, black 3%, transparent);

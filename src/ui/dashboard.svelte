@@ -1961,8 +1961,11 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     }
     @media (max-width: 680px) {
         .lv-first-use {
-            padding: var(--lv-sp-4) var(--lv-sp-3) !important;
-            margin-top: var(--lv-sp-2) !important;
+            padding: 12px !important;
+            margin: 4px 0 0 !important;
+        }
+        .lv-first-use h2 {
+            margin: 4px 0 6px;
         }
         .lv-first-use > .lv-eyebrow,
         .lv-first-use .lv-empty-note-card,
@@ -1971,7 +1974,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             display: none !important;
         }
         .lv-first-use-actions {
-            margin: var(--lv-sp-3) 0 0 !important;
+            margin: 10px 0 0 !important;
+            gap: 6px;
             flex-direction: column;
             align-items: stretch;
         }
