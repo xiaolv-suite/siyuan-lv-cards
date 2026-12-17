@@ -1959,28 +1959,31 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         .lv-today-stats .lv-stat-cell:nth-child(2n) { border-right: none; }
         .lv-today-stats .lv-stat-cell:nth-child(-n+2) { border-bottom: 1px solid color-mix(in srgb, var(--lv-color-text) 8%, transparent); }
     }
-    /* A-C-03：390 移动仪表盘关键控件 ≥44px 触控目标（刷新/可用时间/开始复习/工具钮/卡组主钮） */
+    /* A-C-03：390 移动仪表盘关键控件 ≥44px 触控目标（刷新/可用时间/开始复习/工具钮/卡组主钮）
+       全局 index.scss 的 .lv-cards-root/.lv-hero-cta 规则特异性更高（3 类）且加载在后，这里用 !important 锁定实测尺寸。 */
     @media (max-width: 780px), (pointer: coarse) {
         .lv-btn-action {
-            min-height: 44px;
+            min-height: 44px !important;
         }
         .lv-hero-budget-pill {
-            height: auto;
-            min-height: 44px;
+            height: auto !important;
+            min-height: 44px !important;
         }
-        .lv-hero-budget-select {
+        .lv-hero-budget-pill .lv-hero-budget-select {
+            height: 44px !important;
             min-height: 44px !important;
             padding-top: 0 !important;
             padding-bottom: 0 !important;
         }
         .lv-hero-cta :global(.b3-button) {
-            min-height: 44px;
+            height: auto !important;
+            min-height: 44px !important;
         }
         .lv-today-deck-main-btn {
-            min-height: 44px;
+            min-height: 44px !important;
         }
         .lv-deck-quick-btn {
-            min-height: 44px;
+            min-height: 44px !important;
         }
     }
     @media (max-width: 680px) {

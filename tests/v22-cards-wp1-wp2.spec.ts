@@ -16,12 +16,13 @@ describe("v2026.12.22 闪卡 WP1/WP2 契约锁", () => {
         const dash = read("src/ui/dashboard.svelte");
         const block = dash.slice(dash.indexOf("@media (max-width: 780px), (pointer: coarse) {"));
         expect(block).not.toBe("");
-        expect(block).toMatch(/\.lv-btn-action\s*\{\s*min-height:\s*44px;/);
-        expect(block).toMatch(/\.lv-hero-budget-pill\s*\{[\s\S]*?min-height:\s*44px;/);
-        expect(block).toMatch(/\.lv-hero-budget-select\s*\{[\s\S]*?min-height:\s*44px !important;/);
-        expect(block).toMatch(/\.lv-hero-cta :global\(\.b3-button\)\s*\{\s*min-height:\s*44px;/);
-        expect(block).toMatch(/\.lv-today-deck-main-btn\s*\{\s*min-height:\s*44px;/);
-        expect(block).toMatch(/\.lv-deck-quick-btn\s*\{\s*min-height:\s*44px;/);
+        // 全局 index.scss 的命名空间规则特异性更高，必须 !important 才能真正覆盖到 44px
+        expect(block).toMatch(/\.lv-btn-action\s*\{\s*min-height:\s*44px !important;/);
+        expect(block).toMatch(/\.lv-hero-budget-pill\s*\{[\s\S]*?min-height:\s*44px !important;/);
+        expect(block).toMatch(/\.lv-hero-budget-pill\s+\.lv-hero-budget-select\s*\{[\s\S]*?min-height:\s*44px !important;/);
+        expect(block).toMatch(/\.lv-hero-cta :global\(\.b3-button\)\s*\{\s*height:\s*auto !important;\s*min-height:\s*44px !important;/);
+        expect(block).toMatch(/\.lv-today-deck-main-btn\s*\{\s*min-height:\s*44px !important;/);
+        expect(block).toMatch(/\.lv-deck-quick-btn\s*\{\s*min-height:\s*44px !important;/);
     });
 
     it("A-C-05: .lvcards 数量/单卡/总长/包体上限均在解析阶段拒绝", () => {
