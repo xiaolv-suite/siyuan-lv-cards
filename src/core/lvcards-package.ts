@@ -81,6 +81,40 @@ export function normalizeCardFingerprint(md: string): string {
 /** 插件代码层版本常量（与 package.json / plugin.json / README.md 保持四处一致） */
 export const PLUGIN_VERSION = "2026.12.21";
 
+/** A-C-05：.lvcards 导入安全上限与分批建档参数（超限在任何宿主写入前拒绝）。 */
+export const LV_CARDS_IMPORT_LIMITS = {
+    maxCards: 10_000,
+    maxCardMarkdownChars: 200_000,
+    maxTotalMarkdownChars: 5_000_000,
+    maxPackageChars: 16_000_000,
+    docBatchMaxCards: 200,
+    docBatchMaxChars: 400_000,
+} as const;
+
+/** 将待导入卡片切成可安全建档/入组的批次（按卡数与累计正文字符双上限）。 */
+export function planLvCardImportBatches<T extends { markdown: string }>(
+    cards: T[],
+    options: { maxCards?: number; maxChars?: number } = {},
+): T[][] {
+    const maxCards = Math.max(1, options.maxCards ?? LV_CARDS_IMPORT_LIMITS.docBatchMaxCards);
+    const maxChars = Math.max(1, options.maxChars ?? LV_CARDS_IMPORT_LIMITS.docBatchMaxChars);
+    const batches: T[][] = [];
+    let batch: T[] = [];
+    let chars = 0;
+    for (const card of cards ?? []) {
+        const mdChars = typeof card?.markdown === "string" ? card.markdown.length : 0;
+        if (batch.length > 0 && (batch.length >= maxCards || chars + mdChars > maxChars)) {
+            batches.push(batch);
+            batch = [];
+            chars = 0;
+        }
+        batch.push(card);
+        chars += mdChars + 2;
+    }
+    if (batch.length > 0) batches.push(batch);
+    return batches;
+}
+
 /**
  * 序列化小驴闪卡分享包为 JSON 字符串
  */
@@ -153,6 +187,9 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
     if (!raw || typeof raw !== "string") {
         return { ok: false, error: "分享包内容为空" };
     }
+    if (raw.length > LV_CARDS_IMPORT_LIMITS.maxPackageChars) {
+        return { ok: false, error: `分享包体积超过上限（最多 ${LV_CARDS_IMPORT_LIMITS.maxPackageChars} 字符）` };
+    }
     let parsed: any;
     try {
         parsed = JSON.parse(raw);
@@ -178,17 +215,37 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
     if (!Array.isArray(parsed.cards)) {
         return { ok: false, error: "分享包缺少卡片清单数据" };
     }
+    if (parsed.cards.length > LV_CARDS_IMPORT_LIMITS.maxCards) {
+        return {
+            ok: false,
+            error: `卡片数量超过上限（最多 ${LV_CARDS_IMPORT_LIMITS.maxCards} 张，实际 ${parsed.cards.length} 张）`,
+        };
+    }
 
     const reservedIds = new Set<string>(parsed.cards.flatMap(item =>
         item && typeof item.id === "string" && item.id.trim() ? [item.id.trim()] : []
     ));
     const cards: LvPackageCard[] = [];
+    let totalMarkdownChars = 0;
     for (const [index, item] of parsed.cards.entries()) {
         if (!item || typeof item !== "object" || Array.isArray(item)) {
             return { ok: false, error: `分享包第 ${index + 1} 张卡片缺少有效正文` };
         }
         const md = typeof item.markdown === "string" ? item.markdown.trim() : "";
         if (!md) return { ok: false, error: `分享包第 ${index + 1} 张卡片缺少有效正文` };
+        if (md.length > LV_CARDS_IMPORT_LIMITS.maxCardMarkdownChars) {
+            return {
+                ok: false,
+                error: `第 ${index + 1} 张卡片正文超过单卡上限（最多 ${LV_CARDS_IMPORT_LIMITS.maxCardMarkdownChars} 字符）`,
+            };
+        }
+        totalMarkdownChars += md.length;
+        if (totalMarkdownChars > LV_CARDS_IMPORT_LIMITS.maxTotalMarkdownChars) {
+            return {
+                ok: false,
+                error: `卡片正文总长度超过上限（最多 ${LV_CARDS_IMPORT_LIMITS.maxTotalMarkdownChars} 字符）`,
+            };
+        }
         let id = typeof item.id === "string" ? item.id.trim() : "";
         if (!id) {
             // 同一文件重试时身份保持稳定，同时避免占用分享包内已有的显式 ID。

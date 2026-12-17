@@ -38,7 +38,7 @@
     import { composeImportMarkdown, pairImportedBlocks, partitionNew, normalizeLedger, mergeLedger } from "@/core/anki-import";
     import { validateFlashcardMarkdown } from "@/core/flashcard-quality";
     import { validateCardEntry } from "@/core/card-entry-gate";
-    import { parseLvCardsPackage, previewLvCardsImport, normalizeImportedLvCard, sanitizeLvCardsDocTitle } from "@/core/lvcards-package";
+    import { parseLvCardsPackage, previewLvCardsImport, normalizeImportedLvCard, sanitizeLvCardsDocTitle, planLvCardImportBatches, type LvPackageCard } from "@/core/lvcards-package";
     import { LvCardsImportError, collapseLvCardsBySource, pairLvCardsRowsByCardMeta, readLvCardsDeckIDs, readLvCardsExisting, sqlString, applyPackageCardMetadata } from "@/core/lvcards-import";
     import { inspectLvCardsImportDiff, buildImportExecutionPlan, type ImportResolveAction } from "@/core/lvcards-diff-inspector";
     // Obsidian SR 导入（v0.202.0）：块级解析 → 计划（去重/剥 tag）→ 一卡一段落落库 → 按序对位
@@ -440,7 +440,38 @@
     }
 
     let lvcardsBusy = $state(false);
-    let lvcardsStatus = $state<{ kind: "info" | "warn"; text: string } | null>(null);
+    let lvcardsStatus = $state<{ kind: "info" | "warn"; text: string; cleanup?: { docIDs: string[]; busy: boolean } } | null>(null);
+    async function cleanupCreatedLvDocs() {
+        const cleanup = lvcardsStatus?.cleanup;
+        if (!cleanup || cleanup.busy || cleanup.docIDs.length === 0) return;
+        const docIDs = [...cleanup.docIDs];
+        lvcardsStatus = { ...lvcardsStatus!, cleanup: { docIDs, busy: true } };
+        let deleted = 0;
+        const failed: string[] = [];
+        try {
+            const mod = await import("@/api/siyuan");
+            const del = (mod as { deleteBlock?: (id: string) => Promise<boolean> }).deleteBlock;
+            for (const id of docIDs) {
+                try {
+                    if (typeof del !== "function") { failed.push(id); continue; }
+                    const ok = await del(id);
+                    if (ok === false) { failed.push(id); continue; }
+                    deleted += 1;
+                } catch {
+                    failed.push(id);
+                }
+            }
+        } catch {
+            failed.push(...docIDs);
+        }
+        const base = lvcardsStatus?.text ?? "";
+        const notice = failed.length === 0
+            ? `已清理本次创建的 ${deleted} 篇文档。`
+            : `已清理 ${deleted} 篇文档，仍有 ${failed.length} 篇未能清理，请手动删除。`;
+        lvcardsStatus = failed.length === 0
+            ? { kind: "info", text: `${base} ${notice}`.trim() }
+            : { kind: "warn", text: `${base} ${notice}`.trim(), cleanup: { docIDs: failed, busy: false } };
+    }
     async function importLvCards(e: Event) {
         const input = e.target as HTMLInputElement;
         const file = input.files?.[0];
@@ -449,6 +480,7 @@
         lvcardsBusy = true;
         lvcardsStatus = null;
         let retainedDocID = "";
+        const createdDocIDs: string[] = [];
         let docRequested = false;
         let addRequested = false;
         try {
@@ -591,26 +623,36 @@
                 throw new Error(t.settings.lvcardsImportEncryptedBlocked);
             }
 
-            // 生成 Markdown 文档（标题再次消毒防路径注入/畸形符号）
-            const docMarkdown = docCards.map(c => c.markdown).join("\n\n");
-            docRequested = true;
-            const docID = await createDocWithMd(nbId, lvHPath, docMarkdown);
-            if (!docID?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
-            retainedDocID = docID;
+            // 生成 Markdown 文档（标题再次消毒防路径注入/畸形符号）；A-C-05：按批建档，失败可清理本次已建文档
+            const batches = planLvCardImportBatches(docCards);
+            const allBlockIDs: string[] = [];
+            const allLandedCards: LvPackageCard[] = [];
+            for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+                const batchCards = batches[batchIndex];
+                const batchHPath = batches.length > 1 ? `${lvHPath}（${batchIndex + 1}/${batches.length}）` : lvHPath;
+                const docMarkdown = batchCards.map(c => c.markdown).join("\n\n");
+                docRequested = true;
+                const docID = await createDocWithMd(nbId, batchHPath, docMarkdown);
+                if (!docID?.trim()) throw new Error(t.settings.lvcardsImportNoTarget);
+                createdDocIDs.push(docID);
+                retainedDocID = docID;
 
-            // One extra row detects a multi-block card instead of silently admitting only a prefix.
-            const lvStmt = `SELECT id, markdown, root_id, parent_id, type FROM blocks WHERE root_id=${sqlString(docID)} AND parent_id=${sqlString(docID)} AND type != 'd' ORDER BY sort LIMIT ${docCards.length + 1}`;
-            let blockRows = await sqlQuery(lvStmt);
-            if (blockRows.length < docCards.length && Boolean((globalThis as any).window?.siyuan?.ws)) {
-                for (let retry = 0; retry < 5 && blockRows.length < docCards.length; retry++) {
-                    await new Promise(r => setTimeout(r, 250));
-                    blockRows = await sqlQuery(lvStmt);
+                // One extra row detects a multi-block card instead of silently admitting only a prefix.
+                const lvStmt = `SELECT id, markdown, root_id, parent_id, type FROM blocks WHERE root_id=${sqlString(docID)} AND parent_id=${sqlString(docID)} AND type != 'd' ORDER BY sort LIMIT ${batchCards.length + 1}`;
+                let blockRows = await sqlQuery(lvStmt);
+                if (blockRows.length < batchCards.length && Boolean((globalThis as any).window?.siyuan?.ws)) {
+                    for (let retry = 0; retry < 5 && blockRows.length < batchCards.length; retry++) {
+                        await new Promise(r => setTimeout(r, 250));
+                        blockRows = await sqlQuery(lvStmt);
+                    }
                 }
+                const pairedBatch = pairLvCardsRowsByCardMeta(batchCards, blockRows, docID);
+                allBlockIDs.push(...pairedBatch.blockIDs);
+                allLandedCards.push(...pairedBatch.cards);
             }
-            const paired = pairLvCardsRowsByCardMeta(toImportCards, blockRows, docID);
-            const blockIDs = paired.blockIDs;
+            const blockIDs = allBlockIDs;
             // 落盘卡必须与配对结果一一对应（同源多卡只会保留代表卡，错位会写脏属性）。
-            const landedCards = paired.cards;
+            const landedCards = allLandedCards;
 
             if (!deckID) {
                 const newDeck = await createReviewSetOrRiffDeck(v2State, pkg.deck.name) as any;
@@ -644,9 +686,9 @@
                 );
             }
             // 同源同正文的重复表达必须对用户可见：文案里如实报告被合并的卡片数，避免「导入成功但少了几张」的错觉。
-            const mergedNotice = paired.mergedCount > 0
+            const mergedNotice = collapsedImport.mergedCount > 0
                 ? (t.settings.lvcardsImportMerged ?? "其中 ${n} 张同源多卡已合并为 1 张")
-                    .replace("${n}", String(paired.mergedCount))
+                    .replace("${n}", String(collapsedImport.mergedCount))
                 : "";
             lvcardsStatus = {
                 kind: "info",
@@ -660,10 +702,14 @@
                 ? (err.code === "incomplete-deck" ? t.settings.lvcardsImportIncomplete
                     : err.code === "enrollment-mismatch" ? t.settings.lvcardsImportEnrollmentMismatch : t.settings.lvcardsImportMismatch)
                 : formatRiffCardEntryError(err, t, err?.message ?? String(err));
-            lvcardsStatus = { kind: "warn", text: t.settings.lvcardsImportFail.replace("${m}", message)
-                + (retainedDocID ? ` ${t.settings.lvcardsImportRetained.replace("${id}", retainedDocID)}`
-                    : docRequested ? ` ${t.settings.lvcardsImportDocUncertain}` : "")
-                + (addRequested ? ` ${t.settings.lvcardsImportUncertain}` : "") };
+            lvcardsStatus = {
+                kind: "warn",
+                text: t.settings.lvcardsImportFail.replace("${m}", message)
+                    + (retainedDocID ? ` ${t.settings.lvcardsImportRetained.replace("${id}", retainedDocID)}`
+                        : docRequested ? ` ${t.settings.lvcardsImportDocUncertain}` : "")
+                    + (addRequested ? ` ${t.settings.lvcardsImportUncertain}` : ""),
+                ...(createdDocIDs.length > 0 ? { cleanup: { docIDs: [...createdDocIDs], busy: false } } : {}),
+            };
         } finally {
             lvcardsBusy = false;
         }
@@ -2286,6 +2332,20 @@
         {#if lvcardsStatus}
             <div class="lv-notice {lvcardsStatus.kind === 'info' ? '' : 'lv-notice--warn'}">
                 <span>{lvcardsStatus.text}</span>
+                {#if lvcardsStatus.cleanup && lvcardsStatus.cleanup.docIDs.length > 0}
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                        data-testid="lvcards-cleanup-docs-btn"
+                        disabled={lvcardsStatus.cleanup.busy}
+                        aria-busy={lvcardsStatus.cleanup.busy}
+                        onclick={cleanupCreatedLvDocs}
+                    >
+                        <span>{lvcardsStatus.cleanup.busy
+                            ? "清理中…"
+                            : `${t.settings.lvcardsCleanupDocs ?? "清理本次已建文档"}（${lvcardsStatus.cleanup.docIDs.length} 篇）`}</span>
+                    </button>
+                {/if}
             </div>
         {/if}
         <!-- Obsidian SR 导入（v0.202.0）：#flashcards/::/:::/==挖空== md → 一卡一段落落库 → 按序对位入新卡组 -->

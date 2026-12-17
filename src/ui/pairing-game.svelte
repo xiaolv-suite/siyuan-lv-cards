@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
+    import { onDestroy, untrack } from "svelte";
     import { scale } from "svelte/transition";
     import * as dueSharedApi from "@/api/due-shared";
     import { listDecksDualTrack, queryCardsDualTrack } from "@/api/v2-adapter";
@@ -57,10 +57,10 @@
     let disposed = false;
     let loadGeneration = 0;
     let loadBusy = $state(false);
-    let requestBusy = false;
 
     $effect(() => {
-        load();
+        // 只在挂载时触发一次初始加载；后续切换/重试显式调用 load()，避免读取响应式状态导致循环重载
+        untrack(() => { void load(); });
         return () => {
             stopTimer();
         };
@@ -89,13 +89,17 @@
     }
 
     async function load() {
-        if (requestBusy) return;
-        requestBusy = true;
+        // A-C-04：不做入口早退——每次调用递增 generation 取消旧请求，按最新选择重载。
         loadBusy = true;
         const generation = ++loadGeneration;
         stopTimer();
         phase = "loading";
         errorMsg = "";
+        pickedLeft = "";
+        pickedRight = "";
+        matched = new Set();
+        mistakes = 0;
+        seconds = 0;
         try {
             const v2State = resolveV2();
             const isV2 = v2State === "Active";
@@ -208,8 +212,9 @@
             errorMsg = e?.message ?? String(e);
             phase = "error";
         } finally {
-            requestBusy = false;
-            loadBusy = false;
+            if (generation === loadGeneration) {
+                loadBusy = false;
+            }
         }
     }
 
@@ -274,7 +279,25 @@
 
 <div class="lv-pair b3-typography">
     {#if phase === "loading"}
-        <div class="lv-pair-center">{t.dashboard.loading}</div>
+        <div class="lv-pair-center">
+            {#if availableDecks.length > 0}
+                <!-- A-C-04：加载中仍保留卡组下拉，切换即可取消旧请求并按最新选择重载 -->
+                <div style="margin-bottom: var(--lv-sp-3); display: flex; justify-content: center;">
+                    <select
+                        class="b3-select"
+                        bind:value={selectedDeckId}
+                        onchange={(e) => { selectedDeckId = e.currentTarget.value; void load(); }}
+                        aria-label="切换卡组范围"
+                    >
+                        <option value="">全部到期卡片</option>
+                        {#each deckOptions as d (d.id)}
+                            <option value={d.id}>{d.label} ({d.size ?? 0})</option>
+                        {/each}
+                    </select>
+                </div>
+            {/if}
+            <div>{t.dashboard.loading}</div>
+        </div>
     {:else if phase === "notEnough"}
         <!-- R53 §3.9：空态走标准组件（图标圈 + 说明 + 动作钮），居中限宽不顶满 -->
         <div class="lv-pair-center">

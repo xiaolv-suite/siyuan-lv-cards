@@ -321,70 +321,84 @@
         margin-right: var(--lv-sp-1);
     }
 
+    /* 桌面与移动统一：首屏横幅默认折叠为可点开的状态胶囊，详情默认隐藏，点按展开 */
     .lv-mobile-banner-bar {
-        display: none;
+        display: flex;
+        align-items: center;
+        gap: var(--lv-sp-1);
+        max-width: 760px;
+        margin: 0 auto var(--lv-sp-2);
+        width: 100%;
+        flex-wrap: wrap;
+        flex: none;
+    }
+    .lv-banner-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex: 0 0 auto;
+        min-height: 32px;
+        padding: 0 10px;
+        border-radius: var(--lv-r-pill);
+        border: 1px solid var(--lv-border);
+        background: var(--lv-color-surface);
+        color: var(--lv-color-text-muted);
+        font-size: var(--lv-type-meta-size, 12px);
+        font-weight: var(--lv-fw-medium);
+        white-space: nowrap;
+        cursor: pointer;
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+        transition: transform var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease), border-color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease), opacity var(--lv-dur-1) var(--lv-ease);
+
+        &:hover {
+            border-color: var(--lv-primary-border);
+            color: var(--lv-color-text);
+        }
+        &:focus-visible {
+            outline: none;
+            box-shadow: var(--lv-focus-ring);
+        }
+        &.lv-banner-pill--warn {
+            border-color: color-mix(in srgb, var(--lv-color-warning) 40%, transparent);
+            background: color-mix(in srgb, var(--lv-color-warning) 8%, var(--lv-color-surface));
+            color: var(--lv-color-on-warning-soft, var(--lv-color-text));
+        }
+        &.lv-banner-pill--open {
+            border-color: var(--lv-color-brand);
+            color: var(--lv-color-brand);
+            background: var(--lv-primary-soft);
+        }
+    }
+    .lv-banner-pill-text {
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .lv-banner-detail {
+        display: none !important;
+    }
+    .lv-banner-detail.lv-banner-detail--open {
+        display: flex !important;
     }
 
-    /* 手机端紧凑横幅：三类首屏横幅收为一行可展开入口，详情默认隐藏，点按展开 */
+    /* 手机端：胶囊一行横向滚动并保持 44px 触控高度 */
     @media (max-width: 680px) {
         .lv-mobile-banner-bar {
-            display: flex;
-            align-items: center;
-            gap: var(--lv-sp-1);
-            max-width: 760px;
-            margin: 0 auto var(--lv-sp-1);
-            width: 100%;
+            flex-wrap: nowrap;
+            margin-bottom: var(--lv-sp-1);
             overflow-x: auto;
             scrollbar-width: none;
             -webkit-overflow-scrolling: touch;
-            flex: none;
 
             &::-webkit-scrollbar { display: none; }
         }
         .lv-banner-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            flex: 0 0 auto;
             min-height: 44px;
-            padding: 0 10px;
-            border-radius: var(--lv-r-pill);
-            border: 1px solid var(--lv-border);
-            background: var(--lv-color-surface);
-            color: var(--lv-color-text-muted);
-            font-size: var(--lv-type-meta-size, 12px);
-            font-weight: var(--lv-fw-medium);
-            white-space: nowrap;
-            cursor: pointer;
-            touch-action: manipulation;
-            user-select: none;
-            -webkit-user-select: none;
-
-            &:focus-visible {
-                outline: none;
-                box-shadow: var(--lv-focus-ring);
-            }
-            &.lv-banner-pill--warn {
-                border-color: color-mix(in srgb, var(--lv-color-warning) 40%, transparent);
-                background: color-mix(in srgb, var(--lv-color-warning) 8%, var(--lv-color-surface));
-                color: var(--lv-color-on-warning-soft, var(--lv-color-text));
-            }
-            &.lv-banner-pill--open {
-                border-color: var(--lv-color-brand);
-                color: var(--lv-color-brand);
-                background: var(--lv-primary-soft);
-            }
         }
         .lv-banner-pill-text {
             max-width: 44vw;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .lv-banner-detail {
-            display: none !important;
-        }
-        .lv-banner-detail.lv-banner-detail--open {
-            display: flex !important;
         }
         .lv-recover,
         .lv-return {

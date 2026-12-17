@@ -151,4 +151,45 @@ describe("pairing game async lifecycle", () => {
             expect(getRiffCards).toHaveBeenCalledWith("deck-math", 1, 24);
         });
     });
+
+    it("A-C-04: 加载中切换卡组会取消旧请求并按最新选择重载", async () => {
+        getRiffDecks.mockResolvedValue([
+            { id: "deck-a", name: "卡组A", size: 5 },
+            { id: "deck-b", name: "卡组B", size: 5 },
+        ]);
+        dueGet.mockResolvedValueOnce({ cards });
+        const oldDeck = deferred<{ blocks: Array<{ id: string; riffCard: { id: string } }>; total: number }>();
+        const blocksFor = (prefix: string) => Array.from({ length: 4 }, (_, i) => ({
+            id: `${prefix}-block-${i}`,
+            riffCard: { id: `${prefix}-card-${i}` },
+        }));
+        getRiffCards
+            .mockReturnValueOnce(oldDeck.promise)
+            .mockResolvedValueOnce({ blocks: blocksFor("new"), total: 4 });
+        getBlockDOM.mockImplementation(async (blockID: string) =>
+            blockID.startsWith("new-")
+                ? `<p>NewDeckPrompt${blockID.slice(-1)} <mark>answer</mark> details</p>`
+                : `<p>OldDeckPrompt${blockID.slice(-1)} <mark>answer</mark> details</p>`,
+        );
+
+        mountGame();
+        await screen.findByText("Pairs: 0 / 4");
+        const select = screen.getByRole("combobox", { name: "切换卡组范围" }) as HTMLSelectElement;
+
+        // 第一次切到 deck-a 时其请求一直未返回；加载中下拉仍可用，立刻改选 deck-b
+        await fireEvent.change(select, { target: { value: "deck-a" } });
+        await waitFor(() => expect(getRiffCards).toHaveBeenCalledWith("deck-a", 1, 24));
+        const loadingSelect = screen.getByRole("combobox", { name: "切换卡组范围" }) as HTMLSelectElement;
+        await fireEvent.change(loadingSelect, { target: { value: "deck-b" } });
+
+        await screen.findByText("NewDeckPrompt0 ____ details");
+        expect(getRiffCards).toHaveBeenCalledWith("deck-b", 1, 24);
+
+        // 旧 deck-a 请求迟到也不能覆盖最新选择
+        oldDeck.resolve({ blocks: blocksFor("old"), total: 4 });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(screen.queryByText("OldDeckPrompt0 ____ details")).toBeNull();
+        expect(screen.getByText("NewDeckPrompt0 ____ details")).toBeTruthy();
+    });
 });

@@ -491,7 +491,6 @@ export class SessionLifecycleService {
             if (streakAfter !== streakBefore) {
                 (this.plugin.eventBus as any).emit(LV_EVENTS.streakChanged, streakChangedEvent(streakAfter));
             }
-            const opId = operationID || eventID;
             dispatchCardReviewedEvent({
                 cardID: entry.cardID,
                 deckID: entry.deckID,
@@ -500,7 +499,8 @@ export class SessionLifecycleService {
                 source: entry.source,
                 ts: entry.ts,
                 ...(resolvedQid ? { qid: resolvedQid } : {}),
-                ...(opId ? { opId } : {}),
+                ...(operationID ? { operationID } : {}),
+                ...(eventID ? { eventID } : {}),
             });
         } catch {}
     }

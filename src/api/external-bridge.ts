@@ -132,6 +132,11 @@ export interface CardReviewedEventDetail {
     occurredAt: string;
     idempotencyKey: string;
     qid?: string;
+    /** 兼容旧消费方：等于 operationID || eventID（无稳定键时缺省） */
+    opId?: string;
+    /** A-E-01 跨仓契约：稳定操作 ID / 评分事件 ID，用于考试侧幂等去重 */
+    operationID?: string;
+    eventID?: string;
 }
 
 export function dispatchCardReviewedEvent(detail: {
@@ -143,11 +148,16 @@ export function dispatchCardReviewedEvent(detail: {
     ts?: number;
     qid?: string;
     opId?: string;
+    operationID?: string;
+    eventID?: string;
 }): void {
     if (typeof window === "undefined" || !window.dispatchEvent) return;
     try {
         const ts = detail.ts ?? Date.now();
-        const { qid, opId, ...rest } = detail;
+        const { qid, opId, operationID, eventID, ...rest } = detail;
+        const stableOperationID = (operationID ?? opId ?? "").trim();
+        const stableEventID = (eventID ?? "").trim();
+        const stableOpId = stableOperationID || stableEventID;
         window.dispatchEvent(new CustomEvent("lv-cards:reviewed", {
             detail: {
                 ...rest,
@@ -155,9 +165,12 @@ export function dispatchCardReviewedEvent(detail: {
                 v: 1,
                 ts,
                 occurredAt: new Date(ts).toISOString(),
-                idempotencyKey: `${detail.cardID}:${ts}`,
+                // A-E-01：优先稳定 operationID/eventID 作幂等键，缺失时才回退 cardID:ts
+                idempotencyKey: stableOpId || `${detail.cardID}:${ts}`,
                 ...(qid ? { qid } : {}),
-                ...(opId ? { opId } : {}),
+                ...(stableOpId ? { opId: stableOpId } : {}),
+                ...(stableOperationID ? { operationID: stableOperationID } : {}),
+                ...(stableEventID ? { eventID: stableEventID } : {}),
             },
         }));
     } catch {}

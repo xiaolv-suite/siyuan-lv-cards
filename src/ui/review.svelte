@@ -2985,10 +2985,9 @@
             }
             const wasNew = isCardNew(ctx.getRevlog(), card.cardID);
             playSfx(rating);
-            let v2OperationID: string | undefined;
+            let v2OperationID: string = rateOpId;
             let v2EventID: string | undefined;
             if (isV2Op) {
-                v2OperationID = rateOpId;
                 ctx.markNativeEventHandled?.([v2OperationID], card.cardID);
                 const v2Res = await reviewCardDualTrack({
                     v2State,
@@ -3073,7 +3072,7 @@
                     blockID: card.blockID,
                     rating,
                     source: "plugin",
-                    ...(v2OperationID ? { operationID: v2OperationID } : {}),
+                    operationID: v2OperationID,
                     ...(v2EventID ? { eventID: v2EventID } : {}),
                     ...(dur !== undefined ? { dur } : {}),
                     ...(cardQid ? { qid: cardQid } : {}),

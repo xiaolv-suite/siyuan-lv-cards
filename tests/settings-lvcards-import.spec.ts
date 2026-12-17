@@ -17,6 +17,7 @@ const fakes = vi.hoisted(() => ({
     createDeck: vi.fn(),
     addCards: vi.fn(),
     setBlockAttrs: vi.fn(),
+    deleteBlock: vi.fn(),
 }));
 
 vi.mock("siyuan", () => ({ showMessage: vi.fn() }));
@@ -28,6 +29,7 @@ vi.mock("../src/api/siyuan", () => ({
     createDocWithMd: fakes.createDoc,
     sqlQuery: fakes.sqlQuery,
     setBlockAttrs: fakes.setBlockAttrs,
+    deleteBlock: fakes.deleteBlock,
 }));
 vi.mock("../src/api/riff", () => ({
     createRiffDeck: fakes.createDeck,
@@ -124,6 +126,7 @@ function readyDefaults() {
     });
     fakes.createDeck.mockResolvedValue({ id: NEW_DECK_ID, name: "Demo" });
     fakes.addCards.mockImplementation(async (_deck: string, ids: string[]) => { enrolledIDs = [...ids]; return null; });
+    fakes.deleteBlock.mockResolvedValue(true);
 }
 
 describe("Settings .lvcards import integration", () => {
@@ -480,5 +483,91 @@ describe("Settings .lvcards import integration", () => {
         expect(notices(view)).not.toContain("同源多卡");
         expect(fakes.createDoc.mock.calls[0][2]).toBe("Question 1 ==Answer 1==\n\nQuestion 2 ==Answer 2==");
         expect(fakes.addCards).toHaveBeenCalledWith(DECK_ID, [existingId(1), existingId(2)]);
+    });
+
+    it("A-C-05: 卡片数量超过上限时在任何宿主读取或写入前拒绝", async () => {
+        const cards = Array.from({ length: 10_001 }, (_, i) => card(`pkg-${i + 1}`, i + 1));
+        const view = render(Settings, { ctx: makeCtx(), initialSection: "imports" });
+        await choose(view, packageJson("TooMany", cards));
+
+        await waitFor(() => expect(notices(view)).toContain("卡片数量超过上限"));
+        expect(fakes.getDecks).not.toHaveBeenCalled();
+        expect(fakes.confirm).not.toHaveBeenCalled();
+        expect(fakes.getNotebooks).not.toHaveBeenCalled();
+        expect(fakes.createDoc).not.toHaveBeenCalled();
+        expect(fakes.addCards).not.toHaveBeenCalled();
+    });
+
+    it("A-C-05: 超过 200 卡时按批建档并一次性入组", async () => {
+        const docIds = ["20261018000011-aaaaaaa", "20261018000012-bbbbbbb"];
+        const rowsByDoc = new Map<string, ReturnType<typeof row>[]>();
+        let docCursor = 0;
+        const totalCards = 201;
+        fakes.createDoc.mockImplementation(async (_nb: string, hpath: string, markdown: string) => {
+            const docID = docIds[docCursor++];
+            const count = markdown.split("\n\n").length;
+            const start = (docCursor - 1) * 200;
+            rowsByDoc.set(docID, Array.from({ length: count }, (_, i) => ({
+                id: existingId(1000 + start + i),
+                markdown: `Question ${start + i + 1} ==Answer ${start + i + 1}==`,
+                root_id: docID,
+                parent_id: docID,
+                type: "p",
+            })));
+            return docID;
+        });
+        fakes.sqlQuery.mockImplementation(async (sql: string) => {
+            const match = sql.match(/root_id='([^']+)'/);
+            return match ? rowsByDoc.get(match[1]) ?? [] : [];
+        });
+        fakes.getCards.mockImplementation(async (_deck: string, _page: number) => ({
+            blocks: enrolledIDs.map(id => ({ id, content: "Rendered imported card" })),
+            total: enrolledIDs.length,
+            pageCount: enrolledIDs.length ? 1 : 0,
+        }));
+        const cards = Array.from({ length: totalCards }, (_, i) => card(`pkg-${i + 1}`, i + 1));
+        const view = render(Settings, { ctx: makeCtx(), initialSection: "imports" });
+        await choose(view, packageJson("BigPack", cards));
+
+        await waitFor(() => expect(fakes.addCards).toHaveBeenCalledOnce(), { timeout: 8000 });
+        expect(fakes.createDoc).toHaveBeenCalledTimes(2);
+        const splitCounts = fakes.createDoc.mock.calls.map(call => String(call[2]).split("\n\n").length);
+        expect(splitCounts).toEqual([200, 1]);
+        const hpaths = fakes.createDoc.mock.calls.map(call => String(call[1]));
+        expect(hpaths[0]).not.toBe(hpaths[1]);
+        expect((fakes.addCards.mock.calls[0][1] as string[])).toHaveLength(totalCards);
+        expect(notices(view)).toContain("已成功导入 201 张");
+    });
+
+    it("A-C-05: 分批建档中途失败时提供「清理本次已建文档」并删除已建文档", async () => {
+        const firstDocID = "20261018000021-aaaaaaa";
+        fakes.createDoc
+            .mockImplementationOnce(async () => firstDocID)
+            .mockRejectedValueOnce(new Error("disk full"));
+        fakes.sqlQuery.mockImplementation(async (sql: string) => {
+            if (/where\s+root_id\s*=/i.test(sql) && sql.includes(firstDocID)) {
+                return Array.from({ length: 200 }, (_, i) => ({
+                    id: existingId(2000 + i),
+                    markdown: `Question ${i + 1} ==Answer ${i + 1}==`,
+                    root_id: firstDocID,
+                    parent_id: firstDocID,
+                    type: "p",
+                }));
+            }
+            return [];
+        });
+        const cards = Array.from({ length: 201 }, (_, i) => card(`pkg-${i + 1}`, i + 1));
+        const view = render(Settings, { ctx: makeCtx(), initialSection: "imports" });
+        await choose(view, packageJson("BrokenPack", cards));
+
+        await waitFor(() => expect(notices(view)).toContain("disk full"), { timeout: 8000 });
+        expect(fakes.addCards).not.toHaveBeenCalled();
+        const cleanupBtn = view.getByTestId("lvcards-cleanup-docs-btn") as HTMLButtonElement;
+        expect(cleanupBtn.textContent).toContain("清理本次已建文档");
+        await fireEvent.click(cleanupBtn);
+
+        await waitFor(() => expect(fakes.deleteBlock).toHaveBeenCalledWith(firstDocID));
+        await waitFor(() => expect(view.queryByTestId("lvcards-cleanup-docs-btn")).toBeNull());
+        expect(notices(view)).toContain("已清理本次创建的 1 篇文档");
     });
 });

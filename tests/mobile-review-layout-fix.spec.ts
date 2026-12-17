@@ -117,12 +117,14 @@ describe("手机端复习首屏：横幅折叠为紧凑可展开入口", () => {
         expect(onRecoveryAct).toHaveBeenCalledWith("resume");
     });
 
-    it("移动端 CSS 默认隐藏详情、仅展开态显示，桌面端保留完整信息", () => {
+    it("桌面与移动端 CSS 均默认隐藏详情、仅展开态显示，移动胶囊保持 44px 触控高度", () => {
         const source = read("src/ui/review/ReviewSessionBanners.svelte");
-        expect(source).toMatch(/\.lv-mobile-banner-bar\s*\{\s*display:\s*none;/);
-        expect(source).toMatch(/@media \(max-width: 680px\)[\s\S]*?\.lv-banner-detail\s*\{\s*display:\s*none !important;/);
+        // 桌面 1440 同样默认折叠为状态胶囊（A-C-01），不再仅在移动端隐藏详情
+        expect(source).toMatch(/\.lv-mobile-banner-bar\s*\{[\s\S]*?display:\s*flex;/);
+        expect(source).toMatch(/\.lv-banner-detail\s*\{\s*display:\s*none !important;/);
         expect(source).toMatch(/\.lv-banner-detail\.lv-banner-detail--open\s*\{\s*display:\s*flex !important;/);
-        expect(source).toMatch(/\.lv-banner-pill\s*\{[\s\S]*?min-height:\s*44px;/);
+        expect(source).toMatch(/\.lv-banner-pill\s*\{[\s\S]*?min-height:\s*32px;/);
+        expect(source).toMatch(/@media \(max-width: 680px\)[\s\S]*?\.lv-banner-pill\s*\{\s*min-height:\s*44px;/);
     });
 });
 
