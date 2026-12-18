@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.28 - 2026-12-18
+
+### 2026.12.28 · 自定义 AI 缺失配置自动回退思源内置 AI、共享底座 K-02 分包同步
+
+> 承接 `v2026.12.22`。本版不新增功能：修复自定义 AI 模式缺 Key 或未填端点时 AI 制卡/问答被整体拦截的问题——若思源内置 AI 可用，按有效模式 `siyuan` 自动执行且不改写已保存的 custom 设置；同步共享 lv-kit 的 K-01 通知套件瘦身与 K-02 罗盘 `lv-kit-capture.js` 懒分包；不改卡片 schema 与复习排期。
+
+- **AI 自动回退内置 AI（topic#136）**：`custom` 模式缺 Key 或未填端点且思源内置 AI 可用时，统一资格判定按有效模式 `siyuan` 执行；不改写已保存的 `aiMode`/端点/模型，补全配置后恢复自定义直连。统一实际 `aiChat` 调用、去向标签、作业批次账本、健康检查、诊断、拟题、陪练与预算预览口径，并同步设置页、工作台、向导与中英 i18n 提示。
+- **共享底座同步（K-01/K-02）**：同步 `packages/lv-kit` 投影（`lv-notice-kit` 零行为瘦身；罗盘拆出 `lv-kit-capture.js` 懒分包、备份/恢复族并入 `lv-kit-vault.js`；`plugin.json publish.resources` 已登记 `lv-kit-capture.js`）。
+- **验证**：版本统一 `2026.12.28`；`pnpm check`、`check:versions`、`check:docs-facts`、`pnpm test`、`pnpm build`、`smoke:dist`、`pnpm run check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.22 - 2026-12-17
 
 ### 2026.12.22 · 复习横幅折叠、移动触控 44px、配对竞态、导入安全上限与跨仓评分契约

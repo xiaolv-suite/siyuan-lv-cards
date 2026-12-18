@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.22** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.28** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.22-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.28-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,15 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.22 (Review Banner Collapse, 44px Mobile Touch, Pairing Race, Import Safety & Cross-Plugin Rating Contract)
+## 🚀 What's New in v2026.12.28 (Auto Fallback to Built-in AI for Custom AI, Shared Base K-02 Chunk Sync)
+
+> Follows `v2026.12.22`. No new features: custom AI card generation is no longer blocked when custom mode lacks a key or endpoint — if SiYuan built-in AI is available, the effective mode falls back to `siyuan` automatically without rewriting saved custom settings; syncs the shared lv-kit K-01 notice-kit slimming and the K-02 Compass `lv-kit-capture.js` lazy chunk; card schema and review scheduling are unchanged.
+
+- **Auto fallback (topic#136)**: when custom mode lacks a key/endpoint and built-in AI is available, card generation runs with built-in AI; restoring the custom config resumes direct custom calls. Eligibility, actual calls, route labels, job ledger, health checks, diagnostics, question drafting, coaching and budget preview share one contract, with settings/workbench/wizard and bilingual hints updated.
+- **Shared base (K-01/K-02)**: zero-behavior slimming of `lv-notice-kit`; Compass splits out `lv-kit-capture.js` with backup/restore in `lv-kit-vault.js`; `publish.resources` updated.
+- **Checks**: `pnpm check`, `check:versions`, `check:docs-facts`, `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` per `docs/CURRENT-STATUS.md`.
+
+## 🚀 Previous Release (v2026.12.22 · Review Banner Collapse, 44px Mobile Touch, Pairing Race, Import Safety & Cross-Plugin Rating Contract)
 
 > Follows `v2026.12.21`. This release closes out review/dashboard polish, `.lvcards` import safety and the exam↔cards rating contract: desktop review banners collapse into count status pills, seven mobile dashboard control groups are at least 44px, switching decks during pairing reloads the latest selection, `.lvcards` import adds limits/batched creation/failure cleanup, and rating events carry stable `operationID/eventID`; card schema and review scheduling are unchanged.
 
