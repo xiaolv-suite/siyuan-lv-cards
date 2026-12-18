@@ -2457,8 +2457,8 @@ export async function makePluginMergedAttrQaCard(
                     }),
                     // 确保留空答案时不残留旧答案属性，让整个垂直超级块作为完整背面答案
                     ...(newA ? {} : {
-                        "custom-riff-answer": "",
-                        "custom-lv-answer": "",
+                        "custom-riff-answer": null,
+                        "custom-lv-answer": null,
                         "custom-card-answer": null,
                     }),
                 };

@@ -3511,6 +3511,11 @@ pre,
     z-index: 1100 !important;
 }
 
+/* F-01：确认框固定在 kit confirm 令牌 1350，高于回执条（≤1090）与 lvPrompt 模态（≤1349）。 */
+.b3-dialog.lv-cards-dialog.lv-confirm-dialog {
+    z-index: 1350 !important;
+}
+
 /* ══════════ 文档内闪卡块视觉提示与脱离式浮动交互胶囊 ══════════
    零 DOM 侵入红线：绝不向 .protyle-wysiwyg / [data-node-id] / .protyle-attr 写入节点、class 或属性。
    闪卡左边框与自定义题面提示纯 CSS 读取思源原生 IAL；交互胶囊以独立 Portal 挂载在 document.body。 */

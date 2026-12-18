@@ -1,12 +1,26 @@
+import { lvSurfaceStack } from "@/libs/lv-notice-kit";
+import { resolvePromptZ, reserveSiyuanZ } from "@/libs/layer-z";
+
 /** Input dialog for values that must be collected before continuing an action. */
 export function lvPrompt(title: string, message: string, defaultValue = ""): Promise<string | null> {
     if (typeof document === "undefined") return Promise.resolve(null);
 
     return new Promise((resolve) => {
         let settled = false;
+        const surfaceId = `lv_prompt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        let releaseSurface: (() => void) | null = null;
+        const release = () => {
+            const pop = releaseSurface;
+            releaseSurface = null;
+            if (pop) {
+                try { pop(); } catch { /* ignore */ }
+            }
+        };
         const mask = document.createElement("div");
         mask.className = "b3-dialog__container lv-dialog lvx-prompt-dialog";
-        mask.style.zIndex = "3000";
+        const z = resolvePromptZ();
+        mask.style.zIndex = String(z);
+        reserveSiyuanZ(z);
         mask.innerHTML = `
             <div class="b3-dialog" role="dialog" aria-modal="true" aria-labelledby="lvxPromptTitle" style="max-width: 440px; width: 90vw;">
                 <div class="b3-dialog__header">
@@ -33,11 +47,15 @@ export function lvPrompt(title: string, message: string, defaultValue = ""): Pro
             if (settled) return;
             settled = true;
             document.removeEventListener("keydown", onKeyDown, true);
+            release();
             mask.remove();
             resolve(value);
         };
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.isComposing || event.keyCode === 229) return;
+            // 上层浮层优先：Esc 由 lvSurfaceStack 栈顶仲裁，Enter 不得穿透误提交本层。
+            const top = lvSurfaceStack.top();
+            if (top && top.id !== surfaceId) return;
             if (event.key === "Escape") {
                 event.preventDefault();
                 close(null);
@@ -47,6 +65,15 @@ export function lvPrompt(title: string, message: string, defaultValue = ""): Pro
             }
         };
         document.addEventListener("keydown", onKeyDown, true);
+        releaseSurface = lvSurfaceStack.push({
+            id: surfaceId,
+            type: "dialog",
+            layer: "modal",
+            dismiss: () => {
+                close(null);
+                return true;
+            },
+        });
         mask.querySelector(".b3-dialog__close")?.addEventListener("click", () => close(null));
         mask.querySelector(".b3-button--cancel")?.addEventListener("click", () => close(null));
         mask.querySelector(".b3-button--text")?.addEventListener("click", () => close(input?.value.trim() ?? null));

@@ -243,7 +243,7 @@ describe("review-remove-semantics 暂缓/隐藏/移出语义与撤销闭环", ()
 
         await fireEvent.click(undoPillBtn);
 
-        await waitFor(() => expect(setBlockAttrs).toHaveBeenCalledWith("block-a", { "custom-lv-dismissed": "" }));
+        await waitFor(() => expect(setBlockAttrs).toHaveBeenCalledWith("block-a", { "custom-lv-dismissed": null }));
         await screen.findByText("block-a body");
     });
 });

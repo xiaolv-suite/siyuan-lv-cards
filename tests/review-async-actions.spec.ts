@@ -815,7 +815,7 @@ describe("review async action guards", () => {
         await waitFor(() => expect(screen.getByRole("button", { name: "t.review.undoTitle" }).hasAttribute("disabled")).toBe(false));
         await fireEvent.keyDown(reviewRoot, { key: "p" });
         await screen.findByText("block-a body");
-        expect(setBlockAttrs).toHaveBeenCalledWith("block-a", { "custom-lv-dismissed": "" });
+        expect(setBlockAttrs).toHaveBeenCalledWith("block-a", { "custom-lv-dismissed": null });
         expect(testCtx.rollbackRevlog).not.toHaveBeenCalled();
         view.unmount();
     });

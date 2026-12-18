@@ -24,7 +24,8 @@ import {
 import { getAllEditor } from "siyuan";
 import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError, invalidateDueCache } from "@/api/due-shared";
 import { notifyBatchCardCreation, showMessage } from "@/libs/notice";
-import { safeNodeContains, openBlockById } from "@/libs/lv-notice-kit";
+import { safeNodeContains, openBlockById, lvSurfaceStack } from "@/libs/lv-notice-kit";
+import { resolveReceiptZ, reserveSiyuanZ } from "@/libs/layer-z";
 import { getRiffCardsByBlockIDs } from "@/api/riff";
 import { validateCardEntry } from "@/core/card-entry-gate";
 import { attachCardSourceBacklink } from "@/core/block-attributes";
@@ -694,7 +695,6 @@ function ensureCardReceiptStyle(): void {
     border: 1px solid var(--lv-border, currentColor);
     box-shadow: var(--lv-shadow-2, 0 6px 24px color-mix(in srgb, black 18%, transparent));
     font-size: var(--lv-type-control-size, 13px);
-    z-index: 2147483000;
     box-sizing: border-box;
 }
 #${CARD_RECEIPT_NODE_ID} .lv-receipt-main {
@@ -863,7 +863,29 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
     actions.append(locateBtn, tryBtn, undoBtn, closeBtn);
 
     root.append(main, actions);
+    // F-01 动态层级：回执条跟随宿主/已打开对话框收敛并预留 siyuan.zIndex，
+    // 不压过任何原生确认框；Esc 仲裁登记为低优先级 card，关闭/替换/销毁时清理。
+    const receiptZ = resolveReceiptZ();
+    root.style.zIndex = String(receiptZ);
+    reserveSiyuanZ(receiptZ);
     document.body.appendChild(root);
+    const receiptSurfaceId = `lv_card_receipt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    let releaseReceiptSurface: (() => void) | null = lvSurfaceStack.push({
+        id: receiptSurfaceId,
+        type: "card",
+        layer: "notice-card",
+        dismiss: () => {
+            try { controller.close(); } catch { /* ignore */ }
+            return true;
+        },
+    });
+    const releaseSurface = () => {
+        const pop = releaseReceiptSurface;
+        releaseReceiptSurface = null;
+        if (pop) {
+            try { pop(); } catch { /* ignore */ }
+        }
+    };
 
     locateBtn.addEventListener("click", () => { void controller.locate(); });
     tryBtn.addEventListener("click", () => { void controller.tryNow(); });
@@ -914,6 +936,7 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
             if (state.closed) {
                 clearGrace();
                 stopTicker();
+                releaseSurface();
                 root.remove();
                 return;
             }
@@ -934,6 +957,7 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
         destroy: () => {
             clearGrace();
             stopTicker();
+            releaseSurface();
             root.remove();
         },
     };

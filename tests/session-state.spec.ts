@@ -136,6 +136,84 @@ describe("session-state BI-8：收工原因", () => {
             const yesterday = createSessionSnapshot("2026-10-01", ["c1"], ["s1"], { new: 1, review: 2, forget: 0, skip: 1 });
             expect(restoreSessionProgress(yesterday, TODAY)).toBeNull();
         });
+
+        it("F-03：快照写入/恢复包含 quiz 计数，中插重载后进度一致", () => {
+            const snap = createSessionSnapshot(
+                TODAY,
+                ["c1"],
+                ["s1"],
+                { new: 1, review: 2, forget: 0, skip: 1 },
+                7,
+                5
+            );
+            expect(snap.quizTotal).toBe(7);
+            expect(snap.quizCorrect).toBe(5);
+            const disk = JSON.parse(JSON.stringify(snap));
+            const normalized = normalizeSessionState(disk, TODAY);
+            expect(normalized.quizTotal).toBe(7);
+            expect(normalized.quizCorrect).toBe(5);
+            const restored = restoreSessionProgress(normalized, TODAY);
+            expect(restored).not.toBeNull();
+            expect(restored?.quizTotal).toBe(7);
+            expect(restored?.quizCorrect).toBe(5);
+            // 完成后/带收工原因的持久化不丢 quiz 计数
+            expect(markSessionCompleted(normalized).quizTotal).toBe(7);
+            expect(withEndReason(normalized, "manual")?.quizCorrect).toBe(5);
+        });
+
+        it("F-03：撤销到仅剩 quiz 进度时也可随快照恢复", () => {
+            const onlyQuiz = createSessionSnapshot(TODAY, [], [], { new: 0, review: 0, forget: 0, skip: 0 }, 2, 1);
+            expect(hasSessionProgress(onlyQuiz)).toBe(true);
+            const restored = restoreSessionProgress(onlyQuiz, TODAY);
+            expect(restored?.quizTotal).toBe(2);
+            expect(restored?.quizCorrect).toBe(1);
+        });
+
+        it("F-03：旧快照缺 quiz 字段、分片脏值/越界均清洗为 0 或钳制", () => {
+            const legacy = normalizeSessionState({
+                date: TODAY,
+                reviewedIDs: ["c1"],
+                skippedIDs: [],
+                counters: { new: 1 },
+            }, TODAY);
+            expect(legacy.quizTotal).toBe(0);
+            expect(legacy.quizCorrect).toBe(0);
+            const restoredLegacy = restoreSessionProgress(legacy, TODAY);
+            expect(restoredLegacy?.quizTotal).toBe(0);
+            expect(restoredLegacy?.quizCorrect).toBe(0);
+
+            const dirty = normalizeSessionState({
+                date: TODAY,
+                reviewedIDs: ["c1"],
+                counters: { review: 1 },
+                quizTotal: 3,
+                quizCorrect: 9,
+            }, TODAY);
+            expect(dirty.quizTotal).toBe(3);
+            expect(dirty.quizCorrect).toBe(3); // 答对不得超过总数
+
+            const bad = normalizeSessionState({
+                date: TODAY,
+                reviewedIDs: ["c1"],
+                counters: { review: 1 },
+                quizTotal: -5,
+                quizCorrect: NaN,
+            }, TODAY);
+            expect(bad.quizTotal).toBe(0);
+            expect(bad.quizCorrect).toBe(0);
+
+            // 直接恢复未清洗的旧盘快照也安全钳制
+            const rawRestore = restoreSessionProgress({
+                date: TODAY,
+                reviewedIDs: ["c1"],
+                skippedIDs: [],
+                counters: { new: 1, review: 0, forget: 0, skip: 0 },
+                quizTotal: 4,
+                quizCorrect: "2" as any,
+            }, TODAY);
+            expect(rawRestore?.quizTotal).toBe(4);
+            expect(rawRestore?.quizCorrect).toBe(2);
+        });
     });
 
     describe("recordSessionEndReason", () => {
@@ -159,6 +237,8 @@ describe("session-state BI-8：收工原因", () => {
                 reviewedIDs: [],
                 skippedIDs: [],
                 counters: { new: 0, review: 0, forget: 0, skip: 0 },
+                quizTotal: 0,
+                quizCorrect: 0,
             });
         });
     });

@@ -174,7 +174,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public paletteState: { close?: () => void; element?: HTMLElement } | null | undefined = null;
     public docSyncTimer: ReturnType<typeof setTimeout> | null = null; public settingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
     public persistedSettingsSnapshot: LvCardsSettings | null = null; public settingsMutationVersion = 0;
-    public sessionState: SessionState = { date: "", reviewedIDs: [], skippedIDs: [], counters: { new: 0, review: 0, forget: 0, skip: 0 } };
+    public sessionState: SessionState = { date: "", reviewedIDs: [], skippedIDs: [], counters: { new: 0, review: 0, forget: 0, skip: 0 }, quizTotal: 0, quizCorrect: 0 };
     public persistedSessionStateSnapshot: SessionState | null = null; public persistedInboxSnapshot: InboxData | null = null;
     public revlogMutationVersion = 0; public persistedRevlogSnapshot: RevlogData | null = null;
     public revlogMigrationReport: RevlogMigrationReport | null = null;
@@ -687,7 +687,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public async clearSessionState(): Promise<void> {
         await this.ensureTier2Loaded();
-        const next = { date: "", reviewedIDs: [], skippedIDs: [], counters: { new: 0, review: 0, forget: 0, skip: 0 } };
+        const next = { date: "", reviewedIDs: [], skippedIDs: [], counters: { new: 0, review: 0, forget: 0, skip: 0 }, quizTotal: 0, quizCorrect: 0 };
         this.sessionState = next; await this.storageCoordinator.save(SESSION_STATE_DATA, next);
     }
     private async cancelPendingAiJobs(): Promise<number> { await this.ensureTier2Loaded(); return this.aiCardService.cancelPendingAiJobs(); }

@@ -153,6 +153,12 @@ describe("doc#33 小驴闪卡去冗余与局部 UI 优化专项回归", () => {
         const deckActions = firstDeckRow.querySelector(".lv-today-deck-actions") as HTMLElement;
         const btns = Array.from(deckActions.querySelectorAll("button"));
         expect(btns.map(b => b.textContent?.trim())).toEqual(["突击", "开始复习", "管理"]);
+        // F-13：三枚快捷按钮统一携带 lv-deck-quick-btn，供移动/粗指针 44px 热区规则命中
+        expect(btns.every(b => b.classList.contains("lv-deck-quick-btn"))).toBe(true);
+        await fireEvent.click(btns[0]);
+        expect(ctx.openReviewScope).toHaveBeenCalledWith("deck:d1", true);
+        await fireEvent.click(btns[1]);
+        expect(ctx.openReviewScope).toHaveBeenCalledWith("deck:d1", false);
         await fireEvent.click(btns[2]);
         expect(ctx.openManagerDeck).toHaveBeenCalledWith("d1", "法考民法");
     });

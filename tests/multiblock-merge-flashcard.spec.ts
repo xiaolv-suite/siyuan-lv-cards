@@ -648,8 +648,8 @@ describe("topic#41 / doc#68 多块框选右键菜单精简与多块制卡重塑 
                     "custom-riff-title": "内存屏障的作用是什么？",
                     "custom-lv-attr-subtype": "recite",
                     "custom-lv-hint": "CPU 乱序",
-                    "custom-riff-answer": "",
-                    "custom-lv-answer": "",
+                    "custom-riff-answer": null,
+                    "custom-lv-answer": null,
                 }),
             );
             expect(mocks.addRiffCards).toHaveBeenCalledWith("d-qa", ["mqa-2"]);

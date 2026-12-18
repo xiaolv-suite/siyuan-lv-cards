@@ -954,7 +954,9 @@
             sessionDate,
             reviewedIDs,
             sessionSkipped,
-            { new: sessionNew, review: sessionReview, forget: sessionForget, skip: sessionSkip }
+            { new: sessionNew, review: sessionReview, forget: sessionForget, skip: sessionSkip },
+            sessionQuizTotal,
+            sessionQuizCorrect
         ));
     }
 
@@ -2845,7 +2847,7 @@
             await v2UndoPromise;
         }
         if (snap.dismissedBlockID && siyuanApi.setBlockAttrs) {
-            void siyuanApi.setBlockAttrs(snap.dismissedBlockID, { [ATTR_LV_DISMISSED]: "" }).catch(() => {});
+            void siyuanApi.setBlockAttrs(snap.dismissedBlockID, { [ATTR_LV_DISMISSED]: null }).catch(() => {});
         }
         if (snap.suspendedCardID) {
             void Promise.resolve(ctx.unsuspendToday?.(snap.suspendedCardID)).catch(() => {});
@@ -3752,6 +3754,8 @@
         sessionReview = resetProgress.counters.review;
         sessionForget = resetProgress.counters.forget;
         sessionSkip = resetProgress.counters.skip;
+        sessionQuizTotal = resetProgress.quizTotal;
+        sessionQuizCorrect = resetProgress.quizCorrect;
         loadQueue();
     }
 
@@ -3937,6 +3941,8 @@
                 sessionReview = restored.counters.review;
                 sessionForget = restored.counters.forget;
                 sessionSkip = restored.counters.skip;
+                sessionQuizTotal = restored.quizTotal;
+                sessionQuizCorrect = restored.quizCorrect;
             } else {
                 reviewedIDs = [];
                 sessionSkipped = [];
@@ -3944,9 +3950,9 @@
                 sessionReview = 0;
                 sessionForget = 0;
                 sessionSkip = 0;
+                sessionQuizTotal = 0;
+                sessionQuizCorrect = 0;
             }
-            sessionQuizTotal = 0;
-            sessionQuizCorrect = 0;
             sessionDone = false;
         }
         if (options?.reload !== false) {
@@ -4156,6 +4162,8 @@
                 sessionReview = restored.counters.review;
                 sessionForget = restored.counters.forget;
                 sessionSkip = restored.counters.skip;
+                sessionQuizTotal = restored.quizTotal;
+                sessionQuizCorrect = restored.quizCorrect;
                 // BI-9：有现场→给出恢复分支（跨天/零进度/队列空的禁用语义由纯模块判定）
                 recoverySnap = createRecoverySnapshotFromCounters(
                     restored.recoverySnap.date,

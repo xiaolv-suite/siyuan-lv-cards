@@ -59,7 +59,7 @@
 
     const getSqlQueryFn = () => (Object.prototype.hasOwnProperty.call(siyuanApi, "sqlQuery") ? (siyuanApi as any).sqlQuery : undefined) as ((sql: string) => Promise<any[]>) | undefined;
     const getBlockAttrsFn = () => (Object.prototype.hasOwnProperty.call(siyuanApi, "getBlockAttrs") ? (siyuanApi as any).getBlockAttrs : undefined) as ((id: string) => Promise<Record<string, string>>) | undefined;
-    const getSetBlockAttrsFn = () => (Object.prototype.hasOwnProperty.call(siyuanApi, "setBlockAttrs") ? (siyuanApi as any).setBlockAttrs : undefined) as ((id: string, attrs: Record<string, string>) => Promise<void>) | undefined;
+    const getSetBlockAttrsFn = () => (Object.prototype.hasOwnProperty.call(siyuanApi, "setBlockAttrs") ? (siyuanApi as any).setBlockAttrs : undefined) as ((id: string, attrs: Record<string, string | null>) => Promise<void>) | undefined;
     const getAddRiffCardsFn = () => (Object.prototype.hasOwnProperty.call(dueSharedApi, "addRiffCards") ? (dueSharedApi as any).addRiffCards : undefined) as ((deckID: string, blockIDs: string[]) => Promise<unknown>) | undefined;
     const getEnrollDualTrackFn = () => (Object.prototype.hasOwnProperty.call(dueSharedApi, "enrollCardsDualTrack") ? (dueSharedApi as any).enrollCardsDualTrack : undefined) as ((opts: any) => Promise<unknown>) | undefined;
     // V2 queryCards 是全局 latest-wins：主列表、标签目录、卡组计数并发会互相取消。
@@ -2023,7 +2023,7 @@
                 } else {
                     await ctx.unsuspendCards?.(cardIDs);
                     if (typeof setAttrsFn === "function") {
-                        await Promise.all(blockIDs.map(id => setAttrsFn(id, { "custom-lv-dismissed": "" }).catch(() => {})));
+                        await Promise.all(blockIDs.map(id => setAttrsFn(id, { "custom-lv-dismissed": null }).catch(() => {})));
                     }
                 }
             }

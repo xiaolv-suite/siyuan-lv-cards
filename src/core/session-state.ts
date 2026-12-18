@@ -9,6 +9,9 @@ export interface SessionState {
     /** 本场已跳过的 cardID（AJ9 落盘版）：恢复会话后不再重复出现 */
     skippedIDs: string[];
     counters: { new: number; review: number; forget: number; skip: number };
+    /** 实战选择题进度（quiz 累计/答对）；随快照落盘，旧快照缺省 0（F-03） */
+    quizTotal?: number;
+    quizCorrect?: number;
     /** BI-8：收工原因（目标完成/时间到/精力不足/疑问待解决/手动结束）；未收集为空 */
     endReason?: EndReason | null;
     /** 队列自然清空后标记为已完成；旧快照缺省为未完成 */
@@ -20,6 +23,8 @@ export interface SessionProgressSnapshot {
     reviewedIDs?: readonly string[];
     skippedIDs?: readonly string[];
     counters?: Partial<SessionState["counters"]>;
+    quizTotal?: number;
+    quizCorrect?: number;
     endReason?: EndReason | null;
     completed?: boolean;
 }
@@ -43,7 +48,8 @@ export function hasSessionProgress(s: SessionProgressSnapshot | null | undefined
     const c = s.counters;
     return (s.reviewedIDs?.length ?? 0) > 0
         || (s.skippedIDs?.length ?? 0) > 0
-        || (c?.new ?? 0) + (c?.review ?? 0) + (c?.forget ?? 0) + (c?.skip ?? 0) > 0;
+        || (c?.new ?? 0) + (c?.review ?? 0) + (c?.forget ?? 0) + (c?.skip ?? 0) > 0
+        || (s.quizTotal ?? 0) > 0;
 }
 
 export function isSessionLive(s: SessionProgressSnapshot | null | undefined, today: string): boolean {
@@ -55,7 +61,7 @@ export function markSessionCompleted(s: SessionState): SessionState {
 }
 
 export function emptySessionState(): SessionState {
-    return { date: "", reviewedIDs: [], skippedIDs: [], counters: { new: 0, review: 0, forget: 0, skip: 0 }, completed: false };
+    return { date: "", reviewedIDs: [], skippedIDs: [], counters: { new: 0, review: 0, forget: 0, skip: 0 }, quizTotal: 0, quizCorrect: 0, completed: false };
 }
 
 const ID_LIST_MAX = 10000;
@@ -85,6 +91,7 @@ export function normalizeSessionState(raw: unknown, today: string): SessionState
     if (!d || d.date !== today || !Array.isArray(d.reviewedIDs)) {
         return emptySessionState();
     }
+    const quizTotal = cleanCount((d as Partial<SessionState>).quizTotal);
     return {
         date: today,
         reviewedIDs: cleanIDs(d.reviewedIDs),
@@ -95,23 +102,30 @@ export function normalizeSessionState(raw: unknown, today: string): SessionState
             forget: cleanCount(d.counters?.forget),
             skip: cleanCount(d.counters?.skip),
         },
+        quizTotal,
+        quizCorrect: Math.min(cleanCount((d as Partial<SessionState>).quizCorrect), quizTotal),
         endReason: asEndReason((d as Partial<SessionState>).endReason),
         completed: (d as Partial<SessionState>).completed === true,
     };
 }
 
-/** 创建标准进行中会话快照对象 */
+/** 创建标准进行中会话快照对象（含 quiz 计数，旧调用缺省为 0） */
 export function createSessionSnapshot(
     date: string,
     reviewedIDs: readonly string[],
     skippedIDs: readonly string[],
-    counters: SessionState["counters"]
+    counters: SessionState["counters"],
+    quizTotal = 0,
+    quizCorrect = 0
 ): SessionState {
+    const total = cleanCount(quizTotal);
     return {
         date,
         reviewedIDs: [...reviewedIDs],
         skippedIDs: [...skippedIDs],
         counters: { ...counters },
+        quizTotal: total,
+        quizCorrect: Math.min(cleanCount(quizCorrect), total),
         completed: false,
     };
 }
@@ -120,6 +134,8 @@ export interface RestoredSessionState {
     reviewedIDs: string[];
     skippedIDs: string[];
     counters: SessionState["counters"];
+    quizTotal: number;
+    quizCorrect: number;
     recoverySnap: {
         date: string;
         today: string;
@@ -143,10 +159,13 @@ export function restoreSessionProgress(
     if (savedState.date !== today) {
         return null;
     }
+    const quizTotal = cleanCount(savedState.quizTotal);
     return {
         reviewedIDs: [...savedState.reviewedIDs],
         skippedIDs: [...(savedState.skippedIDs ?? [])],
         counters: { ...savedState.counters },
+        quizTotal,
+        quizCorrect: Math.min(cleanCount(savedState.quizCorrect), quizTotal),
         recoverySnap: {
             date: savedState.date,
             today,
@@ -177,6 +196,8 @@ export interface ResetSessionProgress {
     reviewedIDs: string[];
     skippedIDs: string[];
     counters: SessionState["counters"];
+    quizTotal: number;
+    quizCorrect: number;
 }
 
 /**
@@ -187,6 +208,8 @@ export function createResetSessionProgress(): ResetSessionProgress {
         reviewedIDs: [],
         skippedIDs: [],
         counters: { new: 0, review: 0, forget: 0, skip: 0 },
+        quizTotal: 0,
+        quizCorrect: 0,
     };
 }
 

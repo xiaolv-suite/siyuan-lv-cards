@@ -143,7 +143,7 @@ describe("V3 Wave 1 · manager.svelte 全库检索 + 标签/暂停筛选 + 批�
         const unsuspendBtn = await screen.findByRole("button", { name: /恢复/ });
         await fireEvent.click(unsuspendBtn);
         await waitFor(() => expect(unsuspendCards).toHaveBeenCalledWith(["b-page5-hit"]));
-        expect(mocks.setBlockAttrs).toHaveBeenCalledWith("b-page5-hit", { "custom-lv-dismissed": "" });
+        expect(mocks.setBlockAttrs).toHaveBeenCalledWith("b-page5-hit", { "custom-lv-dismissed": null });
 
         await waitFor(() => {
             const rowBtn = screen.getByRole("button", { name: /傅里叶变换/ }) as HTMLButtonElement;

@@ -1982,8 +1982,12 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         .lv-today-deck-main-btn {
             min-height: 44px !important;
         }
+        /* F-13：「我的卡组」三枚快捷按钮（突击/复习/管理）移动与粗指针下 ≥44×44 有效热区；
+           锁定 height:auto 覆盖宿主/全局 small 按钮固定 32px 高度，桌面细指针保持紧凑布局。 */
         .lv-deck-quick-btn {
             min-height: 44px !important;
+            height: auto !important;
+            min-width: 44px;
         }
     }
     @media (max-width: 680px) {

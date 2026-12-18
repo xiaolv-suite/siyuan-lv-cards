@@ -81,8 +81,8 @@ export const confirmDialog = (args: IConfirmDialogArgs) => {
             }
         }
     });
-    dialog.element.classList.add("lv-dialog", "lv-cards-dialog");
-    dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog", "lv-cards-dialog");
+    dialog.element.classList.add("lv-dialog", "lv-cards-dialog", "lv-confirm-dialog");
+    dialog.element.querySelector(".b3-dialog")?.classList.add("lv-dialog", "lv-cards-dialog", "lv-confirm-dialog");
     // 点击遮罩背景快速关闭（仅同源 pointerdown -> click 才关闭，防拖选文本误关）
     let scrimPointerDown = false;
     dialog.element.addEventListener("pointerdown", (e) => {
