@@ -9,6 +9,9 @@
     let {
         i18n,
         aiConfigured = false,
+        aiEffectiveMode = undefined,
+        aiAutoFallback = false,
+        aiFallbackReason = undefined,
         openSettings,
         loadWizard,
         loadQuickCard,
@@ -23,6 +26,11 @@
     }: {
         i18n: any;
         aiConfigured?: boolean;
+        /** topic#136：当前有效 AI 模式（custom 缺配置自动回退时为 siyuan） */
+        aiEffectiveMode?: "siyuan" | "custom";
+        /** topic#136：是否由 custom 缺配置自动回退到思源内置 AI */
+        aiAutoFallback?: boolean;
+        aiFallbackReason?: "key-missing" | "endpoint-missing";
         openSettings?: () => void;
         loadWizard?: (sources?: StudioSource[], onImportComplete?: (ids: string[]) => void, recoveryJobId?: string) => Promise<LoadedView>;
         loadQuickCard?: () => Promise<LoadedView>;
@@ -301,7 +309,11 @@
             {mode === "manual"
                 ? (i18n.hubStudioManualDesc ?? "先写一个清楚的问题，再补上可以核对的答案。")
                 : aiConfigured
-                    ? (i18n.hubStudioAIConfiguredHint ?? "生成前仍可检查材料、来源和外发范围。")
+                    ? (aiAutoFallback
+                        ? (aiFallbackReason === "endpoint-missing"
+                            ? (i18n.aiAutoFallbackEndpointTitle ?? "当前自动使用思源内置 AI（原自定义端点未填写）")
+                            : (i18n.aiAutoFallbackKeyTitle ?? "当前自动使用思源内置 AI（原自定义端点缺 Key）"))
+                        : (i18n.hubStudioAIConfiguredHint ?? "生成前仍可检查材料、来源和外发范围。"))
                     : (i18n.hubStudioAIHint ?? "AI 尚未配置也可先手工制卡；生成前会提示配置条件。")}
         </p>
     </div>
@@ -356,7 +368,25 @@
         </div>
     </div>
 
-    {#if mode === "ai" && !aiConfigured}
+    {#if mode === "ai" && aiConfigured && aiAutoFallback}
+        <div class="lv-studio-ai-notice" role="status" data-ai-effective-mode={aiEffectiveMode ?? "siyuan"}>
+            <div class="lv-studio-ai-notice-copy">
+                <LvIcon name="zap" size={15} />
+                <div>
+                    <strong>{aiFallbackReason === "endpoint-missing"
+                        ? (i18n.aiAutoFallbackEndpointTitle ?? "当前自动使用思源内置 AI（原自定义端点未填写）")
+                        : (i18n.aiAutoFallbackKeyTitle ?? "当前自动使用思源内置 AI（原自定义端点缺 Key）")}</strong>
+                    <p>{i18n.aiAutoFallbackDesc ?? "自定义端点、模型与已保存设置保持不变；补全自定义配置后会自动恢复自定义直连，也可在设置中手动切到内置 AI。"}</p>
+                </div>
+            </div>
+            {#if openSettings}
+                <button type="button" class="b3-button b3-button--small b3-button--outline" onclick={() => openSettings?.()}>
+                    <LvIcon name="settings" size={13} />
+                    <span>{i18n.aiNotConfiguredAction ?? "前往设置配置"}</span>
+                </button>
+            {/if}
+        </div>
+    {:else if mode === "ai" && !aiConfigured}
         <div class="lv-studio-ai-notice" role="status">
             <div class="lv-studio-ai-notice-copy">
                 <LvIcon name="warning" size={15} />

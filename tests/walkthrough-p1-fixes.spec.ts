@@ -197,6 +197,73 @@ describe("walkthrough-gemini-c P1 & P2 专项回归 (lv_cards 20261127-02)", () 
         expect(wizardConfigured.props.aiConfigured).toBe(true);
     });
 
+    it("topic#136：custom 缺 Key + 思源内置 AI 可用 → 健康状态/向导按有效模式 siyuan 判定且不静默改 aiMode", async () => {
+        Object.defineProperty(window, "siyuan", {
+            configurable: true,
+            value: { languages: { cancel: "取消", confirm: "确认", close: "关闭" }, config: { ai: { openAI: { apiKey: "sk-builtin" } } } },
+        });
+        const settings = {
+            ...defaultSettings(),
+            aiMode: "custom" as const,
+            aiEndpoint: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+            aiModel: "glm-4-flash",
+            aiKey: "",
+            aiKeyConfigured: false,
+        };
+        const plugin = {
+            i18n: zh,
+            app: {},
+            settings,
+            revlog: { version: 1, entries: [], days: {} },
+            flashcardV2: { state: "Active", version: "3.9.0" },
+            sessionState: null,
+            inbox: { items: [] },
+            suspendToday: { cardIDs: [] },
+            sourceHealth: { entries: [] },
+            aiBatches: { version: 1, batches: [] },
+            aiCardService: { getReviewableAIJob: vi.fn(async () => null) },
+            saveSettingsSoon: vi.fn(),
+            saveSettingsNow: vi.fn(async () => {}),
+            openAIWizard: vi.fn(),
+            openRepairDrill: vi.fn(),
+            openChallenge: vi.fn(),
+            openPairing: vi.fn(),
+            openQuickCard: vi.fn(),
+            openSettingsDialog: vi.fn(),
+            openPalette: vi.fn(),
+            openTabOf: vi.fn(),
+            openOnboarding: vi.fn(),
+            openSiYuanTarget: vi.fn(),
+            clearSessionState: vi.fn(),
+            togglePresentationPrivacy: undefined,
+            isMobileHost: () => false,
+        } as any;
+
+        const hubProps = buildHubMountProps(plugin, {} as any);
+        const getHealth = hubProps.getSettingsHealth as () => any;
+        const health = getHealth();
+        expect(health.aiConfigured).toBe(true);
+        expect(health.aiEffectiveMode).toBe("siyuan");
+        expect(health.aiAutoFallback).toBe(true);
+        expect(health.aiFallbackReason).toBe("key-missing");
+
+        const wizardView = await createAIWizardView(plugin);
+        expect(wizardView.props.aiConfigured).toBe(true);
+        expect(wizardView.props.aiMode).toBe("custom");
+        expect(wizardView.props.aiEffectiveMode).toBe("siyuan");
+        expect(wizardView.props.aiAutoFallback).toBe(true);
+        expect(wizardView.props.aiFallbackReason).toBe("key-missing");
+        expect(wizardView.props.aiKeyMissing).toBe(false);
+        const route = wizardView.props.describeRoute();
+        expect(route.autoFallback).toBe(true);
+        expect(route.label).toContain("自动使用思源内置 AI");
+        expect(route.label).not.toContain("直连该端点");
+        expect(wizardView.props.modelTrustKnown()).toBe(true);
+        // 自动回退是运行时有效模式：设置里的 aiMode 仍是用户保存的 custom，手动切换按钮仍可用
+        expect(plugin.settings.aiMode).toBe("custom");
+        expect(typeof wizardView.props.switchToSiyuanAi).toBe("function");
+    });
+
     it("P1-3 & P2：quick-card 工具栏可安全换行、模板条支持横向滚动与窄屏右侧渐隐提示", () => {
         const qcSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/ui/quick-card.svelte"), "utf8");
         expect(qcSrc).toMatch(/\.lv-qc-toolbar\s*\{[\s\S]*?flex-wrap:\s*wrap;[\s\S]*?gap:\s*var\(--lv-sp-3\);/);

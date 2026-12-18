@@ -15,6 +15,27 @@ export interface CardsAiRouteLabel {
     leavesDevice: boolean;
     /** 整链被策略阻断时的原因（不承诺任何后备） */
     blockedReason?: string;
+    /** 本次实际生效的模式（custom 缺配置且内置可用时为 siyuan） */
+    effectiveMode?: CardsAiEffectiveMode;
+    /** 是否由 custom 自动回退到思源内置 AI */
+    autoFallback?: boolean;
+    /** 触发自动回退的原因 */
+    fallbackReason?: CardsAiFallbackReason;
+}
+
+export type CardsAiEffectiveMode = "siyuan" | "custom";
+export type CardsAiFallbackReason = "key-missing" | "endpoint-missing";
+
+export interface CardsAiFacts {
+    hasKey?: boolean;
+    hasSiyuanKey?: boolean;
+    plan?: AiRoutePlan;
+    routerConfigSaved?: boolean;
+}
+
+export interface CardsAiRouteFacts extends CardsAiFacts {
+    /** 调用方已算出的有效模式；传入后不再自行推导 */
+    effectiveMode?: CardsAiEffectiveMode;
 }
 
 /** 纯函数：把只读计划转成标签；便于单测 */
@@ -50,7 +71,7 @@ export function isLocalAiEndpoint(endpoint: string): boolean {
 export type CardsAiEligibilityReason = "ok" | "endpoint-missing" | "key-missing" | "no-online-route";
 
 export interface CardsAiEligibility {
-    /** 是否可以发起本次请求（含本地免 Key / 共享路由存在已配置通道） */
+    /** 是否可以发起本次请求（含本地免 Key / 共享路由存在已配置通道 / custom 自动回退内置 AI） */
     configured: boolean;
     reason: CardsAiEligibilityReason;
     /** 一行真实去向（等同 describeCardsAiRoute().label） */
@@ -59,6 +80,19 @@ export interface CardsAiEligibility {
     requiresKey: boolean;
     /** 纯本地：端点在本机，不出设备 */
     local: boolean;
+    /** 本次实际生效的模式（单一事实源）：custom 缺配置且内置 AI 可用时为 siyuan */
+    effectiveMode: CardsAiEffectiveMode;
+    /** true=当前是 custom 模式自动回退到思源内置 AI（不改写已保存设置） */
+    autoFallback?: boolean;
+    /** 触发自动回退的原因（原 custom 配置缺什么） */
+    fallbackReason?: CardsAiFallbackReason;
+}
+
+/** 自动回退时的一行标签（纯函数，不读路由配置） */
+function autoFallbackLabel(reason: CardsAiFallbackReason): string {
+    return reason === "key-missing"
+        ? "自动使用思源内置 AI（原自定义端点缺 Key）"
+        : "自动使用思源内置 AI（原自定义端点未填写）";
 }
 
 /** 用户是否显式保存过 AI 路由配置（未保存=仍用默认值，不能把默认 Ollama 当成已配置） */
@@ -82,7 +116,7 @@ export function hasSavedAiRouterConfig(): boolean {
  */
 export function resolveCardsAiEligibility(
     settings: { aiMode?: string; aiEndpoint?: string; aiKey?: string; aiKeyConfigured?: boolean },
-    facts: { hasKey?: boolean; hasSiyuanKey?: boolean; plan?: AiRoutePlan; routerConfigSaved?: boolean } = {},
+    facts: CardsAiFacts = {},
 ): CardsAiEligibility {
     if (settings.aiMode === "custom") {
         const endpoint = String(settings.aiEndpoint ?? "").trim();
@@ -90,16 +124,32 @@ export function resolveCardsAiEligibility(
         // 只认真实传入的 Key（明文或已解析的槽位值）。`aiKeyConfigured` 是持久化声明而非实时状态，
         // 不能作为放行依据（topic#108）；调用方需要声明兜底时通过 facts.hasKey 显式传入。
         const hasKey = facts.hasKey ?? Boolean(String(settings.aiKey ?? "").trim());
+        const customUsable = Boolean(endpoint) && (local || hasKey);
+        if (!customUsable && facts.hasSiyuanKey === true) {
+            // topic#136：custom 不可用（缺端点 / 远端缺 Key）但思源内置 AI 可用 → 自动按内置 AI 执行；
+            // 不改写已保存的 custom 端点/模型/Key/aiMode，补上 Key 后自然回到 custom 直连。
+            const fallbackReason: CardsAiFallbackReason = !endpoint ? "endpoint-missing" : "key-missing";
+            return {
+                configured: true,
+                reason: "ok",
+                label: autoFallbackLabel(fallbackReason),
+                requiresKey: false,
+                local: false,
+                effectiveMode: "siyuan",
+                autoFallback: true,
+                fallbackReason,
+            };
+        }
         const label = endpoint
             ? `${resolveLvAiDestinationLabel({ channel: "custom", endpoint }).label}（本次直连该端点，不经统一路由）`
             : "未填写自定义端点（不会发起请求）";
         if (!endpoint) {
-            return { configured: false, reason: "endpoint-missing", label, requiresKey: false, local: false };
+            return { configured: false, reason: "endpoint-missing", label, requiresKey: false, local: false, effectiveMode: "custom" };
         }
         if (!local && !hasKey) {
-            return { configured: false, reason: "key-missing", label, requiresKey: true, local: false };
+            return { configured: false, reason: "key-missing", label, requiresKey: true, local: false, effectiveMode: "custom" };
         }
-        return { configured: true, reason: "ok", label, requiresKey: !local, local };
+        return { configured: true, reason: "ok", label, requiresKey: !local, local, effectiveMode: "custom" };
     }
 
     const plan = facts.plan ?? describeAiRoute(loadAiRouterConfig(), {});
@@ -127,9 +177,10 @@ export function resolveCardsAiEligibility(
             label,
             requiresKey: configuredHops.some(hop => hop.requiresKey),
             local: configuredHops.every(hop => hop.egress === "local"),
+            effectiveMode: "siyuan",
         };
     }
-    return { configured: false, reason: "no-online-route", label, requiresKey: false, local: false };
+    return { configured: false, reason: "no-online-route", label, requiresKey: false, local: false, effectiveMode: "siyuan" };
 }
 
 /**
@@ -141,14 +192,27 @@ export function resolveCardsAiEligibility(
  * consent 面板会对本机通道误报「可能离开本机」。同时把模型名纳入标签（空则标「未指定模型」），
  * 让用户在看板/同意面板都能确认这次到底发给哪个模型。
  */
-export function describeCardsAiRoute(settings: { aiMode?: string; aiEndpoint?: string; aiModel?: string }): CardsAiRouteLabel {
+export function describeCardsAiRoute(
+    settings: { aiMode?: string; aiEndpoint?: string; aiModel?: string; aiKey?: string },
+    facts: CardsAiRouteFacts = {},
+): CardsAiRouteLabel {
     const endpoint = String(settings.aiEndpoint ?? "").trim();
     if (settings.aiMode === "custom") {
+        const local = isLocalAiEndpoint(endpoint);
+        const hasKey = facts.hasKey ?? Boolean(String(settings.aiKey ?? "").trim());
+        const customUsable = Boolean(endpoint) && (local || hasKey);
+        // 有效模式：调用方显式传入优先；否则按与资格判定同一口径推导自动回退。
+        const fallback = facts.effectiveMode
+            ? facts.effectiveMode === "siyuan"
+            : !customUsable && facts.hasSiyuanKey === true;
+        if (fallback) {
+            const reason: CardsAiFallbackReason = !endpoint ? "endpoint-missing" : "key-missing";
+            return describeSiyuanRouteChain(reason);
+        }
         if (!endpoint) {
-            return { label: "未填写自定义端点（不会发起请求）", first: "未配置端点", rest: "", leavesDevice: false };
+            return { label: "未填写自定义端点（不会发起请求）", first: "未配置端点", rest: "", leavesDevice: false, effectiveMode: "custom" };
         }
         const dest = resolveLvAiDestinationLabel({ channel: "custom", endpoint });
-        const local = isLocalAiEndpoint(endpoint);
         const model = String(settings.aiModel ?? "").trim() || "未指定模型";
         const egress = local ? "本机直连 · 不离开设备" : "外部通道 · 内容会离开本机";
         return {
@@ -156,11 +220,72 @@ export function describeCardsAiRoute(settings: { aiMode?: string; aiEndpoint?: s
             first: dest.label,
             rest: "",
             leavesDevice: !local,
+            effectiveMode: "custom",
         };
     }
+    return describeSiyuanRouteChain();
+}
+
+/** 思源内置真实路由链；fallbackReason 存在时附自动回退说明（不谎报 custom 直连） */
+function describeSiyuanRouteChain(fallbackReason?: CardsAiFallbackReason): CardsAiRouteLabel {
     try {
-        return labelFromRoutePlan(describeAiRoute(loadAiRouterConfig(), {}));
+        const plan = describeAiRoute(loadAiRouterConfig(), {});
+        const base = labelFromRoutePlan(plan);
+        if (!fallbackReason) {
+            return { ...base, effectiveMode: "siyuan" };
+        }
+        const note = fallbackReason === "key-missing" ? "原自定义端点缺 Key" : "原自定义端点未填写";
+        return {
+            ...base,
+            label: `${base.label} · 自动使用思源内置 AI（${note}）`,
+            effectiveMode: "siyuan",
+            autoFallback: true,
+            fallbackReason,
+        };
     } catch {
-        return { label: "去向暂不可用（读取路由配置失败）", first: "不可用", rest: "", leavesDevice: false };
+        if (fallbackReason) {
+            return {
+                label: autoFallbackLabel(fallbackReason),
+                first: "思源内置 AI",
+                rest: "",
+                leavesDevice: false,
+                effectiveMode: "siyuan",
+                autoFallback: true,
+                fallbackReason,
+            };
+        }
+        return { label: "去向暂不可用（读取路由配置失败）", first: "不可用", rest: "", leavesDevice: false, effectiveMode: "siyuan" };
     }
+}
+
+/**
+ * topic#136：按有效模式给出 aiChat 调用配置，避免「资格判定说回退内置、调用层仍拿 custom 端点缺 Key 直连」。
+ * - custom 生效：原样带 endpoint/apiKey/model 与备用端点；
+ * - siyuan 生效（含 custom 自动回退）：只传 mode="siyuan"，不带任何 custom 端点/Key/模型/备用端点。
+ */
+export function cardsAiCallConfig(
+    settings: { aiEndpoint?: string; aiModel?: string },
+    eligibility: Pick<CardsAiEligibility, "effectiveMode">,
+    secrets: { apiKey?: string; fallbackEndpoint?: string; fallbackApiKey?: string; fallbackModel?: string } = {},
+): {
+    mode: CardsAiEffectiveMode;
+    endpoint: string;
+    apiKey: string;
+    model: string;
+    fallbackEndpoint?: string;
+    fallbackApiKey?: string;
+    fallbackModel?: string;
+} {
+    if (eligibility.effectiveMode === "custom") {
+        return {
+            mode: "custom",
+            endpoint: String(settings.aiEndpoint ?? ""),
+            apiKey: secrets.apiKey ?? "",
+            model: String(settings.aiModel ?? ""),
+            fallbackEndpoint: secrets.fallbackEndpoint || undefined,
+            fallbackApiKey: secrets.fallbackApiKey || undefined,
+            fallbackModel: secrets.fallbackModel || undefined,
+        };
+    }
+    return { mode: "siyuan", endpoint: "", apiKey: "", model: "" };
 }

@@ -65,7 +65,7 @@
         showMessage(`已引入素材「${title}」`, 2000, "info");
     }
 
-    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onCreateTyped, onCardsCreated, onClose, closeLabel, embedded = false, aiConfigured, aiMode, aiKeyMissing = false, switchToSiyuanAi, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap, describeRoute }: {
+    let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onCreateTyped, onCardsCreated, onClose, closeLabel, embedded = false, aiConfigured, aiMode, aiEffectiveMode, aiAutoFallback = false, aiFallbackReason = "", aiKeyMissing = false, switchToSiyuanAi, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap, describeRoute }: {
         i18n: any;
         getV2State?: () => FlashcardV2State | null;
         /** 卡组树父子映射；用于原生 select 的层级缩进。 */
@@ -75,6 +75,11 @@
         aiConfigured?: boolean;
         /** topic#108：当前 AI 模式（custom 缺 Key 时提供「切到内置 AI」出口） */
         aiMode?: "siyuan" | "custom";
+        /** topic#136：有效模式（custom 缺配置自动回退内置 AI 时为 siyuan） */
+        aiEffectiveMode?: "siyuan" | "custom";
+        /** topic#136：是否由 custom 缺配置自动回退到思源内置 AI */
+        aiAutoFallback?: boolean;
+        aiFallbackReason?: "key-missing" | "endpoint-missing" | "";
         /** topic#108：custom 远端端点但没有 Key（由宿主按真实槽位派生） */
         aiKeyMissing?: boolean;
         /** topic#108：显式用户动作——切到内置 AI 并保存；返回是否成功 */
@@ -1333,6 +1338,19 @@ TCP 建立连接需要进行三次握手：
 
     {#if step === 1}
         <div class="lv-aiwiz-step" transition:fade={{ duration: getMotionDuration("normal") }}>
+            {#if aiAutoFallback && aiConfigured !== false && !embedded}
+                <div class="lv-aiwiz-config-notice" role="status" data-ai-effective-mode={aiEffectiveMode ?? "siyuan"}>
+                    <div class="lv-aiwiz-config-notice-copy">
+                        <LvIcon name="zap" size={15} />
+                        <div>
+                            <strong>{aiFallbackReason === "endpoint-missing"
+                                ? (t.aiAutoFallbackEndpointTitle ?? "当前自动使用思源内置 AI（原自定义端点未填写）")
+                                : (t.aiAutoFallbackKeyTitle ?? "当前自动使用思源内置 AI（原自定义端点缺 Key）")}</strong>
+                            <p>{t.aiAutoFallbackDesc ?? "自定义端点、模型与已保存设置保持不变；补全自定义配置后会自动恢复自定义直连，也可在设置中手动切到内置 AI。"}</p>
+                        </div>
+                    </div>
+                </div>
+            {/if}
             {#if aiConfigured === false && !embedded}
                 <div class="lv-aiwiz-config-notice" role="status">
                     <div class="lv-aiwiz-config-notice-copy">

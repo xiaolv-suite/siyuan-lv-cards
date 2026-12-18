@@ -968,7 +968,8 @@
     "aiKey": "API Key",
     "aiKeyHint": "明文存储于本地设置，请谨慎；更推荐使用思源内置 AI",
     "aiCustomKeyMissing": "custom 未配置 Key",
-    "aiCustomKeyMissingHint": "当前为自定义 AI，但安全槽位中没有 Key。AI 制卡会被前置检查拦截，不会静默外发，也不会自动改用内置 AI。",
+    "aiCustomKeyMissingHint": "当前为自定义 AI，但安全槽位中没有 Key。若思源「设置 → AI」已启用内置 AI，AI 制卡会自动改用内置 AI；补填 Key 后恢复自定义直连。不会静默外发。",
+    "aiCustomKeyAutoFallbackHint": "当前自动使用思源内置 AI（原自定义端点缺 Key）；自定义端点与模型已保留，补填 Key 后恢复自定义直连，或点右侧按钮显式切到内置 AI。",
     "aiSwitchToSiyuan": "切到内置 AI",
     "typingEnabled": "打字模式（先作答再对照，全卡生效）",
     "typingStrict": "严格判分（区分大小写、空白与标点）",
@@ -3074,9 +3075,12 @@
       "key-unreadable": "请到设置 → AI 重新保存密钥，或先切换到内置 AI 再生成；本次没有发起任何外部请求。",
       "custom-key-missing": "请在设置 → AI 填写 API Key，或点「切到内置 AI」改用思源内置 AI；本次没有发起任何外部请求。"
     },
-    "custom-key-missing": "自定义 AI 未配置 Key：当前不会发起请求，也不会静默改用内置 AI。"
+    "custom-key-missing": "自定义 AI 未配置 Key，且思源内置 AI 当前也不可用：本次不会发起请求。"
   },
   "aiCustomKeyMissingTitle": "custom 未配置 Key",
+  "aiAutoFallbackKeyTitle": "当前自动使用思源内置 AI（原自定义端点缺 Key）",
+  "aiAutoFallbackEndpointTitle": "当前自动使用思源内置 AI（原自定义端点未填写）",
+  "aiAutoFallbackDesc": "自定义端点、模型与已保存设置保持不变；补全自定义配置后会自动恢复自定义直连，也可在设置中手动切到内置 AI。",
   "aiCustomKeyMissingDesc": "当前为自定义 AI，但安全槽位中没有 API Key。可先切到内置 AI，或填写 Key 后重试；本次不会静默外发。",
   "aiSwitchToSiyuan": "切到内置 AI",
   "aiSwitching": "切换中…",

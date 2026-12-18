@@ -450,4 +450,36 @@ describe("topic#110 · 5. UI 状态派生与 custom 缺 Key 提示", () => {
         // 标题与轻提示都会出现同一句，断言存在即可
         await waitFor(() => expect(screen.getAllByText(zh.aiConfiguredSwitchedToSiyuan).length).toBeGreaterThan(0));
     });
+
+    it("topic#136：custom 缺 Key 但思源内置 AI 可用 → 警示条说明自动回退，去向标签不再谎报直连 custom", async () => {
+        Object.defineProperty(window, "siyuan", {
+            configurable: true,
+            value: {
+                config: {
+                    secrets: { items: [] },
+                    ai: { openAI: { apiKey: "sk-siyuan-builtin" } },
+                },
+            },
+        });
+        const ctx = makeSettingsCtx({
+            settings: {
+                ...defaultSettings(),
+                aiMode: "custom",
+                aiEndpoint: "https://api.example.com/v1",
+                aiModel: "glm-4-flash",
+                aiKeyConfigured: false,
+            },
+            resolveSecret: () => "",
+            resolveSecretPresence: () => ({ hasKey: false, slotKnown: true, via: "none" }),
+        });
+        render(Settings, { ctx });
+
+        await waitFor(() => expect(screen.getAllByText(zh.settings.aiCustomKeyAutoFallbackHint).length).toBeGreaterThan(0));
+        // 旧矛盾文案（说不会自动改用内置 AI）不再出现，手动切换出口仍在
+        expect(document.body.textContent ?? "").not.toContain("不会自动改用内置 AI");
+        expect(screen.getAllByText(zh.settings.aiCustomKeyMissing).length).toBeGreaterThan(0);
+        expect(screen.getByRole("button", { name: /切到内置 AI/ })).toBeTruthy();
+        // 去向标签按有效模式显示自动回退说明
+        expect(document.body.textContent ?? "").toContain("自动使用思源内置 AI");
+    });
 });

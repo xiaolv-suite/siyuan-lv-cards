@@ -56,7 +56,12 @@
         /** 顶栏搜索/命令面板入口；保持命令面板在 dialogs chunk 懒加载。 */
         openPalette?: () => void;
         /** 只提供非敏感的配置状态，不向 UI 暴露密钥或端点。 */
-        getSettingsHealth?: () => { aiConfigured: boolean };
+        getSettingsHealth?: () => {
+            aiConfigured: boolean;
+            aiEffectiveMode?: "siyuan" | "custom";
+            aiAutoFallback?: boolean;
+            aiFallbackReason?: "key-missing" | "endpoint-missing";
+        };
         /** 演示私密模式切换（收口自顶栏右键菜单，归入中心设置页） */
         presentationPrivacy?: { isEnabled: () => boolean; toggle: () => void };
         /** 考试子页数据通道；null = 模块关闭 */
@@ -977,6 +982,9 @@
                     {i18n}
                     isActive={active === "authoring"}
                     aiConfigured={settingsHealth.aiConfigured}
+                    aiEffectiveMode={settingsHealth.aiEffectiveMode}
+                    aiAutoFallback={settingsHealth.aiAutoFallback === true}
+                    aiFallbackReason={settingsHealth.aiFallbackReason}
                     openSettings={openFullSettings}
                     loadWizard={loadWizardView}
                     loadQuickCard={loadQuickCardView}

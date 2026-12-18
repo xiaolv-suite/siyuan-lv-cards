@@ -18,7 +18,7 @@ import { createBadgeReminderService, type BadgeReminderService } from "@/bootstr
 import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAction, receiveCardsExtract, createCardsExternalAtomicCard, setupPluginMenusAndCommands, buildPluginTopbarMenuProps } from "@/bootstrap/ecosystem-setup";
 import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { TopbarController } from "@/bootstrap/topbar-controller"; import { appendPluginTopbarMenuItems } from "@/bootstrap/topbar-menu";
 import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex, reconcilePluginSourceHealthForScan, acknowledgePluginSourceHealth } from "@/bootstrap/maintenance-fallback";
-import { applyBlockActionPreferences, defaultSettings, normalizeSettings, normalizeReviewEngine, stripSecretsForStorage, type LvCardsSettings } from "@/core/settings"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
+import { applyBlockActionPreferences, defaultSettings, normalizeSettings, normalizeReviewEngine, stripSecretsForStorage, hasSiyuanAiApiKey, type LvCardsSettings } from "@/core/settings"; import { resolveCardsAiEligibility } from "@/core/ai-route"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
 import type { RevlogMigrationReport } from "@/core/revlog-shards";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot, readCardsSecretSlotState, readSecretSlotBoundFields, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot } from "@/core/secrets";
 import { type SuspendTodayData } from "@/core/suspend-today"; import { type ExamPlansData } from "@/core/exam";
@@ -274,11 +274,37 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 run: () => {
                     const custom = this.settings.aiMode === "custom";
                     const hasKey = Boolean(readCardsSecretSlot(this, CARDS_SECRET_SLOTS.aiKey));
+                    // topic#136：custom 缺 Key（且非本机免 Key 端点）但思源内置 AI 可用时按有效模式判 ok
+                    const eligibility = resolveCardsAiEligibility(
+                        {
+                            aiMode: this.settings.aiMode,
+                            aiEndpoint: this.settings.aiEndpoint,
+                            aiKey: this.settings.aiKey || readCardsSecretSlot(this, CARDS_SECRET_SLOTS.aiKey),
+                        },
+                        { hasKey: hasKey || Boolean(String(this.settings.aiKey ?? "").trim()), hasSiyuanKey: hasSiyuanAiApiKey() },
+                    );
+                    let status: "ok" | "warn" = "ok";
+                    let summary = "使用思源内置 AI";
+                    if (custom) {
+                        if (eligibility.autoFallback) {
+                            status = "ok";
+                            summary = eligibility.fallbackReason === "endpoint-missing"
+                                ? "自定义 AI 未填写端点，自动使用思源内置 AI"
+                                : "自定义 AI 未绑定 Key，自动使用思源内置 AI";
+                        } else if (eligibility.effectiveMode === "custom" && eligibility.configured) {
+                            summary = eligibility.local ? "自定义 AI 使用本机端点（免 Key）" : (hasKey ? "自定义 AI Key 已绑定思源密钥槽" : "自定义 AI 已配置 Key");
+                        } else {
+                            status = "warn";
+                            summary = eligibility.reason === "endpoint-missing"
+                                ? "自定义 AI 模式未填写端点"
+                                : "自定义 AI 模式未绑定 Key";
+                        }
+                    }
                     return {
                         id: "cards-ai-key",
                         title: "闪卡 AI Key 状态",
-                        status: !custom || hasKey ? "ok" : "warn",
-                        summary: custom ? (hasKey ? "自定义 AI Key 已绑定思源密钥槽" : "自定义 AI 模式未绑定 Key") : "使用思源内置 AI",
+                        status,
+                        summary,
                         safeForExport: true,
                     };
                 },

@@ -30,7 +30,7 @@ import { buildMisconceptionClusters, type CardConceptContext } from "@/core/misc
 import { isSuspended } from "@/core/suspend-today";
 import { isContextFresh, removeContext, type EntryKind } from "@/core/entry-context";
 import { normalizeSettings, hasSiyuanAiApiKey } from "@/core/settings";
-import { resolveCardsAiEligibility } from "@/core/ai/governance/route";
+import { cardsAiCallConfig, resolveCardsAiEligibility } from "@/core/ai/governance/route";
 import { checkAiEgressAllowed } from "@/core/ai-egress-guard";
 import { normalizeDeckOrderMap, normalizeDeckParentMap } from "@/core/deck-tree";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot, resolveSecretPresence } from "@/core/secrets";
@@ -212,18 +212,23 @@ export function buildHubMountProps(
             // 与生成侧 resolveCardsAiEligibility 同口径，避免健康状态卡片与生成本身判定不一致。
             // topic#108：hasKey 以真实槽位/明文为准，旧 aiKeyConfigured 只在密钥表不可读时兜底。
             const aiPresence = resolveSecretPresence(plugin as any, "aiKey", plugin.settings.aiKey, plugin.settings.aiKeyConfigured);
+            const aiEligibility = resolveCardsAiEligibility(
+                {
+                    aiMode: plugin.settings.aiMode,
+                    aiEndpoint: plugin.settings.aiEndpoint,
+                    aiKey: aiPresence.value,
+                },
+                {
+                    hasKey: aiPresence.hasKey,
+                    hasSiyuanKey: hasSiyuanAiApiKey(),
+                },
+            );
             return {
-                aiConfigured: resolveCardsAiEligibility(
-                    {
-                        aiMode: plugin.settings.aiMode,
-                        aiEndpoint: plugin.settings.aiEndpoint,
-                        aiKey: aiPresence.value,
-                    },
-                    {
-                        hasKey: aiPresence.hasKey,
-                        hasSiyuanKey: hasSiyuanAiApiKey(),
-                    },
-                ).configured,
+                aiConfigured: aiEligibility.configured,
+                // topic#136：把有效模式/自动回退事实一并交给工作台，避免 UI 误报「尚未配置」
+                aiEffectiveMode: aiEligibility.effectiveMode,
+                aiAutoFallback: aiEligibility.autoFallback === true,
+                aiFallbackReason: aiEligibility.fallbackReason,
             };
         },
         presentationPrivacy: plugin.togglePresentationPrivacy ? {
@@ -814,27 +819,27 @@ export function buildHubMountProps(
                 if (!eligibility.configured) {
                     return `${localSummary}\n\n尚未配置可用的 AI（${eligibility.label}）。请在「设置 → AI 配置」完成端点与模型配置后再试；本次诊断没有发起任何外部请求，也没有修改任何卡片或笔记。`;
                 }
+                // topic#136：按有效模式走同一口径（custom 缺配置自动回退时 channel=siyuan、endpoint=/api/ai/chat）
+                const effectiveMode = eligibility.effectiveMode;
+                const callCfg = cardsAiCallConfig(settings, eligibility, {
+                    apiKey: settings.aiKey || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey),
+                    fallbackEndpoint: settings.aiFallbackEndpoint || undefined,
+                    fallbackApiKey: (settings.aiFallbackKey || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiFallbackKey)) || undefined,
+                    fallbackModel: settings.aiFallbackModel || undefined,
+                });
                 const { system, user } = buildMaintenanceAiPrompt(kind, localSummary);
                 try {
                     // lvAiGate 生态围栏：思源内置通道 / 自定义端点都先过一遍目标域名与共享 Key 策略。
                     assertLvAiChannelAllowed({
                         pluginId: "siyuan-lv-cards",
                         source: "闪卡",
-                        channel: settings.aiMode === "siyuan" ? "siyuan" : "custom",
-                        endpoint: settings.aiMode === "siyuan" ? "/api/ai/chat" : settings.aiEndpoint,
+                        channel: effectiveMode === "siyuan" ? "siyuan" : "custom",
+                        endpoint: effectiveMode === "siyuan" ? "/api/ai/chat" : settings.aiEndpoint,
                         usesSharedKey: false,
                     });
                     const aiChat = await loadAiChat();
                     const text = String(await aiChat(
-                        {
-                            mode: settings.aiMode,
-                            endpoint: settings.aiEndpoint,
-                            apiKey: settings.aiKey || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiKey),
-                            model: settings.aiModel,
-                            fallbackEndpoint: settings.aiFallbackEndpoint || undefined,
-                            fallbackApiKey: (settings.aiFallbackKey || readCardsSecretSlot(plugin as any, CARDS_SECRET_SLOTS.aiFallbackKey)) || undefined,
-                            fallbackModel: settings.aiFallbackModel || undefined,
-                        },
+                        callCfg,
                         system,
                         user,
                         { timeoutMs: 30000, allowOfflineDraft: false },

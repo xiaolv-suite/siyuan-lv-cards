@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onDestroy, onMount } from "svelte";
     import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault } from "@/libs/notice";
-    import { describeCardsAiRoute, isLocalAiEndpoint } from "@/core/ai-route";
+    import { describeCardsAiRoute, isLocalAiEndpoint, resolveCardsAiEligibility } from "@/core/ai-route";
+    import { hasSiyuanAiApiKey } from "@/core/settings";
     import { createLvAiProgressTracker, safeNodeContains, type LvAiProgressTracker } from "@/libs/lv-notice-kit";
     import { MODULE_DEFS } from "@/core/modules";
     import { scopeCustomCardCss } from "@/core/card-face";
@@ -1181,9 +1182,32 @@
     let baEnabled = $state(lvBlockAssistant.isEnabled());
     let vaultBusy = $state(false);
     let vaultStatus = $state("");
+    // topic#136：当前草稿 + 本机思源 AI 配置推导「有效模式」；与生成/健康检查同一口径。
+    // 自动回退只影响运行时有效模式，不静默改写草稿里的 aiMode（仍由用户显式切换/保存）。
+    let siyuanBuiltinAvailable = $derived.by(() => {
+        void draft.aiMode;
+        try {
+            return hasSiyuanAiApiKey();
+        } catch {
+            return false;
+        }
+    });
+    const aiKeyPresent = $derived(Boolean(draft.aiKey || draft.aiKeyConfigured));
+    const aiEligibilityPreview = $derived(resolveCardsAiEligibility(
+        {
+            aiMode: draft.aiMode,
+            aiEndpoint: draft.aiEndpoint,
+            aiKey: aiKeyPresent ? "bound" : "",
+        },
+        { hasKey: aiKeyPresent, hasSiyuanKey: siyuanBuiltinAvailable },
+    ));
     const aiRouteInfo = $derived(
-        describeCardsAiRoute({ aiMode: draft.aiMode, aiEndpoint: draft.aiEndpoint, aiModel: draft.aiModel }),
+        describeCardsAiRoute(
+            { aiMode: draft.aiMode, aiEndpoint: draft.aiEndpoint, aiModel: draft.aiModel },
+            { effectiveMode: aiEligibilityPreview.effectiveMode, hasKey: aiKeyPresent, hasSiyuanKey: siyuanBuiltinAvailable },
+        ),
     );
+    const aiAutoFallbackActive = $derived(aiEligibilityPreview.autoFallback === true);
     // topic#108：custom 远端端点但没有 Key 时明确提示，并给「切到内置 AI」动作；
     // 本机端点（Ollama/LM Studio）免 Key，不算缺 Key。
     const customMissingKey = $derived(
@@ -2011,7 +2035,11 @@
                             <div>
                                 <div style="font-weight: var(--lv-fw-semibold)">{t.settings.aiCustomKeyMissing ?? "custom 未配置 Key"}</div>
                                 <div class="ft__smaller ft__on-surface" role="status">
-                                    {t.settings.aiCustomKeyMissingHint ?? "当前为自定义 AI，但安全槽位中没有 Key。AI 制卡会被前置检查拦截，不会静默外发，也不会自动改用内置 AI。"}
+                                    {#if aiAutoFallbackActive}
+                                        {t.settings.aiCustomKeyAutoFallbackHint ?? "当前自动使用思源内置 AI（原自定义端点缺 Key）；自定义端点与模型已保留，补填 Key 后恢复自定义直连，或点右侧按钮显式切到内置 AI。"}
+                                    {:else}
+                                        {t.settings.aiCustomKeyMissingHint ?? "当前为自定义 AI，但安全槽位中没有 Key。若思源「设置 → AI」已启用内置 AI，AI 制卡会自动改用内置 AI；补填 Key 后恢复自定义直连。不会静默外发。"}
+                                    {/if}
                                 </div>
                             </div>
                         </div>

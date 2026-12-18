@@ -968,7 +968,8 @@
     "aiKey": "API Key",
     "aiKeyHint": "Stored in plaintext in local settings — prefer SiYuan built-in AI",
     "aiCustomKeyMissing": "Custom AI has no API key",
-    "aiCustomKeyMissingHint": "Custom AI is selected, but the secure slot has no key. AI card generation will be blocked by the pre-check; nothing is sent silently and the mode is not switched automatically.",
+    "aiCustomKeyMissingHint": "Custom AI is selected, but the secure slot has no key. If SiYuan built-in AI is enabled in Settings → AI, card generation automatically falls back to it; fill in the key to resume direct custom calls. Nothing is sent silently.",
+    "aiCustomKeyAutoFallbackHint": "Currently using SiYuan built-in AI automatically (custom endpoint has no key). Your custom endpoint and model are kept; fill in the key to resume direct custom calls, or click the button to switch to built-in AI explicitly.",
     "aiSwitchToSiyuan": "Switch to built-in AI",
     "typingEnabled": "Typing mode (answer first, compare after — applies to all cards)",
     "typingStrict": "Strict grading (case, spaces & punctuation matter)",
@@ -3074,9 +3075,12 @@
       "key-unreadable": "Re-save the key in Settings → AI, or switch to built-in AI first; no external request was sent.",
       "custom-key-missing": "Enter an API key in Settings → AI, or click Switch to built-in AI; no external request was sent."
     },
-    "custom-key-missing": "Custom AI has no API key: no request will be sent and the mode is not switched silently."
+    "custom-key-missing": "Custom AI has no API key and SiYuan built-in AI is currently unavailable: no request will be sent."
   },
   "aiCustomKeyMissingTitle": "Custom AI has no API key",
+  "aiAutoFallbackKeyTitle": "Currently using SiYuan built-in AI automatically (custom endpoint has no key)",
+  "aiAutoFallbackEndpointTitle": "Currently using SiYuan built-in AI automatically (custom endpoint not filled in)",
+  "aiAutoFallbackDesc": "Your custom endpoint, model and saved settings are unchanged; restore the custom config to resume direct custom calls, or switch to built-in AI manually in Settings.",
   "aiCustomKeyMissingDesc": "Custom AI is selected, but the secure slot has no API key. Switch to built-in AI or enter a key and retry; nothing is sent silently.",
   "aiSwitchToSiyuan": "Switch to built-in AI",
   "aiSwitching": "Switching…",

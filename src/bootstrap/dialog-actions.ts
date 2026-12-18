@@ -1607,15 +1607,20 @@ export async function createAIWizardView(
     }
     // WO-03 交接：AI 资格判定收敛到单一事实源（本机端点免 Key、3.9 多 Provider 路由链）。
     // topic#108：Key 存在性以真实槽位/明文为准，旧 flag 只在密钥表不可读时兜底。
-    const aiPresence = resolveSecretPresence(plugin, "aiKey", plugin.settings?.aiKey, plugin.settings?.aiKeyConfigured);
-    const aiEligibility = resolveCardsAiEligibility(
-        {
-            aiMode: plugin.settings?.aiMode,
-            aiEndpoint: plugin.settings?.aiEndpoint,
-            aiKey: aiPresence.value,
-        },
-        { hasKey: aiPresence.hasKey, hasSiyuanKey: hasSiyuanAiApiKey() },
-    );
+    // topic#136：custom 缺配置且思源内置 AI 可用时，有效模式自动回退 siyuan（不改写 settings.aiMode）。
+    const resolveAiPresenceNow = () => resolveSecretPresence(plugin, "aiKey", plugin.settings?.aiKey, plugin.settings?.aiKeyConfigured);
+    const resolveAiEligibilityNow = () => {
+        const presence = resolveAiPresenceNow();
+        return resolveCardsAiEligibility(
+            {
+                aiMode: plugin.settings?.aiMode,
+                aiEndpoint: plugin.settings?.aiEndpoint,
+                aiKey: presence.value,
+            },
+            { hasKey: presence.hasKey, hasSiyuanKey: hasSiyuanAiApiKey() },
+        );
+    };
+    const aiEligibility = resolveAiEligibilityNow();
     const aiConfigured = aiEligibility.configured;
     const aiKeyMissing = plugin.settings?.aiMode === "custom"
         && aiEligibility.reason === "key-missing";
@@ -1626,6 +1631,9 @@ export async function createAIWizardView(
             i18n: plugin.i18n,
             aiConfigured,
             aiMode: plugin.settings?.aiMode,
+            aiEffectiveMode: aiEligibility.effectiveMode,
+            aiAutoFallback: aiEligibility.autoFallback === true,
+            aiFallbackReason: aiEligibility.fallbackReason ?? "",
             aiKeyMissing,
             // 显式用户动作：切到内置 AI 并立即保存；不静默改选择，也不代替用户确认外发
             switchToSiyuanAi: async () => {
@@ -1645,11 +1653,21 @@ export async function createAIWizardView(
             openSettings: () => { void plugin.openSettingsDialog(); },
             initialSource,
             initialSources,
-            describeRoute: () => describeCardsAiRoute({
-                aiMode: plugin.settings?.aiMode,
-                aiEndpoint: plugin.settings?.aiEndpoint,
-                aiModel: plugin.settings?.aiModel,
-            }),
+            describeRoute: () => {
+                const eligibilityNow = resolveAiEligibilityNow();
+                return describeCardsAiRoute(
+                    {
+                        aiMode: plugin.settings?.aiMode,
+                        aiEndpoint: plugin.settings?.aiEndpoint,
+                        aiModel: plugin.settings?.aiModel,
+                    },
+                    {
+                        effectiveMode: eligibilityNow.effectiveMode,
+                        hasKey: resolveAiPresenceNow().hasKey,
+                        hasSiyuanKey: hasSiyuanAiApiKey(),
+                    },
+                );
+            },
             onImportComplete: onImportComplete ?? onCreated,
             recoveryJob,
             loadCurrentDoc: () => loadCurrentDoc(plugin),
@@ -1706,15 +1724,23 @@ export async function createAIWizardView(
             isSourceDenied: (kind: any, id: string) => plugin.aiCardService.isSourceDenied(kind, id),
             onDenySource: (kind: any, id: string) => { plugin.aiCardService.onDenySource(kind, id); },
             sensitiveTerms: plugin.settings.aiSensitiveTerms,
-            modelTrustKnown: () => plugin.settings.aiMode === "siyuan" || isSelectableModel(plugin.settings.aiModel),
-            previewBudget: (source: string, cfg: any) => hubSvc.buildBudgetPreview({
-                source,
-                cfg,
-                promptTemplate: plugin.settings.aiPromptTemplate,
-                aiMode: plugin.settings.aiMode,
-                aiModel: plugin.settings.aiModel,
-                i18n: plugin.i18n,
-            }),
+            modelTrustKnown: () => {
+                // 有效模式为 siyuan（含自动回退）时不校验 custom 模型是否登记
+                const eligibilityNow = resolveAiEligibilityNow();
+                return eligibilityNow.effectiveMode === "siyuan" || isSelectableModel(plugin.settings.aiModel);
+            },
+            previewBudget: (source: string, cfg: any) => {
+                // 预算预览与 generate 同口径：回退时按 siyuan、不拿 custom 模型名计价
+                const eligibilityNow = resolveAiEligibilityNow();
+                return hubSvc.buildBudgetPreview({
+                    source,
+                    cfg,
+                    promptTemplate: plugin.settings.aiPromptTemplate,
+                    aiMode: eligibilityNow.effectiveMode,
+                    aiModel: eligibilityNow.effectiveMode === "custom" ? plugin.settings.aiModel : "",
+                    i18n: plugin.i18n,
+                });
+            },
             onClose: noop,
         },
     };

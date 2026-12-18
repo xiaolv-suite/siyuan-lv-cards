@@ -63,7 +63,7 @@ import {
     AI_KILL_SWITCH_DATA,
 } from "@/bootstrap/storage-keys";
 import { hasSiyuanAiApiKey, type LvCardsSettings } from "../../settings";
-import { resolveCardsAiEligibility } from "../governance/route";
+import { cardsAiCallConfig, resolveCardsAiEligibility, type CardsAiEligibility } from "../governance/route";
 import { checkAiEgressAllowed } from "../governance/egress-guard";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot, resolveSecretPresence } from "../../secrets";
 import { parseRoutedCards, ROUTED_CARDS_INSTRUCTION, type RoutedCardDraft } from "./card-type-router";
@@ -91,10 +91,11 @@ const todayDate = () => localDate(Date.now());
 function assertRemoteKeyReadable(
     settings: LvCardsSettings,
     presence: { value: string; via: string },
-    eligibility: { local: boolean },
+    eligibility: { local: boolean; autoFallback?: boolean },
     i18n: Record<string, any>,
 ): void {
-    if (settings.aiMode !== "custom" || eligibility.local) return;
+    // 自动回退思源内置 AI 时不走 custom 直连，不能拿 custom 缺 Key 拦下内置通道。
+    if (settings.aiMode !== "custom" || eligibility.local || eligibility.autoFallback) return;
     if (presence.value || presence.via !== "flag") return;
     const e = (i18n as any).aiElig ?? {};
     const reason = e["key-unreadable"] ?? e["not-configured"] ?? "AI 密钥当前不可读。";
@@ -148,12 +149,24 @@ export class AICardService {
         this.options = options;
     }
 
+    /** topic#136：与资格判定同口径的实时资格（含 custom 缺配置自动回退内置 AI） */
+    private resolveEligibility(settings: LvCardsSettings, aiKeyPresence: { hasKey: boolean }): CardsAiEligibility {
+        return resolveCardsAiEligibility(settings, {
+            hasKey: aiKeyPresence.hasKey,
+            hasSiyuanKey: hasSiyuanAiApiKey(),
+        });
+    }
+
     public aiProviderTargets(): string[] {
         const settings = this.options.getSettings();
+        const presence = resolveSecretPresence(this.options, "aiKey", settings.aiKey, settings.aiKeyConfigured);
+        const eligibility = this.resolveEligibility(settings, presence);
+        const mode = eligibility.effectiveMode;
         const targets = [
-            `provider:${settings.aiMode}:${settings.aiMode === "custom" ? settings.aiEndpoint : "siyuan"}`,
+            `provider:${mode}:${mode === "custom" ? settings.aiEndpoint : "siyuan"}`,
         ];
-        if (settings.aiModel) targets.push(`model:${settings.aiModel}`);
+        // 自动回退时不把未生效的 custom 模型登记成目标；既有显式 siyuan/custom 口径保持不变。
+        if (settings.aiModel && (mode === "custom" || !eligibility.autoFallback)) targets.push(`model:${settings.aiModel}`);
         return targets;
     }
 
@@ -366,10 +379,10 @@ export class AICardService {
         }
 
         // 3. 前置可用性检查：按 describeAiRoute() 真实去向判资格（3.9 多 Provider/本地端点免 Key）
-        const eligibility = resolveCardsAiEligibility(settings, {
-            hasKey: aiKeyPresence.hasKey,
-            hasSiyuanKey: settings.aiMode === "siyuan" ? hasSiyuanAiApiKey() : false,
-        });
+        // topic#136：custom 缺配置但内置 AI 可用时按有效模式 siyuan 执行（不改写用户设置）。
+        const eligibility = this.resolveEligibility(settings, aiKeyPresence);
+        const effectiveMode = eligibility.effectiveMode;
+        const effectiveModelId = effectiveMode === "custom" ? settings.aiModel : "";
         assertRemoteKeyReadable(settings, aiKeyPresence, eligibility, i18n);
         const budgetExceeded = budget.exceeded;
         const elig = checkEligibility({
@@ -409,7 +422,7 @@ export class AICardService {
             typeQaHint: i18n.aiTypeQaHint,
             guardClause: (i18n as any).aiInjectionGuard,
             untrustedLabel: (i18n as any).aiUntrustedLabel,
-            modelId: settings.aiMode === "custom" ? settings.aiModel : "",
+            modelId: effectiveModelId,
         });
 
         // WO-08：`route:"auto"` 时才追加卡型路由契约；旧路径的提示词逐字节不变。
@@ -422,7 +435,7 @@ export class AICardService {
         }
 
         const jobId = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-        let job = createJob(jobId, { type: settings.aiMode, label: source.slice(0, 50), excerpt: source.slice(0, 200) }, cfg);
+        let job = createJob(jobId, { type: effectiveMode, label: source.slice(0, 50), excerpt: source.slice(0, 200) }, cfg);
         job = transitionJob(job, { type: "GENERATE_START" }).job;
 
         const beforeJobStart = normalizeAIJobs(cloneStore(this.options.getAIJobs()));
@@ -437,15 +450,12 @@ export class AICardService {
                 throw new AICanceledError();
             }
             const raw = await aiChat(
-                {
-                    mode: settings.aiMode,
-                    endpoint: settings.aiEndpoint,
+                cardsAiCallConfig(settings, eligibility, {
                     apiKey: resolvedAiKey,
-                    model: settings.aiModel,
                     fallbackEndpoint: settings.aiFallbackEndpoint || undefined,
                     fallbackApiKey: resolvedFallbackKey || undefined,
                     fallbackModel: settings.aiFallbackModel || undefined,
-                },
+                }),
                 system,
                 user,
                 {
@@ -539,7 +549,7 @@ export class AICardService {
                 blockIDs: [],
                 tokens: estimateTokens(system) + estimateTokens(user) + estimateTokens(raw),
                 pin: {
-                    mode: settings.aiMode,
+                    mode: effectiveMode,
                     modelId: assembled.audit.modelId,
                     templateHash: fnv1a(system),
                     sourceHash: fnv1a(source),
@@ -580,7 +590,7 @@ export class AICardService {
             const nextCostLedger = recordEntry(currentCostLedger, {
                 at: Date.now(),
                 task: "cards-generate",
-                mode: settings.aiMode,
+                mode: effectiveMode,
                 modelId: assembled.audit.modelId,
                 tokens: tokensIn + tokensOut,
                 est: true,
@@ -614,7 +624,7 @@ export class AICardService {
                 cards: parsed,
                 jobId,
                 gen: {
-                    mode: settings.aiMode,
+                    mode: effectiveMode,
                     modelId: assembled.audit.modelId,
                     templateHash: fnv1a(system),
                 },
@@ -685,10 +695,9 @@ export class AICardService {
         const aiKeyPresence = resolveSecretPresence(this.options, "aiKey", settings.aiKey, settings.aiKeyConfigured);
         const resolvedAiKey = aiKeyPresence.value;
         const resolvedFallbackKey = settings.aiFallbackKey || readCardsSecretSlot(this.options, CARDS_SECRET_SLOTS.aiFallbackKey);
-        const eligibility = resolveCardsAiEligibility(settings, {
-            hasKey: aiKeyPresence.hasKey,
-            hasSiyuanKey: settings.aiMode === "siyuan" ? hasSiyuanAiApiKey() : false,
-        });
+        const eligibility = this.resolveEligibility(settings, aiKeyPresence);
+        const effectiveMode = eligibility.effectiveMode;
+        const effectiveModelId = effectiveMode === "custom" ? (settings.aiModel || null) : null;
         assertRemoteKeyReadable(settings, aiKeyPresence, eligibility, i18n);
         const elig = checkEligibility({
             hasMaterial: Boolean(String(input.system ?? "").trim() && String(input.user ?? "").trim()),
@@ -714,15 +723,12 @@ export class AICardService {
         const aiChat = await loadAiChat();
         if (input.signal?.aborted) throw new AICanceledError();
         const raw = await aiChat(
-            {
-                mode: settings.aiMode,
-                endpoint: settings.aiEndpoint,
+            cardsAiCallConfig(settings, eligibility, {
                 apiKey: resolvedAiKey,
-                model: settings.aiModel,
                 fallbackEndpoint: settings.aiFallbackEndpoint || undefined,
                 fallbackApiKey: resolvedFallbackKey || undefined,
                 fallbackModel: settings.aiFallbackModel || undefined,
-            },
+            }),
             input.system,
             input.user,
             { signal: input.signal, allowOfflineDraft: false },
@@ -732,10 +738,10 @@ export class AICardService {
             throw new Error((i18n as any).aiWizard?.emptyResult ?? "AI 没有返回内容");
         }
         // 用量入账（只记 token/模型/任务，不含材料明文）
-        const modelId = settings.aiMode === "custom" ? (settings.aiModel || null) : null;
+        const modelId = effectiveModelId;
         await this.recordExternalUsage({
             task: `coach-${input.task}`,
-            mode: settings.aiMode,
+            mode: effectiveMode,
             modelId,
             tokensIn: estimateTokens(input.system) + estimateTokens(input.user),
             tokensOut: estimateTokens(text),

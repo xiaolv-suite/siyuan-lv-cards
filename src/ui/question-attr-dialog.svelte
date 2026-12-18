@@ -12,6 +12,7 @@
     import { budgetState } from "@/core/ai-cost-ledger";
     import { scanSensitive, maskSensitive } from "@/core/ai-sensitive";
     import { describeCardsAiRoute, resolveCardsAiEligibility, type CardsAiRouteLabel } from "@/core/ai-route";
+    import { hasSiyuanAiApiKey } from "@/core/settings";
     import { checkAiEgressAllowed, resolveCardsAiCardService } from "@/core/ai-egress-guard";
     import { INJECTION_GUARD_DEFAULT, wrapUntrusted } from "@/core/prompt-injection";
 
@@ -345,11 +346,15 @@
         }
         const mode = (aiSettings.aiMode as "siyuan" | "custom") || "siyuan";
         // 资格判定：本机端点（localhost/Ollama/LM Studio）免填 Key，思源模式按真实路由链判定
-        const eligibility = resolveCardsAiEligibility({
-            aiMode: mode,
-            aiEndpoint: aiSettings.aiEndpoint,
-            aiKey: aiSettings.aiKey,
-        });
+        // topic#136：custom 缺配置但思源内置 AI 可用时自动按有效模式 siyuan 执行
+        const eligibility = resolveCardsAiEligibility(
+            {
+                aiMode: mode,
+                aiEndpoint: aiSettings.aiEndpoint,
+                aiKey: aiSettings.aiKey,
+            },
+            { hasKey: Boolean(String(aiSettings.aiKey ?? "").trim()), hasSiyuanKey: hasSiyuanAiApiKey() },
+        );
         if (!eligibility.configured) {
             const msg = eligibility.reason === "endpoint-missing"
                 ? "请先在设置中配置自定义 AI 端点，或切换为思源内置 AI"
@@ -359,7 +364,10 @@
             showMessage(msg, 4000, "error");
             return;
         }
-        const route = describeCardsAiRoute({ aiMode: mode, aiEndpoint: aiSettings.aiEndpoint, aiModel: aiSettings.aiModel });
+        const route = describeCardsAiRoute(
+            { aiMode: mode, aiEndpoint: aiSettings.aiEndpoint, aiModel: aiSettings.aiModel },
+            { effectiveMode: eligibility.effectiveMode },
+        );
         if (route.blockedReason) {
             showMessage(`AI 去向被策略阻断：${route.blockedReason}`, 4000, "error");
             return;
@@ -397,6 +405,25 @@
         let offlineDraft = false;
         let usedFallback = false;
         const mode = (aiSettings.aiMode as "siyuan" | "custom") || "siyuan";
+        // topic#136：实际调用与预检同口径——自动回退时 mode 必须为 siyuan，且不携带 custom 端点/Key/模型
+        const eligibility = resolveCardsAiEligibility(
+            { aiMode: mode, aiEndpoint: aiSettings.aiEndpoint, aiKey: aiSettings.aiKey },
+            { hasKey: Boolean(String(aiSettings.aiKey ?? "").trim()), hasSiyuanKey: hasSiyuanAiApiKey() },
+        );
+        const effectiveMode = eligibility.effectiveMode;
+        const chatCfg = effectiveMode === "custom"
+            ? {
+                mode: "custom" as const,
+                endpoint: aiSettings.aiEndpoint || "",
+                apiKey: aiSettings.aiKey || "",
+                model: aiSettings.aiModel || "",
+                // 备用端点与 card-service.ts:384-386 同口径：没配 fallback 时保持 undefined，
+                // 配了才声明可降级（否则 onProvider("fallback") 永不触发、降级提示不可达）。
+                fallbackEndpoint: aiSettings.aiFallbackEndpoint || undefined,
+                fallbackApiKey: aiSettings.aiFallbackKey || undefined,
+                fallbackModel: aiSettings.aiFallbackModel || undefined,
+            }
+            : { mode: "siyuan" as const, endpoint: "", apiKey: "", model: "" };
         const ctrl = new AbortController();
         aiAbortCtrl = ctrl;
         let timer: any = setInterval(() => {
@@ -410,17 +437,7 @@
             const prompt = `请为以下学习笔记内容提炼并生成一个最核心、最适合用于主动回忆（Active Recall）与闪卡复习的问题。\n要求：\n1. 只输出问题本身，不要输出任何前缀（如“问题：”或“Q：”）或多余解释；\n2. 语言简练直接，直击核心概念或关键因果；\n3. 长度在 10~50 字之间。\n\n${wrapped}`;
 
             const res = await aiChat(
-                {
-                    mode,
-                    endpoint: aiSettings.aiEndpoint || "",
-                    apiKey: aiSettings.aiKey || "",
-                    model: aiSettings.aiModel || "",
-                    // 备用端点与 card-service.ts:384-386 同口径：没配 fallback 时保持 undefined，
-                    // 配了才声明可降级（否则 onProvider("fallback") 永不触发、降级提示不可达）。
-                    fallbackEndpoint: aiSettings.aiFallbackEndpoint || undefined,
-                    fallbackApiKey: aiSettings.aiFallbackKey || undefined,
-                    fallbackModel: aiSettings.aiFallbackModel || undefined,
-                },
+                chatCfg,
                 `你是一位资深的专业闪卡学习专家与出题大师。\n${INJECTION_GUARD_DEFAULT}`,
                 prompt,
                 {
@@ -470,8 +487,8 @@
             if (usageRecorder?.recordExternalUsage) {
                 void usageRecorder.recordExternalUsage({
                     task: "question-suggest",
-                    mode,
-                    modelId: aiSettings.aiModel || null,
+                    mode: effectiveMode,
+                    modelId: effectiveMode === "custom" ? (aiSettings.aiModel || null) : null,
                     tokensIn: estimateTokens(prompt),
                     tokensOut: estimateTokens(String(res || "")),
                 }).catch(() => {});
