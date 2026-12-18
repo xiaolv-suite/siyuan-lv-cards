@@ -1259,7 +1259,8 @@
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
-                zIndex: "9999",
+                // Q-01：瞬态拖拽 ghost 只用于 setDragImage 且下一 tick 移除，无需高层级。
+                zIndex: "0",
                 pointerEvents: "none",
             });
             document.body.appendChild(ghost);
@@ -3783,7 +3784,7 @@
         left: 50%;
         bottom: calc(24px + env(safe-area-inset-bottom, 0px));
         transform: translateX(-50%);
-        z-index: 1000;
+        z-index: var(--lv-z-pop, 1000);
         display: flex;
         align-items: center;
         gap: var(--lv-sp-3);

@@ -3507,13 +3507,14 @@ pre,
 /* BUG-4 同类预防（2026-11-14 静态审计 A1）：SiYuan Dialog 根被运行时写入内联 z-index(11)，
    可能被宿主插件 z≥11 的 sticky/fixed chrome 盖住命中测试。闪卡全部 Dialog 统一挂 lv-cards-dialog
    根类（libs/dialog.ts），此规则整体抬到宿主 chrome 之上；所有弹窗等 z，层间次序由 DOM 序决定，无副作用。 */
+/* Q-01：统一模态层令牌（1300），低于确认框 1350 */
 .b3-dialog.lv-cards-dialog {
-    z-index: 1100 !important;
+    z-index: var(--lv-z-modal, 1300) !important;
 }
 
-/* F-01：确认框固定在 kit confirm 令牌 1350，高于回执条（≤1090）与 lvPrompt 模态（≤1349）。 */
+/* F-01 / Q-01：确认框固定在 kit confirm 令牌 1350，高于回执条（≤1090）与 lvPrompt 模态（≤1349）。 */
 .b3-dialog.lv-cards-dialog.lv-confirm-dialog {
-    z-index: 1350 !important;
+    z-index: var(--lv-z-confirm, 1350) !important;
 }
 
 /* ══════════ 文档内闪卡块视觉提示与脱离式浮动交互胶囊 ══════════

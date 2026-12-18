@@ -459,7 +459,7 @@ describe("v4.2 Wave 1A 小驴闪卡全量回归验收测试集", () => {
 
         // 7.6 z-index、tab-registrars、toolbar 双向绑定、星标与上下文清洗、配对去重
         const scss = fs.readFileSync(path.join(ROOT, "src/index.scss"), "utf8");
-        expect(scss).toMatch(/\.b3-dialog\.lv-cards-dialog\s*\{\s*z-index:\s*1100\s*!important;/);
+        expect(scss).toMatch(/\.b3-dialog\.lv-cards-dialog\s*\{\s*z-index:\s*var\(--lv-z-modal,\s*1300\) !important;/);
         const tabReg = fs.readFileSync(path.join(ROOT, "src/bootstrap/tab-registrars.ts"), "utf8");
         expect(tabReg).toContain("ratingKeyScheme: plugin.settings.ratingKeyScheme");
         expect(tabReg).toContain("shuffleChoiceOptions: plugin.settings.shuffleChoiceOptions");

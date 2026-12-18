@@ -208,6 +208,6 @@ describe("F-01 lvPrompt / 回执条接入 lvSurfaceStack", () => {
         expect(actions).toContain("resolveReceiptZ");
         expect(prompt).toContain("resolvePromptZ");
         expect(dialog).toContain('"lv-confirm-dialog"');
-        expect(scss).toMatch(/\.b3-dialog\.lv-cards-dialog\.lv-confirm-dialog\s*\{\s*z-index:\s*1350 !important;/);
+        expect(scss).toMatch(/\.b3-dialog\.lv-cards-dialog\.lv-confirm-dialog\s*\{\s*z-index:\s*var\(--lv-z-confirm,\s*1350\) !important;/);
     });
 });

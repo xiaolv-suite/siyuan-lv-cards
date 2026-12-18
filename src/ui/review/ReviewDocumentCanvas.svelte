@@ -657,7 +657,8 @@
             bottom: 0;
             left: 0;
             right: 0;
-            z-index: 980;
+            /* Q-01：浮层令牌 960，低于模态 1300 与确认框 1350 */
+            z-index: var(--lv-z-float, 960);
             padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
             flex-direction: column;
             gap: 8px;

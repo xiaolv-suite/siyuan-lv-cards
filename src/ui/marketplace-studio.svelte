@@ -1489,7 +1489,8 @@
         inset: 0;
         background: var(--b3-mask-background, rgba(0, 0, 0, 0.48));
         backdrop-filter: blur(2px);
-        z-index: 998;
+        /* Q-01：统一浮层/抽屉令牌（1080），低于模态 1300 与确认框 1350 */
+        z-index: var(--lv-z-sheet, 1080);
     }
 
     .lv-cart-drawer {
@@ -1500,7 +1501,7 @@
         width: min(380px, 100vw);
         background: var(--b3-theme-surface);
         box-shadow: var(--b3-dialog-shadow, var(--lv-shadow-float, -4px 0 20px rgba(0, 0, 0, 0.15)));
-        z-index: 999;
+        z-index: calc(var(--lv-z-sheet, 1080) + 1);
         display: flex;
         flex-direction: column;
     }
