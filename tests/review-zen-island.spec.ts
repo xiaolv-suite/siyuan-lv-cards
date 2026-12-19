@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import ReviewZenIsland from "@/ui/review/ReviewZenIsland.svelte";
 
 describe("ReviewZenIsland 专注模式悬浮岛组件", () => {
@@ -65,5 +67,28 @@ describe("ReviewZenIsland 专注模式悬浮岛组件", () => {
 
         await fireEvent.click(getByText("退出专注 (z)"));
         expect(onExitZen).toHaveBeenCalled();
+    });
+});
+
+describe("ReviewZenIsland 粗指针 44px 热区", () => {
+    const src = readFileSync(resolve(import.meta.dirname, "../src/ui/review/ReviewZenIsland.svelte"), "utf8");
+    const style = src.slice(src.indexOf("<style"), src.indexOf("</style>"));
+    const coarseStart = style.indexOf("@media (pointer: coarse) {");
+    const coarseBlock = style.slice(coarseStart);
+
+    it("(pointer: coarse) 下工具按钮与退出按钮有效热区为 44×44", () => {
+        expect(coarseStart).toBeGreaterThan(-1);
+        expect(coarseBlock).toMatch(
+            /\.lv-zen-tool-btn,\s*\.lv-zen-exit-btn\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;[^}]*\}/,
+        );
+        expect(coarseBlock).not.toMatch(/min-(?:width|height):\s*(?:26|36)px/);
+    });
+
+    it("桌面基础规则保持 26px，不被粗指针 44px 规则撑大", () => {
+        const base = style.slice(0, coarseStart);
+        expect(base).toMatch(/\.lv-zen-tool-btn\s*\{[^}]*min-width:\s*26px;[^}]*height:\s*26px;/);
+        expect(base).toMatch(/\.lv-zen-exit-btn\s*\{[^}]*height:\s*26px;/);
+        expect(base).not.toMatch(/min-width:\s*44px|min-height:\s*44px/);
+        expect(style).toContain("@media (pointer: coarse) {");
     });
 });

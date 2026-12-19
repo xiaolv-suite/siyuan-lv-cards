@@ -166,8 +166,8 @@
     @media (pointer: coarse) {
         .lv-zen-tool-btn,
         .lv-zen-exit-btn {
-            min-width: 36px;
-            min-height: 36px;
+            min-width: 44px;
+            min-height: 44px;
         }
     }
 </style>
