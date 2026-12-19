@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.29** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.29.1** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.29-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.29.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,9 +26,14 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.29 · Q 波体验修复：层级令牌、44px 触控与阶段 1 S 级缺陷）
+## 🚀 本次更新要点（v2026.12.29.1 · 思源 3.9.0 冲突卡 0 张显示紧急修复）
 
-> 承接 `v2026.12.28`。本版聚焦 Q 波体验修复：阶段 1 S 级 F-01/F-02/F-03/F-13（动态层级/清键 null/quiz 快照/44px 热区）、Q-01 弹窗/确认/抽屉/吐司层级令牌收敛、Q-02 禅岛控件粗指针 44px 热区；不改卡片 schema 与复习排期。
+> 单仓补丁（承接 `v2026.12.29`，其它 7 仓保持 `2026.12.29`）。修复思源 3.9.0 迁移后卡片带 `hasUnresolvedConflict` 时，闪卡中心首页落新手空态、卡组管理显示 0 张/子树 0 的问题；不改卡片 schema 与复习排期。
+
+- **冲突卡可见性**：V2 列表/管理查询统一携带 `includeConflicts:true` 并对齐原生 `matchAll` 查询；卡组张数用 `included-excluded` 兜底，总览在 statistics 把冲突卡计为 0 时回退只读查询汇总真实总卡数/到期数。
+- **验证**：新增回归 `tests/v43-siyuan39-conflict-cards.spec.ts`；门禁与构建结果见 `docs/CURRENT-STATUS.md`。
+
+**v2026.12.29 已发布基线要点（Q 波体验修复：层级令牌、44px 触控与阶段 1 S 级缺陷）**
 
 - **阶段 1 S 级（F 系列）**：动态层级治理、清键 `null` 卫兵、quiz 快照一致性、44px 热区。
 - **Q-01 层级令牌**：弹窗/确认框/抽屉/吐司统一层级令牌，移除拖拽幽灵 9999 等高值硬编码。

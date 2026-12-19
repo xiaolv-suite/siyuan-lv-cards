@@ -1,11 +1,12 @@
 # 小驴闪卡当前状态
 
-更新：2026-12-19（已发布 `v2026.12.28`；本地候选已升版 `2026.12.29` 进入发版准备：构建、门禁与快照进行中，未 push、未打 tag）。本文件是当前状态入口；旧STATUS/HANDOFF与路线文档保留历史，不作为当前测试或发布结论。
+更新：2026-12-19（已发布 `v2026.12.28`；`v2026.12.29` 已发布；现进入 `2026.12.29.1` 单仓紧急补丁发布准备：3.9.0 冲突卡 0 张显示修复，构建、门禁进行中，未 push、未打 tag）。本文件是当前状态入口；旧STATUS/HANDOFF与路线文档保留历史，不作为当前测试或发布结论。
 - Release 实际构建（2026-12-19，v2026.12.29 tag CI Linux）：`package.zip` 2334745 B / SHA-256 `d55c8ea96ebd4483f928acd0d46d32d71c46c9a2311fe31eea25c024a9837e88`；`package.zip.sha256` 已按 Release 实际资产回写，发行校验以 GitHub Release 实际资产为准（本地 Windows 快照字节不同，内容等价）。
 
 > **发布状态口径（2026-12-19）**：已发布的是 `v2026.12.28`（GitHub Release；本机 live 仍为 `v2026.12.28`）。当前本地 HEAD（本轮文档提交前为 `c7048cb3`）领先 `v2026.12.28` tag 的提交属于**下一版本本地候选**：未 push、未打新 tag、未同步 live；`package.json` / `plugin.json` / `PLUGIN_VERSION` 与 README/CHANGELOG 已统一升版 `2026.12.29`（发版准备中）。下文各条（本版范围、发布/安装、Release 实际构建）描述的是已发布 `v2026.12.28`；本地候选增量单列见文末。
 
-- 源码版本：v2026.12.29（发版准备中；`package.json`、`plugin.json`、`src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` 与 README/CHANGELOG 一致）。文档基线同步到 `v2026.12.29`，历史版本号与审计数字保留为当时快照。
+- 源码版本：v2026.12.29.1（单仓补丁发布准备中；`package.json`、`plugin.json`、`src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` 与 README/CHANGELOG 一致）。文档基线同步到 `v2026.12.29.1`，历史版本号与审计数字保留为当时快照。
+- v2026.12.29.1 补丁范围：思源 3.9.0 迁移后卡片带 `hasUnresolvedConflict` 时，V2 列表/管理查询补 `includeConflicts:true` 与 `matchAll`，卡组张数用 `included-excluded` 兜底、总览用只读冲突感知查询兜底真实总卡数/到期数；新增 `tests/v43-siyuan39-conflict-cards.spec.ts`。其它 7 仓保持 `2026.12.29`。
 - 本版范围：自定义 AI 模式缺 Key 或未填端点且思源内置 AI 可用时自动回退内置 AI（不改写已保存 custom 设置，topic#136）；同步共享 lv-kit K-01 通知套件零行为瘦身与 K-02 罗盘 `lv-kit-capture.js` 懒分包（备份/恢复族并入 `lv-kit-vault.js`）；不改卡片 schema 与复习排期。阶段 1 项按 cut line 顺延。详见 `CHANGELOG.md`。
 - 发布/安装：v2026.12.28 已发布 GitHub Release（`package.zip` 2337126 B / SHA-256 `ba2e14dac6529892a1c0e58747d74b53feeaff9b1b8b06ba1b6080c7bb3eeb74`）；本机 live 同步由后续发布流程执行；发布与集市状态以 GitHub Release 为准。LP5（罗盘低频工作台/块助手）按 ruling 记为 blocked，不随本版发布。
 - v2026.12.28 Release 实际构建（Linux CI，2026-12-18）：`dist/index.js` 937526 B（gzip 297870 B）、`dist/index.css` 139780 B、`package.zip` 2337126 B / SHA-256 `ba2e14dac6529892a1c0e58747d74b53feeaff9b1b8b06ba1b6080c7bb3eeb74`（`package.zip.sha256` 已按 Release 回填；本地 Windows 构建 2329986 B 与 Release 字节不同）。

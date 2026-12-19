@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.29** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.29.1** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.29-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.29.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,9 +38,14 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.29 (Q-Wave UX Fixes: Layer Tokens, 44px Touch & Stage 1 Critical Defects)
+## 🚀 What's New in v2026.12.29.1 (SiYuan 3.9.0 Conflict-Card Zero-Count Hotfix)
 
-> Follows `v2026.12.28`. This release focuses on Q-wave UX fixes: Stage 1 critical F-01/F-02/F-03/F-13 (dynamic layers / clear-key null / quiz snapshot / 44px hit areas), Q-01 dialog/confirm/drawer/toast layer tokens, and Q-02 44px coarse-pointer hit areas for zen-island controls; card schema and review scheduling are unchanged.
+> Single-repo patch on top of `v2026.12.29` (the other 7 plugins stay on `2026.12.29`). Fixes SiYuan 3.9.0 workspaces where migrated cards carry `hasUnresolvedConflict`: the flashcard hub no longer falls into the first-run empty state, and Deck Manager no longer reports 0 cards / 0 subtree cards. Card schema and review scheduling are unchanged.
+
+- **Conflict-card visibility**: V2 list/management queries now pass `includeConflicts:true` and the native `matchAll` query; deck sizes fall back to `included-excluded`, and the overview falls back to a read-only conflict-aware query for real total/due counts.
+- **Verification**: new regression `tests/v43-siyuan39-conflict-cards.spec.ts`; gates and build results are recorded in `docs/CURRENT-STATUS.md`.
+
+**v2026.12.29 released baseline (Q-Wave UX Fixes: Layer Tokens, 44px Touch & Stage 1 Critical Defects)**
 
 - **Stage 1 critical (F-series)**: dynamic layer governance, clear-key `null` guards, quiz snapshot consistency, 44px hit areas.
 - **Q-01 layer tokens**: dialogs/confirms/drawers/toasts converge on layer tokens, removing high hardcoded values such as the drag ghost 9999.

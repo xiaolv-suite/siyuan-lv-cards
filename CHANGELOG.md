@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.29.1 - 2026-12-19
+
+### 2026.12.29.1 · 思源 3.9.0 冲突卡 0 张显示紧急修复
+> 单仓补丁（承接 `v2026.12.29`，其它 7 仓保持 `2026.12.29`）。修复思源 3.9.0 迁移后卡片带 `hasUnresolvedConflict` 时，闪卡中心首页落新手空态、卡组管理显示卡组全 0 张/子树 0 的问题；不改卡片 schema、复习排期与发布预算。
+- **V2 列表/管理查询对齐原生**：`queryCardsDualTrack`、`fetchV2CardDetailsMap`、`probeV2CardBlock`、`fetchV2CardBlockIDs` 统一携带 `includeConflicts:true`，无筛选时显式传 `{version:1,root:{operator:"matchAll"}}`。
+- **卡组张数与总览兜底**：`summarizeReviewSets` 的 `cards` 为 0 而 `included>0` 时以 `included-excluded` 兜底卡组张数；`getStatistics.currentCards=0` 时通过只读 `queryCards`（`includeConflicts:true`）与 `reviewSetMembership` 汇总真实总卡数/今日到期/新卡数，并回填各卡组到期数。
+- **验证**：新增 `tests/v43-siyuan39-conflict-cards.spec.ts`（5 例先红后绿）；`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、定向 vitest、全量 `pnpm test`、`pnpm build`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.29 - 2026-12-19
 
 ### 2026.12.29 · Q 波体验修复（阶段 1 S 级 F 系列 + Q-01/Q-02）
