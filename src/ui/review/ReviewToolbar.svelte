@@ -763,20 +763,28 @@
             gap: var(--lv-sp-1);
             .lv-head-tools-scroll { gap: var(--lv-sp-1); }
             .lv-scope-summary {
-                max-width: 112px;
+                /* 闪卡-21：移动端范围名完整显示「阶段2 · 异常处理与调度」，不再被 112px 截成「阶段2...」 */
+                max-width: none;
                 min-width: 56px;
                 flex: 0 1 auto;
+                flex-shrink: 0;
                 min-height: 44px !important;
                 height: 44px !important;
                 padding: 0 var(--lv-sp-2);
+                .lv-scope-summary-text {
+                    overflow: visible;
+                    text-overflow: clip;
+                }
             }
-            .lv-tool-btn-label { display: none; }
+            /* 闪卡-21：工具按钮保留文字（横向滚动承载，不压缩 44px 触控高度） */
+            .lv-tool-btn-label { display: inline; }
             .lv-tool-btn {
                 min-width: 44px !important;
                 min-height: 44px !important;
                 height: 44px !important;
-                padding: 0 !important;
+                padding: 0 var(--lv-sp-2) !important;
                 justify-content: center;
+                gap: calc(var(--lv-space-unit) * 1);
             }
             .lv-toolbar-menu-item { min-height: 44px; }
         }
@@ -786,20 +794,26 @@
             gap: var(--lv-sp-1);
             .lv-head-tools-scroll { gap: var(--lv-sp-1); }
             .lv-scope-summary {
-                max-width: 112px;
+                max-width: none;
                 min-width: 56px;
                 flex: 0 1 auto;
+                flex-shrink: 0;
                 min-height: 44px !important;
                 height: 44px !important;
                 padding: 0 var(--lv-sp-2);
+                .lv-scope-summary-text {
+                    overflow: visible;
+                    text-overflow: clip;
+                }
             }
-            .lv-tool-btn-label { display: none; }
+            .lv-tool-btn-label { display: inline; }
             .lv-tool-btn {
                 min-width: 44px !important;
                 min-height: 44px !important;
                 height: 44px !important;
-                padding: 0 !important;
+                padding: 0 var(--lv-sp-2) !important;
                 justify-content: center;
+                gap: calc(var(--lv-space-unit) * 1);
             }
             .lv-toolbar-menu-item { min-height: 44px; }
         }

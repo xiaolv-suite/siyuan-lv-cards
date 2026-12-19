@@ -354,11 +354,14 @@
     }
     @media (max-width: 680px) {
         .lv-head-row {
-            min-height: 28px;
+            min-height: 26px;
             gap: var(--lv-sp-1);
             overflow-x: auto;
             scrollbar-width: none;
             &::-webkit-scrollbar { display: none; }
+        }
+        .lv-card-meta-bar {
+            display: none !important;
         }
         .lv-progress {
             flex-shrink: 0;
@@ -374,16 +377,19 @@
         }
         .lv-progress-bar {
             height: 4px;
-            margin: var(--lv-sp-1) 0 var(--lv-sp-2);
+            margin: 2px 0 4px;
         }
     }
     @container (max-width: 680px) {
         .lv-head-row {
-            min-height: 28px;
+            min-height: 26px;
             gap: var(--lv-sp-1);
             overflow-x: auto;
             scrollbar-width: none;
             &::-webkit-scrollbar { display: none; }
+        }
+        .lv-card-meta-bar {
+            display: none !important;
         }
         .lv-progress {
             flex-shrink: 0;
@@ -399,7 +405,7 @@
         }
         .lv-progress-bar {
             height: 4px;
-            margin: var(--lv-sp-1) 0 var(--lv-sp-2);
+            margin: 2px 0 4px;
         }
     }
 </style>
