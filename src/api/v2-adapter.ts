@@ -2,6 +2,7 @@
  * SiYuan v3.9 Flashcard V2 与 v3.1~v3.8 Riff 双轨适配层（仅在 lazy chunks 中加载，严禁进入主包）。
  */
 import type { FlashcardV2State } from "./v2-contract";
+import type { RequestOptions } from "../libs/request";
 import * as riffMod from "./riff";
 import type { Rating, RiffDeck, RiffDueCard, RiffCardsData } from "./riff";
 import {
@@ -73,6 +74,23 @@ function mapV2StateNumber(stateStr: unknown): number {
     return 0;
 }
 
+/**
+ * 卡组张数口径（3.9.0 线上修复）：
+ * 内核 summarizeReviewSets 的 cards 会排除 hasUnresolvedConflict 的卡（迁移后冲突卡可能整组被算成 0），
+ * 但 included/excluded 仍是真实的成员计数；cards 有效时优先用 cards，否则回退 included - excluded。
+ */
+function summaryCardCount(summary: any): number {
+    if (!summary || typeof summary !== "object") return 0;
+    const cards = Number(summary.cards);
+    if (Number.isFinite(cards) && cards > 0) return cards;
+    const included = Number(summary.included);
+    if (Number.isFinite(included) && included > 0) {
+        const excluded = Number(summary.excluded);
+        return Math.max(0, included - (Number.isFinite(excluded) && excluded > 0 ? excluded : 0));
+    }
+    return Number.isFinite(cards) && cards >= 0 ? cards : 0;
+}
+
 function makeOpId(): string {
     try {
         if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -88,7 +106,7 @@ function makeOpId(): string {
  */
 const V2_ENTITY_PAGE_SIZE = 200;
 const V2_ENTITY_MAX_PAGES = 200;
-async function listAllV2Entities(entityType: string): Promise<{
+async function listAllV2Entities(entityType: string, laneOptions?: RequestOptions): Promise<{
     entities: Array<{ entityID: string; entityType: string; deleted?: boolean; revisionID?: string; updatedAt?: number; payload?: Record<string, unknown> }>;
     defaultPresetID: string;
 }> {
@@ -100,7 +118,7 @@ async function listAllV2Entities(entityType: string): Promise<{
         const res = await listFlashcardEntities({
             entityType,
             options: { limit: V2_ENTITY_PAGE_SIZE, offset },
-        });
+        }, laneOptions);
         if (!defaultPresetID) defaultPresetID = String(res?.defaultPresetID ?? "").trim();
         const batch = Array.isArray(res?.entities) ? res.entities : [];
         if (batch.length === 0) break;
@@ -208,6 +226,8 @@ export async function fetchV2CardDetailsMap(
                         includeSuspended: true,
                         includeBuried: true,
                         includePaused: true,
+                        // 与思源原生 3.9 前端一致：管理/明细查询带上冲突卡，否则冲突卡明细永远 enrichment 不到
+                        includeConflicts: true,
                         groupBySource: false,
                         limit: chunk.length,
                         offset: 0,
@@ -610,6 +630,9 @@ export async function queryCardsDualTrack(params: {
         includeSuspended: params.includeSuspended ?? true,
         includeBuried: true,
         includePaused: true,
+        // 3.9.0 内核默认排除 hasUnresolvedConflict 的卡：不传 includeConflicts:true 时卡包/全局查询返回 0 条，
+        // 界面就表现为「有卡组却 0 张卡」。原生前端管理列表始终传 includeConflicts:true，这里对齐。
+        includeConflicts: true,
         groupBySource: flatByCard ? false : !hasSortBy,
         limit: pageSize + 1,
         offset,
@@ -630,11 +653,12 @@ export async function queryCardsDualTrack(params: {
     if (typeof params.suspended === "boolean") {
         predicates.push({ operator: "predicate", field: "suspended", comparator: "equal", value: params.suspended });
     }
-    const query = predicates.length === 1
-        ? { version: 1, root: predicates[0] }
-        : predicates.length > 1
-            ? { version: 1, root: { operator: "and", children: predicates } }
-            : undefined;
+    // 内核原生前端始终显式传 query AST；无筛选条件时用 matchAll（缺省时部分 3.9 构建会按空查询返回 0 条）
+    const query = predicates.length === 0
+        ? { version: 1, root: { operator: "matchAll" } }
+        : predicates.length === 1
+            ? { version: 1, root: predicates[0] }
+            : { version: 1, root: { operator: "and", children: predicates } };
 
     let res: { cardIDs?: string[]; cards?: any[]; total?: number } | undefined;
     if (deckID) {
@@ -783,7 +807,7 @@ export async function listDecksDualTrack(v2State?: FlashcardV2State | null): Pro
             return {
                 id,
                 name: String(e.payload?.name ?? id),
-                size: Number(sum?.cards ?? 0),
+                size: summaryCardCount(sum),
                 created: String(e.payload?.createdAt ?? e.updatedAt ?? ""),
                 updated: String(e.updatedAt ?? ""),
                 ...(legacyDeckID ? { legacyDeckID } : {}),
@@ -793,6 +817,113 @@ export async function listDecksDualTrack(v2State?: FlashcardV2State | null): Pro
     } catch {
         return riffMod.getRiffDecks();
     }
+}
+
+/**
+ * 3.9.0 冲突卡兜底统计：
+ * 内核 summarizeReviewSets / getStatistics 会把 hasUnresolvedConflict 的卡从 cards/due/currentCards 中排除
+ * （只保留 summaries.included），导致整库有卡却总览 currentCards=0。此时用带 includeConflicts:true 的
+ * queryCards 扫一遍非删除卡，按 reviewState 计算总卡数/今日到期/新卡数，再用 reviewSetMembership 映射各卡组到期数。
+ * 只读、不走 startSession；独立 latestKey 避免与同屏其他查询互相 supersede。
+ */
+async function summarizeV2ConflictCardsFallback(
+    now: number,
+    deckList: readonly RiffDeck[],
+): Promise<{
+    totalCards: number;
+    dueCount: number;
+    newCount: number;
+    oldCount: number;
+    perDeckDue: Record<string, number>;
+} | null> {
+    const PAGE = 200;
+    const MAX_PAGES = 100;
+    const rows: any[] = [];
+    let reportedTotal: number | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+        let res: { cards?: any[]; total?: number } | null = null;
+        try {
+            res = await queryFlashcards({
+                query: { version: 1, root: { operator: "matchAll" } },
+                options: {
+                    now,
+                    includeInactive: true,
+                    includeSuspended: true,
+                    includeBuried: true,
+                    includePaused: true,
+                    includeConflicts: true,
+                    groupBySource: false,
+                    limit: PAGE,
+                    offset: page * PAGE,
+                    includeTotal: page === 0,
+                },
+            }, { latestKey: "v2:conflict-overview-cards", retries: 0 });
+        } catch {
+            return null;
+        }
+        const batch = Array.isArray(res?.cards) ? res.cards : [];
+        if (typeof res?.total === "number" && Number.isFinite(res.total) && res.total >= 0) {
+            reportedTotal = res.total;
+        }
+        rows.push(...batch);
+        if (batch.length === 0) break;
+        if (reportedTotal !== undefined && rows.length >= reportedTotal) break;
+        if (batch.length < PAGE) break;
+    }
+    const seen = new Set<string>();
+    const cardDue = new Map<string, { due: boolean; isNew: boolean }>();
+    const endOfDayAt = new Date(now);
+    endOfDayAt.setHours(23, 59, 59, 999);
+    let dueCount = 0;
+    let newCount = 0;
+    let totalCards = 0;
+    for (const raw of rows) {
+        const cardID = String(raw?.card?.id ?? raw?.id ?? "").trim();
+        if (!cardID || seen.has(cardID)) continue;
+        seen.add(cardID);
+        totalCards += 1;
+        const rs = raw?.reviewState;
+        const stateStr = String(rs?.state ?? "").toLowerCase();
+        const isNew = stateStr === "new" || rs?.state === 0;
+        const dueMs = Number(rs?.due);
+        const suspended = Boolean(rs?.suspended);
+        const isDue = !suspended && (isNew || !Number.isFinite(dueMs) || dueMs <= endOfDayAt.getTime());
+        if (isDue) {
+            dueCount += 1;
+            if (isNew) newCount += 1;
+        }
+        cardDue.set(cardID, { due: isDue, isNew });
+    }
+    if (totalCards === 0) return null;
+
+    const perDeckDue: Record<string, number> = {};
+    if (deckList.length > 0) {
+        try {
+            const memberships = await listAllV2Entities("reviewSetMembership", { latestKey: "v2:conflict-overview-membership", retries: 0 });
+            const seenByDeck = new Map<string, Set<string>>();
+            for (const e of memberships.entities) {
+                if (e?.deleted) continue;
+                const p: any = e.payload || {};
+                if (String(p.mode || "include").toLowerCase() === "exclude") continue;
+                const reviewSetID = String(p.reviewSetID || "").trim();
+                const cardID = String(p.cardID || "").trim();
+                if (!reviewSetID || !cardID) continue;
+                if (!cardDue.get(cardID)?.due) continue;
+                let set = seenByDeck.get(reviewSetID);
+                if (!set) {
+                    set = new Set<string>();
+                    seenByDeck.set(reviewSetID, set);
+                }
+                set.add(cardID);
+            }
+            for (const [reviewSetID, set] of seenByDeck) {
+                perDeckDue[reviewSetID] = set.size;
+            }
+        } catch {
+            // 卡组级到期兜底失败不影响总览总数/到期数
+        }
+    }
+    return { totalCards, dueCount, newCount, oldCount: Math.max(0, dueCount - newCount), perDeckDue };
 }
 
 /**
@@ -807,8 +938,8 @@ export async function summarizeV2OverviewDualTrack(
     oldCount: number;
     totalCards: number;
     perDeckSummary: Record<string, { cards: number; due: number }>;
-    /** 到期数口径来源：statistics=思源每日限额统计；sum=统计缺失时的 Σ卡组回退 */
-    dueSource: "statistics" | "sum";
+    /** 到期数口径来源：statistics=思源每日限额统计；sum=统计缺失时的 Σ卡组回退；query=统计把冲突卡排成 0 时的冲突感知查询兜底 */
+    dueSource: "statistics" | "sum" | "query";
 }> {
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
         return { dueCount: 0, newCount: 0, oldCount: 0, totalCards: 0, perDeckSummary: {}, dueSource: "sum" };
@@ -828,7 +959,8 @@ export async function summarizeV2OverviewDualTrack(
     let sumCards = 0;
     for (const d of deckList) {
         const s = summaries[d.id];
-        const cards = Number(s?.cards ?? d.size ?? 0);
+        // cards 为 0 而 included>0 时用 included/excluded 兜底（冲突卡被内核汇总排除）
+        const cards = summaryCardCount(s) || Number(d.size ?? 0) || 0;
         const due = Number(s?.due ?? 0);
         perDeckSummary[d.id] = { cards, due };
         sumDue += due;
@@ -896,13 +1028,33 @@ export async function summarizeV2OverviewDualTrack(
     // 旧实现取 max(statDue, Σ各卡组 due)，同一张卡挂在 2 个自定义卡组时会被
     // summarizeReviewSets 重复求和，制造 Dashboard > 0、点进复习却落空态。
     // 现在：getStatistics 的 pastDue + futureDue 今天桶优先；统计缺失才回退 Σ due。
-    const dueCount = statDueTotal !== undefined ? statDueTotal : sumDue;
-    const dueSource: "statistics" | "sum" = statDueTotal !== undefined ? "statistics" : "sum";
-    const newCount = statNew !== undefined ? Math.min(dueCount, statNew) : 0;
-    const oldCount = statNew !== undefined
+    let dueCount = statDueTotal !== undefined ? statDueTotal : sumDue;
+    let dueSource: "statistics" | "sum" | "query" = statDueTotal !== undefined ? "statistics" : "sum";
+    let newCount = statNew !== undefined ? Math.min(dueCount, statNew) : 0;
+    let oldCount = statNew !== undefined
         ? Math.max(0, dueCount - newCount)
         : (statReview !== undefined ? Math.min(dueCount, statReview) : Math.max(0, dueCount - newCount));
-    const totalCards = statTotal ?? sumCards;
+    let totalCards = statTotal ?? sumCards;
+
+    // 3.9.0 冲突卡兜底：内核 getStatistics.currentCards=0 / summarizeReviewSets.cards=0，
+    // 但成员计数 included>0（迁移后卡片带 hasUnresolvedConflict 时整库会被算成 0 张 → 新手空态）。
+    // 此时改用 includeConflicts:true 的只读 queryCards 统计真实总卡数/到期数，并回填各卡组到期数。
+    if ((statTotal === undefined || statTotal === 0) && sumCards > 0) {
+        const conflictTotals = await summarizeV2ConflictCardsFallback(now, deckList);
+        if (conflictTotals && conflictTotals.totalCards > 0) {
+            totalCards = conflictTotals.totalCards;
+            dueCount = conflictTotals.dueCount;
+            newCount = conflictTotals.newCount;
+            oldCount = conflictTotals.oldCount;
+            dueSource = "query";
+            for (const d of deckList) {
+                const deckDue = conflictTotals.perDeckDue[d.id];
+                if (typeof deckDue === "number" && deckDue >= 0 && perDeckSummary[d.id]) {
+                    perDeckSummary[d.id].due = deckDue;
+                }
+            }
+        }
+    }
 
     return { dueCount, newCount, oldCount, totalCards, perDeckSummary, dueSource };
 }
@@ -1339,6 +1491,7 @@ export async function probeV2CardBlock(blockID: string): Promise<boolean | null>
         includeSuspended: true,
         includeBuried: true,
         includePaused: true,
+        includeConflicts: true,
         groupBySource: false,
         limit: 5,
         offset: 0,
@@ -1372,6 +1525,7 @@ export async function fetchV2CardBlockIDs(blockIDs: readonly string[]): Promise<
         includeSuspended: true,
         includeBuried: true,
         includePaused: true,
+        includeConflicts: true,
         groupBySource: false,
         limit: 200,
         offset: 0,
