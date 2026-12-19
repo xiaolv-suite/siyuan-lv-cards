@@ -611,20 +611,25 @@
         .lv-studio { padding: 6px 8px !important; }
         .lv-studio-heading { display: none !important; }
         .lv-studio-toolbar { align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px !important; }
-        .lv-studio-modes .b3-button { min-height: 32px !important; padding: 0 10px !important; font-size: 12px !important; }
+        .lv-studio-modes .b3-button { min-height: 44px !important; min-width: 44px !important; padding: 0 12px !important; font-size: 12px !important; }
         .lv-studio-tools { margin-left: auto; gap: 4px; }
-        .lv-studio-tools .b3-button { min-height: 32px !important; padding: 0 8px !important; font-size: 12px !important; }
+        .lv-studio-tools .b3-button { min-height: 44px !important; min-width: 44px !important; padding: 0 10px !important; font-size: 12px !important; }
         .lv-studio-replace { align-items: stretch; }
-        .lv-studio-replace button { flex: 1 1 140px; }
+        .lv-studio-replace button { flex: 1 1 140px; min-height: 44px !important; min-width: 44px !important; }
+        .lv-studio-ai-notice .b3-button { min-height: 44px !important; min-width: 44px !important; }
     }
     @container lv-studio (max-width: 680px) {
         .lv-studio { padding: 6px 8px !important; }
         .lv-studio-heading { display: none !important; }
         .lv-studio-toolbar { align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px !important; }
-        .lv-studio-modes .b3-button { min-height: 32px !important; padding: 0 10px !important; font-size: 12px !important; }
+        .lv-studio-modes .b3-button { min-height: 44px !important; min-width: 44px !important; padding: 0 12px !important; font-size: 12px !important; }
         .lv-studio-tools { margin-left: auto; gap: 4px; }
-        .lv-studio-tools .b3-button { min-height: 32px !important; padding: 0 8px !important; font-size: 12px !important; }
+        .lv-studio-tools .b3-button { min-height: 44px !important; min-width: 44px !important; padding: 0 10px !important; font-size: 12px !important; }
         .lv-studio-replace { align-items: stretch; }
-        .lv-studio-replace button { flex: 1 1 140px; }
+        .lv-studio-replace button { flex: 1 1 140px; min-height: 44px !important; min-width: 44px !important; }
+        .lv-studio-ai-notice .b3-button { min-height: 44px !important; min-width: 44px !important; }
+    }
+    @media (pointer: coarse) {
+        .lv-studio .b3-button { min-height: 44px; min-width: 44px; }
     }
 </style>

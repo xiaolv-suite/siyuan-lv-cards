@@ -4449,7 +4449,7 @@
         border-radius: var(--lv-r-tag, 4px);
         background: color-mix(in srgb, var(--lv-color-brand) 7%, transparent);
         color: var(--lv-color-brand);
-        font-size: 10px;
+        font-size: 12px;
         line-height: 16px;
     }
     .lv-mgr-tree-drawer-backdrop {

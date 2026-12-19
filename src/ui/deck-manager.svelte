@@ -2046,7 +2046,7 @@
         border-radius: var(--lv-r-m);
     }
     .lv-chip-source {
-        font-size: 10px;
+        font-size: 12px;
         padding: 1px 5px;
         border-radius: 3px;
         background: var(--lv-primary-soft);
@@ -2117,7 +2117,7 @@
         }
     }
     .lv-dm-pinned-chip {
-        font-size: 10px;
+        font-size: 12px;
         padding: 1px 6px;
         border-radius: 4px;
         background: color-mix(in srgb, var(--b3-theme-primary) 15%, transparent);
@@ -2137,7 +2137,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: 10px;
+        font-size: 12px;
         padding: 1px 6px;
         border-radius: 4px;
         background: color-mix(in srgb, var(--lv-color-brand) 9%, transparent);
@@ -2160,7 +2160,7 @@
         align-items: center;
         gap: 4px;
         white-space: nowrap;
-        font-size: 10px;
+        font-size: 12px;
         padding: 1px 6px;
         border-radius: 4px;
         background: color-mix(in srgb, var(--lv-color-text-muted) 15%, transparent);

@@ -2094,7 +2094,7 @@
         border: 1px solid var(--lv-primary-border);
         background: var(--lv-primary-soft);
         color: var(--lv-color-brand);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: var(--lv-fw-semibold);
         white-space: nowrap;
 
@@ -2237,7 +2237,7 @@
         border-radius: var(--lv-r-pill);
         background: var(--lv-primary-soft);
         color: var(--lv-color-brand);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: var(--lv-fw-semibold);
         white-space: nowrap;
     }
@@ -3120,5 +3120,103 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
+    }
+    /* 闪卡-22：制卡工作台 390 粗指针下全部可点控件 ≥44×44 命中区；
+       桌面细指针（1440）不命中本块，紧凑基线不撑大。 */
+    @media (max-width: 680px), (pointer: coarse) {
+        .lv-quickcard {
+            .b3-button,
+            button {
+                min-height: 44px !important;
+                min-width: 44px !important;
+            }
+            .lv-qc-template button {
+                min-height: 44px;
+                padding: 0 12px;
+            }
+            .lv-qc-new,
+            input.b3-text-field {
+                min-height: 44px;
+            }
+            .lv-qc-source-search-close,
+            .lv-qc-source-clear {
+                width: 44px;
+                height: 44px;
+                min-width: 44px;
+                min-height: 44px;
+            }
+            .lv-qc-source-clear-link {
+                min-height: 44px;
+                min-width: 44px;
+                padding: 0 8px;
+            }
+            .lv-qc-symbol-tab-btn,
+            .lv-chip-tool {
+                min-height: 44px;
+                min-width: 44px;
+                padding: 4px 10px;
+            }
+            .lv-qc-subtype-btn {
+                min-height: 44px;
+            }
+            .lv-qc-doc-checkbox,
+            .lv-qc-bidi-toggle {
+                min-height: 44px;
+                align-items: center;
+            }
+            .lv-qc-doc-checkbox .lv-check,
+            .lv-qc-bidi-toggle .lv-check {
+                appearance: none;
+                -webkit-appearance: none;
+                position: relative;
+                width: 44px;
+                height: 44px;
+                min-width: 44px;
+                min-height: 44px;
+                margin: -14px -14px -14px -14px;
+                border: 0;
+                background: transparent;
+                cursor: pointer;
+                flex: none;
+            }
+            .lv-qc-doc-checkbox .lv-check::after,
+            .lv-qc-bidi-toggle .lv-check::after {
+                content: "";
+                position: absolute;
+                left: 15px;
+                top: 15px;
+                width: 14px;
+                height: 14px;
+                box-sizing: border-box;
+                border: 1.5px solid var(--lv-border-strong, var(--b3-border-color, #94a3b8));
+                border-radius: 4px;
+                background: var(--lv-color-surface, var(--b3-theme-surface, #fff));
+            }
+            .lv-qc-doc-checkbox .lv-check:checked::after,
+            .lv-qc-bidi-toggle .lv-check:checked::after {
+                border-color: var(--lv-color-brand, var(--b3-theme-primary, #6366f1));
+                background: var(--lv-color-brand, var(--b3-theme-primary, #6366f1));
+            }
+            .lv-qc-doc-checkbox .lv-check:checked::before,
+            .lv-qc-bidi-toggle .lv-check:checked::before {
+                content: "";
+                position: absolute;
+                left: 19px;
+                top: 17px;
+                width: 7px;
+                height: 11px;
+                border-right: 2px solid var(--lv-color-on-brand, #fff);
+                border-bottom: 2px solid var(--lv-color-on-brand, #fff);
+                transform: rotate(40deg);
+                z-index: 1;
+            }
+            .lv-qc-actions .b3-button {
+                min-height: 44px !important;
+                min-width: 44px !important;
+            }
+            .lv-qc-actions .b3-button--cancel {
+                min-width: 60px !important;
+            }
+        }
     }
 </style>

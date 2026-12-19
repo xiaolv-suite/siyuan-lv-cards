@@ -600,7 +600,7 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         color: var(--lv-color-text-muted);
-        font-size: 11px;
+        font-size: 12px;
     }
     .lv-dtp-trigger-caret {
         flex: 0 0 auto;

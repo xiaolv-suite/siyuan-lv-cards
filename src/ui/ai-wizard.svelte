@@ -2369,7 +2369,7 @@ TCP 建立连接需要进行三次握手：
         gap: 6px;
     }
     .lv-side-sublabel {
-        font-size: 11px;
+        font-size: 12px;
         color: var(--lv-color-text-muted);
     }
     .lv-side-demo-grid {
@@ -2384,7 +2384,7 @@ TCP 建立连接需要进行三次握手：
         max-width: 100%;
         text-align: center;
         justify-content: center;
-        font-size: 11px;
+        font-size: 12px;
         padding: 4px 6px;
         white-space: normal;
         word-break: keep-all;
@@ -2473,7 +2473,7 @@ TCP 建立连接需要进行三次握手：
         flex: none;
     }
     .lv-param-label {
-        font-size: 11px;
+        font-size: 12px;
         color: var(--lv-color-text-muted);
         font-weight: 500;
         white-space: nowrap;
@@ -2597,5 +2597,19 @@ TCP 建立连接需要进行三次握手：
         border-radius: var(--lv-r-pill, 999px);
         background: var(--lv-color-brand);
         transition: width var(--lv-motion-fast, 160ms) ease;
+    }
+    /* 闪卡-22：AI 制卡向导（制卡工作台 AI 模式）粗指针/窄屏全部可点控件 ≥44×44；桌面细指针不改。 */
+    @media (max-width: 680px), (pointer: coarse) {
+        .lv-aiwiz {
+            button,
+            .b3-button {
+                min-height: 44px !important;
+                min-width: 44px !important;
+            }
+            select.b3-select,
+            input.b3-text-field {
+                min-height: 44px !important;
+            }
+        }
     }
 </style>

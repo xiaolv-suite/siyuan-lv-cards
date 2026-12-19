@@ -94,4 +94,11 @@
         flex-shrink: 0;
     }
     .lv-step-line--done { background: var(--lv-color-brand); opacity: 0.5; }
+    /* 闪卡-22：向导步骤可回跳按钮在窄屏/粗指针下 ≥44×44 命中区 */
+    @media (max-width: 680px), (pointer: coarse) {
+        .lv-step {
+            min-height: 44px;
+            min-width: 44px;
+        }
+    }
 </style>

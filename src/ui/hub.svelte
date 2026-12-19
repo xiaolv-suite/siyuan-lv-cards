@@ -1180,7 +1180,7 @@
         border-radius: var(--lv-r-pill);
         background: var(--lv-color-brand);
         color: var(--lv-color-on-brand);
-        font-size: 10px;
+        font-size: 12px;
         font-weight: var(--lv-fw-bold);
         line-height: 1;
     }
@@ -1216,7 +1216,7 @@
     .lv-r54-sidebar-link:hover,
     .lv-r54-sidebar-link-active { background: var(--lv-primary-softer); color: var(--lv-color-brand); }
     .lv-r54-sidebar-icon { display: grid; width: 20px; height: 20px; flex: none; place-items: center; }
-    .lv-r54-sidebar-text { font-size: 10px; line-height: 1.2; }
+    .lv-r54-sidebar-text { font-size: 12px; line-height: 1.2; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     /* 低频入口：默认收进折叠的「更多」；钉回后回常用区，路由不变 */
     .lv-r54-sidebar-link-pinned { position: relative; }
@@ -1288,7 +1288,7 @@
         border-radius: var(--lv-r-s);
         background: transparent;
         color: var(--lv-color-text-muted);
-        font-size: 10px;
+        font-size: 12px;
         line-height: 1.2;
         cursor: pointer;
         text-align: center;
@@ -1306,7 +1306,7 @@
         white-space: nowrap;
     }
     .lv-r54-more-badge {
-        font-size: 9px;
+        font-size: 12px;
         padding: 0 4px;
         border-radius: var(--lv-r-pill);
         background: var(--lv-primary-soft);
@@ -1335,7 +1335,7 @@
         margin: 0;
         padding: 4px 6px;
         color: var(--lv-color-text-muted);
-        font-size: 10px;
+        font-size: 12px;
         line-height: 1.4;
         text-align: center;
     }
@@ -1346,7 +1346,7 @@
         border: 0;
         background: transparent;
         color: var(--lv-color-text-muted);
-        font-size: 9px;
+        font-size: 12px;
         text-decoration: underline;
         text-underline-offset: 2px;
         cursor: pointer;

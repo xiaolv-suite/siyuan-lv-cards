@@ -1232,7 +1232,7 @@
         border: 1px solid var(--lv-border, var(--b3-border-color));
         background: var(--b3-theme-surface);
         color: var(--b3-theme-on-surface);
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 500;
         cursor: pointer;
         transition: all 0.15s ease;
@@ -1262,7 +1262,7 @@
         color: var(--b3-theme-on-surface);
         cursor: pointer;
         text-align: left;
-        font-size: 11px;
+        font-size: 12px;
         strong { font-size: 12.5px; font-weight: 600; }
         span { opacity: 0.72; }
         &.is-active {
@@ -1322,7 +1322,7 @@
         gap: 5px;
         padding: 2.5px 9px;
         border-radius: 999px;
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 600;
         background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
         color: var(--b3-theme-primary);
@@ -1342,7 +1342,7 @@
         gap: 4px;
         padding: 2px 8px;
         border-radius: 999px;
-        font-size: 11px;
+        font-size: 12px;
         background: color-mix(in srgb, var(--b3-theme-on-surface) 8%, transparent);
         color: var(--b3-theme-on-surface);
         opacity: 0.85;
@@ -1350,7 +1350,7 @@
     }
 
     .lv-qa-status-desc {
-        font-size: 11.5px;
+        font-size: 12px;
         color: var(--b3-theme-on-surface);
         opacity: 0.68;
         white-space: nowrap;
@@ -1371,7 +1371,7 @@
             display: inline-flex;
             align-items: center;
             gap: 3px;
-            font-size: 10.5px;
+            font-size: 12px;
             color: var(--b3-theme-on-surface);
             opacity: 0.62;
 
@@ -1381,7 +1381,7 @@
                 background: color-mix(in srgb, var(--b3-theme-on-surface) 8%, transparent);
                 border: 1px solid color-mix(in srgb, var(--b3-theme-on-surface) 15%, transparent);
                 font-family: var(--b3-font-family-code, monospace);
-                font-size: 10px;
+                font-size: 12px;
                 font-weight: 600;
             }
         }
@@ -1396,7 +1396,7 @@
         border: 1px solid color-mix(in srgb, var(--b3-theme-on-surface) 15%, transparent);
         background: transparent;
         color: var(--b3-theme-on-surface);
-        font-size: 11px;
+        font-size: 12px;
         opacity: 0.75;
         cursor: pointer;
         transition: all 0.15s ease;
@@ -1410,7 +1410,7 @@
     }
 
     .lv-qa-zero-pollute-tag {
-        font-size: 11px;
+        font-size: 12px;
         padding: 2px 8px;
         border-radius: 4px;
         background: color-mix(in srgb, var(--b3-theme-success, #10b981) 10%, transparent);
@@ -1455,7 +1455,7 @@
             gap: 10px;
 
             .lv-guide-item {
-                font-size: 11.5px;
+                font-size: 12px;
                 line-height: 1.5;
 
                 strong {
@@ -1473,7 +1473,7 @@
                     padding: 1px 4px;
                     border-radius: 3px;
                     background: color-mix(in srgb, var(--b3-theme-on-surface) 10%, transparent);
-                    font-size: 10.5px;
+                    font-size: 12px;
                 }
             }
         }
@@ -1541,7 +1541,7 @@
         border: 1px solid color-mix(in srgb, var(--b3-theme-primary) 30%, transparent);
         background: color-mix(in srgb, var(--b3-theme-primary) 8%, transparent);
         color: var(--b3-theme-primary);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 500;
         cursor: pointer;
         transition: all 0.15s ease;
@@ -1573,7 +1573,7 @@
     }
 
     .lv-qa-len-badge {
-        font-size: 11px;
+        font-size: 12px;
         padding: 1px 6px;
         border-radius: 999px;
         background: color-mix(in srgb, var(--b3-theme-on-surface) 8%, transparent);
@@ -1622,7 +1622,7 @@
         background: color-mix(in srgb, var(--b3-theme-primary) 12%, var(--b3-theme-surface));
         border: 1px solid color-mix(in srgb, var(--b3-theme-primary) 32%, transparent);
         color: var(--b3-theme-primary);
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 600;
         cursor: pointer;
         touch-action: manipulation;
@@ -1696,7 +1696,7 @@
             align-items: center;
             justify-content: space-between;
             margin-top: 5px;
-            font-size: 11px;
+            font-size: 12px;
             opacity: 0.65;
         }
 
@@ -1711,7 +1711,7 @@
                 background: color-mix(in srgb, var(--b3-theme-on-surface) 8%, transparent);
                 border: 1px solid color-mix(in srgb, var(--b3-theme-on-surface) 15%, transparent);
                 font-family: var(--b3-font-family-code, monospace);
-                font-size: 10px;
+                font-size: 12px;
                 font-weight: 600;
             }
         }
@@ -1742,7 +1742,7 @@
         border: 1px solid color-mix(in srgb, var(--b3-theme-on-surface) 18%, transparent);
         background: transparent;
         color: var(--b3-theme-on-surface);
-        font-size: 10.5px;
+        font-size: 12px;
         opacity: 0.72;
         cursor: pointer;
         flex-shrink: 0;
@@ -1815,7 +1815,7 @@
             color: var(--b3-theme-on-surface);
 
             .lv-qa-dual-badge {
-                font-size: 10px;
+                font-size: 12px;
                 padding: 1px 6px;
                 border-radius: 999px;
                 background: color-mix(in srgb, var(--b3-theme-success, #10b981) 15%, transparent);
@@ -1847,7 +1847,7 @@
             border: none;
             background: transparent;
             color: var(--b3-theme-on-surface);
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: 500;
             opacity: 0.72;
             cursor: pointer;
@@ -1879,7 +1879,7 @@
         background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
         border: 1px solid color-mix(in srgb, var(--b3-theme-primary) 28%, transparent);
         color: var(--b3-theme-primary);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         cursor: pointer;
         transition: transform 0.12s ease, background 0.15s ease;
@@ -1954,7 +1954,7 @@
     }
 
     .lv-mockup-tag {
-        font-size: 11px;
+        font-size: 12px;
         padding: 2px 7px;
         border-radius: 999px;
         font-weight: 500;
@@ -1973,7 +1973,7 @@
     }
 
     .lv-mockup-face-indicator {
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--b3-theme-on-surface);
         opacity: 0.65;
@@ -1996,7 +1996,7 @@
 
         .lv-mockup-q-badge {
             align-self: center;
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: 600;
             padding: 2px 10px;
             border-radius: 999px;
@@ -2021,7 +2021,7 @@
         }
 
         .lv-mockup-cue-strip {
-            font-size: 11.5px;
+            font-size: 12px;
             color: var(--b3-theme-on-surface);
             opacity: 0.55;
             margin-top: 6px;
@@ -2041,7 +2041,7 @@
     }
 
     .lv-mockup-ans-badge {
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: 600;
         padding: 1.5px 7px;
         border-radius: 4px;
@@ -2072,7 +2072,7 @@
         align-items: center;
         gap: 8px;
         margin: 6px 0;
-        font-size: 10.5px;
+        font-size: 12px;
         color: var(--b3-theme-on-surface);
         opacity: 0.5;
 
@@ -2085,7 +2085,7 @@
     }
 
     .lv-mockup-cue-strip {
-        font-size: 11px;
+        font-size: 12px;
         color: var(--b3-theme-on-surface);
         opacity: 0.55;
         margin-top: 6px;
@@ -2095,7 +2095,7 @@
         padding-top: 10px;
         border-top: 1px solid color-mix(in srgb, var(--b3-theme-on-surface) 8%, transparent);
         text-align: center;
-        font-size: 11px;
+        font-size: 12px;
         color: var(--b3-theme-on-surface);
         opacity: 0.55;
     }
@@ -2104,7 +2104,7 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        font-size: 11px;
+        font-size: 12px;
         color: var(--b3-theme-on-surface);
         opacity: 0.6;
         padding: 0 4px;
@@ -2182,7 +2182,7 @@
         }
 
         .lv-ai-thinking__timer {
-            font-size: 11px;
+            font-size: 12px;
             opacity: 0.65;
         }
 
@@ -2205,7 +2205,7 @@
 
         .lv-ai-thinking__cancel {
             margin-top: 4px;
-            font-size: 11px;
+            font-size: 12px;
             padding: 2px 10px;
         }
     }

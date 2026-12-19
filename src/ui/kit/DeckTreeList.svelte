@@ -1063,7 +1063,7 @@
         border-radius: var(--lv-r-pill, 999px);
         background: var(--lv-primary-softer, color-mix(in srgb, var(--lv-color-brand) 10%, transparent));
         color: var(--lv-color-brand);
-        font-size: 10.5px;
+        font-size: 12px;
         font-weight: var(--lv-fw-heading, 600);
         line-height: 18px;
         white-space: nowrap;
@@ -1072,7 +1072,7 @@
         flex: 0 0 auto;
         min-width: 20px;
         text-align: right;
-        font-size: 11px;
+        font-size: 12px;
         color: var(--lv-color-text-muted);
         font-variant-numeric: tabular-nums;
     }
@@ -1090,7 +1090,7 @@
         border-radius: var(--lv-r-pill, 999px);
         background: color-mix(in srgb, var(--lv-color-brand) 12%, transparent);
         color: var(--lv-color-brand);
-        font-size: 11px;
+        font-size: 12px;
         line-height: 16px;
         white-space: nowrap;
     }

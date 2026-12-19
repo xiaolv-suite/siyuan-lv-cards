@@ -605,7 +605,7 @@
         padding: var(--lv-sp-2) var(--lv-sp-3);
         border-top: 1px solid var(--lv-border);
         color: var(--lv-color-text-muted);
-        font-size: 11px;
+        font-size: 12px;
         line-height: 1.45;
     }
     @keyframes lv-deck-tree-shimmer {
