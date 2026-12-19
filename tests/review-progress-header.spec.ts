@@ -56,7 +56,9 @@ describe("ReviewProgressHeader 复习顶栏元信息与进度条组件", () => {
             },
         });
 
-        expect(getByText("复习 · 全库总复习")).toBeTruthy();
+        // 闪卡-23：桌面复习页范围名只由 ReviewToolbar 范围胶囊展示一次，头部 eyebrow 只留「复习」
+        expect(getByText("复习")).toBeTruthy();
+        expect(() => getByText(/复习 · 全库总复习/)).toThrow();
         const homeBtn = getByTestId("review-return-home-btn");
         await fireEvent.click(homeBtn);
         expect(onOpenDashboard).toHaveBeenCalledTimes(1);

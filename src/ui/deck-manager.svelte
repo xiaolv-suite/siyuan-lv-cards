@@ -116,7 +116,7 @@
     let scanning = $state(false);
     let busy = $state(false);
     let errorMsg = $state("");
-    let noticeMsg = $state("");
+    let treeHintDismissed = $state(false);
 
     let decks = $state<RiffDeck[]>([]);
     let discoveredLegacy = $state<DiscoveredLegacyDeck[]>([]);
@@ -678,7 +678,6 @@
     async function scanLegacyAndForeignDecks() {
         if (scanning) return;
         scanning = true;
-        noticeMsg = "";
         try {
             const query = `
                 SELECT id, root_id, markdown, ial FROM blocks WHERE
@@ -711,10 +710,12 @@
                 discoveredLegacy = discoverLegacyDecks(rawBlocks, decks, {
                     v2CardBlockIDs,
                 });
+                // 闪卡-23：扫描成功反馈改走自动消失的 toast（showMessage），不再常驻横幅占首屏高度；
+                // 发现存量卡组时下方仍有可操作「待接入」区域，反馈不会丢失。
                 if (discoveredLegacy.length > 0) {
-                    noticeMsg = `扫描完成：发现 ${discoveredLegacy.length} 个存量/第三方插件卡组资产，可一键接入`;
+                    showMessage(`扫描完成：发现 ${discoveredLegacy.length} 个存量/第三方插件卡组资产，可一键接入`, 3500, "info");
                 } else {
-                    noticeMsg = "全库扫描完毕：当前所有闪卡已全部规范纳入原生卡组！";
+                    showMessage("全库扫描完毕：当前所有闪卡已全部规范纳入原生卡组！", 3000, "info");
                 }
             }
         } catch (e: any) {
@@ -1202,22 +1203,24 @@
         </div>
     {/if}
 
-    {#if viewMode === "tree" && filterMode !== "legacy" && !treeHasHierarchy}
-        <div class="lv-dm-tree-hint" role="status">
-            <LvIcon name="question" size={13} />
-            <span>当前卡组为平铺目录。可通过「更多 → 新建子卡组」或「移动到分组」建立层级；只调整目录，不改卡片正文与复习记录。</span>
-        </div>
-    {/if}
-
     <!-- 提示与错误通知 -->
     {#if errorMsg}
         <div class="lv-dm-error-banner" role="alert">
             <LvIcon name="warning" size={14} /> <span>{errorMsg}</span>
         </div>
     {/if}
-    {#if noticeMsg}
-        <div class="lv-dm-notice-banner" role="status">
-            <LvIcon name="check" size={14} /> <span>{noticeMsg}</span>
+
+    {#if viewMode === "tree" && filterMode !== "legacy" && !treeHasHierarchy && !treeHintDismissed}
+        <div class="lv-dm-tree-hint" role="status">
+            <LvIcon name="question" size={13} />
+            <span class="lv-dm-tree-hint-text">当前卡组为平铺目录。可通过「更多 → 新建子卡组」或「移动到分组」建立层级；只调整目录，不改卡片正文与复习记录。</span>
+            <button
+                type="button"
+                class="lv-dm-tree-hint-close"
+                aria-label="关闭提示"
+                title="关闭提示"
+                onclick={() => (treeHintDismissed = true)}
+            ><LvIcon name="close" size={12} /></button>
         </div>
     {/if}
 
@@ -1980,11 +1983,11 @@
     }
     @media (max-width: 640px) {
         .lv-dm-segment-btn {
-            min-height: 36px;
-            padding: 4px 14px;
+            min-height: 44px;
+            padding: 4px 8px;
         }
         .lv-dm-actions .b3-button {
-            min-height: 38px;
+            min-height: 44px;
         }
     }
     .lv-dm-segment-btn-active {
@@ -2299,17 +2302,6 @@
         border-radius: var(--lv-r-m);
         font-size: var(--lv-type-caption-size);
     }
-    .lv-dm-notice-banner {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-bottom: var(--lv-sp-3);
-        padding: 8px 12px;
-        background: color-mix(in srgb, var(--lv-color-success) 10%, var(--lv-color-surface));
-        color: var(--lv-color-success);
-        border-radius: var(--lv-r-m);
-        font-size: var(--lv-type-caption-size);
-    }
     .lv-dm-loading,
     .lv-dm-empty {
         display: flex;
@@ -2336,41 +2328,57 @@
         .lv-dm-toolbar {
             flex-direction: column;
             align-items: stretch;
-            gap: var(--lv-sp-2);
-            margin-bottom: var(--lv-sp-3);
+            gap: 8px;
+            margin-bottom: var(--lv-sp-2);
         }
+        /* 闪卡-23：工具区固定 ≤2 排（操作横滑 1 排 + 筛选 1 排），不再折成 4–5 排挤压首屏 */
         .lv-dm-actions {
-            flex-wrap: wrap;
-            gap: var(--lv-sp-2);
+            flex-wrap: nowrap;
+            gap: 8px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            &::-webkit-scrollbar { display: none; }
+            > :global(*) { flex: 0 0 auto; }
+            .b3-button { min-height: 44px; white-space: nowrap; }
         }
         .lv-dm-filters {
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
             width: 100%;
             min-width: 0;
-            gap: var(--lv-sp-2);
+            gap: 8px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            &::-webkit-scrollbar { display: none; }
         }
         .lv-dm-segmented {
             display: flex;
-            width: 100%;
-            max-width: 100%;
+            width: auto;
+            max-width: none;
+            flex: 0 0 auto;
             overflow-x: auto;
             scrollbar-width: none;
             flex-wrap: nowrap;
             -webkit-overflow-scrolling: touch;
             &::-webkit-scrollbar { display: none; }
         }
+        .lv-dm-view-switch { width: auto; flex: 0 0 auto; }
         .lv-dm-segment-btn {
             flex: none;
             white-space: nowrap;
+            min-height: 44px;
         }
         .lv-dm-search-input {
-            flex: 1 1 140px;
-            min-width: 0;
+            flex: 1 1 86px;
+            min-width: 76px;
             width: auto;
+            min-height: 44px;
         }
         .lv-dm-sort-select {
             flex: none;
-            max-width: 118px;
+            max-width: 102px;
+            height: 44px;
+            min-height: 44px;
+            line-height: 42px;
         }
         .lv-dm-discovered-head {
             flex-wrap: wrap;
@@ -2400,41 +2408,57 @@
         .lv-dm-toolbar {
             flex-direction: column;
             align-items: stretch;
-            gap: var(--lv-sp-2);
-            margin-bottom: var(--lv-sp-3);
+            gap: 8px;
+            margin-bottom: var(--lv-sp-2);
         }
+        /* 闪卡-23：工具区固定 ≤2 排（操作横滑 1 排 + 筛选 1 排），不再折成 4–5 排挤压首屏 */
         .lv-dm-actions {
-            flex-wrap: wrap;
-            gap: var(--lv-sp-2);
+            flex-wrap: nowrap;
+            gap: 8px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            &::-webkit-scrollbar { display: none; }
+            > :global(*) { flex: 0 0 auto; }
+            .b3-button { min-height: 44px; white-space: nowrap; }
         }
         .lv-dm-filters {
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
             width: 100%;
             min-width: 0;
-            gap: var(--lv-sp-2);
+            gap: 8px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            &::-webkit-scrollbar { display: none; }
         }
         .lv-dm-segmented {
             display: flex;
-            width: 100%;
-            max-width: 100%;
+            width: auto;
+            max-width: none;
+            flex: 0 0 auto;
             overflow-x: auto;
             scrollbar-width: none;
             flex-wrap: nowrap;
             -webkit-overflow-scrolling: touch;
             &::-webkit-scrollbar { display: none; }
         }
+        .lv-dm-view-switch { width: auto; flex: 0 0 auto; }
         .lv-dm-segment-btn {
             flex: none;
             white-space: nowrap;
+            min-height: 44px;
         }
         .lv-dm-search-input {
-            flex: 1 1 140px;
-            min-width: 0;
+            flex: 1 1 86px;
+            min-width: 76px;
             width: auto;
+            min-height: 44px;
         }
         .lv-dm-sort-select {
             flex: none;
-            max-width: 118px;
+            max-width: 102px;
+            height: 44px;
+            min-height: 44px;
+            line-height: 42px;
         }
         .lv-dm-discovered-head {
             flex-wrap: wrap;
@@ -2472,6 +2496,26 @@
         flex: 0 0 auto;
         margin-top: 1px;
         color: var(--lv-color-brand);
+    }
+    .lv-dm-tree-hint-text { flex: 1 1 auto; min-width: 0; }
+    .lv-dm-tree-hint-close {
+        flex: 0 0 auto;
+        display: inline-grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        min-width: 32px;
+        min-height: 32px;
+        margin: -7px -6px -7px 0;
+        padding: 0;
+        border: 0;
+        border-radius: var(--lv-r-s);
+        background: transparent;
+        color: var(--lv-color-text-muted);
+        cursor: pointer;
+        touch-action: manipulation;
+        &:hover { background: var(--lv-primary-soft); color: var(--lv-color-brand); }
+        &:focus-visible { outline: none; box-shadow: var(--lv-focus-ring); }
     }
     /* 树根/缩进/箭头由 DeckTreeList 统一承担；这里只保目录树的纵向间距（style 传参）。 */
     .lv-dm-tree-row {
@@ -2559,6 +2603,15 @@
         }
         .lv-dm-tree-counts {
             margin-left: 0;
+        }
+    }
+    @media (max-width: 680px), (pointer: coarse) {
+        .lv-dm-tree-hint-close {
+            width: 44px;
+            height: 44px;
+            min-width: 44px;
+            min-height: 44px;
+            margin: -13px -8px -13px 0;
         }
     }
 </style>

@@ -79,9 +79,9 @@
     let passWidth = $derived(`${(Math.max(0, reviewedCount - sessionForget) / Math.max(1, totalCount)) * 100}%`);
 </script>
 
-<div class="lv-head-row" data-testid="review-head-row" data-prevent-swipe="true">
+<div class="lv-head-row" data-testid="review-head-row" data-scope-label={headScopeLabel || undefined} data-prevent-swipe="true">
     <div class="lv-head-left" style="align-items: center; gap: var(--lv-sp-2); display: flex;">
-        <span class="lv-eyebrow">{t?.review?.panelTitle ?? "复习"} · {headScopeLabel}</span>
+        <span class="lv-eyebrow">{t?.review?.panelTitle ?? "复习"}</span>
         {#if showReturnHome}
             <button
                 type="button"
