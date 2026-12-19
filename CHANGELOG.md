@@ -1,5 +1,16 @@
 # Changelog
 
+## v2026.12.29 - 2026-12-19
+
+### 2026.12.29 · Q 波体验修复（阶段 1 S 级 F 系列 + Q-01/Q-02）
+
+- **阶段 1 S 级（F-01/F-02/F-03/F-13）**：动态层级治理、清键 `null` 卫兵、quiz 快照一致性、44px 热区。
+- **Q-01 层级令牌**：弹窗/确认框/抽屉/吐司统一层级令牌收敛，移除拖拽幽灵 9999 等高值硬编码。
+- **Q-02 触控**：禅岛控件粗指针 44px 命中面积。
+- **共享底座**：lv-kit Wave1 K-03~K-06 同步（含 sponsor-card 无损重压）。
+- **构建/CI**：新增只读 Linux zip preflight 工作流。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.28 - 2026-12-18
 
 ### 2026.12.28 · 自定义 AI 缺失配置自动回退思源内置 AI、共享底座 K-02 分包同步

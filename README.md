@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.28** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.29** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.28-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.29-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,8 +26,18 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.28 · 自定义 AI 自动回退内置 AI、共享底座 K-02 分包同步）
+## 🚀 本次更新要点（v2026.12.29 · Q 波体验修复：层级令牌、44px 触控与阶段 1 S 级缺陷）
 
+> 承接 `v2026.12.28`。本版聚焦 Q 波体验修复：阶段 1 S 级 F-01/F-02/F-03/F-13（动态层级/清键 null/quiz 快照/44px 热区）、Q-01 弹窗/确认/抽屉/吐司层级令牌收敛、Q-02 禅岛控件粗指针 44px 热区；不改卡片 schema 与复习排期。
+
+- **阶段 1 S 级（F 系列）**：动态层级治理、清键 `null` 卫兵、quiz 快照一致性、44px 热区。
+- **Q-01 层级令牌**：弹窗/确认框/抽屉/吐司统一层级令牌，移除拖拽幽灵 9999 等高值硬编码。
+- **Q-02 触控**：禅岛控件粗指针 44px 命中面积。
+- **共享底座**：lv-kit Wave1 K-03~K-06 同步（含 sponsor-card 无损重压）。
+- **构建/CI**：新增只读 Linux zip preflight 工作流。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 见 `docs/CURRENT-STATUS.md`。
+
+## 🚀 上一版要点（v2026.12.28 · 自定义 AI 自动回退内置 AI、共享底座 K-02 分包同步）
 > 承接 `v2026.12.22`。本版不新增功能：修复自定义 AI 缺 Key/未填端点时 AI 制卡被拦截的问题（思源内置 AI 可用时按有效模式 `siyuan` 自动执行，不改写已保存设置）；同步共享 lv-kit K-01 通知套件瘦身与 K-02 罗盘 `lv-kit-capture.js` 懒分包；不改卡片 schema 与复习排期。
 
 - **AI 自动回退（topic#136）**：`custom` 缺 Key/端点且思源内置 AI 可用时自动回退内置 AI；补全配置后恢复自定义直连；统一资格判定、实际调用、去向标签、批次账本、健康检查、诊断、拟题、陪练与预算预览口径，并同步设置页/工作台/向导与中英提示。

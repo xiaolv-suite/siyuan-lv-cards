@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.28** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.29** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.28-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.29-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,8 +38,18 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.28 (Auto Fallback to Built-in AI for Custom AI, Shared Base K-02 Chunk Sync)
+## 🚀 What's New in v2026.12.29 (Q-Wave UX Fixes: Layer Tokens, 44px Touch & Stage 1 Critical Defects)
 
+> Follows `v2026.12.28`. This release focuses on Q-wave UX fixes: Stage 1 critical F-01/F-02/F-03/F-13 (dynamic layers / clear-key null / quiz snapshot / 44px hit areas), Q-01 dialog/confirm/drawer/toast layer tokens, and Q-02 44px coarse-pointer hit areas for zen-island controls; card schema and review scheduling are unchanged.
+
+- **Stage 1 critical (F-series)**: dynamic layer governance, clear-key `null` guards, quiz snapshot consistency, 44px hit areas.
+- **Q-01 layer tokens**: dialogs/confirms/drawers/toasts converge on layer tokens, removing high hardcoded values such as the drag ghost 9999.
+- **Q-02 touch**: zen-island controls get 44px coarse-pointer hit areas.
+- **Shared base**: lv-kit Wave1 K-03~K-06 sync (sponsor-card lossless recompression included).
+- **Build/CI**: new read-only Linux zip preflight workflow.
+- **Checks**: `pnpm check`, `check:versions`, `check:docs-facts`, `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` per `docs/CURRENT-STATUS.md`.
+
+## 🚀 Previous Release (v2026.12.28 · Auto Fallback to Built-in AI for Custom AI, Shared Base K-02 Chunk Sync)
 > Follows `v2026.12.22`. No new features: custom AI card generation is no longer blocked when custom mode lacks a key or endpoint — if SiYuan built-in AI is available, the effective mode falls back to `siyuan` automatically without rewriting saved custom settings; syncs the shared lv-kit K-01 notice-kit slimming and the K-02 Compass `lv-kit-capture.js` lazy chunk; card schema and review scheduling are unchanged.
 
 - **Auto fallback (topic#136)**: when custom mode lacks a key/endpoint and built-in AI is available, card generation runs with built-in AI; restoring the custom config resumes direct custom calls. Eligibility, actual calls, route labels, job ledger, health checks, diagnostics, question drafting, coaching and budget preview share one contract, with settings/workbench/wizard and bilingual hints updated.
