@@ -112,8 +112,9 @@ if (!md.includes(`当前基线：v${pkg.version} `)) {
 // v0.233.3 落地罗盘极速工作台（一键记事/LifeLog/日记底部/任务管理器）及手机端双入口自愈与草稿恢复，主包实测 129.2 KiB，预算第十二次修订 ≤128→≤136KB。
 // v0.233.9 落地统一底座 v210、SiYuan v3.9 双轨制卡三态兼容与全生态跨机容灾/AI 路由，主包实测 ~150KB gzip，预算第十三次修订 ≤136→≤156KB。
 // 2026-12-12 孙堃裁定按实际补预算（主包实测 283 KiB），保留启动测量；预算第十四次修订 ≤156→≤300KB。
+// 2026-12-20 经孙堃批准 300→308KB（KIT-10/11 共享生命周期使主包 gzip 314,174 B）；预算第十五次修订 ≤300→≤308KB。
 // dist 不存在时跳过——check 阶段先于 build）
-const MAIN_GZIP_BUDGET = 300 * 1024;
+const MAIN_GZIP_BUDGET = 308 * 1024;
 if (existsSync("dist/index.js")) {
     const gz = gzipSync(readFileSync("dist/index.js"));
     if (gz.length > MAIN_GZIP_BUDGET) {
