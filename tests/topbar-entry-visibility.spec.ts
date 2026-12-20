@@ -5,6 +5,7 @@ import { TopbarController, type TopbarHost } from "@/bootstrap/topbar-controller
 
 const indexScss = readFileSync(resolve(import.meta.dirname, "../src/index.scss"), "utf8");
 const indexTs = readFileSync(resolve(import.meta.dirname, "../src/index.ts"), "utf8");
+const noticeKitSource = readFileSync(resolve(import.meta.dirname, "../src/libs/lv-notice-kit.ts"), "utf8");
 
 describe("顶栏直达复习入口显隐（P2-2 回归）", () => {
     let liveSettings: { topbarDirectReview: boolean; modules: { review: boolean }; dailyReviewTarget: number };
@@ -137,13 +138,17 @@ describe("顶栏直达复习入口显隐（P2-2 回归）", () => {
         expect(ctrl.getElement()).toBeNull();
     });
 
-    it("样式契约：小驴顶栏图标仅在 data-lv-pinned=true 时豁免 display:none", () => {
-        const start = indexScss.indexOf('#toolbar > :is([id^="plugin_siyuan-"]');
-        expect(start).toBeGreaterThan(-1);
-        const rule = indexScss.slice(start, indexScss.indexOf("}", start));
-        expect(rule).toContain('data-lv-pinned="true"');
-        expect(rule).toContain("lv-cards");
-        expect(rule).toContain("display: none !important");
+    it("样式契约：顶栏收敛由共享 lv-notice-kit 精确白名单接管，闪卡本地不保留宽选择器", () => {
+        // KIT-01：移除了闪卡本地宽 [id^="plugin_siyuan-"]/[id*="lv-cards"] 规则，
+        // 统一由 lv-notice-kit 注入 #lv-topbar-convergence-style（8 插件精确 id + managed 标记 + toolbar 作用域）。
+        expect(indexScss).not.toContain('[id^="plugin_siyuan-"]');
+        expect(indexScss).not.toContain('[id*="lv-cards"]');
+        expect(noticeKitSource).toContain("lv-topbar-convergence-style");
+        expect(noticeKitSource).toContain("data-lv-convergence-managed");
+        expect(noticeKitSource).toContain("data-lv-topbar-converging");
+        expect(noticeKitSource).toContain("LV_ECOSYSTEM_PLUGIN_IDS");
+        expect(noticeKitSource).toContain("data-lv-pinned");
+        expect(noticeKitSource).not.toContain('id*="home"');
     });
 
     it("启动与保存设置都会同步入口显隐（接线回归）", () => {

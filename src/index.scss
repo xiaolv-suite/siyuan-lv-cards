@@ -3622,21 +3622,10 @@ pre,
 }
 
 // =============================================================
-// 彻底根治顶栏重排闪烁：小驴生态顶栏图标在罗盘接管下，通过 CSS 规则 0ms 天然收敛，
-// 绝不等待 JS 的 270ms 延迟，思源即使重置顶栏、重排 DOM，也不会产生 1 毫秒的图标闪现与左右跳动！
+// KIT-01：顶栏收敛样式统一由共享 lv-notice-kit 的 #lv-topbar-convergence-style 管理
+// （精确 8 插件 ID 白名单 + data-lv-convergence-managed + #toolbar[data-lv-topbar-converging="1"] 作用域），
+// 不再保留宽泛的 plugin_siyuan-* 前缀或插件名子串选择器，避免误伤第三方插件。
 // =============================================================
-#toolbar > :is([id^="plugin_siyuan-"], [id^="plugin_xiaolv-"]):not([data-lv-pinned="true"]):is(
-    [id*="checkin"],
-    [id*="home"],
-    [id*="contacts"],
-    [id*="glean"],
-    [id*="lv-cards"],
-    [id*="exam"],
-    [id*="speed-switch"],
-    [id*="common"]
-) {
-    display: none !important;
-}
 
 // 小驴罗盘统一入口按钮样式加固：位置锁定与右侧沉浸
 #lvLaunchpadDesktopEntry {
