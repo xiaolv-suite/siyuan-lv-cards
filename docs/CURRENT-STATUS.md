@@ -1,15 +1,16 @@
 # 小驴闪卡当前状态
 
-更新：2026-12-20（已发布 `v2026.12.28`、`v2026.12.29`、`v2026.12.29.1`、`v2026.12.30`；现进入 `v2026.12.31` 八仓统一发版准备：版本与文档已升版，构建、门禁与快照进行中，未 push、未打 tag）。本文件是当前状态入口；旧STATUS/HANDOFF与路线文档保留历史，不作为当前测试或发布结论。
+更新：2026-12-20（已发布 `v2026.12.28`、`v2026.12.29`、`v2026.12.29.1`、`v2026.12.30`；`v2026.12.31` 八仓统一发版已发布 GitHub Release，CI 实测资产与 sidecar 已回写）。本文件是当前状态入口；旧STATUS/HANDOFF与路线文档保留历史，不作为当前测试或发布结论。
+- Release 实际构建（2026-12-20，v2026.12.31 tag CI Linux）：`package.zip` 2346296 B / SHA-256 `2f1fabc05651b8d3050b36d2ed82e4bc5eace6704237ef809d84c026530d6c5a`；`package.zip.sha256` 已按 Release 实际资产回写，发行校验以 GitHub Release 实际资产为准（本地 Windows 快照 2339011 B 字节不同，内容等价）。
 - Release 实际构建（2026-12-20，v2026.12.30 tag CI Linux）：`package.zip` 2343436 B / SHA-256 `eab619caf467f7323d0a54b9c3a0165b9479a34cc5091db7014f416f4c8dcb1c`；`package.zip.sha256` 已按 Release 实际资产回写，发行校验以 GitHub Release 实际资产为准（本地 Windows 快照 2336093 B 字节不同，内容等价）。
 - Release 实际构建（2026-12-20，v2026.12.29.1 tag CI Linux）：`package.zip` 2337817 B / SHA-256 `a1f6510234ffa4a065fb026df3442838853027cc95efd27b7e652803a3da2af1`；`package.zip.sha256` 已按 Release 实际资产回写，发行校验以 GitHub Release 实际资产为准（本地 Windows 快照字节不同，内容等价）。
 - Release 实际构建（2026-12-19，v2026.12.29 tag CI Linux）：`package.zip` 2334745 B / SHA-256 `d55c8ea96ebd4483f928acd0d46d32d71c46c9a2311fe31eea25c024a9837e88`；`package.zip.sha256` 已按 Release 实际资产回写，发行校验以 GitHub Release 实际资产为准（本地 Windows 快照字节不同，内容等价）。
 - 本地构建（2026-12-20，Windows，v2026.12.30 发版准备）：`package.zip` 2336093 B / SHA-256 `11094156af235c4ffefb3da646bc9163ed569bcf6c13f45137629a6500b28f49`（`package.zip.sha256` 已回填本地真值，格式 `<hex> *package.zip`）；`dist/index.js` 942482 B（gzip 299523 B）、`dist/index.css` 139884 B、`dist/plugin.json` 2717 B；`check:bundle` PASS（299523 ≤ 301750）。最终发行资产以 `v2026.12.30` tag CI Release 为准并另行回写。
 - 本地构建（2026-12-20，Windows，v2026.12.31 发版准备）：`package.zip` 2339011 B / SHA-256 `add580c61100bc38733473714bbcb554a8c383b60e8434edf8acfee18120df22`（`package.zip.sha256` 已回填本地真值，格式 `<hex> *package.zip`）；`dist/index.js` 943555 B（gzip 299749 B）、`dist/index.css` 139884 B、`dist/plugin.json` 2717 B（version 2026.12.31）；`check:bundle` PASS（299749 ≤ 301750）。最终发行资产以 `v2026.12.31` tag CI Release 为准并另行回写。
 
-> **发布状态口径（2026-12-20）**：已发布的是 `v2026.12.28`、`v2026.12.29`、`v2026.12.29.1` 与 `v2026.12.30`（八仓统一，GitHub Release，CI run 50564011682 success）；当前本地 HEAD 已升版 `v2026.12.31` 进入发版准备（构建/门禁/回填进行中，未 push、未打 tag）。下文历史 Release 条目保留为当时快照，本版状态与构建回填见文首与文末。
+> **发布状态口径（2026-12-20）**：已发布的是 `v2026.12.28`、`v2026.12.29`、`v2026.12.29.1`、`v2026.12.30` 与 `v2026.12.31`（八仓统一，GitHub Release，v2026.12.31 CI Release 已出实际资产）；`v2026.12.31` Release 实际资产与 `package.zip.sha256` 已回写本文件顶部，本地 Windows 快照与 Release 字节不同、以 Release 实际资产为准。下文历史 Release 条目保留为当时快照，本版状态与构建回填见文首与文末。
 
-- 源码版本：v2026.12.31（八仓统一发版准备中；`package.json`、`plugin.json`、`src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` 与 README/CHANGELOG 一致）。文档基线同步到 `v2026.12.30`，历史版本号与审计数字保留为当时快照。
+- 源码版本：v2026.12.31（八仓统一已发布；`package.json`、`plugin.json`、`src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` 与 README/CHANGELOG 一致）。文档基线同步到 `v2026.12.31`，历史版本号与审计数字保留为当时快照。
 - v2026.12.30 本版范围：八仓统一 CalVer；闪卡侧收口移动 390/粗指针 44px 触控与移动字号 ≥12px、复习/工作台/卡组管理首屏（topic#147/#149）；同步共享 lv-kit B「现代卡片」、返工版快记 44px 与 sheet 历史/最近 chip 44px/设置静音分类展示名。不改卡片 schema、复习排期、用户 Markdown 与发布预算。
 - v2026.12.29.1 补丁范围：思源 3.9.0 迁移后卡片带 `hasUnresolvedConflict` 时，V2 列表/管理查询补 `includeConflicts:true` 与 `matchAll`，卡组张数用 `included-excluded` 兜底、总览用只读冲突感知查询兜底真实总卡数/到期数；新增 `tests/v43-siyuan39-conflict-cards.spec.ts`。其它 7 仓保持 `2026.12.29`。
 - 本版范围：自定义 AI 模式缺 Key 或未填端点且思源内置 AI 可用时自动回退内置 AI（不改写已保存 custom 设置，topic#136）；同步共享 lv-kit K-01 通知套件零行为瘦身与 K-02 罗盘 `lv-kit-capture.js` 懒分包（备份/恢复族并入 `lv-kit-vault.js`）；不改卡片 schema 与复习排期。阶段 1 项按 cut line 顺延。详见 `CHANGELOG.md`。
