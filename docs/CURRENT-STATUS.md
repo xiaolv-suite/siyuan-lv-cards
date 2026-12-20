@@ -3,6 +3,7 @@
 更新：2026-12-20（已发布 `v2026.12.28`、`v2026.12.29`、`v2026.12.29.1`；现进入 `2026.12.30` 八仓统一发版准备：版本与文档已升版，构建、门禁与快照进行中，未 push、未打 tag）。本文件是当前状态入口；旧STATUS/HANDOFF与路线文档保留历史，不作为当前测试或发布结论。
 - Release 实际构建（2026-12-20，v2026.12.29.1 tag CI Linux）：`package.zip` 2337817 B / SHA-256 `a1f6510234ffa4a065fb026df3442838853027cc95efd27b7e652803a3da2af1`；`package.zip.sha256` 已按 Release 实际资产回写，发行校验以 GitHub Release 实际资产为准（本地 Windows 快照字节不同，内容等价）。
 - Release 实际构建（2026-12-19，v2026.12.29 tag CI Linux）：`package.zip` 2334745 B / SHA-256 `d55c8ea96ebd4483f928acd0d46d32d71c46c9a2311fe31eea25c024a9837e88`；`package.zip.sha256` 已按 Release 实际资产回写，发行校验以 GitHub Release 实际资产为准（本地 Windows 快照字节不同，内容等价）。
+- 本地构建（2026-12-20，Windows，v2026.12.30 发版准备）：`package.zip` 2336093 B / SHA-256 `11094156af235c4ffefb3da646bc9163ed569bcf6c13f45137629a6500b28f49`（`package.zip.sha256` 已回填本地真值，格式 `<hex> *package.zip`）；`dist/index.js` 942482 B（gzip 299523 B）、`dist/index.css` 139884 B、`dist/plugin.json` 2717 B；`check:bundle` PASS（299523 ≤ 301750）。最终发行资产以 `v2026.12.30` tag CI Release 为准并另行回写。
 
 > **发布状态口径（2026-12-20）**：已发布的是 `v2026.12.28`、`v2026.12.29`、`v2026.12.29.1`；当前本地 HEAD 领先 `v2026.12.29.1` tag 的提交属于 **2026.12.30 八仓统一发版本地候选**：未 push、未打新 tag、未同步 live；`package.json` / `plugin.json` / `PLUGIN_VERSION` 与 README/CHANGELOG 已统一升版 `2026.12.30`（发版准备中：构建、门禁与快照进行中）。下文历史 Release 条目保留为当时快照，本版状态与构建回填见文首与文末。
 
