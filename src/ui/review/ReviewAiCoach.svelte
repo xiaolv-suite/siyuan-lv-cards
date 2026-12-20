@@ -613,6 +613,7 @@
         gap: var(--lv-sp-1);
         min-height: 32px;
     }
+    /* topic#149：移动/粗指针下 AI 陪练按钮真实盒模型 ≥44×44（需压过全局 .b3-button.b3-button--small 32px 特异性） */
     .lv-coach__panel {
         border: 1px solid var(--lv-border);
         border-radius: var(--lv-r-card, 12px);
@@ -788,14 +789,18 @@
         color: var(--lv-color-danger);
         background: var(--lv-danger-soft, color-mix(in srgb, var(--lv-color-danger) 10%, transparent));
     }
-    @media (max-width: 740px) {
+    @media (max-width: 740px), (pointer: coarse) {
         .lv-coach__panel {
             padding: var(--lv-sp-2);
         }
         .lv-coach__tabs button,
         .lv-coach__trigger,
         .lv-coach__actions button {
-            min-height: 44px;
+            min-height: 44px !important;
+        }
+        .b3-button.lv-coach__trigger {
+            height: auto !important;
+            min-width: 44px;
         }
     }
     @media (max-width: 420px) {

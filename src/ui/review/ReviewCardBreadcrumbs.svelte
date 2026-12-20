@@ -378,6 +378,19 @@
             min-width: 44px !important;
             min-height: 44px !important;
         }
+        /* topic#149：可点面包屑节点（如“示例卡”）真实盒模型 ≥44×44，借用外层已 44px 的行高不撑大头部 */
+        .lv-card-source-breadcrumb .lv-breadcrumb-node.is-clickable {
+            display: inline-block;
+            box-sizing: border-box;
+            min-width: 44px;
+            height: 44px;
+            line-height: 44px;
+            padding: 0 6px;
+            margin: -11px -6px;
+            max-width: calc(85px + 12px);
+            text-align: center;
+            vertical-align: middle;
+        }
     }
     :global(.lv-mobile) .lv-card-source-breadcrumb :is(.lv-breadcrumb-toggle, .lv-breadcrumb-locate-btn),
     :global([data-mobile="true"]) .lv-card-source-breadcrumb :is(.lv-breadcrumb-toggle, .lv-breadcrumb-locate-btn) {

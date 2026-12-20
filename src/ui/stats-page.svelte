@@ -1818,6 +1818,12 @@
         font-family: inherit;
         font-variant-numeric: tabular-nums;
     }
+    /* topic#149：移动下坐标轴标签抬到 12px（不动 --lv-type-micro-size token，桌面图表保持 9px） */
+    @media (max-width: 680px) {
+        .lv-curve-ylabel {
+            font-size: 12px;
+        }
+    }
     .lv-curve-dot {
         fill: var(--lv-heat-4, #697CEB);
         stroke: var(--lv-color-surface);

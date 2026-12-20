@@ -1442,9 +1442,10 @@
         transform: translateY(-1px);
     }
 
-    @media (max-width: 640px) {
+    @media (max-width: 640px), (pointer: coarse) {
+        /* topic#149：390 移动/粗指针下制卡页签（制卡工作台/收件箱等）≥44px 触控高度；桌面细指针保持 30px 紧凑 */
         .lv-hub-subnav-btn {
-            min-height: 38px;
+            min-height: 44px;
             padding: calc(var(--lv-space-unit) * 2) calc(var(--lv-space-unit) * 4);
             font-size: 13px;
         }
@@ -1658,7 +1659,8 @@
             font-weight: var(--lv-fw-heading);
         }
         .lv-hub-mobile-icon { position: relative; display: grid; width: 24px; height: 24px; place-items: center; }
-        .lv-hub-mobile-count { position: absolute; top: -4px; right: -8px; display: grid; min-width: 16px; height: 16px; place-items: center; padding: 0 3px; border: 1px solid var(--lv-color-surface); border-radius: var(--lv-r-pill); background: var(--lv-color-brand); color: var(--lv-color-on-brand); font-size: var(--lv-type-micro-size); font-variant-numeric: tabular-nums; line-height: var(--lv-lh-tight); }
+        /* topic#149：移动下计数徽标字号抬到 12px（不动 --lv-type-micro-size token，桌面保持 9px） */
+        .lv-hub-mobile-count { position: absolute; top: -5px; right: -10px; display: grid; min-width: 18px; height: 18px; place-items: center; padding: 0 4px; border: 1px solid var(--lv-color-surface); border-radius: var(--lv-r-pill); background: var(--lv-color-brand); color: var(--lv-color-on-brand); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; }
         .lv-hub-mobile-label { line-height: var(--lv-lh-icon); }
     }
 

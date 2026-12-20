@@ -287,6 +287,17 @@
         position: relative;
         flex-wrap: wrap;
 
+        /* topic#149：移动/粗指针下“提示”按钮真实盒模型 ≥44×44（压过全局 .b3-button.b3-button--small 32px） */
+        @media (max-width: 680px), (pointer: coarse) {
+            .lv-dock-hint-btn {
+                height: 44px !important;
+                min-height: 44px !important;
+                min-width: 44px;
+                padding: 0 14px;
+                justify-content: center;
+            }
+        }
+
         .lv-dock-hint-btn {
             display: inline-flex;
             align-items: center;

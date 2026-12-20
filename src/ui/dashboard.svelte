@@ -1989,6 +1989,16 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             height: auto !important;
             min-width: 44px;
         }
+        /* topic#149：Hub 今日页 6 个入口（突击快刷/卡组管理/闪卡明细/待处理与恢复/去唤醒/查看学习统计）
+           在移动与粗指针下补齐 ≥44×44 真实盒模型热区；桌面细指针保持 32px 紧凑。
+           Svelte 作用域哈希保证 .lv-btn-tool 仅命中 dashboard 自身按钮。 */
+        .lv-btn-tool,
+        .lv-todo-row .b3-button,
+        .lv-btn-stats-entry {
+            min-height: 44px !important;
+            height: auto !important;
+            min-width: 44px;
+        }
     }
     @media (max-width: 680px) {
         .lv-first-use {
