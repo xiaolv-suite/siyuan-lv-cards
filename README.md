@@ -32,6 +32,7 @@
 
 - **移动端密度 v1（今日总览）**：页头改横向同行（刷新按钮 44 实际）；Hero 内衬/圆角/间距收紧，引擎分段视觉 34 + 外扩 46 热区；统计区 5 格 2 列保持、内衬 6×8、说明单行省略、数字 18px；「我的卡组」区块头单行 + 3 钮单行横滚（44 实际、右缘渐隐）；卡组卡 padding 6×10、gap 4、图标 28、操作行不换行。
 - **测试与预算**：新增 tests/topic151-mobile-density.spec.ts 锁新规则与旧 44px/18·16px 契约；未改共享 kit 与预算 JSON；全量测试与 check:bundle/check:governance/check:tokens 结果见 docs/CURRENT-STATUS.md。
+- **发布**：v2026.12.33 已发布 GitHub Release（release id 490178043，tag CI Linux 实测 `package.zip` 2374021 B / SHA-256 `86819fda201bc18f2e73cb1d44dc10581af841e90d72b46a0f9e34438b1329cf`；本地 Windows 构建 2366592 B / SHA-256 `fdbd996b2140229d6da9e0c648ce5ad985b7ba91aa55989046eefd418983f0d5` 字节不同）。
 
 **v2026.12.32 已发布基线要点（KIT P1 批次与共享生命周期）**
 

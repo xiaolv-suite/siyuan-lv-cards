@@ -44,6 +44,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 - **Mobile density v1 (Today overview)**: header becomes a single row (refresh keeps a real 44px target); Hero padding/radius/spacing tightened with 34px engine segmented controls and expanded 46px hit areas; stats keep the 5-cell 2-column grid with 6×8 padding, single-line detail ellipsis and 18px numbers; the "My Decks" header stays on one row with three buttons in a horizontal scroller (real 44px targets, right-edge fade); deck cards use 6×10 padding, 4px gap, 28px icon and nowrap action row.
 - **Tests and budgets**: new tests/topic151-mobile-density.spec.ts locks the new rules and existing 44px/18·16px contracts; shared kit and budget JSON unchanged; full tests and check:bundle/check:governance/check:tokens results are in docs/CURRENT-STATUS.md.
+- **Release**: v2026.12.33 published as GitHub Release (release id 490178043; tag CI Linux `package.zip` 2374021 B / SHA-256 `86819fda201bc18f2e73cb1d44dc10581af841e90d72b46a0f9e34438b1329cf`; local Windows build 2366592 B / SHA-256 `fdbd996b2140229d6da9e0c648ce5ad985b7ba91aa55989046eefd418983f0d5` differs in bytes).
 
 **v2026.12.32 released baseline (KIT P1 Batch & Shared Lifecycles)**
 

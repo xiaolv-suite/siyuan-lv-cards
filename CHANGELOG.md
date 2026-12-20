@@ -7,6 +7,7 @@
 - **页头与 Hero**：`.lv-pagehead` 手机改横向同行；Hero padding 10×12、margin-bottom 8、radius 14，标题 16px、desc 12px 单行省略；引擎分段视觉 34 + ::after 外扩 46 热区；预算胶囊/CTA 保持 44 实际。
 - **统计与卡组**：统计 5 格 2 列保持，内衬 6×8、标签 12px、详情单行省略、数字 18px；区块头 nowrap + 三钮单行横滚（44 实际/右缘渐隐）；卡组卡 padding 6×10、gap 4、图标 28、操作行 nowrap；320/130% 无横向溢出，1440 桌面零回归。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`check:bundle`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist` 结果见 `docs/CURRENT-STATUS.md`。
+- **发布回执**：v2026.12.33 已由 tag CI 发布 GitHub Release（release id 490178043）；Linux CI 构建 `package.zip` 2374021 B / SHA-256 `86819fda201bc18f2e73cb1d44dc10581af841e90d72b46a0f9e34438b1329cf`（本地 Windows 构建 2366592 B / SHA-256 `fdbd996b2140229d6da9e0c648ce5ad985b7ba91aa55989046eefd418983f0d5` 字节不同，内容等价）。
 
 ## v2026.12.32 - 2026-12-20
 
