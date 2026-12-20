@@ -6,3 +6,11 @@ export function isReceiptUnknownLocked(unknownCardID: string | null | undefined,
     const currentId = String(cardID ?? "").trim();
     return Boolean(locked && currentId && locked === currentId);
 }
+
+/**
+ * 刷新队列后才决定是否解除 unknown 锁：仅刷新成功（loadQueue 返回 true）才清空；
+ * 刷新失败（网络/内核错误或被更新的加载取代）保持锁定，避免用户再次评分造成二次写入。
+ */
+export function resolveUnknownReceiptCardIDAfterRefresh(currentUnknownCardID: string, refreshedOk: boolean): string {
+    return refreshedOk ? "" : String(currentUnknownCardID ?? "");
+}

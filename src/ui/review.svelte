@@ -109,7 +109,7 @@
     import ReviewToolbar from "./review/ReviewToolbar.svelte";
     import ReviewCountdownBanner from "./review/ReviewCountdownBanner.svelte";
     import ReviewRatingBar from "./review/ReviewRatingBar.svelte";
-    import { isReceiptUnknownLocked } from "@/core/review-rate-lock";
+    import { isReceiptUnknownLocked, resolveUnknownReceiptCardIDAfterRefresh } from "@/core/review-rate-lock";
     import ReviewErrorTagBar from "./review/ReviewErrorTagBar.svelte";
     import ReviewReadyDashboard from "./review/ReviewReadyDashboard.svelte";
     import ReviewSessionBanners from "./review/ReviewSessionBanners.svelte";
@@ -1887,7 +1887,7 @@
         return filtered.length > 1 ? filtered : [];
     }
 
-    async function loadQueue() {
+    async function loadQueue(): Promise<boolean> {
         // 3.9 加密本准入：持久化/外部事件可能把范围指向加密本，进队列前统一改回全部。
         if (scopeKey.startsWith("notebook:")) {
             const notebookID = scopeKey.slice(9);
@@ -2128,7 +2128,7 @@
                     sessionDone = false;
                     stopTimeout();
                     scheduleRequeueTimer();
-                    return;
+                    return true;
                 }
                 const finished = !sessionDone; // 只在首次进入完成态时广播
                 sessionDone = true;
@@ -2182,13 +2182,15 @@
             } else {
                 sessionDone = false;
                 await setCurrent(queue[0]);
-                if (seq !== queueSeq) return;
+                if (seq !== queueSeq) return false;
             }
+            return true;
         } catch (e: any) {
             if (seq !== queueSeq) {
-                return; // 失败的旧请求不覆盖新状态
+                return false; // 失败的旧请求不覆盖新状态
             }
             errorMsg = friendlyError(e, t);
+            return false;
         } finally {
             if (seq === queueSeq) {
                 syncWaitingMsg = "";
@@ -3140,11 +3142,9 @@
 
     /** topic#150：unknown 锁定后的显式解锁入口——刷新队列并解除本卡锁定。 */
     async function refreshQueueAfterUnknownReceipt() {
-        try {
-            await loadQueue();
-        } finally {
-            unknownReceiptCardID = "";
-        }
+        // topic#150 返工：只有队列刷新真正成功才解除 unknown 锁；失败/被取代时保持锁定，可再次点击刷新重试
+        const refreshedOk = await loadQueue();
+        unknownReceiptCardID = resolveUnknownReceiptCardIDAfterRefresh(unknownReceiptCardID, refreshedOk);
     }
 
     async function skip() {
