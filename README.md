@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.29.1** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.30** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.29.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.30-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,9 +26,15 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.29.1 · 思源 3.9.0 冲突卡 0 张显示紧急修复）
+## 🚀 本次更新要点（v2026.12.30 · 八仓统一发版：移动 44px 触控与 12px 字号、首屏收口）
 
-> 单仓补丁（承接 `v2026.12.29`，其它 7 仓保持 `2026.12.29`）。修复思源 3.9.0 迁移后卡片带 `hasUnresolvedConflict` 时，闪卡中心首页落新手空态、卡组管理显示 0 张/子树 0 的问题；不改卡片 schema 与复习排期。
+> 承接 `v2026.12.29.1`（由单仓补丁回归八仓统一版本 `2026.12.30`）。本版聚焦 390 移动端与粗指针 44px 触控、移动字号 ≥12px、复习/工作台/卡组管理首屏收口，并同步共享 lv-kit B「现代卡片」样式；不改卡片 schema、复习排期与用户 Markdown。
+
+- **移动触控与字号**：复习提示/AI 陪练/面包屑、Hub 6 钮、制卡页签、工作台与禅岛控件补齐粗指针 44px 热区，移动可见字号 ≥12px。
+- **首屏与共享底座**：复习工具行压缩且保留完整卡组名、可关闭横幅；卡组管理首屏 ≤2 工具行；同步共享 kit B 浮层与按钮样式、快记附件/选择器 44px、sheet 历史/最近 chip 44px 与设置静音分类展示名。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
+**v2026.12.29.1 已发布基线要点（思源 3.9.0 冲突卡 0 张显示紧急修复）**
 
 - **冲突卡可见性**：V2 列表/管理查询统一携带 `includeConflicts:true` 并对齐原生 `matchAll` 查询；卡组张数用 `included-excluded` 兜底，总览在 statistics 把冲突卡计为 0 时回退只读查询汇总真实总卡数/到期数。
 - **验证**：新增回归 `tests/v43-siyuan39-conflict-cards.spec.ts`；门禁与构建结果见 `docs/CURRENT-STATUS.md`。

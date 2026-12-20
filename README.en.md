@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.29.1** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.30** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.29.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.30-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,9 +38,15 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.29.1 (SiYuan 3.9.0 Conflict-Card Zero-Count Hotfix)
+## 🚀 What's New in v2026.12.30 (Unified Release: Mobile 44px Touch & 12px Type, First-Screen Polish)
 
-> Single-repo patch on top of `v2026.12.29` (the other 7 plugins stay on `2026.12.29`). Fixes SiYuan 3.9.0 workspaces where migrated cards carry `hasUnresolvedConflict`: the flashcard hub no longer falls into the first-run empty state, and Deck Manager no longer reports 0 cards / 0 subtree cards. Card schema and review scheduling are unchanged.
+> Follows `v2026.12.29.1` (returning from a single-repo patch to the unified CalVer `2026.12.30`). This release focuses on 390 mobile / coarse-pointer 44px hit areas, a 12px mobile type floor, review/workbench/deck-manager first-screen compaction, and the shared lv-kit B "modern cards" refresh. Card schema, review scheduling, user Markdown and release budgets are unchanged.
+
+- **Mobile touch & type**: review hints, AI coach, breadcrumbs, the 6 Hub buttons, authoring tabs, workbench and zen-island controls now meet 44px coarse-pointer targets, with visible mobile text at 12px or larger.
+- **First screen & shared base**: compact review toolbars keep full deck names, banners are dismissible; deck manager shows at most two tool rows above the fold; shared kit B overlay/button styling, 44px composer/document-picker controls, 44px sheet history/recent chips and display labels for muted category IDs are synced.
+- **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `check:governance`, `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` — see `docs/CURRENT-STATUS.md`.
+
+**v2026.12.29.1 released baseline (SiYuan 3.9.0 Conflict-Card Zero-Count Hotfix)**
 
 - **Conflict-card visibility**: V2 list/management queries now pass `includeConflicts:true` and the native `matchAll` query; deck sizes fall back to `included-excluded`, and the overview falls back to a read-only conflict-aware query for real total/due counts.
 - **Verification**: new regression `tests/v43-siyuan39-conflict-cards.spec.ts`; gates and build results are recorded in `docs/CURRENT-STATUS.md`.
