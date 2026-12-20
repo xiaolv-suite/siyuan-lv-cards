@@ -14,6 +14,7 @@
         ratingKeyScheme = "both",
         suggestedRating = null,
         actionBusy = false,
+        receiptUnknown = false,
         compact = false,
         canUndo = false,
         dueText = () => "",
@@ -32,6 +33,7 @@
         ratingKeyScheme?: "number" | "jkl" | "both";
         suggestedRating?: number | null;
         actionBusy?: boolean;
+        receiptUnknown?: boolean;
         compact?: boolean;
         canUndo?: boolean;
         dueText?: (rating: string) => string;
@@ -61,7 +63,7 @@
         const dy = touch.clientY - barTouchStartY;
         barTouchStartX = 0;
         barTouchStartY = 0;
-        if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4 || actionBusy) return;
+        if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4 || actionBusy || receiptUnknown) return;
         // 手势带已识别横向滑动，阻止冒泡到复习页根容器，避免同一次右滑撤销两次。
         e.stopPropagation();
         if (dx < 0 && onSwipeSkip) {
@@ -156,7 +158,7 @@
             class="b3-button lv-btn-rate lv-b1"
             class:lv-btn-suggested={suggestedRating === 1}
             class:lv-btn-pressed={isPressed1}
-            disabled={actionBusy}
+            disabled={actionBusy || receiptUnknown}
             aria-busy={actionBusy}
             aria-keyshortcuts="1"
             onclick={(e) => { notifyInline(e.currentTarget); onRate(1); }}
@@ -172,7 +174,7 @@
             class="b3-button lv-btn-rate lv-b2"
             class:lv-btn-suggested={suggestedRating === 2}
             class:lv-btn-pressed={isPressed2}
-            disabled={actionBusy}
+            disabled={actionBusy || receiptUnknown}
             aria-busy={actionBusy}
             aria-keyshortcuts="2"
             onclick={(e) => { notifyInline(e.currentTarget); onRate(2); }}
@@ -188,7 +190,7 @@
             class="b3-button lv-btn-rate lv-b3"
             class:lv-btn-suggested={suggestedRating === 3}
             class:lv-btn-pressed={isPressed3}
-            disabled={actionBusy}
+            disabled={actionBusy || receiptUnknown}
             aria-busy={actionBusy}
             aria-keyshortcuts="3"
             onclick={(e) => { notifyInline(e.currentTarget); onRate(3); }}
@@ -205,7 +207,7 @@
             class="b3-button lv-btn-rate lv-b1"
             class:lv-btn-suggested={suggestedRating === 1}
             class:lv-btn-pressed={isPressed1}
-            disabled={actionBusy}
+            disabled={actionBusy || receiptUnknown}
             aria-busy={actionBusy}
             aria-keyshortcuts="1"
             onclick={(e) => { notifyInline(e.currentTarget); onRate(1); }}
@@ -221,7 +223,7 @@
             class="b3-button lv-btn-rate lv-b2"
             class:lv-btn-suggested={suggestedRating === 2}
             class:lv-btn-pressed={isPressed2}
-            disabled={actionBusy}
+            disabled={actionBusy || receiptUnknown}
             aria-busy={actionBusy}
             aria-keyshortcuts="2"
             onclick={(e) => { notifyInline(e.currentTarget); onRate(2); }}
@@ -237,7 +239,7 @@
             class="b3-button lv-btn-rate lv-b3"
             class:lv-btn-suggested={suggestedRating === 3}
             class:lv-btn-pressed={isPressed3}
-            disabled={actionBusy}
+            disabled={actionBusy || receiptUnknown}
             aria-busy={actionBusy}
             aria-keyshortcuts="3"
             onclick={(e) => { notifyInline(e.currentTarget); onRate(3); }}
@@ -253,7 +255,7 @@
             class="b3-button lv-btn-rate lv-b4"
             class:lv-btn-suggested={suggestedRating === 4}
             class:lv-btn-pressed={isPressed4}
-            disabled={actionBusy}
+            disabled={actionBusy || receiptUnknown}
             aria-busy={actionBusy}
             aria-keyshortcuts="4"
             onclick={(e) => { notifyInline(e.currentTarget); onRate(4); }}

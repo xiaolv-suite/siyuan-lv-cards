@@ -109,6 +109,7 @@
     import ReviewToolbar from "./review/ReviewToolbar.svelte";
     import ReviewCountdownBanner from "./review/ReviewCountdownBanner.svelte";
     import ReviewRatingBar from "./review/ReviewRatingBar.svelte";
+    import { isReceiptUnknownLocked } from "@/core/review-rate-lock";
     import ReviewErrorTagBar from "./review/ReviewErrorTagBar.svelte";
     import ReviewReadyDashboard from "./review/ReviewReadyDashboard.svelte";
     import ReviewSessionBanners from "./review/ReviewSessionBanners.svelte";
@@ -1259,6 +1260,9 @@
     let occlHidden = $state<number[]>([]);
     let occlActiveGroup = $state<number | undefined>(undefined);
     const ratingOpStream = createRatingOpStream();
+    // topic#150 LV-B-10 / LV-A-01：评分回执 unknown 的卡锁定评分入口，刷新队列核对后才解锁
+    let unknownReceiptCardID = $state("");
+    const unknownReceiptLocked = $derived(isReceiptUnknownLocked(unknownReceiptCardID, current?.cardID));
     const hasSvgCanvas = $derived(hasSvgOrCanvasDrawing(cardHtml));
 
     function openCanvasInEditor(canvasId?: string) {
@@ -2895,6 +2899,10 @@
 
     /** SK3：评分入口锁——在途期间的重复点击/回车复用同一 Promise，不产生第二次内核写入。 */
     function rate(rating: Rating, force = false): Promise<void> {
+        if (unknownReceiptLocked) {
+            showMessage("评分回执未知：本卡已锁定，请先刷新队列核对状态后再评", 2600, "info");
+            return Promise.resolve();
+        }
         if (rateInFlight) {
             return rateInFlight;
         }
@@ -2908,6 +2916,7 @@
     async function rateInner(rating: Rating, force = false) {
         const card = current;
         if (!card) return;
+        if (unknownReceiptLocked) return;
         // SK3：写回执已落定的卡只允许经撤销后再评；若上一笔本地记账失败而卡面未及切走，
         // 这里必须拦住第二次内核评分，防止同卡双计。强化重现卡（lvRequeue）只本地推进，不受此限。
         if (shouldBlockRepeatRate(card.cardID, reviewedIDs, Boolean(card.lvRequeue))) {
@@ -3109,6 +3118,10 @@
                 const outcome = classifyRatingWriteError(e);
                 settleRateOp(ratingOpStream, rateOpId, outcome, { errorMessage: e instanceof Error ? e.message : String(e) });
                 popReviewHistory(history);
+                if (outcome === "unknown") {
+                    // topic#150 LV-B-10 / LV-A-01：回执未知即锁定该卡，阻止按钮/快捷键再次触发第二次内核写入
+                    unknownReceiptCardID = card.cardID;
+                }
                 const baseErr = friendlyError(e, t);
                 const err = outcome === "unknown"
                     ? `${baseErr}（评分回执未知：为避免重复记分，请先刷新队列核对状态后再评）`
@@ -3125,8 +3138,17 @@
         }
     }
 
+    /** topic#150：unknown 锁定后的显式解锁入口——刷新队列并解除本卡锁定。 */
+    async function refreshQueueAfterUnknownReceipt() {
+        try {
+            await loadQueue();
+        } finally {
+            unknownReceiptCardID = "";
+        }
+    }
+
     async function skip() {
-        if (!current || sessionPaused || actionBusy) {
+        if (!current || sessionPaused || actionBusy || unknownReceiptLocked) {
             return;
         }
         recovery = null; // BI-9：同评分——有动作即隐式续场
@@ -4995,6 +5017,18 @@
 
                 <!-- 阶段 3：行动与评分栏（流式紧随卡片 + 超视口自动吸底，彻底抹平空旷峡谷） -->
                 <footer class="lv-review-stage-bottom" data-testid="review-action-dock" bind:this={reviewDockEl}>
+                    {#if unknownReceiptLocked}
+                        <div class="lv-unknown-receipt-banner" role="alert" data-testid="review-unknown-receipt-banner">
+                            <span>{t.review?.unknownReceiptHint ?? "评分回执未知：为避免重复记分，本卡已锁定，请先刷新队列核对状态后再继续。"}</span>
+                            <button
+                                type="button"
+                                class="b3-button lv-btn-primary"
+                                data-testid="review-unknown-refresh-btn"
+                                disabled={actionBusy}
+                                onclick={() => void refreshQueueAfterUnknownReceipt()}
+                            >{t.review?.tbRefresh ?? "刷新队列"}</button>
+                        </div>
+                    {/if}
                     <ReviewRatingBar
                         {showAnswer}
                         {stepRevealedCount}
@@ -5004,6 +5038,7 @@
                         ratingKeyScheme={eff().ratingKeyScheme}
                         {suggestedRating}
                         actionBusy={actionBusy}
+                        receiptUnknown={unknownReceiptLocked}
                         compact={eff().ratingDensity === "compact"}
                         canUndo={Boolean(lastAnswered || history.length > 0)}
                         {dueText}
@@ -5606,5 +5641,21 @@
     .lv-review.lv-privacy-mask-images :global(canvas) {
         filter: blur(14px) saturate(0.6);
         transition: filter 0.15s ease;
+    }
+    .lv-unknown-receipt-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--lv-sp-2);
+        width: 100%;
+        box-sizing: border-box;
+        margin-bottom: var(--lv-sp-2);
+        padding: 8px 12px;
+        border: 1px solid color-mix(in srgb, var(--lv-color-warning) 35%, var(--lv-border));
+        border-radius: var(--lv-r-m);
+        background: color-mix(in srgb, var(--lv-color-warning) 8%, var(--lv-color-surface));
+        color: var(--lv-color-text);
+        font-size: var(--lv-type-control-size);
+        flex-wrap: wrap;
     }
 </style>
