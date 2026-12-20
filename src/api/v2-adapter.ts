@@ -1246,14 +1246,18 @@ export async function removeReviewSetOrRiffDeck(
     await riffMod.removeRiffDeck(deckID);
 }
 
-/** 删除后回读：确认这些块在 V2 索引里已不存在（查询不可用返回 null 时按未验证处理）。 */
-async function verifyV2CardBlocksGone(blockIDs: readonly string[]): Promise<boolean> {
+/**
+ * 删除后回读：确认这些块在 V2 索引里已不存在。
+ * 返回 `true`=确认已删净，`false`=仍存在，`null`=查询不可用/无法验证（不得当已删净）。
+ */
+async function verifyV2CardBlocksGone(blockIDs: readonly string[]): Promise<boolean | null> {
     const clean = [...new Set(blockIDs.map(id => String(id || "").trim()).filter(Boolean))];
     if (clean.length === 0) return true;
     const remaining = await fetchV2CardBlockIDs(clean);
     if (remaining.size > 0) return false;
     // fetch 查询失败时也会返回空集合；用单块探针区分「确实没有」与「查询不可用」。
     const sentinel = await probeV2CardBlock(clean[0]);
+    if (sentinel === null) return null;
     return sentinel === false;
 }
 
@@ -1457,14 +1461,15 @@ export async function removeV2CardsByBlockIDs(params: {
             deletedViaSource = false;
         }
     }
-    // manageSourceLifecycle 没抛错 ≠ 已删除：必须回读确认，未删掉则回落 manageCards(remove)。
+    // manageSourceLifecycle 没抛错 ≠ 已删除：必须回读确认，未删掉或无法验证（null）则回落 manageCards(remove)。
     if (deletedViaSource) {
-        deletedViaSource = await verifyV2CardBlocksGone([...cleanIDs, ...returnedBlocks]);
+        deletedViaSource = (await verifyV2CardBlocksGone([...cleanIDs, ...returnedBlocks])) === true;
     }
     if (!deletedViaSource && cardIDs.length > 0) {
         await manageV2CardsSafe("remove", cardIDs).catch(() => false);
     }
-    const verified = await verifyV2CardBlocksGone([...cleanIDs, ...returnedBlocks]);
+    // 只有明确回读到「已删净」才报 verified:true；null（查询不可用）按未验证处理。
+    const verified = (await verifyV2CardBlocksGone([...cleanIDs, ...returnedBlocks])) === true;
     return { hadCards: true, blockIDs: returnedBlocks, cardIDs, sourceIDs, verified };
 }
 
@@ -1500,14 +1505,21 @@ export async function probeV2CardBlock(blockID: string): Promise<boolean | null>
         version: 1,
         root: { operator: "predicate", field, comparator: "equal", value: clean },
     });
+    let byBlock: Awaited<ReturnType<typeof queryFlashcards>>;
     try {
-        const byBlock = await queryFlashcards({ query: predicate("blockID"), options }).catch(() => null);
-        if (Array.isArray(byBlock?.cards) && byBlock.cards.length > 0) return true;
-        const byPrimary = await queryFlashcards({ query: predicate("primaryBlockID"), options }).catch(() => null);
-        return Array.isArray(byPrimary?.cards) && byPrimary.cards.length > 0;
+        byBlock = await queryFlashcards({ query: predicate("blockID"), options });
     } catch {
         return null;
     }
+    if (Array.isArray(byBlock?.cards) && byBlock.cards.length > 0) return true;
+    let byPrimary: Awaited<ReturnType<typeof queryFlashcards>>;
+    try {
+        byPrimary = await queryFlashcards({ query: predicate("primaryBlockID"), options });
+    } catch {
+        return null;
+    }
+    if (!byPrimary || !Array.isArray(byPrimary.cards)) return null;
+    return byPrimary.cards.length > 0;
 }
 
 /**
