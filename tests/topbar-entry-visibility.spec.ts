@@ -2,6 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { TopbarController, type TopbarHost } from "@/bootstrap/topbar-controller";
+import {
+    lvLaunchpad,
+    resetLaunchpadRegistryForTesting,
+    restoreTopBarConvergence,
+    setLvEcosystemToggles,
+    syncTopBarConvergence,
+} from "@/libs/lv-notice-kit";
 
 const indexScss = readFileSync(resolve(import.meta.dirname, "../src/index.scss"), "utf8");
 const indexTs = readFileSync(resolve(import.meta.dirname, "../src/index.ts"), "utf8");
@@ -112,6 +119,60 @@ describe("顶栏直达复习入口显隐（P2-2 回归）", () => {
         expect(el?.style.display).toBe("none");
         expect(el?.hasAttribute("data-lv-pinned")).toBe(false);
         expect(pinnedCalls).toEqual([false, true, false]);
+    });
+
+    it("KIT-01 返工回归：直连复习两方向切换后关闭罗盘 restore 保持最新本地显隐/pinned", () => {
+        resetLaunchpadRegistryForTesting();
+        setLvEcosystemToggles({ launchpad: true });
+        const toolbar = document.createElement("div");
+        toolbar.id = "toolbar";
+        document.body.appendChild(toolbar);
+        const el = document.createElement("div");
+        el.id = "plugin_siyuan-lv-cards:topbar-lv-cards";
+        el.className = "toolbar__item";
+        toolbar.appendChild(el);
+        const unregister = lvLaunchpad.register({
+            id: "siyuan-lv-cards",
+            name: "闪卡",
+            fullName: "小驴闪卡",
+            svgIcon: "icon",
+            topBarElement: el,
+            onClick: () => {},
+        });
+        const integrationHost: TopbarHost = {
+            ...host,
+            addTopBar: () => el,
+            setTopbarEntryPinned: (pinned) => lvLaunchpad.setPluginState("siyuan-lv-cards", pinned ? "pinned" : "docked"),
+        };
+        try {
+            syncTopBarConvergence();
+            const ctrl = new TopbarController(integrationHost, "<svg></svg>");
+
+            // 方向 1：初始收敛（OFF/docked 隐藏）→ 收敛期开启直连复习 → 关闭罗盘仍应可见
+            liveSettings.topbarDirectReview = false;
+            ctrl.applyTopbarVisibility(true);
+            syncTopBarConvergence();
+            expect(el.style.display).toBe("none");
+            liveSettings.topbarDirectReview = true;
+            ctrl.applyTopbarVisibility();
+            setLvEcosystemToggles({ launchpad: false });
+            expect(el.style.display).not.toBe("none");
+            expect(el.getAttribute("data-lv-pinned")).toBe("true");
+
+            // 方向 2：重新开罗盘（ON/pinned 可见）→ 收敛期关闭直连复习 → 关闭罗盘保持隐藏
+            setLvEcosystemToggles({ launchpad: true });
+            syncTopBarConvergence();
+            liveSettings.topbarDirectReview = false;
+            ctrl.applyTopbarVisibility();
+            setLvEcosystemToggles({ launchpad: false });
+            expect(el.style.display).toBe("none");
+            expect(el.hasAttribute("data-lv-pinned")).toBe(false);
+        } finally {
+            try { restoreTopBarConvergence(); } catch {}
+            try { unregister(); } catch {}
+            setLvEcosystemToggles({ launchpad: true });
+            resetLaunchpadRegistryForTesting();
+        }
     });
 
     it("开关开启且有到期卡：点击顶栏直达复习（行为不变）", () => {

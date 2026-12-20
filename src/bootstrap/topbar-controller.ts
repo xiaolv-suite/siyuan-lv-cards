@@ -2,7 +2,7 @@ import { computeBadgeDescriptor } from "@/core/badge-reminder";
 import { cachedDueCount } from "@/api/due-shared";
 import type { FlashcardV2State } from "@/api/v2-contract";
 import { lvLog } from "@/libs/log";
-import { isMobileFrontend, lvTicker, safeNodeContains } from "@/libs/lv-notice-kit";
+import { isMobileFrontend, lvTicker, refreshTopBarConvergenceBaseline, safeNodeContains } from "@/libs/lv-notice-kit";
 import { todayKey, type ExamPlan } from "@/core/exam";
 import type { subMenu } from "siyuan";
 
@@ -139,6 +139,8 @@ export class TopbarController {
                 el.style.display = "none";
             }
         } catch { /* ignore */ }
+        // KIT-01 返工：本地直改显隐后同步刷新罗盘 restore 基线，避免关闭罗盘/最后 owner 退出时回放旧快照。
+        refreshTopBarConvergenceBaseline(el);
     }
 
     private findExistingTopBarElement(): HTMLElement | null {
