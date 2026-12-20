@@ -3734,3 +3734,190 @@ pre,
     padding-bottom: calc(var(--lv-qc-dock-h, 96px) + 16px);
     scroll-padding-bottom: calc(var(--lv-qc-dock-h, 96px) + 16px);
 }
+
+/* ===== topic#151 移动端空间与密度 v1（闪卡）=====
+   仅手机断点生效：桌面 1440 布局/字号/间距保持原样；不改既有 44px 真实盒模型与 44 !important 声明。 */
+@media (max-width: 740px) {
+    .lv-cards-root .lv-pagehead {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+    }
+    .lv-cards-root .lv-pagehead .lv-pagehead-main { flex: 1 1 auto; min-width: 0; }
+    .lv-cards-root .lv-pagehead .lv-pagehead-title {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.25;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .lv-cards-root .lv-pagehead .lv-pagehead-sub {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.35;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .lv-cards-root .lv-pagehead .lv-pagehead-actions {
+        width: auto;
+        max-width: none;
+        flex: 0 0 auto;
+        padding-top: 0;
+        justify-content: flex-end;
+        flex-wrap: nowrap;
+    }
+    .lv-cards-root .lv-hero {
+        padding: 10px 12px;
+        margin-bottom: 8px;
+        gap: 6px;
+        border-radius: 14px;
+    }
+    .lv-cards-root .lv-hero .lv-hero-title {
+        font-size: 16px;
+        line-height: 1.25;
+        margin: 2px 0;
+    }
+    .lv-cards-root .lv-hero .lv-hero-desc {
+        margin: 0 0 4px;
+        font-size: 12px;
+        line-height: 1.38;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .lv-cards-root .lv-hero .lv-hero-cta { gap: 8px; }
+    .lv-cards-root .lv-hero .lv-hero-badge-row { flex-wrap: nowrap; align-items: flex-start; }
+    .lv-cards-root .lv-hero .lv-hero-tags-group {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 4px 6px;
+        width: 100%;
+    }
+    .lv-cards-root .lv-hero .lv-hero-tags-group > .lv-tag {
+        grid-column: 1;
+        grid-row: 1;
+        height: 22px;
+        padding: 0 6px;
+        font-size: 12px;
+        display: inline-flex;
+        align-items: center;
+        white-space: nowrap;
+    }
+    .lv-cards-root .lv-hero .lv-hero-tags-group > .lv-hero-budget-pill {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: start;
+    }
+    .lv-cards-root .lv-hero .lv-hero-tags-group > .lv-hero-engine-pill {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        justify-self: stretch;
+        width: 100%;
+    }
+    .lv-cards-root .lv-hero .lv-hero-engine-pill .lv-seg-item {
+        position: relative;
+        height: 34px;
+        min-height: 34px;
+        padding: 0 10px;
+        font-size: 12px;
+        display: inline-flex;
+        align-items: center;
+    }
+    .lv-cards-root .lv-hero .lv-hero-engine-pill .lv-seg-item::after {
+        content: "";
+        position: absolute;
+        inset: -6px 0;
+        border-radius: inherit;
+    }
+    .lv-cards-root .lv-section2 > .lv-secthead {
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
+    }
+    .lv-cards-root .lv-section2 > .lv-secthead .lv-secthead-actions {
+        flex: 1 1 auto;
+        min-width: 0;
+        flex-wrap: nowrap;
+        justify-content: flex-end;
+        overflow: hidden;
+    }
+    .lv-cards-root .lv-today-decks-head-actions {
+        flex: 1 1 auto;
+        min-width: 0;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        gap: 4px;
+        height: 44px;
+        padding: 0;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+                mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+    }
+    .lv-cards-root .lv-today-decks-head-actions::-webkit-scrollbar { display: none; }
+    .lv-cards-root .lv-today-decks-head-actions > * { flex: 0 0 auto; }
+    .lv-cards-root .lv-today-decks-list { gap: 8px; }
+    .lv-cards-root .lv-today-decks-list .lv-today-deck {
+        padding: 6px 10px;
+        gap: 4px;
+        border-radius: 12px;
+        min-height: 0;
+    }
+    .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-today-deck-main-btn {
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 130px;
+    }
+    .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-deck-icon-badge {
+        width: 28px;
+        height: 28px;
+    }
+    .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-deck-quick-btn {
+        padding: 0 8px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-today-deck-count { font-size: 12px; }
+}
+@media (max-width: 780px) {
+    .lv-cards-root .lv-today-stats { margin-bottom: 8px; }
+    .lv-cards-root .lv-today-stats .lv-stat-cell .lv-card2 { padding: 6px 8px; }
+    .lv-cards-root .lv-today-stats .lv-stat-cell .lv-stat-label {
+        margin-bottom: 2px;
+        gap: 4px;
+        font-size: 12px;
+        line-height: 1.3;
+    }
+    .lv-cards-root .lv-today-stats .lv-stat-cell .lv-stat-detail {
+        min-height: 0;
+        font-size: 12px;
+        line-height: 1.25;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .lv-cards-root .lv-today-stats .lv-stat-cell .lv-stat-top { line-height: 1.25; }
+    .lv-cards-root .lv-today-stats .lv-stat-cell .lv-hero-num {
+        font-size: 18px;
+        line-height: 1.2;
+    }
+    .lv-cards-root .lv-today-stats .lv-stat-cell .lv-stat-progress { margin-top: 4px; }
+    .lv-cards-root .lv-today-stats .lv-stat-cell .lv-stat-progress-placeholder { height: 4px; margin-top: 4px; }
+}
+@media (max-width: 560px) {
+    .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-today-deck-actions {
+        width: 100%;
+        margin-left: 0;
+        justify-content: flex-start;
+        flex-wrap: nowrap;
+        gap: 4px;
+    }
+}
