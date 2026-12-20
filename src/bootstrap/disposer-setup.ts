@@ -5,12 +5,14 @@
 import { installLvAiGateRuntime } from "@/libs/lv-ai-gate";
 import { installLvAiRouterRuntime } from "@/libs/lv-ai-router";
 import { installLvUiPrefsRuntime } from "@/libs/lv-ui-prefs";
+import { installLvNoticeRuntime } from "@/libs/lv-notice-kit";
 
 export function setupLifecycleDisposers(plugin: any): void {
-    // KIT-10：共享 kit 显式 owner 安装（随 disposerRegistry 统一释放）
+    // KIT-10/11：共享 kit 显式 owner 安装（随 disposerRegistry 统一释放）
     plugin.disposerRegistry.register(installLvAiGateRuntime("siyuan-lv-cards"));
     plugin.disposerRegistry.register(installLvAiRouterRuntime("siyuan-lv-cards"));
     plugin.disposerRegistry.register(installLvUiPrefsRuntime("siyuan-lv-cards"));
+    plugin.disposerRegistry.register(installLvNoticeRuntime("siyuan-lv-cards"));
     plugin.disposerRegistry.register(() => {
         const p = plugin.paletteState;
         plugin.paletteState = undefined;
