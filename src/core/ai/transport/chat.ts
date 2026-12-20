@@ -134,6 +134,8 @@ export async function aiChat(cfg: AIConfig, system: string, user: string, opts: 
                 { role: "user", content: user },
             ],
             taskType: "question_gen",
+            // topic#150 LV-B-07：透传外部取消信号，向导关闭/换源/分块中止时底层路由请求随之取消
+            ...(opts.signal ? { signal: opts.signal } : {}),
         });
         if (opts.signal?.aborted) {
             throw new AICanceledError();
