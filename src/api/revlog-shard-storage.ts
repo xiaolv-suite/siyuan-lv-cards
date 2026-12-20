@@ -36,22 +36,44 @@ export function createPluginRevlogShardStorage(plugin: {
         return typeof window !== "undefined" && Boolean((window as any).siyuan || (window as any).__lvForceKernelFileApi);
     };
 
+    const isDirMissing = (body: any): boolean => {
+        if (!body || typeof body !== "object") return false;
+        const code = body.code;
+        const msg = String(body.msg ?? body.message ?? "");
+        if (code === 404 || code === "404") return true;
+        return /no such file|not exist|not found|enoent|不存在/i.test(msg);
+    };
+
+    // topic#150 LV-B-03：区分「目录为空/缺失」与「读取失败」；失败必须抛出，不能伪装成空目录。
     const readDirOnce = async (dirPath: string): Promise<Array<{ name: string; isDir?: boolean }>> => {
         if (typeof fetcher !== "function") return [];
+        let res: Response;
         try {
-            const res = await fetcher("/api/file/readDir", {
+            res = await fetcher("/api/file/readDir", {
                 method: "POST",
                 credentials: "same-origin",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ path: dirPath }),
             });
-            if (!res.ok) return [];
-            const body = await res.json();
-            if (body?.code !== 0 || !Array.isArray(body.data)) return [];
-            return body.data as Array<{ name: string; isDir?: boolean }>;
-        } catch {
-            return [];
+        } catch (error) {
+            throw new Error(`Shard readDir failed (${dirPath}): ${error instanceof Error ? error.message : String(error)}`);
         }
+        if (res.status === 404) return [];
+        let body: any = null;
+        try {
+            body = await res.json();
+        } catch {
+            /* parse below */
+        }
+        if (!res.ok) {
+            if (isDirMissing(body)) return [];
+            throw new Error(`Shard readDir failed (${dirPath}): http ${res.status}, code=${String(body?.code)}`);
+        }
+        if (body?.code !== 0 || !Array.isArray(body.data)) {
+            if (isDirMissing(body)) return [];
+            throw new Error(`Shard readDir failed (${dirPath}): code=${String(body?.code)}, msg=${String(body?.msg ?? "")}`);
+        }
+        return body.data as Array<{ name: string; isDir?: boolean }>;
     };
 
     return {
@@ -146,17 +168,35 @@ export function createPluginRevlogShardStorage(plugin: {
             const rel = sanitizeRelKey(key);
             knownKeys.delete(rel);
             if (useKernelFileApi() && typeof fetcher === "function") {
-                await fetcher("/api/file/removeFile", {
-                    method: "POST",
-                    credentials: "same-origin",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ path: `${baseDir}/${rel}` }),
-                }).catch(() => {});
+                let res: Response;
+                try {
+                    res = await fetcher("/api/file/removeFile", {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ path: `${baseDir}/${rel}` }),
+                    });
+                } catch (error) {
+                    throw new Error(`Shard removeFile failed (${rel}): ${error instanceof Error ? error.message : String(error)}`);
+                }
+                if (res.status === 404) return;
+                let receipt: any = null;
+                try {
+                    receipt = await res.json();
+                } catch {
+                    /* parse below */
+                }
+                if (receipt?.code === 404) return;
+                if (!res.ok || (receipt && typeof receipt.code === "number" && receipt.code !== 0)) {
+                    throw new Error(`Shard removeFile failed (${rel}): http ${res.status}, code=${String(receipt?.code)}`);
+                }
                 return;
             }
             if (typeof plugin?.saveData === "function") {
-                await plugin.saveData(rel, null).catch(() => {});
+                await plugin.saveData(rel, null);
+                return;
             }
+            throw new Error(`Shard storage cannot remove ${rel} (no removeFile/saveData)`);
         },
     };
 }

@@ -457,11 +457,20 @@ export interface PurgeRevlogShardsResult {
  */
 export async function purgeRevlogShards(storage: RevlogShardStorage): Promise<PurgeRevlogShardsResult> {
     const result: PurgeRevlogShardsResult = { removedKeys: [], emptiedKeys: [], failedKeys: [] };
-    if (!storage || typeof storage.listKeys !== "function") return result;
-    const keys = await storage.listKeys(`${REVLOG_SHARD_DIR}/`).catch(() => [] as string[]);
-    const shardKeys = [...new Set(keys)].filter(
-        (k) => k.startsWith(`${REVLOG_SHARD_DIR}/`) && k.endsWith(".json"),
-    );
+    if (!storage || typeof storage.listKeys !== "function") {
+        result.failedKeys.push(`${REVLOG_SHARD_DIR}/*`);
+        return result;
+    }
+    // topic#150 LV-B-03：列目录失败不能当成「没有分片」直接报成功。
+    let keys: string[];
+    try {
+        keys = await storage.listKeys(`${REVLOG_SHARD_DIR}/`);
+    } catch {
+        result.failedKeys.push(`${REVLOG_SHARD_DIR}/*`);
+        return result;
+    }
+    const isShardKey = (k: string) => k.startsWith(`${REVLOG_SHARD_DIR}/`) && k.endsWith(".json");
+    const shardKeys = [...new Set(keys)].filter(isShardKey);
     for (const key of shardKeys) {
         if (storage.removeKey) {
             try {
@@ -478,6 +487,18 @@ export async function purgeRevlogShards(storage: RevlogShardStorage): Promise<Pu
         } catch {
             result.failedKeys.push(key);
         }
+    }
+    // 删除后重新 listKeys 回读核验：任何残留分片键都记为失败（降级写空的键除外），不得假成功。
+    try {
+        const remaining = (await storage.listKeys(`${REVLOG_SHARD_DIR}/`)).filter(isShardKey);
+        for (const key of remaining) {
+            if (result.emptiedKeys.includes(key)) continue;
+            result.removedKeys = result.removedKeys.filter((k) => k !== key);
+            result.emptiedKeys = result.emptiedKeys.filter((k) => k !== key);
+            if (!result.failedKeys.includes(key)) result.failedKeys.push(key);
+        }
+    } catch {
+        if (!result.failedKeys.includes(`${REVLOG_SHARD_DIR}/*`)) result.failedKeys.push(`${REVLOG_SHARD_DIR}/*`);
     }
     return result;
 }
