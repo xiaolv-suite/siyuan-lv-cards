@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.32** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.33** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.32-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.33-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,14 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.32 · 八仓统一发版：KIT P1 批次与共享生命周期）
+## 🚀 本次更新要点（v2026.12.33 · 八仓统一发版：移动端空间与密度规范 v1）
+
+> 承接 `v2026.12.32`（八仓统一 `2026.12.33`）。本版为移动端空间与密度规范 v1 第一批（小驴闪卡）：页头 97.8→52、Hero 224→202.5、统计 294→226.6、「我的卡组」区块头 121→73、卡组卡 114→106，首屏露出首张卡组卡；44px 真实热区、桌面 1440×900 零回归、深色/320×568/字体 130% 回归；不改卡片 schema、复习排期与用户 Markdown。
+
+- **移动端密度 v1（今日总览）**：页头改横向同行（刷新按钮 44 实际）；Hero 内衬/圆角/间距收紧，引擎分段视觉 34 + 外扩 46 热区；统计区 5 格 2 列保持、内衬 6×8、说明单行省略、数字 18px；「我的卡组」区块头单行 + 3 钮单行横滚（44 实际、右缘渐隐）；卡组卡 padding 6×10、gap 4、图标 28、操作行不换行。
+- **测试与预算**：新增 tests/topic151-mobile-density.spec.ts 锁新规则与旧 44px/18·16px 契约；未改共享 kit 与预算 JSON；全量测试与 check:bundle/check:governance/check:tokens 结果见 docs/CURRENT-STATUS.md。
+
+**v2026.12.32 已发布基线要点（KIT P1 批次与共享生命周期）**
 
 > 承接 `v2026.12.31`（八仓统一 `2026.12.32`）。本版为 KIT P1 批次与补充小批：同步共享 lv-kit 的 KIT-01/13/06/07/08/09/10/11/04/05 与统一 secret-host 语义；闪卡侧修复 LV-B-09 密钥绑定失败明文回落与 LV-B-27 版本脚本四段 CalVer；不改卡片 schema、复习排期与用户 Markdown。
 

@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.32** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.33** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.32-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.33-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,14 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.32 (Unified Release: KIT P1 Batch & Shared Lifecycles)
+## 🚀 What's New in v2026.12.33 (Unified Release: Mobile Space & Density Spec v1)
+
+> Follows `v2026.12.32` (unified `2026.12.33` across all 8 plugins). This release ships the first batch of Mobile Space & Density Spec v1 for Lv Cards: header 97.8→52, Hero 224→202.5, stats 294→226.6, "My Decks" section header 121→73, and deck cards 114→106, bringing the first deck card into the first screen; real 44px hit areas, zero desktop 1440×900 regression, dark/320×568/130% font verified; card schema, review scheduling and user Markdown are unchanged.
+
+- **Mobile density v1 (Today overview)**: header becomes a single row (refresh keeps a real 44px target); Hero padding/radius/spacing tightened with 34px engine segmented controls and expanded 46px hit areas; stats keep the 5-cell 2-column grid with 6×8 padding, single-line detail ellipsis and 18px numbers; the "My Decks" header stays on one row with three buttons in a horizontal scroller (real 44px targets, right-edge fade); deck cards use 6×10 padding, 4px gap, 28px icon and nowrap action row.
+- **Tests and budgets**: new tests/topic151-mobile-density.spec.ts locks the new rules and existing 44px/18·16px contracts; shared kit and budget JSON unchanged; full tests and check:bundle/check:governance/check:tokens results are in docs/CURRENT-STATUS.md.
+
+**v2026.12.32 released baseline (KIT P1 Batch & Shared Lifecycles)**
 
 > Follows `v2026.12.31` (unified `2026.12.32` across all 8 plugins). This release ships the KIT P1 batch and follow-up batch: shared lv-kit KIT-01/13/06/07/08/09/10/11/04/05 and unified secret-host semantics, plus flashcard fixes LV-B-09 (no plaintext key fallback on bind failure) and LV-B-27 (four-part CalVer in the version script). Card schema, review scheduling and user Markdown are unchanged.
 

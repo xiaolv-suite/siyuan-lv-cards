@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.33 - 2026-12-20
+
+### 2026.12.33 · 八仓统一发版：移动端空间与密度规范 v1（闪卡）
+> 承接 `v2026.12.32`（八仓统一 CalVer `2026.12.33`）。本版为移动端空间与密度规范 v1 第一批（小驴闪卡）：页头 97.8→52、Hero 224→202.5、统计 294→226.6、区块头 121→73、卡组卡 114→106，首屏露出首张卡组卡；44px 真实热区、桌面零回归、深色/320/130% 回归；不改卡片 schema、复习排期、用户 Markdown 与发布预算。
+- **页头与 Hero**：`.lv-pagehead` 手机改横向同行；Hero padding 10×12、margin-bottom 8、radius 14，标题 16px、desc 12px 单行省略；引擎分段视觉 34 + ::after 外扩 46 热区；预算胶囊/CTA 保持 44 实际。
+- **统计与卡组**：统计 5 格 2 列保持，内衬 6×8、标签 12px、详情单行省略、数字 18px；区块头 nowrap + 三钮单行横滚（44 实际/右缘渐隐）；卡组卡 padding 6×10、gap 4、图标 28、操作行 nowrap；320/130% 无横向溢出，1440 桌面零回归。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`check:bundle`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.32 - 2026-12-20
 
 ### 2026.12.32 · 八仓统一发版：KIT P1 批次、共享生命周期 KIT-09/10/11/04/05 与闪卡 LV-B-09/LV-B-27
