@@ -22,6 +22,7 @@
         type ProgressiveQueueData,
     } from "@/core/incremental-learning";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+    import { extractPlainTextFromHtml } from "@/core/inert-html";
 
     // WO-09 渐进阅读队列适配器（可选注入）：队列与 FSRS 物理隔离，粗摘录只在这里轮转，
     // 未确认前不产生 V2 卡、不占到期待办。宿主未注入时整块面板自动隐藏，收件箱行为不变。
@@ -254,9 +255,8 @@
     });
 
     function stripHtml(html: string): string {
-        const div = document.createElement("div");
-        div.innerHTML = html ?? "";
-        return (div.textContent ?? "").trim();
+        // topic#150 LV-A-03：走共享惰性 <template> 文本提取，不再用游离 div.innerHTML 接收内核块 DOM
+        return extractPlainTextFromHtml(html ?? "");
     }
 
     function titleOf(item: InboxItem): string {

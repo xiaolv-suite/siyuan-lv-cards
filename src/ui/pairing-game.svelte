@@ -7,6 +7,7 @@
     import { getRiffCards, getRiffDecks, type RiffDeck } from "@/api/riff";
     import { getBlockDOM } from "@/api/siyuan";
     import { extractMarkTexts, MARK_SELECTOR } from "@/core/card-face";
+    import { parseInertHtmlFragment } from "@/core/inert-html";
     import { buildDeckOptionList, type DeckOrderMap, type DeckParentMap } from "@/core/deck-tree";
     import LvEmpty from "./kit/LvEmpty.svelte";
     import LvError from "./kit/LvError.svelte";
@@ -143,8 +144,8 @@
                     // AQ-20：统一内核响应校验，非 0 视为单卡失败跳过
                     const html = await getBlockDOM(c.blockID);
                     if (disposed || generation !== loadGeneration) return;
-                    const holder = document.createElement("div");
-                    holder.innerHTML = html;
+                    // topic#150 LV-A-03：惰性 <template> 解析，避免游离 div.innerHTML 触发宿主原生 DOM
+                    const holder = parseInertHtmlFragment(html);
                     const marks = extractMarkTexts(holder);
                     if (marks.length === 0) { continue; } // 无挖空的卡不参与配对
                     // 题面：所有挖空段统一替换为 ____（答案串 = 各挖空文本合并）
@@ -175,8 +176,8 @@
                         try {
                             const html = await getBlockDOM(bid);
                             if (disposed || generation !== loadGeneration) return;
-                            const holder = document.createElement("div");
-                            holder.innerHTML = html;
+                            // topic#150 LV-A-03：惰性 <template> 解析
+                            const holder = parseInertHtmlFragment(html);
                             const marks = extractMarkTexts(holder);
                             if (marks.length === 0) continue;
                             holder.querySelectorAll(MARK_SELECTOR).forEach(m => m.replaceWith(document.createTextNode("____")));
