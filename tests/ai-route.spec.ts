@@ -139,6 +139,31 @@ describe("AI 资格判定（按真实去向，不再只看思源 openAI.apiKey�
         expect(res.reason).toBe("no-online-route");
     });
 
+    it("siyuan：仅宿主共享槽有 Key（无显式 key、无注入 plan）→ 带 source 识别 user_custom 已配置", () => {
+        const prev = (window as any).__LV_SECRET_PLUGIN__;
+        try {
+            (window as any).__LV_SECRET_PLUGIN__ = {
+                getSecret: (slot: string) => slot === "lv_ai_secret_tier2_apikey" ? "sk-shared-host-key" : "",
+            };
+            localStorage.setItem("lv_ai_router_config_v1", JSON.stringify({
+                enableSiyuan: true,
+                enableRuleFallback: true,
+                publicFree: { enabled: false },
+                ollama: { enabled: false },
+                userCustom: { baseUrl: "https://api.example.com/v1", model: "deepseek-chat" },
+            }));
+            const elig = resolveCardsAiEligibility({ aiMode: "siyuan" }, {});
+            expect(elig.configured).toBe(true);
+            expect(elig.reason).toBe("ok");
+            expect(elig.requiresKey).toBe(true);
+            const route = describeCardsAiRoute({ aiMode: "siyuan" });
+            expect(route.label).toContain("自配商用 Key");
+        } finally {
+            if (prev === undefined) delete (window as any).__LV_SECRET_PLUGIN__;
+            else (window as any).__LV_SECRET_PLUGIN__ = prev;
+        }
+    });
+
     it("siyuan：用户显式保存过路由配置且启用本机 Ollama → 纯本地可用、免 Key", () => {
         const res = resolveCardsAiEligibility(
             { aiMode: "siyuan" },

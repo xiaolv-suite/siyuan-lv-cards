@@ -5,6 +5,9 @@
 import { describeAiRoute, loadAiRouterConfig, LV_AI_ROUTER_STORAGE_KEY, type AiRoutePlan } from "@/libs/lv-ai-router";
 import { resolveLvAiDestinationLabel } from "@/libs/lv-notice-kit";
 
+/** 闪卡 AI 路由共享 Key 授权来源（与 chat.ts 的 source、notice-kit 插件 ID 同源）。 */
+export const CARDS_AI_SOURCE_PLUGIN_ID = "siyuan-lv-cards";
+
 export interface CardsAiRouteLabel {
     /** 一行完整去向（首跳 → …，带出机标记） */
     label: string;
@@ -152,7 +155,7 @@ export function resolveCardsAiEligibility(
         return { configured: true, reason: "ok", label, requiresKey: !local, local, effectiveMode: "custom" };
     }
 
-    const plan = facts.plan ?? describeAiRoute(loadAiRouterConfig(), {});
+    const plan = facts.plan ?? describeAiRoute(loadAiRouterConfig(), { source: CARDS_AI_SOURCE_PLUGIN_ID });
     const routerConfigSaved = facts.routerConfigSaved ?? hasSavedAiRouterConfig();
     const attemptable = plan.hops.filter(hop => hop.provider !== "rule_fallback");
     // 正向信号：只有「确实配置过」的通道才算可用（siyuan=本体内 AI 可用；user_custom=有 Key；public_free=显式启用；ollama=用户保存过路由配置）
@@ -229,7 +232,7 @@ export function describeCardsAiRoute(
 /** 思源内置真实路由链；fallbackReason 存在时附自动回退说明（不谎报 custom 直连） */
 function describeSiyuanRouteChain(fallbackReason?: CardsAiFallbackReason): CardsAiRouteLabel {
     try {
-        const plan = describeAiRoute(loadAiRouterConfig(), {});
+        const plan = describeAiRoute(loadAiRouterConfig(), { source: CARDS_AI_SOURCE_PLUGIN_ID });
         const base = labelFromRoutePlan(plan);
         if (!fallbackReason) {
             return { ...base, effectiveMode: "siyuan" };
