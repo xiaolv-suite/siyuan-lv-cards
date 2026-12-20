@@ -3710,5 +3710,6 @@
   "studio.sourceAdd": "🌐 Custom Network Source (Online)",
   "attrQaSubtypeLabel": "Attribute Q&A Subtype",
   "cardTypeBadgeAttrDirect": "Attr Q&A · Direct",
-  "cardTypeBadgeAttrDual": "Attr Q&A · Dual"
+  "cardTypeBadgeAttrDual": "Attr Q&A · Dual",
+  "secretBindFailedMemoryOnly": "The key is kept only in this session's memory and was not written to settings; check permissions or the secret store and retry"
 }

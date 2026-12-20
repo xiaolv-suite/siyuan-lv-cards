@@ -1090,6 +1090,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             } catch {}
         }
         const boundFields: Partial<Record<CardsSecretField, boolean>> = {};
+        let bindFailed = false;
         const pendingUpdates: Partial<Record<CardsSecretSlot, string>> = {};
         const pendingFields: CardsSecretField[] = [];
 
@@ -1136,6 +1137,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                     boundFields[field] = false;
                     this.secretSlotBound[field] = false;
                     runtimeNext[configuredField] = false;
+                    bindFailed = true;
                 }
             }
         }
@@ -1146,6 +1148,10 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             : persistedBase;
         try {
             await this.storageCoordinator.save(SETTINGS_DATA, persistedNext);
+            if (bindFailed) {
+                const i18n: any = this.i18n;
+                this.showNotice(String((i18n && i18n.secretBindFailedMemoryOnly) || ""), 4500, "error");
+            }
             if (version === this.settingsMutationVersion) {
                 this.settings = normalizeSettings(cloneStore(runtimeNext));
                 this.persistedSettingsSnapshot = cloneStore(runtimeNext);

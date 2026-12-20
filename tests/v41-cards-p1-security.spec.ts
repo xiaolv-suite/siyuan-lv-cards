@@ -20,16 +20,13 @@ describe("v4.1 小驴闪卡 P1 安全与幂等回归", () => {
     });
 
     it("Item 1: dumpDataLocked 导出 settings.json 前无论 boundFields 状态一律无条件脱敏明文密钥", async () => {
-        // 模拟绑定 setSecrets 失败时磁盘上暂存了明文密钥
-        const onDiskSettings = stripSecretsForStorage(
-            {
-                ...defaultSettings(),
-                aiKey: "sk-live-secret-123456",
-                aiFallbackKey: "sk-fallback-secret-654321",
-                ankiClientKey: "anki-secret-token",
-            },
-            { boundFields: { aiKey: false, aiFallbackKey: false, ankiClientKey: false } },
-        );
+        // 模拟旧版本绑定失败时磁盘上遗留的明文密钥（dumpData 必须无条件剥离）
+        const onDiskSettings = {
+            ...defaultSettings(),
+            aiKey: "sk-live-secret-123456",
+            aiFallbackKey: "sk-fallback-secret-654321",
+            ankiClientKey: "anki-secret-token",
+        };
         expect(onDiskSettings.aiKey).toBe("sk-live-secret-123456");
 
         const storeMap = new Map<string, unknown>([

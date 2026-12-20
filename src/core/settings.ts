@@ -491,54 +491,32 @@ export function applyBlockActionPreferences(prefs?: {
     return true;
 }
 
-export interface StripSecretsOptions {    /**
+export interface StripSecretsOptions {
+    /**
      * 显式指定各密钥槽是否已确认成功写入思源 setSecrets。
      * true：剥离明文并置 *Configured = true；
-     * false：若仍存在明文（写入 setSecrets 失败），保留明文且不假报已绑定；
+     * false：绑定失败——明文只允许留在调用方会话内存，落盘/导出同样一律剥离，且不假报已绑定；
      * 未提供（未知）：剥离明文并置 *Configured = false——旧声明和未确认的明文都不能当槽位证据。
      */
     boundFields?: Partial<Record<"aiKey" | "aiFallbackKey" | "ankiClientKey", boolean>>;
 }
 
 /**
- * 持久化脱敏：写盘/导出 settings.json 前按槽位绑定状态剥离明文密钥，仅保留是否已配置状态标记。
+ * 持久化脱敏：写盘/导出 settings.json 前无条件剥离明文密钥，仅保留是否已配置状态标记。
  * 只有调用方显式确认槽位写入成功（boundFields[field] = true）时才会保留 *Configured = true。
+ * 绑定失败时明文只允许留在会话内存，绝不写入 settings.json/导出/备份。
  */
 export function stripSecretsForStorage(settings: LvCardsSettings, options?: StripSecretsOptions): LvCardsSettings {
     const normalized = normalizeSettings(settings);
     const bound = options?.boundFields;
-    const processSecretField = (
-        field: "aiKey" | "aiFallbackKey" | "ankiClientKey",
-    ): { val: string; configured: boolean } => {
-        const val = normalized[field];
-        const flag = bound?.[field];
-        if (flag === true) {
-            return { val: "", configured: true };
-        }
-        if (flag === false) {
-            return val
-                ? { val, configured: false }
-                : { val: "", configured: false };
-        }
-        // 未提供槽位证据时，旧 *Configured 声明与明文都不算「已绑定」：明文会在本函数里被剥掉，
-        // 再声称「已配置」只会在导出/换机导入后变成一个没有 Key 的假状态（topic#108）。
-        // 调用方确知 setSecrets 成功时必须显式传 boundFields[field] = true。
-        return {
-            val: "",
-            configured: false,
-        };
-    };
-    const ai = processSecretField("aiKey");
-    const fb = processSecretField("aiFallbackKey");
-    const anki = processSecretField("ankiClientKey");
     return {
         ...normalized,
-        aiKeyConfigured: ai.configured,
-        aiFallbackKeyConfigured: fb.configured,
-        ankiClientKeyConfigured: anki.configured,
-        aiKey: ai.val,
-        aiFallbackKey: fb.val,
-        ankiClientKey: anki.val,
+        aiKeyConfigured: bound?.aiKey === true,
+        aiFallbackKeyConfigured: bound?.aiFallbackKey === true,
+        ankiClientKeyConfigured: bound?.ankiClientKey === true,
+        aiKey: "",
+        aiFallbackKey: "",
+        ankiClientKey: "",
     };
 }
 

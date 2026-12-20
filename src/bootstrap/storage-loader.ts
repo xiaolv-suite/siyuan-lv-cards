@@ -222,6 +222,7 @@ export async function applyTier1PluginStores(
             fetchFn: plugin?.secretFetchFn ?? plugin?.fetchFn,
             plugin,
         });
+        let bindFailed = false;
         for (const field of legacyFields) {
             const configuredField = `${field}Configured` as "aiKeyConfigured" | "aiFallbackKeyConfigured" | "ankiClientKeyConfigured";
             if (bindRes.ok) {
@@ -230,9 +231,12 @@ export async function applyTier1PluginStores(
             } else {
                 boundFields[field] = false;
                 settings[configuredField] = false;
+                bindFailed = true;
             }
         }
-        if (bindRes.ok) shouldPersist = true;
+        // 绑定失败也必须落盘剥离后的 settings（明文只留会话内存，绝不留在磁盘 settings.json）
+        shouldPersist = true;
+        if (bindFailed) plugin?.showStorageFail?.();
     }
 
     if (

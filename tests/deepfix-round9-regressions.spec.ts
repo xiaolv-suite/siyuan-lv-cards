@@ -120,20 +120,22 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             expect(persisted.ankiClientKeyConfigured).toBe(true);
         });
 
-        it("setSecrets 写入失败时：严禁静默抹除老用户明文密钥，也不得假报 *Configured: true", async () => {
+        it("setSecrets 写入失败时：明文仅留会话内存、落盘剥离并告警，不假报 *Configured: true", async () => {
             const host: any = { siyuan: { config: { secrets: { items: [] } } } };
             const fetchFn = vi.fn().mockResolvedValue({
                 ok: false,
                 status: 500,
                 clone() { return this; },
             });
+            const savedPayloads: unknown[] = [];
             const plugin: any = {
                 secretHost: host,
                 secretFetchFn: fetchFn,
                 getSecret: () => "",
+                showStorageFail: vi.fn(),
                 storageCoordinator: {
                     isSlotReadOnly: () => false,
-                    save: vi.fn(),
+                    save: vi.fn(async (_key: string, data: unknown) => { savedPayloads.push(data); }),
                 },
             };
 
@@ -147,9 +149,13 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             expect(plugin.settings.aiKey).toBe("sk-keep-me");
             expect(plugin.settings.aiKeyConfigured).toBe(false);
             expect(plugin.secretSlotBound.aiKey).toBe(false);
+            expect(savedPayloads).toHaveLength(1);
+            expect((savedPayloads[0] as any).aiKey).toBe("");
+            expect((savedPayloads[0] as any).aiKeyConfigured).toBe(false);
+            expect(plugin.showStorageFail).toHaveBeenCalledTimes(1);
 
             const stripped = stripSecretsForStorage(plugin.settings, { boundFields: plugin.secretSlotBound });
-            expect(stripped.aiKey).toBe("sk-keep-me");
+            expect(stripped.aiKey).toBe("");
             expect(stripped.aiKeyConfigured).toBe(false);
         });
     });

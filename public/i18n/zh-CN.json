@@ -3710,5 +3710,6 @@
   "studio.sourceAdd": "🌐 自定义网络订阅（需联网）",
   "attrQaSubtypeLabel": "属性问答子型",
   "cardTypeBadgeAttrDirect": "属性问答 · 直接",
-  "cardTypeBadgeAttrDual": "属性问答 · 双面"
+  "cardTypeBadgeAttrDual": "属性问答 · 双面",
+  "secretBindFailedMemoryOnly": "密钥仅保留本次会话内存，未写入设置文件；请检查权限或密钥库后重试"
 }
