@@ -1,7 +1,7 @@
 /**
  * 闪卡复习 -> 小驴打卡同步服务（Track A / V2 原生复习共用）
  */
-import { findMatchingCheckinItemId, getBridgeSafely, logCheckinEventSafely, type CheckinBridgeApi } from "@/libs/ecosystem-bridge-kit";
+import { findMatchingCheckinItemId, getBridgeSafely, logCheckinEventOutcome, type CheckinBridgeApi } from "@/libs/ecosystem-bridge-kit";
 import { getCardsBridgeCallerProof } from "@/core/bridge-caller-proof";
 
 /** 读取打卡项当前单位；未安装/未就绪/查询失败时安静返回 undefined。 */
@@ -52,7 +52,7 @@ export async function syncReviewCheckinProgress(
     // 同时用 occurrenceKey 区分同一天多场复习/多个原生评分事件，重试仍保持幂等。
     const itemUnit = findCheckinItemUnit(itemId) || "项";
     const occurrenceKey = String(params.occurrenceKey ?? "").trim() || "daily";
-    const ok = await logCheckinEventSafely({
+    const outcome = await logCheckinEventOutcome({
         itemId,
         value: reviewedCount,
         externalRef: `cards:${itemId}:${today}:${occurrenceKey}`,
@@ -60,5 +60,5 @@ export async function syncReviewCheckinProgress(
         occurredAt: params.occurredAt,
         callerProof: getCardsBridgeCallerProof(),
     });
-    return { ok, autoMatched, itemId };
+    return { ok: outcome.state === "applied" && outcome.data === true, autoMatched, itemId };
 }

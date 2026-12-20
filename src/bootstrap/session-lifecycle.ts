@@ -23,7 +23,7 @@ import { invalidateDueCache } from "@/api/due-shared";
 import { detectFlashcardV2Result } from "@/api/v2-detect";
 import { dispatchCardReviewedEvent } from "@/api/external-bridge";
 import { syncReviewCheckinProgress } from "@/core/checkin-sync";
-import { logCheckinEventSafely } from "@/libs/ecosystem-bridge-kit";
+import { logCheckinEventOutcome } from "@/libs/ecosystem-bridge-kit";
 import { getCardsBridgeCallerProof } from "@/core/bridge-caller-proof";
 import {
     normalizeNativeCardAction,
@@ -536,16 +536,20 @@ export class SessionLifecycleService {
             if (!Number.isFinite(entry.rating) || entry.rating <= 0) return;
             const day = localDate(entry.ts);
             const ref = `cards:${itemId}:${day}:rollback:${entry.cardID}:${entry.ts}`;
-            void logCheckinEventSafely({
+            void logCheckinEventOutcome({
                 itemId,
                 value: -1,
                 externalRef: ref,
                 note: "闪卡评分已撤销，回撤 1 次打卡增量",
                 occurredAt: new Date(entry.ts).toISOString(),
                 callerProof: getCardsBridgeCallerProof(),
-            }).then(ok => {
-                if (!ok) lvLog("info", "[checkin] rollback event not accepted by bridge");
-            }).catch(() => {});
+            }).then((outcome) => {
+                if (outcome.state !== "applied" || outcome.data !== true) {
+                    lvLog("info", `[checkin] rollback event not confirmed (${outcome.state}${outcome.message ? `: ${outcome.message}` : ""})`);
+                }
+            }).catch((err) => {
+                lvLog("info", `[checkin] rollback event bridge error: ${err instanceof Error ? err.message : String(err)}`);
+            });
         } catch {
             // 旁路
         }

@@ -1,25 +1,30 @@
 import {
-    bindTrustedBridgeCaller,
-    unbindTrustedBridgeCaller,
+    createBridgeCallerProofSession,
     type BridgeCallerProof,
+    type BridgeCallerProofSession,
 } from "@/libs/ecosystem-bridge-kit";
 
-let cardsCallerProof: BridgeCallerProof | undefined;
+let cardsCallerProofSession: BridgeCallerProofSession | null = null;
+let cardsCallerProofPlugin: unknown;
 
 export function initCardsBridgeCallerProof(plugin: unknown): BridgeCallerProof | undefined {
-    try {
-        cardsCallerProof = bindTrustedBridgeCaller(plugin);
-    } catch {
-        cardsCallerProof = undefined;
+    if (!cardsCallerProofSession || cardsCallerProofPlugin !== plugin) {
+        cardsCallerProofSession?.dispose();
+        cardsCallerProofPlugin = plugin;
+        cardsCallerProofSession = createBridgeCallerProofSession(plugin, { source: "cards" });
     }
-    return cardsCallerProof;
+    return cardsCallerProofSession.ensureBound();
 }
 
 export function clearCardsBridgeCallerProof(plugin: unknown): void {
-    unbindTrustedBridgeCaller(plugin);
-    cardsCallerProof = undefined;
+    if (!cardsCallerProofSession) return;
+    if (plugin === undefined || plugin === cardsCallerProofPlugin) {
+        cardsCallerProofSession.dispose();
+        cardsCallerProofSession = null;
+        cardsCallerProofPlugin = undefined;
+    }
 }
 
 export function getCardsBridgeCallerProof(): BridgeCallerProof | undefined {
-    return cardsCallerProof;
+    return cardsCallerProofSession?.getProof();
 }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
     findMatchingCheckinItemId: vi.fn(),
     queryItems: vi.fn(),
-    logCheckinEventSafely: vi.fn(),
+    logCheckinEventOutcome: vi.fn(),
 }));
 
 vi.mock("@/libs/ecosystem-bridge-kit", async (importOriginal) => {
@@ -12,7 +12,7 @@ vi.mock("@/libs/ecosystem-bridge-kit", async (importOriginal) => {
         ...actual,
         findMatchingCheckinItemId: mocks.findMatchingCheckinItemId,
         getBridgeSafely: vi.fn(() => ({ queryItems: mocks.queryItems })),
-        logCheckinEventSafely: mocks.logCheckinEventSafely,
+        logCheckinEventOutcome: mocks.logCheckinEventOutcome,
     };
 });
 
@@ -23,14 +23,14 @@ describe("checkin-sync：闪卡复习 → 打卡", () => {
         vi.clearAllMocks();
         mocks.findMatchingCheckinItemId.mockResolvedValue("chk-1");
         mocks.queryItems.mockReturnValue([{ id: "chk-1", name: "闪卡复习", kind: "count", unit: "次" }]);
-        mocks.logCheckinEventSafely.mockResolvedValue(true);
+        mocks.logCheckinEventOutcome.mockResolvedValue({ state: "applied", data: true });
     });
 
     it("同一天不同 occurrenceKey 生成不同 externalRef，多场复习都能各自入账", async () => {
         await syncReviewCheckinProgress({ reviewedCount: 3, today: "2026-12-10", occurrenceKey: "session:100" });
         await syncReviewCheckinProgress({ reviewedCount: 4, today: "2026-12-10", occurrenceKey: "session:200" });
 
-        const refs = mocks.logCheckinEventSafely.mock.calls.map(([input]) => input.externalRef);
+        const refs = mocks.logCheckinEventOutcome.mock.calls.map(([input]) => input.externalRef);
         expect(refs).toEqual([
             "cards:chk-1:2026-12-10:session:100",
             "cards:chk-1:2026-12-10:session:200",
@@ -45,7 +45,7 @@ describe("checkin-sync：闪卡复习 → 打卡", () => {
             occurredAt: "2026-12-10T08:00:00.000Z",
         });
 
-        const [input] = mocks.logCheckinEventSafely.mock.calls[0];
+        const [input] = mocks.logCheckinEventOutcome.mock.calls[0];
         expect(input.unit).toBeUndefined();
         expect(input.note).toBe("完成闪卡复习 5 次");
         expect(input.externalRef).toBe("cards:chk-1:2026-12-10:native:op-1");
@@ -62,7 +62,7 @@ describe("checkin-sync：闪卡复习 → 打卡", () => {
         });
 
         expect(mocks.findMatchingCheckinItemId).not.toHaveBeenCalled();
-        const [input] = mocks.logCheckinEventSafely.mock.calls[0];
+        const [input] = mocks.logCheckinEventOutcome.mock.calls[0];
         expect(input.itemId).toBe("chk-2");
         expect(input.note).toBe("完成闪卡复习 1 项");
     });
