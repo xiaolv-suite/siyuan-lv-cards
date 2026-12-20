@@ -1190,20 +1190,31 @@ export async function renameReviewSetOrRiffDeck(
         throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许重命名卡组");
     }
     if (isV2Active(v2State) && hasV2TransportAvailable()) {
+        // topic#150 LV-B-02：读不到卡组现状时必须中止，绝不能用默认限额/模式/排序覆盖原有配置。
         const existing = await getFlashcardEntity({ entityType: "reviewSet", entityID: deckID }).catch(() => null);
-        const existingPayload = (existing?.revision?.payload && typeof existing.revision.payload === "object")
-            ? existing.revision.payload
-            : {};
-        const expectedRevisionID = typeof existing?.revision?.revisionID === "string"
-            ? existing.revision.revisionID
-            : undefined;
+        const revision = existing?.revision;
+        if (
+            !existing ||
+            existing.found === false ||
+            !revision ||
+            revision.deleted === true ||
+            typeof revision.revisionID !== "string" ||
+            !revision.revisionID ||
+            !revision.payload ||
+            typeof revision.payload !== "object" ||
+            Array.isArray(revision.payload)
+        ) {
+            throw new Error("读取卡组现状失败，已中止重命名以避免覆盖卡组限额与排序设置");
+        }
+        const existingPayload = revision.payload;
+        const expectedRevisionID = revision.revisionID;
         const { newLimit, reviewLimit } = getDefaultReviewSetConfig();
         await mutateFlashcardEntities({
             operationID: makeOpId(),
             mutations: [{
                 entityType: "reviewSet",
                 entityID: deckID,
-                ...(expectedRevisionID ? { expectedRevisionID } : {}),
+                expectedRevisionID,
                 updatedAt: Date.now(),
                 deleted: false,
                 payload: {
@@ -1231,14 +1242,23 @@ export async function removeReviewSetOrRiffDeck(
         throw new Error(getV2MigrationNotice(v2State) ?? "V2 状态受保护，暂不允许解散卡组");
     }
     if (isV2Active(v2State) && hasV2TransportAvailable()) {
+        // topic#150 LV-B-02：删除前必须读到现状版本；读失败就中止，不带缺失版本条件地硬删。
         const existing = await getFlashcardEntity({ entityType: "reviewSet", entityID: deckID }).catch(() => null);
-        const expectedRevisionID = typeof existing?.revision?.revisionID === "string"
-            ? existing.revision.revisionID
-            : undefined;
+        const revision = existing?.revision;
+        if (
+            !existing ||
+            existing.found === false ||
+            !revision ||
+            revision.deleted === true ||
+            typeof revision.revisionID !== "string" ||
+            !revision.revisionID
+        ) {
+            throw new Error("读取卡组现状失败，已中止删除以保留乐观并发版本条件");
+        }
         await deleteFlashcardReviewSet({
             operationID: makeOpId(),
             reviewSetID: deckID,
-            ...(expectedRevisionID ? { expectedRevisionID } : {}),
+            expectedRevisionID: revision.revisionID,
             deletedAt: Date.now(),
         });
         return;
