@@ -29,7 +29,9 @@ async function v2Post<T>(endpoint: string, payload: Record<string, unknown> = {}
             readOnly: options.readOnly ?? isRead,
             retries: options.retries ?? (isRead ? 1 : 0),
             dedupeKey: options.dedupeKey ?? (isRead ? `v2:${endpoint}:${JSON.stringify(payload)}` : undefined),
-            latestKey: options.latestKey !== undefined ? options.latestKey : (isRead ? `v2:${endpoint}` : undefined),
+            // topic#150 LV-B-01：默认不启用 latestKey（旧默认 v2:${endpoint} 让同端点不同载荷的并发读互相取消）。
+            // 需要「同键最新者胜」的调用方必须显式传入 latestKey。
+            latestKey: options.latestKey,
         },
     );
     return unwrapKernelData<T>(resp);
@@ -178,9 +180,8 @@ export const manageFlashcardSourceLifecycle = (payload: {
 
 /**
  * 列实体（读）。
- * `options` 允许调用方覆盖默认的 `latestKey`：默认 `v2:listEntities` 是「同一逻辑键最新者胜」，
- * 两个**不同** entityType 的并发列表请求会互相 supersede（表现为 `request superseded by a
- * newer request: v2:listEntities`）。需要并发读多种实体时，必须各给独立 latestKey。
+ * 默认不启用 latestKey：不同 entityType / 载荷的并发读互不取消；只有显式传入
+ * `options.latestKey` 才启用「同一逻辑键最新者胜」的取消语义。
  */
 export const listFlashcardEntities = (payload: Record<string, unknown>, options: RequestOptions = {}) =>
     v2Post<{ entities?: Array<{ entityID: string; entityType: string; deleted?: boolean; revisionID?: string; updatedAt?: number; payload?: Record<string, unknown> }>; total?: number; defaultPresetID?: string }>("listEntities", payload, options);

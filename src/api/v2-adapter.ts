@@ -2,7 +2,9 @@
  * SiYuan v3.9 Flashcard V2 与 v3.1~v3.8 Riff 双轨适配层（仅在 lazy chunks 中加载，严禁进入主包）。
  */
 import type { FlashcardV2State } from "./v2-contract";
-import type { RequestOptions } from "../libs/request";
+import { StaleRequestError, type RequestOptions } from "../libs/request";
+const isStaleRequestError = (err: unknown): boolean =>
+    err instanceof StaleRequestError || (err instanceof Error && err.name === "StaleRequestError");
 import * as riffMod from "./riff";
 import type { Rating, RiffDeck, RiffDueCard, RiffCardsData } from "./riff";
 import {
@@ -858,7 +860,8 @@ async function summarizeV2ConflictCardsFallback(
                     includeTotal: page === 0,
                 },
             }, { latestKey: "v2:conflict-overview-cards", retries: 0 });
-        } catch {
+        } catch (err) {
+            if (isStaleRequestError(err)) throw err;
             return null;
         }
         const batch = Array.isArray(res?.cards) ? res.cards : [];
@@ -1608,7 +1611,9 @@ export async function fetchV2CardBlockIDs(blockIDs: readonly string[]): Promise<
                     if (batch.length < V2_ENTITY_PAGE_SIZE) break;
                     offset += batch.length;
                 }
-            } catch {
+            } catch (err) {
+                // 显式 latestKey 触发的取消不属于「字段不支持」，必须上抛而非吞成空结果。
+                if (isStaleRequestError(err)) throw err;
                 // 字段不被旧内核支持时跳过；调用方按 IAL 兜底。
             }
         }
@@ -2010,7 +2015,10 @@ export async function listV2HelperCards(
                 limit,
                 offset,
             },
-        }).catch(() => null);
+        }).catch((err) => {
+            if (isStaleRequestError(err)) throw err;
+            return null;
+        });
         const items = Array.isArray((res as any)?.cards) ? (res as any).cards as any[] : [];
         if (items.length === 0) {
             more = false;

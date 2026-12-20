@@ -21,7 +21,7 @@ import {
     queryCardsDualTrack,
     summarizeV2OverviewDualTrack,
 } from "./v2-adapter";
-import { requestWithPolicy } from "../libs/request";
+import { requestWithPolicy, StaleRequestError } from "../libs/request";
 import { unwrapKernelData } from "../libs/kernel-response";
 import { enrollImageOcclusionAdvanced } from "./v2-occlusion";
 import { listFlashcardEntities, manageFlashcards, manageFlashcardSourceLifecycle, queryFlashcards } from "./v2-client";
@@ -522,7 +522,8 @@ export async function resolveExistingV2Cards(blockIDs: readonly string[]): Promi
                 options,
             });
             if (Array.isArray(res?.cards)) record(res.cards);
-        } catch {
+        } catch (err) {
+            if (err instanceof StaleRequestError || (err instanceof Error && err.name === "StaleRequestError")) throw err;
             // 旧内核不支持该字段：跳过，由 blockID 主查询兜底
         }
     }
