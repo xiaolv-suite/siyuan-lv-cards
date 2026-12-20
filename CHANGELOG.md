@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.32 - 2026-12-20
+
+### 2026.12.32 · 八仓统一发版：KIT P1 批次、共享生命周期 KIT-09/10/11/04/05 与闪卡 LV-B-09/LV-B-27
+> 承接 `v2026.12.31`（八仓统一 CalVer `2026.12.32`）。本版为 KIT P1 批次与补充小批：同步共享 lv-kit 的 KIT-01/13/06/07/08/09/10/11/04/05 与统一 secret-host 语义；闪卡侧修复 LV-B-09 密钥绑定失败明文回落与 LV-B-27 版本脚本四段 CalVer；不改卡片 schema、复习排期、用户 Markdown 与发布预算。
+- **密钥绑定失败不落盘（LV-B-09）**：`stripSecretsForStorage` 无条件剥离 `aiKey`/`aiFallbackKey`/`ankiClientKey`，仅 `boundFields[field]===true` 才置 `*Configured=true`；绑定失败时明文只留会话内存，settings.json/导出/备份一律无明文，并弹显式告警（新增 i18n 键 `secretBindFailedMemoryOnly`）；启动迁移绑定失败同样落盘剥离后的 settings。
+- **版本脚本四段 CalVer（LV-B-27）**：`scripts/update_version.js` 按家族日期式 CalVer（`YYYY.M.N` / `YYYY.M.N.P`，月 1-12 无前导零）重写解析/格式化/递增；四段 patch 递增第 4 段，minor/major 12 月滚动到下一年 1 月，不产出非法月份；手动输入校验合法 CalVer。
+- **共享底座（KIT P1 与 KIT-09/10/11/04/05）**：KIT-01 顶栏精确 8 插件白名单与恢复；KIT-13 bridge 循环/重入防护与结构化打卡 outcome；KIT-06 AI 路由策略拒绝降级与 source 感知；KIT-07/08 统一 `lv-secret-host` 单写入口、gate 默认拒绝、router/notice 接入与 12px 对齐；KIT-09 流式 reader 释放与仅 404/405 回退；KIT-10 router/gate/ui-prefs 显式 install 生命周期与全局别名可恢复；KIT-11 notice 监听随 owner 启停并可重载；KIT-04 原生 snackbar 先投递后隐藏；KIT-05 外部弹窗收拢默认关闭、压缩块只隐藏不代点且可恢复（含 KIT-10/11 返工：notice 兼容路径无永久 owner、跨 bundle 恢复与 gate/hub 组合清理）。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`check:bundle`、全量 `pnpm test`、`pnpm build`+`smoke:dist` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.31 - 2026-12-20
 
 ### 2026.12.31 · 八仓统一发版：代码审查 P1 快修与 KIT-02 无损快照

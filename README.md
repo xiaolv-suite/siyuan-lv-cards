@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.31** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.32** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.31-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.32-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,16 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.31 · 八仓统一发版：代码审查 P1 快修）
+## 🚀 本次更新要点（v2026.12.32 · 八仓统一发版：KIT P1 批次与共享生命周期）
+
+> 承接 `v2026.12.31`（八仓统一 `2026.12.32`）。本版为 KIT P1 批次与补充小批：同步共享 lv-kit 的 KIT-01/13/06/07/08/09/10/11/04/05 与统一 secret-host 语义；闪卡侧修复 LV-B-09 密钥绑定失败明文回落与 LV-B-27 版本脚本四段 CalVer；不改卡片 schema、复习排期与用户 Markdown。
+
+- **密钥绑定失败不落盘（LV-B-09）**：绑定失败时明文只留会话内存并显式告警，settings.json/导出/备份一律剥离明文且不假报已配置；启动迁移失败同样落盘剥离后的 settings。
+- **版本脚本四段 CalVer（LV-B-27）**：`scripts/update_version.js` 正确处理 `YYYY.M.N.P` 四段版本并保证递增合法（12 月滚动到下一年 1 月，不产 2026.13.0）。
+- **共享底座（KIT P1 与 KIT-09/10/11/04/05）**：顶栏精确 8 插件白名单与恢复、bridge 循环/重入防护、AI 路由策略拒绝降级与 source 感知、统一 secret-host 单写入口与 gate 默认拒绝、12px 对齐；流式 reader 释放、router/gate/ui-prefs 显式 install 生命周期、notice 监听随 owner 启停、snackbar 先投递后隐藏、外部弹窗收拢默认关闭/只隐藏不代点。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`check:bundle`、全量 `pnpm test`、`pnpm build`+`smoke:dist` 结果见 `docs/CURRENT-STATUS.md`。
+
+**v2026.12.31 已发布基线要点（代码审查 P1 快修与 KIT-02 无损快照）**
 
 > 承接 `v2026.12.30`（八仓统一 `2026.12.31`）。本版为代码审查清单 P1 快修轮：同步共享 lv-kit KIT-02 快照/DR 无损化（不再误伤普通文本与字段）；闪卡侧收口 7 项 P1（V2 探针查询失败返回 null 不判已删、卡组重命名/删除读现状失败即中止、分片目录读删失败显式化并回读核验 purge、V2 读请求默认不共享 latestKey 且不吞 StaleRequestError、内核块 DOM 改惰性 template 解析、思源模式 AI 路由透传 AbortSignal、unknown 评分回执按卡锁定并可刷新队列解锁）；不改卡片 schema、复习排期与用户 Markdown。
 

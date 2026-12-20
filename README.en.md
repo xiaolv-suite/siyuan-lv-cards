@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.31** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.32** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.31-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.32-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.31 (Unified Release: Code-Review P1 Fixes)
+## 🚀 What's New in v2026.12.32 (Unified Release: KIT P1 Batch & Shared Lifecycles)
+
+> Follows `v2026.12.31` (unified `2026.12.32` across all 8 plugins). This release ships the KIT P1 batch and follow-up batch: shared lv-kit KIT-01/13/06/07/08/09/10/11/04/05 and unified secret-host semantics, plus flashcard fixes LV-B-09 (no plaintext key fallback on bind failure) and LV-B-27 (four-part CalVer in the version script). Card schema, review scheduling and user Markdown are unchanged.
+
+- **No plaintext key fallback (LV-B-09)**: when secret binding fails, plaintext stays in session memory only with an explicit alert; settings.json/exports/backups strip secrets and never claim configured; startup migration failures also persist stripped settings.
+- **Four-part CalVer (LV-B-27)**: `scripts/update_version.js` parses/formats/increments `YYYY.M.N` and `YYYY.M.N.P` correctly (December rolls to January of the next year, never producing 2026.13.0).
+- **Shared base (KIT P1 & KIT-09/10/11/04/05)**: exact 8-plugin topbar allowlist and recovery, bridge cycle/re-entrancy guards, AI router policy-rejection fallback and source awareness, unified secret-host single write path and default-deny gate, 12px alignment; streaming reader release, explicit install lifecycles for router/gate/ui-prefs, notice listeners tied to owner lifecycle, post-receipt snackbar delivery, and external popup collection defaulting to closed with compressed blocks only hidden.
+- **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `check:governance`, `check:bundle`, full `pnpm test`, `pnpm build`+`smoke:dist` — see `docs/CURRENT-STATUS.md`.
+
+**v2026.12.31 released baseline (Code-Review P1 Fixes & KIT-02 Lossless Snapshot)**
 
 > Follows `v2026.12.30` (unified `2026.12.31` across all 8 plugins). This code-review P1 fix round syncs the shared lv-kit KIT-02 lossless snapshot/DR behavior (no more lossy redaction touching ordinary text or fields) and lands 7 flashcard P1 fixes: V2 probes return null on query failure instead of treating cards as gone, deck rename/delete aborts when current state cannot be read, shard read/remove failures are explicit with purge readback verification, V2 reads no longer share a default latestKey and do not swallow StaleRequestError, kernel block DOM is parsed via inert templates, shared AI router receives AbortSignal, and unknown rating receipts lock per-card with a Refresh queue unlock. Card schema, review scheduling and user Markdown are unchanged.
 
