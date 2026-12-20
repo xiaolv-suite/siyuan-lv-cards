@@ -310,7 +310,22 @@ describe("Wave 1 · 小驴闪卡全量升级专项测试（唯一块助手 + v3.
             const rawEmpty = {
                 v: 1,
                 stores: {
-                    "settings.json": { ...defaultSettings(), aiKey: "sk-live-secret-999999", aiFallbackKey: "sk-fb-888888", ankiClientKey: "anki-tok-777" },
+                    "settings.json": {
+                        ...defaultSettings(),
+                        aiPromptTemplate: "sk-settings-note task-list-template",
+                        aiKey: "sk-live-secret-999999",
+                        aiFallbackKey: "sk-fb-888888",
+                        ankiClientKey: "anki-tok-777",
+                    },
+                    "custom-notes.json": {
+                        items: [{
+                            note: "sk-ordinary-text Bearer abc123456 task-list-template",
+                            token: "user-token",
+                            secret: "user-secret",
+                            apiKey: "user-api-key",
+                            password: "p@ssw0rd!",
+                        }],
+                    },
                     "revlog.json": emptyRevlog(),
                     "ai-jobs.json": { version: 1, jobs: [{ id: "j1" }] },
                     "content-versions.json": { version: 1, versions: {} },
@@ -318,11 +333,19 @@ describe("Wave 1 · 小驴闪卡全量升级专项测试（唯一块助手 + v3.
             };
             const sanitizedEmpty = sanitizeCardsSnapshot(rawEmpty);
             const serialized = JSON.stringify(sanitizedEmpty);
+            // 显式槽位与显式瞬态槽策略保留
             expect(serialized).not.toContain("sk-live-secret-999999");
             expect(serialized).not.toContain("sk-fb-888888");
             expect(serialized).not.toContain("anki-tok-777");
+            expect((sanitizedEmpty.stores as any)["settings.json"].aiKey).toBe("");
+            expect((sanitizedEmpty.stores as any)["settings.json"].aiKeyConfigured).toBe(false);
             expect((sanitizedEmpty.stores as any)["ai-jobs.json"]).toBeUndefined();
             expect((sanitizedEmpty.stores as any)["content-versions.json"]).toBeUndefined();
+            // KIT-02 无损：非显式槽普通字段/文本逐字节保留
+            expect((sanitizedEmpty.stores as any)["settings.json"].aiPromptTemplate).toBe("sk-settings-note task-list-template");
+            expect((sanitizedEmpty.stores as any)["custom-notes.json"]).toEqual(rawEmpty.stores["custom-notes.json"]);
+            expect(serialized).toContain("sk-ordinary-text");
+            expect(serialized).toContain("p@ssw0rd!");
             expect(countCardsSnapshotRecords(sanitizedEmpty)).toBe(0);
 
             const populated = {

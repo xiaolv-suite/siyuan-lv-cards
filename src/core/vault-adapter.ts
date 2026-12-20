@@ -3,7 +3,7 @@
  *
  * 职责：
  * 1. 导出全部核心配置、卡包/学习统计/模板/规则快照，排除高噪音瞬态槽；
- * 2. 强制剥离 aiKey / aiFallbackKey / ankiClientKey 及任意明文凭证；
+ * 2. KIT-02：普通 stores 与 SETTINGS_DATA 嵌套普通字段/文本无损深拷贝；仅 SETTINGS_DATA 的显式安全槽 aiKey/aiFallbackKey/ankiClientKey 继续经 stripSecretsForStorage 处理；
  * 3. 精确统计非空记录数（空库返回 0，触发底座空库永不覆盖非空护栏）；
  * 4. 生成本机 vs 快照可读差异摘要，并安全恢复合并刷新内存。
  */
@@ -43,48 +43,17 @@ export const VAULT_EXCLUDED_SLOTS = new Set<string>([
     MAINTENANCE_REPAIR_JOURNAL_DATA,
 ]);
 
-const SECRET_KEY_RE = /^(?:aiKey|aiFallbackKey|ankiClientKey|api[-_]?key|fallback[-_]?key|access[-_]?token|refresh[-_]?token|auth[-_]?token|bearer[-_]?token|gist[-_]?token|bot[-_]?token|client[-_]?secret|app[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd|credential|webhookUrl|barkUrl|token|secret)$/i;
-const PRESERVE_METADATA_KEYS = new Set([
-    "aiKeyConfigured",
-    "aiFallbackKeyConfigured",
-    "ankiClientKeyConfigured",
-    "hasSecret",
-    "secretSlot",
-    "secretSlots",
-    "totalTokens",
-    "promptTokens",
-    "completionTokens",
-    "tokenBudget",
-]);
-const SECRET_VALUE_PATTERNS = [
-    /sk-[A-Za-z0-9_-]{8,}/g,
-    /Bearer\s+[A-Za-z0-9._-]{6,}/gi,
-    /ghp_[A-Za-z0-9]{10,}/g,
-];
-
-function scrubSecretsDeep(val: unknown): unknown {
-    if (val == null) return val;
-    if (typeof val === "string") {
-        let s = val;
-        for (const p of SECRET_VALUE_PATTERNS) {
-            s = s.replace(p, "[REDACTED]");
-        }
-        return s;
-    }
-    if (Array.isArray(val)) {
-        return val.map(scrubSecretsDeep);
-    }
-    if (typeof val === "object") {
+function cloneCardsSnapshotValue(value: unknown): unknown {
+    if (value == null) return value;
+    if (Array.isArray(value)) return value.map(cloneCardsSnapshotValue);
+    if (typeof value === "object") {
         const out: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-            if (!PRESERVE_METADATA_KEYS.has(k) && SECRET_KEY_RE.test(k)) {
-                continue;
-            }
-            out[k] = scrubSecretsDeep(v);
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+            out[k] = cloneCardsSnapshotValue(v);
         }
         return out;
     }
-    return val;
+    return value;
 }
 
 export function sanitizeCardsSnapshot(raw: Record<string, unknown>): Record<string, unknown> {
@@ -97,10 +66,11 @@ export function sanitizeCardsSnapshot(raw: Record<string, unknown>): Record<stri
     for (const [key, value] of Object.entries(rawStores)) {
         if (VAULT_EXCLUDED_SLOTS.has(key)) continue;
         if (key === SETTINGS_DATA && value && typeof value === "object") {
+            // 显式安全槽：aiKey/aiFallbackKey/ankiClientKey 仍由 stripSecretsForStorage 处理
             const stripped = stripSecretsForStorage(value as any);
-            cleanStores[key] = scrubSecretsDeep(stripped);
+            cleanStores[key] = cloneCardsSnapshotValue(stripped);
         } else {
-            cleanStores[key] = scrubSecretsDeep(value);
+            cleanStores[key] = cloneCardsSnapshotValue(value);
         }
     }
 
