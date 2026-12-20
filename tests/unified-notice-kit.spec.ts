@@ -332,9 +332,18 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
                 messages: [{ role: "user", content: "hello" }],
             })).rejects.toThrow("[LvAiGateway] 未配置共享 API Key");
 
-            vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+            let secretItems: Array<{ name: string; value: string }> = [];
+            vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+                if (String(url).includes("/api/system/getConf")) {
+                    const items = secretItems.map((it) => ({ ...it }));
+                    return new Response(JSON.stringify({ code: 0, data: { conf: { secrets: { items } } } }), { status: 200 });
+                }
                 if (String(url).includes("/api/setting/setSecrets")) {
-                    return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+                    try {
+                        const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+                        if (body && Array.isArray(body.items)) secretItems = body.items.map((it: any) => ({ ...it }));
+                    } catch { /* ignore */ }
+                    return new Response(JSON.stringify({ code: 0, data: { items: secretItems.map((it) => ({ ...it })) } }), { status: 200 });
                 }
                 return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
             }));
@@ -345,6 +354,7 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
                 apiKey: "sk-shared-test-key",
                 model: "deepseek-chat",
             });
+            await lvAi.waitForLegacyMigration();
             await vi.advanceTimersByTimeAsync(20);
 
             const cfg = lvAi.getConfig();
@@ -357,9 +367,17 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
 
         it("lvAi.chat：正常发起对话请求并正确解析返回", async () => {
             let chatCalls = 0;
-            const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+            let secretItems: Array<{ name: string; value: string }> = [];
+            const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+                if (String(url).includes("/api/system/getConf")) {
+                    return new Response(JSON.stringify({ code: 0, data: { conf: { secrets: { items: secretItems.map((it) => ({ ...it })) } } } }), { status: 200 });
+                }
                 if (String(url).includes("/api/setting/setSecrets")) {
-                    return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 });
+                    try {
+                        const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
+                        if (body && Array.isArray(body.items)) secretItems = body.items.map((it: any) => ({ ...it }));
+                    } catch { /* ignore */ }
+                    return new Response(JSON.stringify({ code: 0, data: { items: secretItems.map((it) => ({ ...it })) } }), { status: 200 });
                 }
                 chatCalls += 1;
                 expect(url).toBe("https://api.deepseek.com/v1/chat/completions");
@@ -378,6 +396,7 @@ describe("全生态去中心化统一通知系统 (Epoch 7 Standard)", () => {
                 apiKey: "sk-shared-test-key",
                 model: "deepseek-chat",
             });
+            await lvAi.waitForLegacyMigration();
             await vi.advanceTimersByTimeAsync(20);
 
             const res = await lvAi.chat({
