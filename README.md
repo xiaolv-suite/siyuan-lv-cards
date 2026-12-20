@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.30** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.31** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.30-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.31-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,16 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.30 · 八仓统一发版：移动 44px 触控与 12px 字号、首屏收口）
+## 🚀 本次更新要点（v2026.12.31 · 八仓统一发版：代码审查 P1 快修）
+
+> 承接 `v2026.12.30`（八仓统一 `2026.12.31`）。本版为代码审查清单 P1 快修轮：同步共享 lv-kit KIT-02 快照/DR 无损化（不再误伤普通文本与字段）；闪卡侧收口 7 项 P1（V2 探针查询失败返回 null 不判已删、卡组重命名/删除读现状失败即中止、分片目录读删失败显式化并回读核验 purge、V2 读请求默认不共享 latestKey 且不吞 StaleRequestError、内核块 DOM 改惰性 template 解析、思源模式 AI 路由透传 AbortSignal、unknown 评分回执按卡锁定并可刷新队列解锁）；不改卡片 schema、复习排期与用户 Markdown。
+
+- **数据正确性（LV-B-05/02/03/01）**：V2 探针/删除回读失败返回 null 并按未验证处理并回落 remove 兜底；重命名/删除卡组读不到 revision 即中止并保留乐观并发版本条件；分片 readDir/removeKey 失败抛错、purge 重新 listKeys 回读核验；V2 读请求默认不再按端点共享 latestKey，StaleRequestError 不被吞成空结果。
+- **安全与入口（LV-A-03/B-07/LV-B-10/LV-A-01）**：配对游戏/收件箱内核块 DOM 改惰性 `<template>` 解析；思源模式共享 AI 路由透传 `AbortSignal`；unknown 评分回执按卡锁定评分条与手势，并提供「刷新队列」主按钮核对后解锁。
+- **共享底座（KIT-02）**：同步 lv-kit 快照/DR 无损序列化，不再做误伤普通文本/字段的有损脱敏。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
+**v2026.12.30 已发布基线要点（二轮 UI 走查：移动 44px 触控与 12px 字号、首屏收口）**
 
 > 承接 `v2026.12.29.1`（由单仓补丁回归八仓统一版本 `2026.12.30`）。本版聚焦 390 移动端与粗指针 44px 触控、移动字号 ≥12px、复习/工作台/卡组管理首屏收口，并同步共享 lv-kit B「现代卡片」样式；不改卡片 schema、复习排期与用户 Markdown。
 

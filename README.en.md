@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.30** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.31** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.30-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.31-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,16 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.30 (Unified Release: Mobile 44px Touch & 12px Type, First-Screen Polish)
+## 🚀 What's New in v2026.12.31 (Unified Release: Code-Review P1 Fixes)
+
+> Follows `v2026.12.30` (unified `2026.12.31` across all 8 plugins). This code-review P1 fix round syncs the shared lv-kit KIT-02 lossless snapshot/DR behavior (no more lossy redaction touching ordinary text or fields) and lands 7 flashcard P1 fixes: V2 probes return null on query failure instead of treating cards as gone, deck rename/delete aborts when current state cannot be read, shard read/remove failures are explicit with purge readback verification, V2 reads no longer share a default latestKey and do not swallow StaleRequestError, kernel block DOM is parsed via inert templates, shared AI router receives AbortSignal, and unknown rating receipts lock per-card with a Refresh queue unlock. Card schema, review scheduling and user Markdown are unchanged.
+
+- **Data correctness (LV-B-05/02/03/01)**: V2 probe/delete readback returns null as unverified and falls back to remove; deck rename/delete aborts when revision cannot be read and keeps optimistic concurrency; shard readDir/removeKey failures throw and purge verifies with a listKeys readback; V2 reads no longer share a default per-endpoint latestKey and StaleRequestError is not treated as empty.
+- **Safety and entry points (LV-A-03/B-07/LV-B-10/LV-A-01)**: pairing game/inbox parse kernel block DOM via inert `<template>`; shared AI router in SiYuan mode receives `AbortSignal`; unknown rating receipts lock the rating bar and gestures per card with a Refresh queue primary action to unlock after verification.
+- **Shared base (KIT-02)**: syncs lv-kit lossless snapshot/DR serialization without lossy redaction of ordinary text/fields.
+- **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `check:governance`, `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` — see `docs/CURRENT-STATUS.md`.
+
+**v2026.12.30 released baseline (Second UI Walkthrough: Mobile 44px Touch & 12px Type, First-Screen Polish)**
 
 > Follows `v2026.12.29.1` (returning from a single-repo patch to the unified CalVer `2026.12.30`). This release focuses on 390 mobile / coarse-pointer 44px hit areas, a 12px mobile type floor, review/workbench/deck-manager first-screen compaction, and the shared lv-kit B "modern cards" refresh. Card schema, review scheduling, user Markdown and release budgets are unchanged.
 

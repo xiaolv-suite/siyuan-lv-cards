@@ -1,5 +1,19 @@
 # Changelog
 
+## v2026.12.31 - 2026-12-20
+
+### 2026.12.31 · 八仓统一发版：代码审查 P1 快修与 KIT-02 无损快照
+> 承接 `v2026.12.30`（八仓统一 CalVer `2026.12.31`）。本版为代码审查清单 P1 快修轮：同步共享 lv-kit KIT-02 快照/DR 无损化；闪卡侧收口 LV-B-05/02/03/01、LV-A-03、LV-B-07、LV-B-10/LV-A-01 七项 P1；不改卡片 schema、复习排期、用户 Markdown 与发布预算。
+- **V2 探针与删除回读（LV-B-05）**：`probeV2CardBlock` 查询失败/取消返回 null，`verifyV2CardBlocksGone` 未验证不判已删净并回落 `manageCards(remove)` 兜底，不再误报 `verified:true`。
+- **卡组重命名/删除（LV-B-02）**：`getEntity` 读取失败或缺失有效 revision 即中止并提示，不再用默认限额/模式/排序覆盖卡组，成功路径保留 `expectedRevisionID` 与原有配置。
+- **分片存储失败显式化（LV-B-03）**：`readDirOnce` 区分空目录与读取失败（失败抛错），`removeKey` 失败抛错，`purgeRevlogShards` 删除后重新 `listKeys` 回读核验，残留/失败计入 `failedKeys`。
+- **V2 请求通道（LV-B-01）**：读请求默认不再按端点共享 `latestKey`，同端点不同载荷并发读互不取消；显式 `latestKey` 仍保留最新者胜；`StaleRequestError` 不再被吞成空结果，截断如实标 `truncated`。
+- **内核 DOM 解析（LV-A-03）**：配对游戏与收件箱改走惰性 `<template>`（`src/core/inert-html.ts`），替换游离 `div.innerHTML` 接收宿主块 DOM。
+- **AI 路由取消（LV-B-07）**：思源模式共享路由透传 `AbortSignal`，向导关闭/换源/分块中止后请求随之取消且不再回落内核。
+- **unknown 评分回执锁（LV-B-10 / LV-A-01）**：评分写回执 unknown 时按卡锁定评分条/手势/skip，横幅提供「刷新队列」主按钮在 `loadQueue` 后解锁，阻止同卡第二次内核写入。
+- **共享底座（KIT-02）**：lv-kit 快照/DR 无损序列化，不再误伤普通文本与字段（闪卡 vault 适配层同步）。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`pnpm test -- --run`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.30 - 2026-12-20
 
 ### 2026.12.30 · 八仓统一发版：移动 44px 触控与 12px 字号、首屏收口、共享 kit B 现代卡片
