@@ -470,7 +470,7 @@
             font-size: var(--lv-type-caption-size);
             font-weight: var(--lv-fw-bold);
         }
-        .lv-step-done { color: var(--lv-color-data); font-weight: var(--lv-fw-semibold); }
+        .lv-step-done { color: var(--lv-color-data-text); font-weight: var(--lv-fw-semibold); }
         .lv-step-num.lv-step-done {
             background: var(--lv-color-data);
             border-color: var(--lv-color-data);

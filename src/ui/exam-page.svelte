@@ -892,7 +892,7 @@
         display: flex; align-items: center; gap: var(--lv-sp-3);
         font-size: var(--lv-type-control-size); color: var(--lv-color-text-muted);
         margin: var(--lv-sp-2) 0;
-        b { color: var(--lv-color-data); font-variant-numeric: tabular-nums; }
+        b { color: var(--lv-color-data-text); font-variant-numeric: tabular-nums; }
         .lv-mini-track .lv-mini-fill { background: var(--lv-color-data); }
     }
     .lv-plan-advice {

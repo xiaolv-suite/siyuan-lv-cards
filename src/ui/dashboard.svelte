@@ -1357,7 +1357,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         }
     }
     .lv-today-week-summary { display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-2); font-size: var(--lv-type-meta-size); color: var(--lv-color-text-muted); }
-    .lv-today-week-summary strong { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--lv-color-data); }
+    .lv-today-week-summary strong { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--lv-color-data-text); }
     .lv-today-week-summary small { color: var(--lv-color-text-muted); font-size: var(--lv-type-meta-size); font-weight: var(--lv-fw-normal); }
     @media (max-width: 780px) {
         .lv-hero-week {

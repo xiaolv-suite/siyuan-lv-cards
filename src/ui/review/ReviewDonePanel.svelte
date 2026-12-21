@@ -364,7 +364,7 @@
     }
     .lv-done-retention-bubble.lv-ret-high {
         background: var(--lv-data-soft);
-        color: var(--lv-color-data);
+        color: var(--lv-color-data-text);
         border-color: var(--lv-data-border);
     }
     .lv-done-retention-bubble.lv-ret-mid {
@@ -429,7 +429,7 @@
         margin: calc(var(--lv-space-unit) * 1) 0;
     }
     .lv-done-stat:first-child .lv-hero-num {
-        color: var(--lv-color-data);
+        color: var(--lv-color-data-text);
     }
     .lv-done-stat p {
         margin: 0;

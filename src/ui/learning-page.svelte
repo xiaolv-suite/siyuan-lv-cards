@@ -331,7 +331,7 @@
     }
     .lv-learning-trend-list li { justify-content: flex-start; }
     .lv-learning-trend-list span { font-variant-numeric: tabular-nums; }
-    .lv-learning-trend-list strong { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; color: var(--lv-color-data); }
+    .lv-learning-trend-list strong { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; color: var(--lv-color-data-text); }
     .lv-learning-entry-list li > div { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
     .lv-learning-entry-list strong { font-size: var(--lv-type-body-size); font-variant-numeric: tabular-nums; }
     .lv-learning-entry-list span { font-variant-numeric: tabular-nums; }
