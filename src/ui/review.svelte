@@ -4359,7 +4359,7 @@
                 isDocumentReview = true;
                 sessionDone = false;
             } else {
-                showMessage(t?.docReviewNone ?? "暂无待温故的文档", 2000, "info");
+                showMessage(t.docReviewNone, 2000, "info");
             }
         } catch (e) {
             if (isDisposed || seq !== docReviewSeq) return;

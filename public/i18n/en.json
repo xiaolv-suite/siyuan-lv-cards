@@ -3604,6 +3604,7 @@
   "deckManagerFilterLegacy": "Pending Sync",
   "deckManagerMerge": "Merge Decks",
   "deckManagerRename": "Rename",
+  "deckManagerNameUpdated": "Deck name updated",
   "deckManagerDelete": "Dissolve Deck (Notes Preserved)",
   "deckManagerDeletePrompt": "Are you sure you want to dissolve deck \"${name}\"?",
   "deckManagerDeleteSafeNote": "Only removes the deck grouping. Note blocks in the document remain completely untouched.",

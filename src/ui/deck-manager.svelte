@@ -243,7 +243,7 @@
             movingDeckId = "";
             targetParentId = "";
             moveError = "";
-            showMessage("卡组分组已更新", 1800, "info");
+            showMessage(t.manager?.treeMoved ?? "", 1800, "info");
         } catch (e: any) {
             parentMap = previousParent;
             orderMap = previousOrder;
@@ -858,7 +858,7 @@
             }
             editingDeckId = "";
             editingDeckName = "";
-            showMessage("卡组名称已更新", 2000, "info");
+            showMessage(t.deckManagerNameUpdated ?? "", 2000, "info");
             await loadDecks();
             emitDeckListChanged("rename", deckID);
         } catch (e: any) {
