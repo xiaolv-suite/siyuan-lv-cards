@@ -104,7 +104,8 @@ function deterministicZipPack(options: { inDir: string; outDir: string; outFileN
                 const digest = createHash("sha256").update(buffer).digest("hex");
                 if (options.shaFile) {
                     const targetSha = resolve(options.outDir, options.shaFile);
-                    writeFileSync(targetSha, `${digest} *${options.outFileName}\n`, "utf8");
+                    // 与 Linux CI `sha256sum package.zip` 及 Release 附件保持同一两空格文本格式（topic#158）。
+                    writeFileSync(targetSha, `${digest}  ${options.outFileName}\n`, "utf8");
                 }
                 console.log(`\x1b[32m  - Deterministic package.zip generated (${buffer.length} bytes, SHA-256: ${digest})\x1b[0m`);
             },
