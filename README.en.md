@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.34** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.34.1** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.34-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.34.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,14 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.34 (Unified Release: A · Closing Release)
+## 🚀 What's New in v2026.12.34.1 (Release CI Test Compatibility Fix)
+
+> Single-repo patch release following `v2026.12.34` (Lv Cards only). This patch does not change product behavior, card schema, review scheduling or user Markdown; it only fixes the sidecar test compatibility when release CI runs `pnpm build` first and rewrites `package.zip.sha256`.
+
+- **CI test compatibility**: `tests/topic158-cards-sidecar-format.spec.ts` accepts the computed SHA-256 of an on-disk `package.zip`, the current-version Release actual digest, or the current-version local build record; Release/local rows are matched strictly against the current `package.json` version (12.34.1 never falls back to an old 12.34 row); when a current-version Release row exists and no `package.zip` is present, the sidecar must equal that Release digest; two-space + LF and no-`*` format assertions remain.
+- **Verification**: version unified to `2026.12.34.1`; `pnpm check`, `check:versions`, `check:docs-facts`, `check:tokens`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` results per `docs/CURRENT-STATUS.md`.
+
+## 🚀 Previous Release (v2026.12.34 · Unified Release: A · Closing Release)
 
 > Follows `v2026.12.33` (unified `2026.12.34` across all 8 plugins). This closing release for Lv Cards completes the WP2 type/touch/contrast gate fixes, root-scope reduced-motion handling, 3 bare-Chinese i18n migrations and sidecar whitespace format alignment; card schema, review scheduling, user Markdown, shared kit and budget JSON are unchanged.
 

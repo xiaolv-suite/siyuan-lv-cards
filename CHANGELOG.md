@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.34.1 - 2026-12-22
+
+### 2026.12.34.1 · 单仓补发：发版 CI sidecar 测试兼容修复（仅测试契约，不改产品行为）
+> 承接 `v2026.12.34` 的单仓补发小版本（仅小驴闪卡）。本版不改变产品行为与用户 Markdown，仅修复发版 CI 先构建重写 `package.zip.sha256` 后 sidecar 测试误红的问题；sidecar 仍保持 `<hex>  package.zip` 两空格 + LF 格式。
+- **CI 测试兼容**：`tests/topic158-cards-sidecar-format.spec.ts` 支持「磁盘 `package.zip` 实算 SHA-256 / 当前版本 Release 实际构建行 / 当前版本本地构建行」三态；Release 实际行与本地构建行按当前 `package.json` 版本精确匹配（12.34.1 不会误取旧 12.34 行）；当前版本 Release 行存在且干净树时必须等于该 Release 散列；保留两空格 + LF 与禁 `*` 断言。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`（含本 sidecar 测试）、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.34 - 2026-12-21
 
 ### 2026.12.34 · 八仓统一发版：A·收口版（WP2 字号/触控/对比度、reduced-motion 与 i18n 收口）

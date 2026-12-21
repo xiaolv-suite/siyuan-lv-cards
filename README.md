@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.34** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.34.1** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.34-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.34.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,14 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.34 · 八仓统一发版：A·收口版）
+## 🚀 本次更新要点（v2026.12.34.1 · 发版 CI 测试兼容修复）
+
+> 承接 `v2026.12.34` 的单仓补发小版本（仅小驴闪卡）。本版不改变产品行为、卡片 schema、复习排期与用户 Markdown，仅修复发版 CI 先构建重写 `package.zip.sha256` 后的 sidecar 测试兼容问题。
+
+- **CI 测试兼容**：`tests/topic158-cards-sidecar-format.spec.ts` 支持「磁盘 `package.zip` 实算哈希 / 当前版本 Release 实际散列 / 当前版本本地构建记录」三态匹配；Release 实际行与本地构建行按当前 `package.json` 版本精确匹配（12.34.1 不误取旧 12.34 行）；当前版本 Release 行存在且无 `package.zip` 时必须等于该 Release 散列；保留两空格 + LF 与禁 `*` 格式断言。
+- **验证**：版本统一 `2026.12.34.1`；`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
+## 🚀 上一版要点（v2026.12.34 · 八仓统一发版：A·收口版）
 
 > 承接 `v2026.12.33`（八仓统一 `2026.12.34`）。本版为 12.34 收口版（小驴闪卡）：完成 WP2 字号/触控/对比度门禁修复、reduced-motion 根作用域统一、3 处裸中文 i18n 迁移与 sidecar 空格格式统一；不改卡片 schema、复习排期、用户 Markdown、共享 kit 与预算 JSON。
 
