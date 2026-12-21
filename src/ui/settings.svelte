@@ -2850,7 +2850,9 @@
             transition: transform var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease), border-color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease), opacity var(--lv-dur-1) var(--lv-ease);
 
             @media (pointer: coarse) {
-                height: 34px;
+                height: 44px;
+                min-height: 44px;
+                min-width: 44px;
                 padding: 0 14px;
                 font-size: 13px;
             }
@@ -3010,7 +3012,8 @@
             .lv-settings-nav-chip {
                 flex: 0 0 auto;
                 white-space: nowrap;
-                min-height: 36px;
+                min-height: 44px;
+                min-width: 44px;
                 height: auto;
                 padding: 6px 12px;
                 font-size: var(--lv-type-meta-size);
