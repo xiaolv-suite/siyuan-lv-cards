@@ -74,12 +74,14 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     --lv-surface-hover: rgba(39, 38, 53, 0.04);
 
     // 类型档位：组件默认组合与字号清单见 docs/47。
-    --lv-type-caption-size: 10px;
+    // topic#158 WP2：桌面端 caption/meta/smaller 统一 12px 可读性底线（与移动分支一致）；
+    // micro 仅统计曲线纵轴标签 1 处保留 9px 特例，该组件移动断点已显式抬到 12px。
+    --lv-type-caption-size: 12px;
     --lv-type-caption-line: 1.4;
     --lv-type-caption-weight: 400;
-    --lv-type-meta-size: 11px;
+    --lv-type-meta-size: 12px;
     --lv-type-small-size: 12px;
-    --lv-type-smaller-size: 11px;
+    --lv-type-smaller-size: 12px;
     --lv-type-meta-line: 1.5;
     --lv-type-meta-weight: 400;
     --lv-type-control-size: 12px;
