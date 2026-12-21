@@ -168,7 +168,7 @@
         line-height: var(--lv-lh-meta);
     }
     .lv-stat .lv-stat-progress { margin-top: var(--lv-sp-2); }
-    .lv-stat--tone-data .lv-hero-num { color: var(--lv-color-data); }
+    .lv-stat--tone-data .lv-hero-num { color: var(--lv-color-data-text); }
     .lv-stat .lv-stat-spark {
         display: block;
         margin-top: calc(var(--lv-space-unit) * 3);

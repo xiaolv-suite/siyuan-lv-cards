@@ -3313,7 +3313,7 @@
                                     </span>
                                 {/if}
                                 {#if (b as any).type === "d" || blockMatchesAttr(b, "custom-lv-note-review", "true")}
-                                    <span class="lv-chip2 lv-chip2--default" style="color: var(--lv-color-data, #0284c7); border-color: color-mix(in srgb, var(--lv-color-data, #0284c7) 30%, transparent); background: color-mix(in srgb, var(--lv-color-data, #0284c7) 8%, var(--lv-color-surface));" title="整篇文档间隔温故">
+                                    <span class="lv-chip2 lv-chip2--default" style="color: var(--lv-color-data-text, #0369a1); border-color: color-mix(in srgb, var(--lv-color-data, #0284c7) 30%, transparent); background: color-mix(in srgb, var(--lv-color-data, #0284c7) 8%, var(--lv-color-surface));" title="整篇文档间隔温故">
                                         <LvIcon name="book" size={10} /> {t.docReviewBadge ?? "文档温故"}
                                     </span>
                                 {/if}
