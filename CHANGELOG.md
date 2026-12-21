@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.34 - 2026-12-21
+
+### 2026.12.34 · 八仓统一发版：A·收口版（WP2 字号/触控/对比度、reduced-motion 与 i18n 收口）
+> 承接 `v2026.12.33`（八仓统一 CalVer `2026.12.34`）。本版为 12.34 收口版（小驴闪卡）：完成 WP2 字号/触控/对比度门禁修复、reduced-motion 根作用域统一、3 处裸中文 i18n 迁移与 sidecar 空格格式统一；不改卡片 schema、复习排期、用户 Markdown、共享 kit 与预算 JSON。
+- **字号与触控**：桌面端 `--lv-type-caption-size` / `--lv-type-meta-size` / `--lv-type-smaller-size` 提升至 12px（263 处引用 / 3 个定义；390 移动维持 12px）；设置页 `.lv-settings-nav-chip` 在 coarse / ≤680 下热区抬至 44×44（桌面 28px 不变）；新增 `tests/topic158-type-tokens.spec.ts`、`tests/topic158-cards-coarse-navchip.spec.ts`。
+- **对比度**：新增 `--lv-color-data-text`（light `rgb(3, 105, 161)` / dark `rgb(125, 211, 252)`），9 处数据文本改用文本专用 token，`--lv-color-data` 保留给背景/图形。
+- **reduced-motion**：`@media (prefers-reduced-motion: reduce)` 改为根作用域 blanket（`animation: none !important; transition-property: opacity !important; scroll-behavior: auto !important`），覆盖卡片/弹窗根及 source-preview、回执等挂载根，保留 opacity 淡入；新增 `tests/topic158-cards-reduced-motion.spec.ts`。
+- **i18n 与 sidecar**：`deck-manager` / `review` 3 处通知裸中文迁移到中英双语键（789=基线）；`package.zip.sha256` 与 `vite.config.ts` 统一为 `<hex>  package.zip` 两空格格式（新增 `tests/topic158-cards-sidecar-format.spec.ts`）。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.33 - 2026-12-20
 
 ### 2026.12.33 · 八仓统一发版：移动端空间与密度规范 v1（闪卡）

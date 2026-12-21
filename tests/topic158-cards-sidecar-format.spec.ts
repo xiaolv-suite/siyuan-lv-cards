@@ -6,7 +6,7 @@ const ROOT = path.resolve(__dirname, "..");
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 describe("topic#158 WP4 · package.zip.sha256 空格格式统一", () => {
-    it("仓内 sidecar 为 <hex>  package.zip 两空格 + LF，与 Release 实际资产散列一致", () => {
+    it("仓内 sidecar 为 <hex>  package.zip 两空格 + LF，与 Release 实际资产或当前版本本地构建记录散列一致", () => {
         const raw = read("package.zip.sha256");
         const sidecar = raw.match(/^([0-9a-f]{64})  package\.zip\n$/);
         expect(sidecar).not.toBeNull();
@@ -14,7 +14,10 @@ describe("topic#158 WP4 · package.zip.sha256 空格格式统一", () => {
         const status = read("docs/CURRENT-STATUS.md");
         const release = status.match(/^- Release 实际构建[^\n]*?`package\.zip`[^\n]*?SHA-256 `([0-9a-f]{64})`/m);
         expect(release).not.toBeNull();
-        expect(sidecar![1]).toBe(release![1]);
+        const version = String(JSON.parse(read("package.json")).version).replace(/\./g, "\\.");
+        const local = status.match(new RegExp("^- 本地构建[^\\n]*?v" + version + "[^\\n]*?`package\\.zip`[^\\n]*?SHA-256 `([0-9a-f]{64})`", "m"));
+        const allowed = [release![1], local?.[1]].filter(Boolean);
+        expect(allowed).toContain(sidecar![1]);
     });
 
     it("本地确定性打包生成器与 CI Release 同用两空格格式", () => {

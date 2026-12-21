@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.33** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.34** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.33-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.34-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,7 +38,17 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.33 (Unified Release: Mobile Space & Density Spec v1)
+## 🚀 What's New in v2026.12.34 (Unified Release: A · Closing Release)
+
+> Follows `v2026.12.33` (unified `2026.12.34` across all 8 plugins). This closing release for Lv Cards completes the WP2 type/touch/contrast gate fixes, root-scope reduced-motion handling, 3 bare-Chinese i18n migrations and sidecar whitespace format alignment; card schema, review scheduling, user Markdown, shared kit and budget JSON are unchanged.
+
+- **Type & touch**: desktop `--lv-type-caption-size` / `--lv-type-meta-size` / `--lv-type-smaller-size` raised to 12px (263 references / 3 definitions; mobile 390 stays 12px); settings `.lv-settings-nav-chip` gets a 44×44 coarse/≤680 hit area (desktop 28px unchanged); new `tests/topic158-type-tokens.spec.ts` and `tests/topic158-cards-coarse-navchip.spec.ts`.
+- **Contrast**: new `--lv-color-data-text` token (light `rgb(3, 105, 161)` / dark `rgb(125, 211, 252)`) replaces direct `--lv-color-data` on 9 data-text usages, keeping the base token for fills/graphics.
+- **Reduced motion**: `prefers-reduced-motion: reduce` now uses a root-scope blanket (animation/transform disabled, opacity fade kept) covering card/dialog roots plus source-preview and receipt portals; new `tests/topic158-cards-reduced-motion.spec.ts`.
+- **i18n & sidecar**: 3 bare-Chinese notification strings in deck-manager/review moved to bilingual keys; `package.zip.sha256` and `vite.config.ts` now use the two-space format.
+- **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `check:tokens`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` — see `docs/CURRENT-STATUS.md`.
+
+**v2026.12.33 released baseline (Mobile Space & Density Spec v1)**
 
 > Follows `v2026.12.32` (unified `2026.12.33` across all 8 plugins). This release ships the first batch of Mobile Space & Density Spec v1 for Lv Cards: header 97.8→52, Hero 224→202.5, stats 294→226.6, "My Decks" section header 121→73, and deck cards 114→106, bringing the first deck card into the first screen; real 44px hit areas, zero desktop 1440×900 regression, dark/320×568/130% font verified; card schema, review scheduling and user Markdown are unchanged.
 

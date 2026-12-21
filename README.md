@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.33** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.34** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.33-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.34-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,7 +26,17 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.33 · 八仓统一发版：移动端空间与密度规范 v1）
+## 🚀 本次更新要点（v2026.12.34 · 八仓统一发版：A·收口版）
+
+> 承接 `v2026.12.33`（八仓统一 `2026.12.34`）。本版为 12.34 收口版（小驴闪卡）：完成 WP2 字号/触控/对比度门禁修复、reduced-motion 根作用域统一、3 处裸中文 i18n 迁移与 sidecar 空格格式统一；不改卡片 schema、复习排期、用户 Markdown、共享 kit 与预算 JSON。
+
+- **字号与触控**：桌面端 `--lv-type-caption-size` / `--lv-type-meta-size` / `--lv-type-smaller-size` 提升至 12px（263 处引用 / 3 个定义；390 移动维持 12px）；设置页 `.lv-settings-nav-chip` 在 coarse / ≤680 下热区抬至 44×44（桌面 28px 不变）；新增 `tests/topic158-type-tokens.spec.ts`、`tests/topic158-cards-coarse-navchip.spec.ts`。
+- **对比度**：新增 `--lv-color-data-text`（light `rgb(3, 105, 161)` / dark `rgb(125, 211, 252)`），9 处数据文本改用文本专用 token，`--lv-color-data` 保留给背景/图形。
+- **reduced-motion**：`prefers-reduced-motion: reduce` 使用根作用域 blanket 关闭动画/位移并保留 opacity 淡入，覆盖卡片/弹窗根与 source-preview、回执挂载根；新增 `tests/topic158-cards-reduced-motion.spec.ts`。
+- **i18n 与 sidecar**：`deck-manager` / `review` 3 处通知裸中文迁移到中英双语键；`package.zip.sha256` 与 `vite.config.ts` 统一两空格格式。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+
+**v2026.12.33 已发布基线要点（移动端空间与密度规范 v1）**
 
 > 承接 `v2026.12.32`（八仓统一 `2026.12.33`）。本版为移动端空间与密度规范 v1 第一批（小驴闪卡）：页头 97.8→52、Hero 224→202.5、统计 294→226.6、「我的卡组」区块头 121→73、卡组卡 114→106，首屏露出首张卡组卡；44px 真实热区、桌面 1440×900 零回归、深色/320×568/字体 130% 回归；不改卡片 schema、复习排期与用户 Markdown。
 
