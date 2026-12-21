@@ -1,28 +1,40 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const readCommitted = (rel: string): string | null => {
+    try {
+        return execFileSync("git", ["show", "HEAD:" + rel], {cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]});
+    } catch {
+        return null;
+    }
+};
+const TWOSPACE = /^([0-9a-f]{64})  package\.zip\n$/;
 
 describe("topic#158 WP4 · package.zip.sha256 空格格式统一", () => {
-    it("仓内 sidecar 为 <hex>  package.zip 两空格 + LF，与当前 package.zip / 当前版本 Release 实际构建 / 本地构建记录散列一致", () => {
-        const raw = read("package.zip.sha256");
-        const sidecar = raw.match(/^([0-9a-f]{64})  package\.zip\n$/);
+    it("仓内 sidecar 为 <hex>  package.zip 两空格 + LF，与当前版本 Release 实际构建或本地构建记录散列一致", () => {
+        // CI release.yml 在 Check tests 之前执行 pnpm build（重写工作区 sidecar），故以已提交的 HEAD 侧车为准校验散列一致性；
+        // 工作区侧车（可能为本次构建新写入）也必须是同一两空格 + LF 格式。
+        const workRaw = read("package.zip.sha256");
+        expect(workRaw).not.toContain("*package.zip");
+        expect(workRaw).toMatch(TWOSPACE);
+        const raw = readCommitted("package.zip.sha256") ?? workRaw;
+        const sidecar = raw.match(TWOSPACE);
         expect(sidecar).not.toBeNull();
         expect(raw).not.toContain("*package.zip");
         const status = read("docs/CURRENT-STATUS.md");
         const version = String(JSON.parse(read("package.json")).version).replace(/\./g, "\\.");
         const release = status.match(new RegExp("^- Release 实际构建[^\\n]*?v" + version + "[^\\n]*?`package\\.zip`[^\\n]*?SHA-256 `([0-9a-f]{64})`", "m"));
         const local = status.match(new RegExp("^- 本地构建[^\\n]*?v" + version + "[^\\n]*?`package\\.zip`[^\\n]*?SHA-256 `([0-9a-f]{64})`", "m"));
-        const zipPath = path.join(ROOT, "package.zip");
-        const diskHash = fs.existsSync(zipPath) ? createHash("sha256").update(fs.readFileSync(zipPath)).digest("hex") : null;
-        // CI 先 build 会用新 package.zip 重写 sidecar；干净树必须与当前版本 Release 实际构建行一致（若已回写）。
-        const allowed = [diskHash, release?.[1], release ? null : local?.[1]].filter(Boolean);
-        expect(allowed).toContain(sidecar![1]);
-        if (release && !diskHash) {
+        // 已回写当前版本 Release 实际行时必须等于 Release 实际散列；尚未回写（补发准备/首次构建态）时必须等于当前版本本地构建行。
+        if (release) {
             expect(sidecar![1]).toBe(release[1]);
+        } else {
+            expect(local).not.toBeNull();
+            expect(sidecar![1]).toBe(local![1]);
         }
     });
 
