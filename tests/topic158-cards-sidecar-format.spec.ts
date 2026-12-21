@@ -1,23 +1,29 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 describe("topic#158 WP4 · package.zip.sha256 空格格式统一", () => {
-    it("仓内 sidecar 为 <hex>  package.zip 两空格 + LF，与 Release 实际资产或当前版本本地构建记录散列一致", () => {
+    it("仓内 sidecar 为 <hex>  package.zip 两空格 + LF，与当前 package.zip / 当前版本 Release 实际构建 / 本地构建记录散列一致", () => {
         const raw = read("package.zip.sha256");
         const sidecar = raw.match(/^([0-9a-f]{64})  package\.zip\n$/);
         expect(sidecar).not.toBeNull();
         expect(raw).not.toContain("*package.zip");
         const status = read("docs/CURRENT-STATUS.md");
-        const release = status.match(/^- Release 实际构建[^\n]*?`package\.zip`[^\n]*?SHA-256 `([0-9a-f]{64})`/m);
-        expect(release).not.toBeNull();
         const version = String(JSON.parse(read("package.json")).version).replace(/\./g, "\\.");
+        const release = status.match(new RegExp("^- Release 实际构建[^\\n]*?v" + version + "[^\\n]*?`package\\.zip`[^\\n]*?SHA-256 `([0-9a-f]{64})`", "m"));
         const local = status.match(new RegExp("^- 本地构建[^\\n]*?v" + version + "[^\\n]*?`package\\.zip`[^\\n]*?SHA-256 `([0-9a-f]{64})`", "m"));
-        const allowed = [release![1], local?.[1]].filter(Boolean);
+        const zipPath = path.join(ROOT, "package.zip");
+        const diskHash = fs.existsSync(zipPath) ? createHash("sha256").update(fs.readFileSync(zipPath)).digest("hex") : null;
+        // CI 先 build 会用新 package.zip 重写 sidecar；干净树必须与当前版本 Release 实际构建行一致（若已回写）。
+        const allowed = [diskHash, release?.[1], release ? null : local?.[1]].filter(Boolean);
         expect(allowed).toContain(sidecar![1]);
+        if (release && !diskHash) {
+            expect(sidecar![1]).toBe(release[1]);
+        }
     });
 
     it("本地确定性打包生成器与 CI Release 同用两空格格式", () => {
