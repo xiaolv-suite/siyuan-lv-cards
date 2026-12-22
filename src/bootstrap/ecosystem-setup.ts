@@ -700,74 +700,68 @@ export function setupEcosystemIntegrations(plugin: any): void {
     }
 
     if (typeof lvBlockAssistant?.registerAction === "function") {
-        // 3.9 加密本准入：块助手入口也不能绕过（属性写入会落到加密本）。
+        // 3.9 加密本准入：块助手入口也不能绕过（API 缺失/抛错/非 ok 一律阻断并提示）。
         const assertEncryptedAllowed = async (blockIDs: string[]): Promise<boolean> => {
+            let result: any;
             try {
-                const result = await plugin.checkEncryptedBlocks?.(blockIDs);
-                if (!result || result.ok) return false;
-                plugin.showNotice(plugin.encryptedNotebookBlockedText?.(result)
-                    || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。", 3400, "error");
-                return true;
-            } catch {
-                return false;
-            }
+                result = await plugin.checkEncryptedBlocks?.(blockIDs);
+            } catch {}
+            if (result?.ok) return false;
+            let text: string | undefined;
+            try {
+                text = result && plugin.encryptedNotebookBlockedText?.(result);
+            } catch {}
+            plugin.showNotice(text || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。", 3400, "error");
+            return true;
         };
+        const writable = (s: any) => !s?.isDocument && !s?.isReadOnly;
+        const actionBase = {
+            group: "study" as const,
+            sourceType: "ecosystem" as const,
+            sourcePlugin: "小驴闪卡",
+            sourcePluginId: "siyuan-lv-cards",
+            requiresPlugin: "siyuan-lv-cards",
+            installed: true,
+        };
+        const batchBase = { ...actionBase, supportsBatch: true };
         seedFlashcardActionsInStoreOnce();
-        const flashcardActions = [
+        const flashcardActions: any[] = [
             {
                 id: "edit-card-qa",
-                group: "study" as const,
+                ...actionBase,
                 label: "闪卡制卡 / 属性问答",
                 subtitle: "零污染属性提问 · 主动回忆工作台",
                 glyph: "✏️",
-                sourceType: "ecosystem" as const,
-                sourcePlugin: "小驴闪卡",
-                sourcePluginId: "siyuan-lv-cards",
-                requiresPlugin: "siyuan-lv-cards",
                 featured: true,
                 badgeText: "闪卡 · Alt+Q",
                 singleOnly: true,
                 preferredBlockKinds: ["paragraph", "quote"],
-                installed: true,
-                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly,
+                isAvailable: (s: any) => writable(s),
                 execute: async (blockID: string) => {
-                    const blocked = await assertEncryptedAllowed([blockID]);
-                    if (blocked) return;
                     await plugin.openCardQuestionDialog(blockID);
                 },
             },
             {
                 id: "make-cloze",
-                group: "study" as const,
+                ...batchBase,
                 label: "挖空制卡",
                 subtitle: "单块或多块框选制作挖空闪卡（支持划词挖空、已有 ==高亮== 直入与多块挖空）",
                 glyph: "🎯",
-                sourceType: "ecosystem" as const,
-                sourcePlugin: "小驴闪卡",
-                sourcePluginId: "siyuan-lv-cards",
-                requiresPlugin: "siyuan-lv-cards",
-                supportsBatch: true,
                 excludedBlockKinds: ["code", "math", "table"],
-                installed: true,
-                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly && s?.blockKind !== "code" && s?.blockKind !== "math" && s?.blockKind !== "table",
+                isAvailable: (s: any) => writable(s) && s?.blockKind !== "code" && s?.blockKind !== "math" && s?.blockKind !== "table",
                 execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
                     await plugin.makeClozeCard(blockID, undefined, undefined, batchIDs);
                 },
             },
             {
                 id: "make-occlusion",
-                group: "study" as const,
+                ...actionBase,
                 label: "制作遮挡卡",
                 subtitle: "在图片区域标记并生成遮挡记忆卡",
                 glyph: "🖼️",
-                sourceType: "ecosystem" as const,
-                sourcePlugin: "小驴闪卡",
-                sourcePluginId: "siyuan-lv-cards",
-                requiresPlugin: "siyuan-lv-cards",
                 singleOnly: true,
                 excludedBlockKinds: ["code", "math"],
-                installed: true,
-                isAvailable: (s: any) => !s?.isReadOnly && Boolean(s?.hasImage),
+                isAvailable: (s: any) => writable(s) && Boolean(s?.hasImage),
                 execute: async (blockID: string) => {
                     await plugin.openDeckPicker([blockID], {
                         skipAdd: true,
@@ -777,84 +771,61 @@ export function setupEcosystemIntegrations(plugin: any): void {
             },
             {
                 id: "make-superblock-card",
-                group: "study" as const,
+                ...batchBase,
                 label: "超级块制卡",
                 subtitle: "选中多块一键合并为超级块闪卡并加入卡组（支持已有超级块直入）",
                 glyph: "🧱",
-                sourceType: "ecosystem" as const,
-                sourcePlugin: "小驴闪卡",
-                sourcePluginId: "siyuan-lv-cards",
-                requiresPlugin: "siyuan-lv-cards",
                 featured: true,
                 badgeText: "超级块",
-                supportsBatch: true,
-                installed: true,
-                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly,
+                isAvailable: (s: any) => writable(s),
                 execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
-                    const blocked = await assertEncryptedAllowed(batchIDs && batchIDs.length > 1 ? batchIDs : [blockID]);
-                    if (blocked) return;
                     await plugin.makeSuperblockCard(blockID, batchIDs);
                 },
             },
             {
                 id: "add-to-deck",
-                group: "study" as const,
+                ...batchBase,
                 label: "加入卡组",
                 subtitle: "收录入指定卡组并开启间隔重复复习",
                 glyph: "📚",
-                sourceType: "ecosystem" as const,
-                sourcePlugin: "小驴闪卡",
-                sourcePluginId: "siyuan-lv-cards",
-                requiresPlugin: "siyuan-lv-cards",
-                supportsBatch: true,
-                installed: true,
-                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly && Boolean(s?.isCard || s?.hasCloze || s?.hasQaPattern),
-                execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
-                    const ids = batchIDs && batchIDs.length > 1 ? batchIDs : [blockID];
+                isAvailable: (s: any) => writable(s) && Boolean(s?.isCard || s?.hasCloze || s?.hasQaPattern),
+                execute: async (_blockID: string, _snap: any, _batchIDs: string[] | undefined, ids: string[]) => {
                     await plugin.openDeckPicker(ids);
                 },
             },
             {
                 id: "remove-from-deck",
-                group: "study" as const,
+                ...batchBase,
                 label: "移出卡组",
                 subtitle: "将当前闪卡从复习卡组中移除（保留正文块）",
                 glyph: "📤",
-                sourceType: "ecosystem" as const,
-                sourcePlugin: "小驴闪卡",
-                sourcePluginId: "siyuan-lv-cards",
-                requiresPlugin: "siyuan-lv-cards",
                 destructive: true,
-                supportsBatch: true,
-                installed: true,
-                isAvailable: (s: any) => !s?.isDocument && !s?.isReadOnly && Boolean(s?.isCard),
-                execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
-                    const ids = batchIDs && batchIDs.length > 1 ? batchIDs : [blockID];
+                isAvailable: (s: any) => writable(s) && Boolean(s?.isCard),
+                execute: async (blockID: string, _snap: any, _batchIDs: string[] | undefined, ids: string[]) => {
                     await plugin.removeCardsFromDeck(ids);
                     lvBlockAssistant.refreshCapsule(blockID);
                 },
             },
             {
                 id: "add-to-inbox",
-                group: "study" as const,
+                ...batchBase,
                 label: "加入材料收件箱",
                 subtitle: "暂存至制卡收集箱供集中批处理",
                 glyph: "📥",
-                sourceType: "ecosystem" as const,
-                sourcePlugin: "小驴闪卡",
-                sourcePluginId: "siyuan-lv-cards",
-                requiresPlugin: "siyuan-lv-cards",
-                supportsBatch: true,
-                installed: true,
-                isAvailable: (s: any) => !s?.isDocument && Boolean(s?.hasText || s?.hasImage),
-                execute: async (blockID: string, _snap: any, batchIDs?: string[]) => {
-                    const ids = batchIDs && batchIDs.length > 1 ? batchIDs : [blockID];
+                isAvailable: (s: any) => writable(s) && Boolean(s?.hasText || s?.hasImage),
+                execute: async (_blockID: string, _snap: any, _batchIDs: string[] | undefined, ids: string[]) => {
                     await plugin.addInboxItems(ids);
                     plugin.showNotice(`已将 ${ids.length} 个内容块收入闪卡材料收件箱`, 2200, "info");
                 },
             },
         ];
         for (const act of flashcardActions) {
+            const run = act.execute;
+            act.execute = async (blockID: string, snap: any, batchIDs?: string[]) => {
+                const ids = act.singleOnly || !(batchIDs && batchIDs.length > 1) ? [blockID] : batchIDs;
+                if (await assertEncryptedAllowed(ids)) return;
+                await run(blockID, snap, batchIDs, ids);
+            };
             plugin.disposerRegistry.register(lvBlockAssistant.registerAction(act));
         }
     }
