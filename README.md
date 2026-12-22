@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.35** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.36** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.35-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.36-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,211 +26,52 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.35 · 集市版本号修正与发版 CI 兼容修复）
+## 🚀 本次更新要点（v2026.12.36 · 八仓统一发版：批次 0 共享底座安全热修与通知修复）
 
-> 承接 `v2026.12.34` 的单仓补发版本（仅小驴闪卡）。本版改用思源集市认可的合法三段语义化版本号 `2026.12.35`（严格高于集市已上架 `2026.12.33`），并纳入发布前思源集市规则硬门禁与发版 CI sidecar 契约测试兼容修复；不改变产品行为、卡片 schema、复习排期与用户 Markdown。
+> 承接上一版的单仓补发，回归八仓统一 CalVer `2026.12.36`。本版落地批次 0 共享底座安全热修与通知修复，并补齐闪卡块助手 7 个 handler 的 3.9 加密本/只读 fail-closed 守卫与 AI 隐私边界加固；不改变卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
 
-- **版本号修正**：发布版本统一为 `2026.12.35`（合法三段 CalVer；作废的四段版本不进入代码/文档）。
-- **CI 测试兼容**：`tests/topic158-cards-sidecar-format.spec.ts` 以已提交 `HEAD:package.zip.sha256` 校验 `<hex>  package.zip` 两空格 + LF，并与当前版本本地构建记录（或已回写 Release 实际构建行）散列一致；CI 先 build 重写工作区 sidecar 时只校验其两空格 + LF 格式，保留禁 `*package.zip` 断言。
-- **验证**：版本统一 `2026.12.35`；`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
-- **发布**：v2026.12.35 已发布 GitHub Release（release id 492133316，tag CI Linux 实测 `package.zip` 2376477 B / SHA-256 `4bec5ad5504a4877d3af2bc438b5e8d393ab395808badd1336c27f3d28739bf2`；本地 Windows 构建 2369088 B / SHA-256 `04630069f06b3fd7d9281bfa75e4f117652e0d4855c263c865e263f29c2ea7bd` 字节不同）。
+- **共享底座批次 0 安全热修**：vault 兼容 2026↔2027 跨年联合备份，分片读错 fail-closed 不清空整月、多行/坏行隔离 quarantine，备份/恢复文案诚实说明无损、确认框 fail-closed；reconcile 日志目录空壳清理去掉 300 篇截断，改为 ≤250 分批核验、删除前逐篇严格空壳复验、SQL 异常 fail-closed；AI 官方 ID 精确白名单、缓存源隔离、secret 写入 fail-closed、Tier2 Key allowedHosts 绑定与 URL/私网/重定向/路径穿越校验，ai-hub 外链仅 http(s)、公共池 expectedOrigin 实际外发绑定；罗盘确认/输入框 z-index fallback 1350、Enter 仅输入/确认提交。
+- **通知修复**：思源官方/第三方 `#message` 右上角 snackbar 保留原样显示，小驴通知中心静默归档（不再隐藏原生或替代胶囊），error/升级未读；思源筛选纳入官方/升级/错误；第三方提醒弹窗仅在回执可见时收拢。
+- **闪卡块助手 H-03 守卫**：块助手 7 个 handler 全部补齐 3.9 加密本/只读 fail-closed 守卫（`checkEncryptedBlocks` 仅 `result?.ok === true` 才放行，异常/非 boolean 真值一律阻断并提示）；`singleOnly` 包装同时硬化第三参，单块 handler 不再接收 batchIDs。
+- **AI 隐私边界**：ghostreader 加密本禁止 AI；`lvAiGate` / `lvAiRouter` / `lvSecretHost` 同步路由与写入 fail-closed 硬化。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
 
-## 🚀 上一版要点（v2026.12.34 · 八仓统一发版：A·收口版）
+<details>
+<summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
-> 承接 `v2026.12.33`（八仓统一 `2026.12.34`）。本版为 12.34 收口版（小驴闪卡）：完成 WP2 字号/触控/对比度门禁修复、reduced-motion 根作用域统一、3 处裸中文 i18n 迁移与 sidecar 空格格式统一；不改卡片 schema、复习排期、用户 Markdown、共享 kit 与预算 JSON。
+- **v2026.12.35**：单仓补发：改用集市认可的合法三段版本号 `2026.12.35`，纳入发布前集市规则硬门禁与发版 CI sidecar 契约测试兼容修复（仅测试契约，不改产品行为）。
+- **v2026.12.34**：12.34 收口版：桌面字号 12px 地板与移动 44×44 热区；新增 `--lv-color-data-text` 数据文本对比度令牌；`prefers-reduced-motion` 根作用域统一并保留 opacity 淡入；3 处裸中文迁移双语键与 sidecar 两空格格式统一。
+- **v2026.12.33**：移动端空间与密度规范 v1 第一批（页头 97.8→52、Hero 224→202.5、统计 294→226.6、卡组卡 114→106，首屏露出首张卡组卡；44px 真实热区，仅 ≤640px 生效）。
+- **v2026.12.32**：同步共享层 KIT P1 批次与统一 secret-host 语义；闪卡侧 LV-B-09 密钥绑定失败明文不落盘、LV-B-27 版本脚本兼容四段 CalVer。
+- **v2026.12.31**：KIT-02 无损快照/DR；闪卡 7 项 P1 快修（V2 探针/删除回读、卡组重命名与删除读现状中止、分片失败显式化并回读核验、V2 读不共享 latestKey 且不吞 StaleRequestError、内核块 DOM 惰性 template 解析、思源模式透传 AbortSignal、unknown 评分回执按卡锁定）。
+- **v2026.12.30**：二轮 UI 走查：移动粗指针 44px 热区与 ≥12px 字号、复习/工作台/卡组管理首屏收口，同步共享 lv-kit B「现代卡片」。
+- **v2026.12.29.1**：思源 3.9.0 冲突卡 0 张显示修复（V2 查询携带 `includeConflicts:true`，卡组张数用 `included-excluded` 兜底与统计回退只读查询）。
+- **v2026.12.29**：Q 波体验修复：弹窗/确认框/抽屉/吐司层级令牌化、禅岛控件 44px 命中面积、阶段 1 S 级修复；同步 Wave1 K-03~K-06 与只读 Linux zip preflight。
+- **v2026.12.28**：自定义 AI 缺 Key/端点且思源内置 AI 可用时自动回退内置 AI（不改写已保存设置）；同步 K-01 通知套件瘦身与 K-02 罗盘 `lv-kit-capture.js` 懒分包。
+- **v2026.12.22**：桌面复习横幅折叠为带数量状态胶囊；移动仪表盘 7 类控件 ≥44px；配对加载中切卡组按最新选择重载；`.lvcards` 导入加数量/单卡/总长上限并分批建档、失败清理；外部评分事件带稳定 `operationID/eventID`。
+- **v2026.12.19**：总览「选择卡组」直达复习；卡面/预览内联 SVG 白名单净化加固（剥离 `foreignObject/iframe/style` 等）；旧备份无 `revlog.json` 时保留现有分片；`zeroCopy:false` 强制独立原子卡；同步罗盘 D4。
+- **v2026.12.18**：AI Key 读回状态区分确认空与暂时不可读；移动复习防重复评分（评分在途复用同一 Promise）；AI 失败分类/用量估算/取消不返回部分结果；3.8 宿主显示 `degraded38` 加密本限制提示。
+- **v2026.12.17**：生态兼容与稳定性收口（含原 12.14.2 稳定版四修：问答制卡命名与并列、8 秒撤销回执自动收起、移除卡组后回读确认、代码与 mermaid 卡面修复）；EN-wire 体检/加密本/预算探针；移动 `dvh` 回退与 ≥44px 触控；构建 i18n 别名与 `plugin.json` 语言键；主包预算 300 KiB。
+- **v2026.12.14.1**：卡组管理体验补丁：卡组目录树与卡片网每行「更多」同时提供新建子卡组/移动到分组；树形可搜索选卡组弹层；新建/重命名/移动/删除后主动刷新列表。
+- **v2026.12.14**：生态统一版本：维护页 AI 诊断接通、误解簇与错题训练营点亮；8 秒制卡回执全覆盖（批量可一次撤销）；复习分面 TTS 由 `createTtsSession` 统一；设置「顶栏点击直达复习」；加密本共享准入。
+- **v2026.12.13.1**：V2「跳过」补写 `skipReason` 修复报错；「重新探测内核 V2」反馈；卡组目录树层级缩进；复习结束页小结；公式推导模板预览；移动评分栏避让安全区、横向滚动提示；目标笔记本 fail-closed；README 文案纠偏。
+- **v2026.12.13**：统一版本 2026.12.13；原生卡型按 `registerFlashcardType` 契约接入属性问答/单选多选判断/逐项揭晓等；卡包树统一；AI 2.0 九种卡型自动路由、长文档分块制卡与 AI 陪练；渐进阅读与备考计划；零摩擦制卡回执与 3.9 适配；共享 AI 路由协议 v2 与只读去向预检。
+- **v2026.12.3**：生态紧急热修：集市 `publish.resources` 合规修复与 `lv-kit` 跨版本样式隔离。
+- **v2026.12.2**：生态 Wave 1B：`revlog-shards` 写月分片、星标数据净化与脱敏、外部卡片零拷贝入组及通知极简改造。
+- **v2026.12.1**：生态 Wave 1A 安全加固与底座全链路收口：闪卡 v3.8.12 对齐、不可伪造生态桥凭据与空日记安全清理向导。
+- **v2026.12.0**：生态安全止血与底座一致性：P1 写盘/设置/桥接安全加固与严格闭库拦截。
+- **v2026.11.1**：v4.1 统一日历里程碑：图片遮挡 2.0（Hide All, Guess One）与 P1 安全/一致性清零。
+- **v0.233.13 ~ v0.233.10**：v4.0.1 属性问答假入组根治、块助手「超级块制卡」、底座开关磁盘持久化；v4.0 全生态 `lv-kit` 瘦身与 Task Horizon 兼容；3.9+ V2 双轨收口与底座块助手方案 B；v3.8.12/v3.9+ 三轨兼容与 Android `Node.contains` 防护。
+- **v0.233.9 ~ v0.233.6**：底座 v200 瘦身与原生罗盘图标恢复、跨机容灾与 AI 隐私闸门；块助手零 DOM 侵入与复习弹窗 `lvSurfaceStack` 栈；全生态大重构里程碑（今日总览、三大共享中枢、`.lv-ai-thinking` 等待卡、`:has()` 60fps 优化）。
+- **v0.233.3 ~ v0.233.1**：罗盘启动防抖与 LifeLog 照片流/原子多块撤销；移动手势让路、输入法合成期守卫与安全区；外部摘录与原子制卡分路、移动端全屏退场闭环。
 
-- **字号与触控**：桌面端 `--lv-type-caption-size` / `--lv-type-meta-size` / `--lv-type-smaller-size` 提升至 12px（263 处引用 / 3 个定义；390 移动维持 12px）；设置页 `.lv-settings-nav-chip` 在 coarse / ≤680 下热区抬至 44×44（桌面 28px 不变）；新增 `tests/topic158-type-tokens.spec.ts`、`tests/topic158-cards-coarse-navchip.spec.ts`。
-- **对比度**：新增 `--lv-color-data-text`（light `rgb(3, 105, 161)` / dark `rgb(125, 211, 252)`），9 处数据文本改用文本专用 token，`--lv-color-data` 保留给背景/图形。
-- **reduced-motion**：`prefers-reduced-motion: reduce` 使用根作用域 blanket 关闭动画/位移并保留 opacity 淡入，覆盖卡片/弹窗根与 source-preview、回执挂载根；新增 `tests/topic158-cards-reduced-motion.spec.ts`。
-- **i18n 与 sidecar**：`deck-manager` / `review` 3 处通知裸中文迁移到中英双语键；`package.zip.sha256` 与 `vite.config.ts` 统一两空格格式。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+> 📌 完整历史记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
-**v2026.12.33 已发布基线要点（移动端空间与密度规范 v1）**
-
-> 承接 `v2026.12.32`（八仓统一 `2026.12.33`）。本版为移动端空间与密度规范 v1 第一批（小驴闪卡）：页头 97.8→52、Hero 224→202.5、统计 294→226.6、「我的卡组」区块头 121→73、卡组卡 114→106，首屏露出首张卡组卡；44px 真实热区、桌面 1440×900 零回归、深色/320×568/字体 130% 回归；不改卡片 schema、复习排期与用户 Markdown。
-
-- **移动端密度 v1（今日总览）**：页头改横向同行（刷新按钮 44 实际）；Hero 内衬/圆角/间距收紧，引擎分段视觉 34 + 外扩 46 热区；统计区 5 格 2 列保持、内衬 6×8、说明单行省略、数字 18px；「我的卡组」区块头单行 + 3 钮单行横滚（44 实际、右缘渐隐）；卡组卡 padding 6×10、gap 4、图标 28、操作行不换行。
-- **测试与预算**：新增 tests/topic151-mobile-density.spec.ts 锁新规则与旧 44px/18·16px 契约；未改共享 kit 与预算 JSON；全量测试与 check:bundle/check:governance/check:tokens 结果见 docs/CURRENT-STATUS.md。
-- **发布**：v2026.12.33 已发布 GitHub Release（release id 490178043，tag CI Linux 实测 `package.zip` 2374021 B / SHA-256 `86819fda201bc18f2e73cb1d44dc10581af841e90d72b46a0f9e34438b1329cf`；本地 Windows 构建 2366592 B / SHA-256 `fdbd996b2140229d6da9e0c648ce5ad985b7ba91aa55989046eefd418983f0d5` 字节不同）。
-
-**v2026.12.32 已发布基线要点（KIT P1 批次与共享生命周期）**
-
-> 承接 `v2026.12.31`（八仓统一 `2026.12.32`）。本版为 KIT P1 批次与补充小批：同步共享 lv-kit 的 KIT-01/13/06/07/08/09/10/11/04/05 与统一 secret-host 语义；闪卡侧修复 LV-B-09 密钥绑定失败明文回落与 LV-B-27 版本脚本四段 CalVer；不改卡片 schema、复习排期与用户 Markdown。
-
-- **密钥绑定失败不落盘（LV-B-09）**：绑定失败时明文只留会话内存并显式告警，settings.json/导出/备份一律剥离明文且不假报已配置；启动迁移失败同样落盘剥离后的 settings。
-- **版本脚本四段 CalVer（LV-B-27）**：`scripts/update_version.js` 正确处理 `YYYY.M.N.P` 四段版本并保证递增合法（12 月滚动到下一年 1 月，不产 2026.13.0）。
-- **共享底座（KIT P1 与 KIT-09/10/11/04/05）**：顶栏精确 8 插件白名单与恢复、bridge 循环/重入防护、AI 路由策略拒绝降级与 source 感知、统一 secret-host 单写入口与 gate 默认拒绝、12px 对齐；流式 reader 释放、router/gate/ui-prefs 显式 install 生命周期、notice 监听随 owner 启停、snackbar 先投递后隐藏、外部弹窗收拢默认关闭/只隐藏不代点。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`check:bundle`、全量 `pnpm test`、`pnpm build`+`smoke:dist` 结果见 `docs/CURRENT-STATUS.md`。
-
-**v2026.12.31 已发布基线要点（代码审查 P1 快修与 KIT-02 无损快照）**
-
-> 承接 `v2026.12.30`（八仓统一 `2026.12.31`）。本版为代码审查清单 P1 快修轮：同步共享 lv-kit KIT-02 快照/DR 无损化（不再误伤普通文本与字段）；闪卡侧收口 7 项 P1（V2 探针查询失败返回 null 不判已删、卡组重命名/删除读现状失败即中止、分片目录读删失败显式化并回读核验 purge、V2 读请求默认不共享 latestKey 且不吞 StaleRequestError、内核块 DOM 改惰性 template 解析、思源模式 AI 路由透传 AbortSignal、unknown 评分回执按卡锁定并可刷新队列解锁）；不改卡片 schema、复习排期与用户 Markdown。
-
-- **数据正确性（LV-B-05/02/03/01）**：V2 探针/删除回读失败返回 null 并按未验证处理并回落 remove 兜底；重命名/删除卡组读不到 revision 即中止并保留乐观并发版本条件；分片 readDir/removeKey 失败抛错、purge 重新 listKeys 回读核验；V2 读请求默认不再按端点共享 latestKey，StaleRequestError 不被吞成空结果。
-- **安全与入口（LV-A-03/B-07/LV-B-10/LV-A-01）**：配对游戏/收件箱内核块 DOM 改惰性 `<template>` 解析；思源模式共享 AI 路由透传 `AbortSignal`；unknown 评分回执按卡锁定评分条与手势，并提供「刷新队列」主按钮核对后解锁。
-- **共享底座（KIT-02）**：同步 lv-kit 快照/DR 无损序列化，不再做误伤普通文本/字段的有损脱敏。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
-
-**v2026.12.30 已发布基线要点（二轮 UI 走查：移动 44px 触控与 12px 字号、首屏收口）**
-
-> 承接 `v2026.12.29.1`（由单仓补丁回归八仓统一版本 `2026.12.30`）。本版聚焦 390 移动端与粗指针 44px 触控、移动字号 ≥12px、复习/工作台/卡组管理首屏收口，并同步共享 lv-kit B「现代卡片」样式；不改卡片 schema、复习排期与用户 Markdown。
-
-- **移动触控与字号**：复习提示/AI 陪练/面包屑、Hub 6 钮、制卡页签、工作台与禅岛控件补齐粗指针 44px 热区，移动可见字号 ≥12px。
-- **首屏与共享底座**：复习工具行压缩且保留完整卡组名、可关闭横幅；卡组管理首屏 ≤2 工具行；同步共享 kit B 浮层与按钮样式、快记附件/选择器 44px、sheet 历史/最近 chip 44px 与设置静音分类展示名。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
-
-**v2026.12.29.1 已发布基线要点（思源 3.9.0 冲突卡 0 张显示紧急修复）**
-
-- **冲突卡可见性**：V2 列表/管理查询统一携带 `includeConflicts:true` 并对齐原生 `matchAll` 查询；卡组张数用 `included-excluded` 兜底，总览在 statistics 把冲突卡计为 0 时回退只读查询汇总真实总卡数/到期数。
-- **验证**：新增回归 `tests/v43-siyuan39-conflict-cards.spec.ts`；门禁与构建结果见 `docs/CURRENT-STATUS.md`。
-
-**v2026.12.29 已发布基线要点（Q 波体验修复：层级令牌、44px 触控与阶段 1 S 级缺陷）**
-
-- **阶段 1 S 级（F 系列）**：动态层级治理、清键 `null` 卫兵、quiz 快照一致性、44px 热区。
-- **Q-01 层级令牌**：弹窗/确认框/抽屉/吐司统一层级令牌，移除拖拽幽灵 9999 等高值硬编码。
-- **Q-02 触控**：禅岛控件粗指针 44px 命中面积。
-- **共享底座**：lv-kit Wave1 K-03~K-06 同步（含 sponsor-card 无损重压）。
-- **构建/CI**：新增只读 Linux zip preflight 工作流。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 见 `docs/CURRENT-STATUS.md`。
-
-## 🚀 上一版要点（v2026.12.28 · 自定义 AI 自动回退内置 AI、共享底座 K-02 分包同步）
-> 承接 `v2026.12.22`。本版不新增功能：修复自定义 AI 缺 Key/未填端点时 AI 制卡被拦截的问题（思源内置 AI 可用时按有效模式 `siyuan` 自动执行，不改写已保存设置）；同步共享 lv-kit K-01 通知套件瘦身与 K-02 罗盘 `lv-kit-capture.js` 懒分包；不改卡片 schema 与复习排期。
-
-- **AI 自动回退（topic#136）**：`custom` 缺 Key/端点且思源内置 AI 可用时自动回退内置 AI；补全配置后恢复自定义直连；统一资格判定、实际调用、去向标签、批次账本、健康检查、诊断、拟题、陪练与预算预览口径，并同步设置页/工作台/向导与中英提示。
-- **共享底座（K-01/K-02）**：`lv-notice-kit` 零行为瘦身；罗盘拆出 `lv-kit-capture.js` 懒分包、备份/恢复族并入 `lv-kit-vault.js`，`publish.resources` 同步登记。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 见 `docs/CURRENT-STATUS.md`。
-
-## 🚀 上一版要点（v2026.12.22 · 复习横幅折叠、移动触控 44px、配对竞态、导入安全与跨仓评分契约）
-
-> 承接 `v2026.12.21`。本版聚焦闪卡复习/仪表盘体验收口、`.lvcards` 导入安全与考试↔闪卡评分契约：桌面复习横幅默认折叠为带数量状态胶囊、移动仪表盘 7 类控件 ≥44px、配对加载中切卡组按最新选择重载、`.lvcards` 导入加上限/分批建档/失败清理、外部评分事件带稳定 `operationID/eventID`；不改卡片 schema 与复习排期。
-
-- **桌面复习横幅折叠（A-C-01）**：默认隐藏详情，顶部状态胶囊（带返场检查/减负/质量排除数量）常显，点击展开；保留全部 data-testid/类名与移动 44px 胶囊，1–4/Space/Ctrl+Z 不变。
-- **移动仪表盘触控（A-C-03）**：≤780px/粗指针下刷新、可用时间、主开始复习、工具钮、今日卡组与卡组快捷按钮 ≥44px。
-- **配对游戏竞态（A-C-04）**：加载中允许切卡组，每次加载递增代次取消旧请求，旧请求迟到不覆盖。
-- **`.lvcards` 导入安全（A-C-05）**：数量/单卡/总长/包体上限，超限零写入拒绝；分批建档，失败可清理本次已建文档。
-- **跨仓评分契约（A-E-01/A-E-03）**：`lv-cards:reviewed` 带稳定 `operationID/eventID` 与 qid，`.lvcards` 保留考试 qid 属性原样；不改卡片 schema 与复习排期。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 全绿，主包 gzip 297,472 B ≤ 棘轮 301,750 B。
-
-## 🚀 上一次记录（v2026.12.19 · 稳定版修复：选择卡组直达、卡面净化与 revlog 分片保留）
-
-> 承接 `v2026.12.18`。本版不新增用户功能，不改卡片 schema 与复习排期；修复总览「选择卡组」打开选择器并直达复习、加固卡面/预览净化、部分恢复保留 revlog 分片，并同步共享 lv-kit 罗盘 D4；LP5（罗盘）按 ruling 记为 blocked，不在本版。
-
-- **总览「选择卡组」直达**：点击优先打开卡组选择器，选中即进入该卡组复习；宿主未注入时回退卡组页签，最后才滚动定位；新增中英提示文案。
-- **卡面净化加固（M-09）**：内联 SVG 按白名单重建，剥离 `foreignObject/iframe/style`、危险内联样式、远程图片与 `srcset`；复习卡面、AI 向导/快速制卡/属性问答预览与制卡遮挡预览统一走同一净化出口。
-- **恢复保留 revlog 分片（M-17）**：只有备份自带 `revlog.json` 才清理分片；旧备份或裁切快照只还原其它槽位时保留现有分片。
-- **零拷贝开关兼容（M-07）**：`zeroCopy:false` 时强制创建独立原子卡，不把考试解析露在题面。
-- **共享底座（罗盘 D4）**：同步罗盘快捷栏更名与二次确认、通知条数/清空确认、搜索范围与截断说明。
-- **验证**：`check`（types/svelte/versions）、`check:docs-facts`、`test`、`build` + `smoke:dist`、`check:bundle` 全绿（主包 gzip 297,416 / 棘轮 301,750 B）。
-
-### v2026.12.18 稳定版修复：AI Key 读回、移动复习与 AI 失败分类
-
-> 承接 `v2026.12.17`。本版不新增用户功能，不改卡片 schema 与复习排期；LP5（罗盘）按 ruling 记为 blocked，不在本版。
-
-- **AI Key 读回状态（SK1）**：区分确认空与暂时不可读，启动自愈只清确认空槽位；绑定读回以服务端回显为准；自定义 Key 缺失时零 AI 请求。
-- **四修复回归锁（SK2）**：新增卡源/回执两组回归测试（19 条），锁定问答制卡命名、移除回读、代码/mermaid 卡面与 8 秒撤销回执；产品代码改动 0。
-- **移动复习防重复评分（SK3）**：评分在途复用同一 Promise，回执落定即记录已评卡；返回确认等待落定、息屏挂起计时，双击与恢复不再重复写卡。
-- **AI 失败分类/用量/取消（SK4）**：区分可重试、额度耗尽、配置不可用与取消；向导展示估算用量与失败动作；取消不返回部分结果；首次 AI 生成补挂思考卡与取消生成。
-- **3.8 兼容提示（GH6）**：3.8 宿主首次引导横幅显示 `degraded38` 加密本写入限制提示，3.9 不显示；同步 lv-kit。
-- **验证**：`check`（types/svelte/versions）、`check:docs-facts`、`check:governance`、`test`、`build` + `smoke:dist`、`check:bundle` 全绿。
-
-### v2026.12.17 生态兼容与稳定性收口
-
-> 承接 `2026.12.14.1`；`2026.12.14.2` 四修未单独发 Release，随 2026.12.17 一并发布。
-
-- **稳定版四修（原 .2）**：问答制卡命名与并列；制卡回执在 8 秒撤销窗口后自动收起；从卡组移除后回读确认（无 deckID 只退组、保留卡源）；代码/mermaid 卡面渲染修复。
-- **EN-wire**：Doctor Key / 加密本 / 月度预算探针；批量修复前快照；选库标灰与横幅。
-- **移动端（OPT-11a）**：弹层/抽屉补 `dvh` 回退，触屏主触控目标 ≥44px。
-- **i18n（OPT-11b）**：构建别名 + `plugin.json` 语言键，SiYuan locale 直接命中。
-- **安全与包体（OPT-05/OPT-01b）**：XSS/分页/共享 kit/chunk 外置收口；主包预算 300 KiB，Build 先于 Check。
-
-### v2026.12.14.2 稳定版四修（随 2026.12.17 发布）
-
-> 在 `2026.12.14.1` 上补丁发布，只修稳定版四项问题，不新增功能、不改卡片 schema 与复习排期。
-
-- **问答制卡命名与并列**：块菜单「设置/编辑闪卡问答」改为「问答制卡」，移到「超级块制卡」之后与挖空/遮挡并列；命令面板、斜杠菜单文案同步。
-- **回执自动收起**：8 秒撤销窗口结束后保留 4 秒宽限，随后自动关闭；hover/聚焦时暂停，不再固定遮挡底部操作。
-- **从卡组移除可复核**：删除后回读确认，仍命中则提示「移除未生效」；有 deckID 正常退组并回读，无 deckID 只解除卡组归属、保留卡源与块，提示「已移出卡组，卡片保留」。
-- **代码与 mermaid 卡面**：代码块保留多行换行/缩进，隐藏行号列并展开折叠态；mermaid 懒加载宿主资产渲染，失败回退源码；选择题抽题剔除 mermaid 源码，不再把边标签当选项。
-
-### v2026.12.14.1 卡组管理体验补丁
-
-> 在 `2026.12.14` 生态统一版本上补丁发布，只改卡组管理与选择体验，不改卡片数据与复习排期。
-
-- **创建与移动统一**：卡组管理页的目录树与卡片网，每行「更多」同时提供「新建子卡组 / 移动到分组」；闪卡管理器侧栏新增「新建卡组」，新建、移动、改父级不用再换界面。
-- **树形选卡组**：属性问答 / 合并为属性问答卡的「加入卡组」改为可搜索树形弹层，支持缩进、展开收起与 Esc 关闭，保留「已在组」提示，不再用 `—` 前缀表示层级。
-- **新建后刷新**：新建、重命名、移动、删除卡组后主动失效列表；制卡页选择器在打开 / 聚焦时刷新，返回制卡页即可看到新卡组。
-
-### v2026.12.14 生态统一版本
-
-> 8 款插件统一晋级 `2026.12.14`；本版完成闪卡 Wave 1 的维护诊断、统一制卡回执与复习分面 TTS 接线，不改卡片数据与复习排期。
-
-- **维护页 AI 诊断接通**：水蛭卡拆分 / 重复卡合并 / 来源变更分级接真实宿主回调；只向模型发送本地统计摘要，不夹带卡片正文、块 ID 或笔记路径；未配置 AI 时零外部请求，建议只读需手动确认。
-- **误解簇 / 错题训练营点亮**：维护页基于错误归因标签与本地卡面标题生成误解簇，空数据不渲染空面板。
-- **制卡 8 秒回执全覆盖**：Alt+Q 单块/多块、挖空多块与弹窗、超级块 4 分支、遮挡保存、AI 批量制卡全部接入；批量可一次撤销，挂在现成块上的卡撤销不删正文。
-- **复习分面 TTS**：正面/背面/字段朗读统一由 `createTtsSession` 管理，切卡与销毁停止朗读，听写自动朗读显式走 `trigger: "auto"`。
-- **顶栏直达复习开关**：设置新增「顶栏点击直达复习」开关，并接入设置搜索关键词与中英 i18n。
-- **加密本共享准入**：`src/core/encrypted-notebook.ts` 委托 lv-kit 共享实现并保留旧导出，补齐 `unlocked === true` 漏判。
-
-### v2026.12.13.1 小版本补丁内容
-
-- **V2「跳过」修复**：3.9 V2 会话在跳过卡片时补写非空 `skipReason`，修复报错 `skipped flashcard requires a reason`。
-- **重新探测内核 V2 反馈**：设置 → 数据 →「重新探测内核 V2」补齐进行中、成功、失败反馈。
-- **卡组目录树层级**：子卡组按 `depth` 缩进，父子层级一眼可见。
-- **复习结束页小结**：含遗忘卡的会话在结束页补本轮小结。
-- **公式推导模板预览**：预览走思源宿主 KaTeX；保存仍按挖空卡（`题干 + ==答案==`）写入，不新增卡型。
-- **移动端评分栏**：避开 SiYuan 状态栏与底部安全区，评分按钮不再被遮挡。
-- **移动端横向滚动提示**：制卡模板行、统计标签行增加可滚动提示。
-- **闪卡明细标题**：属性问答卡优先显示题干 / `custom-riff-title`。
-- **目标笔记本 fail-closed**：目标笔记本不可用时拒绝写卡并提示，不再静默换本写卡。
-- **README 文案纠偏**：按当前代码事实收紧错题训练营、预测天数、备考计划范围、语义关联、触控口径、回执范围、`.apkg` 媒体与签到口径等表述。
-
-### v2026.12.13 原有发布内容
-
-- **统一版本 2026.12.13**：8 仓统一升版；该版修复 12.12 反馈的 5 处显示/交互问题，功能承接 2026.12.12。本小版本（2026.12.13.1）不改变其他 7 仓的统一版本线。
-- **显示修复**：目录树去掉嵌套行整行竖条；卡组选择弹层 portal 后恢复主题令牌不再透明；制卡底栏在 Hub 内吸底；集市搜索框恢复 lv-kit 输入样式与图标；移动端热力图今日环不再被裁半。
-- **原生卡型一等公民**：按 3.9 的 `plugin.registerFlashcardType` 契约接入属性问答（双模板 = 2 张独立排期卡）、单选/多选/判断、逐项揭晓序列卡，以及听写/手写/代码填空等领域卡型，均可建、可改、可卸载回滚并带非空兜底文本；标准卡型补齐原生创建入口。
-- **卡包树统一**：4 套各写一份的卡包树收成同一个可搜索、可展开、支持键盘的树，低频入口可收纳到 hub 再钉回；遮挡卡入口接入统一树，桌面弹层改为挂到 body 并按弹窗实际层级取值，不再锚定错位。
-- **AI 2.0**：9 种卡型自动路由 + 长文档按标题分块制卡；复习页新增 AI 陪练——默认不发请求、三阶苏格拉底提示（含防泄题检查）、费曼自检不改评分与排期、坏卡 Diff 预览→确认→回滚；插件私有 AI 端点与 Key 不再写穿到生态共享配置。
-- **渐进阅读与学习调度**：渐进阅读队列与断点独立存储，粗摘录 0 写入 FSRS、不占到期待办，确认后才 promote 成标准 V2 卡；备考计划支持 全部/卡组/笔记本 作用域并按目标日期倒排，原生 StudyPolicy 可推到当前文档；FSRS Helper 负荷削峰先预览再应用、可整批撤销；错题训练营/误解簇当前未接线（待接入，不作为当前可用能力）。
-- **零摩擦制卡与 3.9 适配**：统一制卡回执条（定位原块 / 立即试刷 / 8 秒撤销，仅覆盖手工快速制卡与划词挖空；超级块 / `Alt+Q` / AI 制卡暂无撤销）、`:::` 与 `??` 双向双卡正反不泄题、公式局部挖空带防泄题门禁、`.apkg` 往返导出（导入媒体暂不迁移，图片/音频以占位文本保留）与 RemNote/Readwise 最小导入；示例卡组补 legacy riff→V2 reviewSet 解析，今日到期不再被逾期数压成 0，「今天不学」改用内核支持的 `buriedUntil + reason`，外部收卡文件为 `null` 时按空记录处理，原生评分不再把 UUID 写进 `blockID`，未接线的「AI 诊断」入口不再渲染。
-- **生态底座（lv-kit）**：AI 路由升级为协议 v2，同页多个插件复用同一路由实例；等待总时长改为真正的硬中断，不再出现远超预期的空白等待；新增只读去向预检，各插件统一显示真实首个通道与是否离开本机；第 5 级固定为「离线规则草稿」并如实标注；五级通道文案去掉过度承诺（T4 标注约 45 秒/次与每日 100 次上限）。
+</details>
 
 ![实机演示](assets/demo-siyuan-lv-cards.webp)
 
 > 📺 查看完整交互教程与高清视频演示：[小驴闪卡官网文档中心](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) · [全生态联动指南](https://docs.68298100.xyz/40-插件联动指南)
-
-<details>
-<summary>展开查看历史版本更新记录（v2026.12.3 及更早版本 · 完整记录见 CHANGELOG.md）</summary>
-
-- **v2026.12.3**：生态 2026.12.3 紧急热修 · 集市 `publish.resources` 合规修复与 `lv-kit` 跨版本样式隔离。
-
-- **v2026.12.2**：生态 Wave 1B（2026.12.2）`revlog-shards` 写月分片、星标数据净化与脱敏、外部卡片零拷贝入组及 `doc#59` 通知极简改造。
-
-- **v2026.12.1**：生态 Wave 1A（2026.12.1）安全加固与底座全链路收口 · 闪卡 v3.8.12 对齐、不可伪造生态桥凭据与 `12-01` 空日记安全清理向导。
-
-- **v2026.12.0**：生态 2026.12.0 安全止血与底座一致性升级 · P1 写盘/设置/桥接安全加固与 `listOpenNotebooksStrict` 严格闭库拦截。
-
-- **v2026.11.1**：生态 v4.1 统一日历版本里程碑 · 图片遮挡 2.0（Hide All, Guess One）与 6 项 P1 安全/一致性清零。
-
-- **v0.233.13**：v4.0.1 属性问答假入组根治、块助手一键「超级块制卡」（N 块合并与整体属性问答）及底座开关思源磁盘持久化。
-
-- **v0.233.12**：第四版（v4.0）全生态 `lv-kit` 底座大瘦身、Task Horizon 兼容、块助手右槽走廊与 3 路确定性 IIFE 分包合龙。
-
-- **v0.233.11**：v3.1 3.9+ V2 双轨收口、跨插件闭环、底座块助手方案 B 与真机/桌面窄屏全量清零。
-
-- **v0.233.10**：SiYuan v3.8.12 / v3.9+ 三轨向下兼容、牌组批量/检索增强、Android `Node.contains` 防护及 `lv-kit` v210 三轮 UI/块助手清零。
-
-- **v0.233.9**：全生态底座 v200 瘦身至 ~490 KiB、恢复原版线性罗盘图标、SiYuan v3.9 双轨兼容、`lvSnapshotVault` 跨机容灾与 `lvAiGate` 隐私闸门。
-
-- **v0.233.8**：块助手零 DOM 侵入瞬时隐身硬化、星线首页/牌组/快速制卡降噪重塑、复习弹窗 `lvSurfaceStack` 栈与多轮走查盲区清零。
-
-- **v0.233.7**：全生态大重构里程碑正式版，直达「今日」总览主页、三大共享中枢、`.lv-ai-thinking` 等待卡、Zero-Touch 块助手、零 `:has()` 60fps 优化与启动槽位分级。
-- **v0.233.6**：三大共享中枢与块助手隔离、`.lv-ai-thinking` 等待卡与启动存储槽位分级减负。
-
-- **v0.233.3**：罗盘启动防抖与顶栏对齐、LifeLog 照片流与原子多块撤销、全生态联合灾备恢复、移动端全面去电脑化。
-- **v0.233.2**：移动端手势让路消除卡顿、输入法合成期全域守卫、设置页底部安全区。
-- **v0.233.1**：外部摘录与原子制卡分路、移动端全屏退场机制闭环。
-</details>
 
 ---
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.36 - 2026-12-22
+
+### 2026.12.36 · 八仓统一发版：批次 0 共享底座安全热修与通知修复（闪卡）
+> 承接 `v2026.12.35` 单仓补发，回归八仓统一 CalVer `2026.12.36`。本版落地批次 0 共享底座安全热修与通知修复，并补齐闪卡块助手 7 个 handler 的 3.9 加密本/只读 fail-closed 守卫与 AI 隐私边界加固；不改卡片 schema、复习排期、用户 Markdown、预算 JSON 与根 artifact 基线。
+- **共享底座批次 0 安全热修**：vault 兼容 2026↔2027 跨年联合备份，分片读错 fail-closed 不清空整月、多行/坏行隔离 quarantine，备份/恢复文案诚实说明无损、确认框 fail-closed；reconcile 日志目录空壳清理去掉 300 篇截断，改为 ≤250 分批核验、删除前逐篇严格空壳复验、SQL 异常 fail-closed；AI 官方 ID 精确白名单、缓存源隔离、secret 写入 fail-closed、Tier2 Key allowedHosts 绑定与 URL/私网/重定向/路径穿越校验，ai-hub 外链仅 http(s)、公共池 expectedOrigin 实际外发绑定；罗盘确认/输入框 z-index fallback 1350、Enter 仅输入/确认提交。
+- **通知修复**：思源官方/第三方 `#message` 右上角 snackbar 保留原样显示，小驴通知中心静默归档（不再隐藏原生或替代胶囊），error/升级未读；思源筛选纳入官方/升级/错误；第三方提醒弹窗仅在回执可见时收拢。
+- **闪卡块助手 H-03 守卫**：7 个块助手 handler 补齐 3.9 加密本/只读 fail-closed 守卫（`result?.ok === true` 才放行，异常/非 boolean 真值一律阻断并提示）；`singleOnly` 包装硬化第三参，单块 handler 不接收 batchIDs。
+- **AI 隐私边界**：ghostreader 加密本禁止 AI；`lvAiGate` / `lvAiRouter` / `lvSecretHost` 同步路由/写入 fail-closed 硬化。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:governance`、`check:bundle`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.35 - 2026-12-22
 
 ### 2026.12.35 · 单仓补发：集市版本号修正与发版 CI 兼容修复（仅测试契约，不改产品行为）
