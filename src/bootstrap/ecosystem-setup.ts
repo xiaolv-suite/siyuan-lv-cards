@@ -706,7 +706,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
             try {
                 result = await plugin.checkEncryptedBlocks?.(blockIDs);
             } catch {}
-            if (result?.ok) return false;
+            if (result?.ok === true) return false;
             let text: string | undefined;
             try {
                 text = result && plugin.encryptedNotebookBlockedText?.(result);
@@ -824,7 +824,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
             act.execute = async (blockID: string, snap: any, batchIDs?: string[]) => {
                 const ids = act.singleOnly || !(batchIDs && batchIDs.length > 1) ? [blockID] : batchIDs;
                 if (await assertEncryptedAllowed(ids)) return;
-                await run(blockID, snap, batchIDs, ids);
+                await run(blockID, snap, act.singleOnly ? undefined : batchIDs, ids);
             };
             plugin.disposerRegistry.register(lvBlockAssistant.registerAction(act));
         }

@@ -132,6 +132,20 @@ describe("topic#165 H-03 · 块助手 7/7 handler 加密本 fail-closed 守卫",
             expect(plugin.checkEncryptedBlocks).toHaveBeenCalledWith(["blk-1"]);
             expect(plugin.encryptedNotebookBlockedText).toHaveBeenCalled();
 
+            for (const truthyOk of [1, "yes"]) {
+                plugin.showNotice.mockClear();
+                writer.mockClear();
+                plugin.checkEncryptedBlocks = vi.fn(async () => ({
+                    ok: truthyOk,
+                    notebookIDs: ["nb-secret"],
+                    names: ["私密笔记本"],
+                    blockedBlockIDs: ["blk-1"],
+                }));
+                await expect(action.execute("blk-1", {}, undefined)).resolves.toBeUndefined();
+                expect(writer, `ok=${JSON.stringify(truthyOk)} 非 boolean true 必须按阻断处理`).not.toHaveBeenCalled();
+                expectErrorNotice(plugin, "本地化加密拦截");
+            }
+
             plugin.showNotice.mockClear();
             writer.mockClear();
             plugin.encryptedNotebookBlockedText = undefined;
@@ -199,6 +213,21 @@ describe("topic#165 H-03 · 块助手 7/7 handler 加密本 fail-closed 守卫",
         expect(plugin.removeCardsFromDeck).toHaveBeenCalledWith(batch);
         expect(plugin.addInboxItems).toHaveBeenCalledWith(batch);
         expect(plugin.showNotice).toHaveBeenCalledWith("已将 2 个内容块收入闪卡材料收件箱", 2200, "info");
+
+        // singleOnly 包装：即使调用方传入多 ID，也只守卫主块且第三参必须传 undefined（不泄漏 batchIDs）
+        const clozeAction = captured.get("make-cloze");
+        const originalSingleOnly = clozeAction.singleOnly;
+        clozeAction.singleOnly = true;
+        try {
+            plugin.checkEncryptedBlocks.mockClear();
+            plugin.makeClozeCard.mockClear();
+            await clozeAction.execute("blk-1", {}, batch);
+            expect(plugin.checkEncryptedBlocks).toHaveBeenCalledWith(["blk-1"]);
+            expect(plugin.makeClozeCard).toHaveBeenCalledWith("blk-1", undefined, undefined, undefined);
+        } finally {
+            if (originalSingleOnly === undefined) delete clozeAction.singleOnly;
+            else clozeAction.singleOnly = originalSingleOnly;
+        }
     });
 
     it("7/7 isAvailable 均拒绝只读与文档块，合法快照仍可用", () => {
