@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.34.1** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.35** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.34.1-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.35-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,12 +38,13 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.34.1 (Release CI Test Compatibility Fix)
+## 🚀 What's New in v2026.12.35 (Bazaar SemVer Fix & Release CI Compatibility Fix)
 
-> Single-repo patch release following `v2026.12.34` (Lv Cards only). This patch does not change product behavior, card schema, review scheduling or user Markdown; it only fixes the sidecar test compatibility when release CI runs `pnpm build` first and rewrites `package.zip.sha256`.
+> Single-repo replacement release following `v2026.12.34` (Lv Cards only). This release switches to the Bazaar-accepted three-segment semantic version `2026.12.35` (strictly higher than the listed `2026.12.33`), adds the pre-release SiYuan Bazaar hard gate, and includes the release CI sidecar contract-test compatibility fix; product behavior, card schema, review scheduling and user Markdown are unchanged.
 
-- **CI test compatibility**: `tests/topic158-cards-sidecar-format.spec.ts` accepts the computed SHA-256 of an on-disk `package.zip`, the current-version Release actual digest, or the current-version local build record; Release/local rows are matched strictly against the current `package.json` version (12.34.1 never falls back to an old 12.34 row); when a current-version Release row exists and no `package.zip` is present, the sidecar must equal that Release digest; two-space + LF and no-`*` format assertions remain.
-- **Verification**: version unified to `2026.12.34.1`; `pnpm check`, `check:versions`, `check:docs-facts`, `check:tokens`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` results per `docs/CURRENT-STATUS.md`.
+- **Version fix**: release version unified to `2026.12.35` (legal three-segment CalVer; retired four-segment versions are removed from code/docs).
+- **CI test compatibility**: `tests/topic158-cards-sidecar-format.spec.ts` verifies the committed `HEAD:package.zip.sha256` as `<hex>  package.zip` with two spaces + LF and matches the current-version local build record (or the written-back Release actual line); when CI builds first and rewrites the working-tree sidecar, only its two-space + LF format is checked; the no-`*package.zip` assertion remains.
+- **Verification**: version unified to `2026.12.35`; `pnpm check`, `check:versions`, `check:docs-facts`, `check:tokens`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle`, `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
 
 ## 🚀 Previous Release (v2026.12.34 · Unified Release: A · Closing Release)
 

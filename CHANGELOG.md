@@ -1,11 +1,12 @@
 # Changelog
 
-## v2026.12.34.1 - 2026-12-22
+## v2026.12.35 - 2026-12-22
 
-### 2026.12.34.1 · 单仓补发：发版 CI sidecar 测试兼容修复（仅测试契约，不改产品行为）
-> 承接 `v2026.12.34` 的单仓补发小版本（仅小驴闪卡）。本版不改变产品行为与用户 Markdown，仅修复发版 CI 先构建重写 `package.zip.sha256` 后 sidecar 测试误红的问题；sidecar 仍保持 `<hex>  package.zip` 两空格 + LF 格式。
-- **CI 测试兼容**：`tests/topic158-cards-sidecar-format.spec.ts` 支持「磁盘 `package.zip` 实算 SHA-256 / 当前版本 Release 实际构建行 / 当前版本本地构建行」三态；Release 实际行与本地构建行按当前 `package.json` 版本精确匹配（12.34.1 不会误取旧 12.34 行）；当前版本 Release 行存在且干净树时必须等于该 Release 散列；保留两空格 + LF 与禁 `*` 断言。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`（含本 sidecar 测试）、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+### 2026.12.35 · 单仓补发：集市版本号修正与发版 CI 兼容修复（仅测试契约，不改产品行为）
+> 承接 `v2026.12.34` 的单仓补发版本（仅小驴闪卡）。本版改用思源集市认可的合法三段语义化版本号 `2026.12.35`（严格高于集市已上架 `2026.12.33`），纳入发布前思源集市规则硬门禁，并包含发版 CI sidecar 契约测试兼容修复；不改变产品行为、卡片 schema、复习排期、用户 Markdown、预算 JSON 与共享 kit。
+- **版本号修正**：发布版本统一为 `2026.12.35`（合法三段 CalVer；作废的四段版本不进入代码/文档），package/plugin/代码常量/README/CHANGELOG/文档基线全部对齐。
+- **CI 测试兼容**：`tests/topic158-cards-sidecar-format.spec.ts` 以已提交的 `HEAD:package.zip.sha256` 校验 `<hex>  package.zip` 两空格 + LF，并与当前版本本地构建记录（或已回写 Release 实际构建行）散列一致；CI 先 build 重写工作区 sidecar 时只校验其两空格 + LF 格式，保留禁 `*package.zip` 断言。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、集市 preflight 结果见 `docs/CURRENT-STATUS.md`。
 
 ## v2026.12.34 - 2026-12-21
 
