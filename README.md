@@ -35,6 +35,7 @@
 - **闪卡块助手 H-03 守卫**：块助手 7 个 handler 全部补齐 3.9 加密本/只读 fail-closed 守卫（`checkEncryptedBlocks` 仅 `result?.ok === true` 才放行，异常/非 boolean 真值一律阻断并提示）；`singleOnly` 包装同时硬化第三参，单块 handler 不再接收 batchIDs。
 - **AI 隐私边界**：ghostreader 加密本禁止 AI；`lvAiGate` / `lvAiRouter` / `lvSecretHost` 同步路由与写入 fail-closed 硬化。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
+- **发布**：v2026.12.36 已发布 GitHub Release（release id 493088275，tag CI Linux 实测 `package.zip` 2362495 B / SHA-256 `d45450fc5d86330d13381063fea502fc2a70f1cfe42612daddc2b51b0a01da08`；本地 Windows 构建 2355010 B / SHA-256 `b4a6ea1b70040279bddcab69b793af4cfb717975b59499255451dbe27fe19f82` 字节不同）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>

@@ -47,6 +47,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **Lv Cards block-assistant H-03 guards**: all 7 block-assistant handlers enforce fail-closed 3.9 encrypted-notebook/read-only guards (`checkEncryptedBlocks` allows only `result?.ok === true`; errors and non-boolean truthy values block with an error notice); `singleOnly` wrapping also hardens the third argument so single-block handlers never receive batchIDs.
 - **AI privacy boundaries**: ghostreader blocks AI on encrypted notebooks; `lvAiGate` / `lvAiRouter` / `lvSecretHost` sync routing and fail-closed write hardening.
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
+- **Release**: v2026.12.36 published as GitHub Release (release id 493088275; tag CI Linux `package.zip` 2362495 B / SHA-256 `d45450fc5d86330d13381063fea502fc2a70f1cfe42612daddc2b51b0a01da08`; local Windows build 2355010 B / SHA-256 `b4a6ea1b70040279bddcab69b793af4cfb717975b59499255451dbe27fe19f82` differs in bytes).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
