@@ -45,6 +45,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **Version fix**: release version unified to `2026.12.35` (legal three-segment CalVer; retired four-segment versions are removed from code/docs).
 - **CI test compatibility**: `tests/topic158-cards-sidecar-format.spec.ts` verifies the committed `HEAD:package.zip.sha256` as `<hex>  package.zip` with two spaces + LF and matches the current-version local build record (or the written-back Release actual line); when CI builds first and rewrites the working-tree sidecar, only its two-space + LF format is checked; the no-`*package.zip` assertion remains.
 - **Verification**: version unified to `2026.12.35`; `pnpm check`, `check:versions`, `check:docs-facts`, `check:tokens`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle`, `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
+- **Release**: v2026.12.35 published as GitHub Release (release id 492133316; tag CI Linux `package.zip` 2376477 B / SHA-256 `4bec5ad5504a4877d3af2bc438b5e8d393ab395808badd1336c27f3d28739bf2`; local Windows build 2369088 B / SHA-256 `04630069f06b3fd7d9281bfa75e4f117652e0d4855c263c865e263f29c2ea7bd` differs in bytes).
 
 ## 🚀 Previous Release (v2026.12.34 · Unified Release: A · Closing Release)
 

@@ -7,6 +7,7 @@
 - **版本号修正**：发布版本统一为 `2026.12.35`（合法三段 CalVer；作废的四段版本不进入代码/文档），package/plugin/代码常量/README/CHANGELOG/文档基线全部对齐。
 - **CI 测试兼容**：`tests/topic158-cards-sidecar-format.spec.ts` 以已提交的 `HEAD:package.zip.sha256` 校验 `<hex>  package.zip` 两空格 + LF，并与当前版本本地构建记录（或已回写 Release 实际构建行）散列一致；CI 先 build 重写工作区 sidecar 时只校验其两空格 + LF 格式，保留禁 `*package.zip` 断言。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check:tokens`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、集市 preflight 结果见 `docs/CURRENT-STATUS.md`。
+- **发布回执**：v2026.12.35 已由 tag CI 发布 GitHub Release（release id 492133316）；Linux CI 构建 `package.zip` 2376477 B / SHA-256 `4bec5ad5504a4877d3af2bc438b5e8d393ab395808badd1336c27f3d28739bf2`（本地 Windows 构建 2369088 B / SHA-256 `04630069f06b3fd7d9281bfa75e4f117652e0d4855c263c865e263f29c2ea7bd` 字节不同，内容等价）。
 
 ## v2026.12.34 - 2026-12-21
 
