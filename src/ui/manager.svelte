@@ -2014,6 +2014,12 @@
             const v2State = ctx.getV2State?.() ?? null;
             if (v2State === "Active" && hasV2TransportAvailable()) {
                 await manageV2CardsSafe(suspend ? "suspend" : "resume", cardIDs);
+                if (!suspend) {
+                    const setAttrsFn = getSetBlockAttrsFn();
+                    if (typeof setAttrsFn === "function") {
+                        await Promise.all(blockIDs.map(id => setAttrsFn(id, { "custom-lv-dismissed": null }).catch(() => {})));
+                    }
+                }
             } else {
                 const setAttrsFn = getSetBlockAttrsFn();
                 if (suspend) {

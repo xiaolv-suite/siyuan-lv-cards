@@ -1182,7 +1182,7 @@
             persistSession();
             const hiddenMsg = typeof t?.review?.cardDismissed === "string"
                 ? t.review.cardDismissed
-                : "已归档隐藏（保留智能记忆算法进度，可在「卡组 → 已隐藏」恢复）";
+                : "已归档隐藏（保留智能记忆算法进度，可在「卡组 → 闪卡明细 → 状态：已暂停」恢复）";
             announce(hiddenMsg, "polite");
             await next();
             dismissBusy = false;

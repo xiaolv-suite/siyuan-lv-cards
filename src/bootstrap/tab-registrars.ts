@@ -888,6 +888,11 @@ export function buildHubMountProps(
             openFormulaDualTool: (mode?: "formula" | "dual") => plugin.openFormulaDualTool?.(mode === "dual" ? "dual" : "formula"),
         },
         recovery: {
+            restoreSuspendedToday: async () => {
+                const ids = [...plugin.suspendToday.cardIDs];
+                await plugin.suspendTodayMutations.unsuspend(ids);
+                return plugin.suspendToday.cardIDs.length;
+            },
             load: async () => ({
                 aiJobs: plugin.aiCardService.getRecoverableAIJobs(),
                 inboxCount: plugin.inbox.items.filter((item) => item.status !== "dismissed").length,

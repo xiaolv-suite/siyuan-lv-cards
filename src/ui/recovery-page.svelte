@@ -26,6 +26,7 @@
         openMaintenance,
         openReview,
         openOnboarding,
+        restoreSuspendedToday,
     }: {
         i18n: any;
         load: () => Promise<RecoverySnapshot>;
@@ -35,14 +36,38 @@
         openMaintenance: () => void;
         openReview: () => void;
         openOnboarding: () => void;
+        restoreSuspendedToday?: () => Promise<number | void>;
     } = $props();
 
     const t = $derived(i18n.recoveryCenter);
     let snapshot = $state<RecoverySnapshot | null>(null);
     let loading = $state(true);
     let error = $state("");
+    let restoringSuspended = $state(false);
+    let restoreSuspendedError = $state("");
     let disposed = false;
     let requestSeq = 0;
+
+    async function handleRestoreSuspended() {
+        if (!restoreSuspendedToday || restoringSuspended) return;
+        restoringSuspended = true;
+        restoreSuspendedError = "";
+        try {
+            const left = await restoreSuspendedToday();
+            if (disposed) return;
+            if (snapshot) {
+                snapshot = { ...snapshot, suspendedCount: typeof left === "number" ? left : 0 };
+            }
+            if (typeof left !== "number") await refresh();
+        } catch (e) {
+            if (!disposed) {
+                const detail = e instanceof Error ? e.message : String(e);
+                restoreSuspendedError = (t.restoreSuspendedFailed ?? "恢复失败：${error}").replace("${error}", detail);
+            }
+        } finally {
+            if (!disposed) restoringSuspended = false;
+        }
+    }
 
     onMount(() => { void refresh(); });
     onDestroy(() => { disposed = true; requestSeq++; });
@@ -193,10 +218,21 @@
             <section class="lv-card2 lv-recovery-section" aria-labelledby="lv-recovery-suspended-title">
                 <div class="lv-recovery-head"><div><h3 id="lv-recovery-suspended-title">{t.suspendedTitle}</h3><p>{t.suspendedCount.replace("${count}", String(snapshot.suspendedCount))}</p></div><LvChip tone="warn">{t.todayOnly}</LvChip></div>
                 <p class="lv-recovery-copy">{t.suspendedDescription}</p>
-                <button class="b3-button b3-button--outline lv-btn-tool" onclick={openMaintenance}>
-                    <LvIcon name="settings" size={13} />
-                    <span>{t.openMaintenance}</span>
-                </button>
+                <div class="lv-recovery-actions">
+                    {#if restoreSuspendedToday}
+                        <button type="button" class="b3-button lv-btn-primary lv-btn-tool" disabled={restoringSuspended} aria-busy={restoringSuspended} onclick={handleRestoreSuspended}>
+                            <LvIcon name="refresh" size={13} />
+                            <span>{restoringSuspended ? (t.restoringSuspendedToday ?? "恢复中…") : (t.restoreSuspendedToday ?? "一键恢复今日暂缓")}</span>
+                        </button>
+                    {/if}
+                    <button type="button" class="b3-button b3-button--outline lv-btn-tool" onclick={openMaintenance}>
+                        <LvIcon name="settings" size={13} />
+                        <span>{t.openMaintenance}</span>
+                    </button>
+                </div>
+                {#if restoreSuspendedError}
+                    <LvError message={restoreSuspendedError} onretry={restoringSuspended ? undefined : handleRestoreSuspended} retryLabel={t.retry} />
+                {/if}
             </section>
         {/if}
 
@@ -239,8 +275,14 @@
         max-width: 48em;
         text-wrap: pretty;
     }
-    .lv-recovery-section > button {
+    .lv-recovery-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-2);
         margin-top: var(--lv-sp-3);
+    }
+    .lv-recovery-section > button,
+    .lv-recovery-actions > button {
         min-height: 36px;
         touch-action: manipulation;
         user-select: none;
@@ -249,6 +291,14 @@
         &:focus-visible {
             outline: none;
             box-shadow: var(--lv-focus-ring);
+        }
+    }
+    .lv-recovery-section > button {
+        margin-top: var(--lv-sp-3);
+    }
+    @media (max-width: 680px), (pointer: coarse) {
+        .lv-recovery-actions > button {
+            min-height: 44px;
         }
     }
     .lv-recovery-jobs { margin: var(--lv-sp-3) 0 0; padding: 0; list-style: none; }

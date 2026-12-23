@@ -138,7 +138,7 @@
             /** BT-3 误解簇：宿主注入错误归因聚类后，维护页才点亮「误解簇 / 错题训练营」面板 */
             getMisconceptionClusters?: () => Promise<import("@/core/misconception-cluster").MisconceptionCluster[]>;
         };
-        recovery: { load: () => Promise<RecoverySnapshot> };
+        recovery: { load: () => Promise<RecoverySnapshot>; restoreSuspendedToday?: () => Promise<number | void> };
         /** BI-14：界面模式（simple=隐藏考试/维护高级入口；纯显示控制） */
         uiMode?: "simple" | "advanced";
         /** 2026-12-10 走查修复（P1-1）：功能模块开关真正裁剪主导航与入口，而不是只影响顶栏菜单 */
@@ -955,6 +955,7 @@
                         openMaintenance={() => switchTab("maintenance")}
                         openReview={dashboardBase.openReview}
                         openOnboarding={dashboardBase.openOnboarding}
+                        restoreSuspendedToday={recovery.restoreSuspendedToday}
                     />
                 {/if}
             </svelte:boundary>

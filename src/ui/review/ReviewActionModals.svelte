@@ -300,7 +300,7 @@
                                 <span class="lv-scope-badge lv-scope-badge--archive">长期隐藏</span>
                                 <span class="ft__smaller ft__on-surface lv-desktop-kbd-hint">(Ctrl+D)</span>
                             </div>
-                            <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">保留已有记忆排期进度，在本插件日常复习中不再出题；<span class="lv-desktop-kbd-hint">可按 Ctrl+Z / P / Q 撤销，或</span>在「卡组 → 已隐藏」恢复（思源原生闪卡面板仍可见）。</div>
+                            <div class="ft__smaller ft__on-surface" style="margin-top: 3px;">保留已有记忆排期进度，在本插件日常复习中不再出题；<span class="lv-desktop-kbd-hint">可按 Ctrl+Z / P / Q 撤销，或</span>在「卡组 → 闪卡明细 → 状态：已暂停」恢复（思源原生闪卡面板仍可见）。</div>
                         </div>
                         <button type="button" class="b3-button b3-button--outline b3-button--small" disabled={retireBusy || dismissBusy || deleteBusy} onclick={() => { onDismissCard(); onCloseRetireModal(); }}>归档隐藏</button>
                     </div>
