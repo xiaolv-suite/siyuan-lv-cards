@@ -1,20 +1,40 @@
+# 依赖自动升级：PR 形式提交，先过 CI 再人工合并（WP-08 阶段 2B 统一分组与冷却）
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
+  - package-ecosystem: "npm"
+    directory: "/"
+    target-branch: "main"
     schedule:
-      interval: weekly
+      interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
-      - dependencies
-      - github-actions
+      - "dependencies"
+      - "npm"
+    groups:
+      npm-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+        exclude-patterns:
+          - "siyuan"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
-  - package-ecosystem: npm
-    directory: /
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "main"
     schedule:
-      interval: weekly
-    versioning-strategy: increase
-    open-pull-requests-limit: 5
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
     labels:
-      - dependencies
-      - npm
+      - "dependencies"
+      - "github-actions"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
