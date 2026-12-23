@@ -43,7 +43,12 @@ describe("topic#158 WP4 · package.zip.sha256 空格格式统一", () => {
         expect(vite).toContain('`${digest}  ${options.outFileName}\\n`');
         expect(vite).not.toContain('`${digest} *${options.outFileName}\\n`');
         const workflow = read(".github/workflows/release.yml");
-        expect(workflow).toContain("sha256sum package.zip > package.zip.sha256");
+        expect(workflow).toContain("xiaolv-suite/.github/.github/workflows/reusable-plugin-release.yml@main");
+        // 模板默认 checksum-mode 为 sidecar（即 sha256sum package.zip > package.zip.sha256 两空格格式）；
+        // 此处显式锁定不得漂移为 bare-hex、sha256sums 或 skip，并防止 caller 重复声明顶层 concurrency 死锁。
+        expect(workflow).toMatch(/^\s*checksum-mode:\s*sidecar\s*$/m);
+        expect(workflow).not.toMatch(/^\s*checksum-mode:\s*(?:bare-hex|sha256sums|skip)\s*$/m);
+        expect(workflow).not.toMatch(/^concurrency:/m);
     });
 
     it("当前状态文档记录 sidecar 格式口径，历史本地格式仍标注为旧输出", () => {
