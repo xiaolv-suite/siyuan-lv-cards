@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.36** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.37** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.36-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.37-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,20 +38,20 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.36 (Unified Release: Batch 0 Shared-Base Security Hotfix & Notice Fixes)
+## 🚀 What's New in v2026.12.37 (Unified Release: Four AI Security Fixes & WP-11 Legacy Clear-Out)
 
-> Follows the previous single-repo replacement and returns to the unified eight-plugin CalVer `2026.12.36`. This release lands the Batch 0 shared-base security hotfixes and notice fixes, and adds fail-closed encrypted-notebook/read-only guards for all 7 Lv Cards block-assistant handlers plus AI privacy boundary hardening; card schema, review scheduling and user Markdown are unchanged, and budget JSON and root artifact baselines are untouched.
+> Follows the previous release, returning to the unified eight-plugin CalVer `2026.12.37`. This release lands the four AI security fixes (P2-4–P2-7), full WP-11 legacy chunk clear-out, the B-01 capture security fix and the shared focus-trap `parentNode` dedupe fix, and switches the release CI to the org reusable template; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines are unchanged.
 
-- **Batch 0 shared-base security hotfix**: vault now handles 2026↔2027 cross-year joint backups, fails closed on shard read errors without wiping the month, isolates corrupt/multi-line records to quarantine, states lossless backup/restore wording honestly and fails closed on confirmation dialogs; reconcile removes the 300-doc cap in empty log-directory cleanup, verifies in batches of ≤250, strictly re-verifies each doc before deletion and fails closed on SQL errors; AI official-ID exact allowlist, cache-source isolation, fail-closed secret writes, Tier2 Key allowedHosts binding and URL/private-network/redirect/path-traversal validation; ai-hub links are http(s)-only and public-pool expectedOrigin is bound to the actual outbound request; Compass confirmation/input z-index fallback 1350 and Enter only submits from input/confirm.
-- **Notice fixes**: SiYuan official/third-party `#message` top-right snackbars stay visible as-is while the XiaoLv notice center silently archives them (no more hiding native notices or replacing them with capsules), with error/upgrade unread counts; SiYuan filters include official/upgrade/error; third-party reminder popups collapse only when the receipt is visible.
-- **Lv Cards block-assistant H-03 guards**: all 7 block-assistant handlers enforce fail-closed 3.9 encrypted-notebook/read-only guards (`checkEncryptedBlocks` allows only `result?.ok === true`; errors and non-boolean truthy values block with an error notice); `singleOnly` wrapping also hardens the third argument so single-block handlers never receive batchIDs.
-- **AI privacy boundaries**: ghostreader blocks AI on encrypted notebooks; `lvAiGate` / `lvAiRouter` / `lvSecretHost` sync routing and fail-closed write hardening.
+- **Four AI security fixes**: P2-4 all explicit/shared API keys must pass the authorized source allowlist (private-key bypass removed); P2-5 raw model responses no longer appear in error copy, and errors redact Bearer/`sk-`/phone numbers/emails/ID numbers/URL query strings; P2-6 each AI waiting overlay gets a unique per-instance id and clears only its own stack layer so concurrent waits no longer tear each other down; P2-7 the overlay records trigger element → initial focus → Tab focus trap → focus restore on close (`lv-kit-ai-hub` rebuilt).
+- **WP-11 legacy clear-out**: all 8 legacy chunks are now rebuilt from TypeScript — `lv-kit-ai-hub` (with P2-6/P2-7), `lv-kit-compass-settings` (equivalent rebuild), `lv-kit-compass-dock` (equivalent rebuild), and the `lv-kit-compass` main chunk (aligned with B-02 toast hide-only without clicking through, plus C-08 fixes to 51 stray closing parentheses restoring borders/backgrounds/shadows); `public/lv-kit-*.js` and `.lv-kit.lock.json` are synced across all 8 repos, with `legacyPatches: []`.
+- **B-01 capture & focus-trap**: `lv-kit-capture` HTML-escapes title/data-doc-id and sanitizes upload extensions against path traversal via an allowlist (57,406 B); `mountPortalOverlay` dedupes via `parentNode` so test/DOM roots without `parentElement` no longer double-mount (ai-hub 91,504 B).
+- **Release CI**: `release.yml` switches to the org `reusable-plugin-release.yml@main` template (same shape as CI).
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
-- **Release**: v2026.12.36 published as GitHub Release (release id 493088275; tag CI Linux `package.zip` 2362495 B / SHA-256 `d45450fc5d86330d13381063fea502fc2a70f1cfe42612daddc2b51b0a01da08`; local Windows build 2355010 B / SHA-256 `b4a6ea1b70040279bddcab69b793af4cfb717975b59499255451dbe27fe19f82` differs in bytes).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.36**: unified eight-plugin release: Batch 0 shared-base security hotfix and notice fixes; fail-closed 3.9 encrypted-notebook/read-only guards for all 7 Lv Cards block-assistant handlers plus AI privacy boundary hardening (ghostreader blocks AI on encrypted notebooks); card schema, review scheduling and user Markdown unchanged.
 - **v2026.12.35**: single-repo replacement release: adopts the Bazaar-accepted three-segment version `2026.12.35`, adds the pre-release Bazaar hard gate and the release CI sidecar contract-test compatibility fix (test contract only; product behavior unchanged).
 - **v2026.12.34**: 12.34 closing release: desktop 12px type floor and mobile 44×44 hit areas; new `--lv-color-data-text` data-text contrast token; root-scope `prefers-reduced-motion` blanket keeping opacity fades; three bare-Chinese notification strings migrated to bilingual keys and sidecar two-space format alignment.
 - **v2026.12.33**: mobile space & density spec v1 batch 1 (header 97.8→52, Hero 224→202.5, stats 294→226.6, deck cards 114→106 so the first deck card enters the first screen; real 44px hit areas; ≤640px only).
