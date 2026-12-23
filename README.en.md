@@ -47,6 +47,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **B-01 capture & focus-trap**: `lv-kit-capture` HTML-escapes title/data-doc-id and sanitizes upload extensions against path traversal via an allowlist (57,406 B); `mountPortalOverlay` dedupes via `parentNode` so test/DOM roots without `parentElement` no longer double-mount (ai-hub 91,504 B).
 - **Release CI**: `release.yml` switches to the org `reusable-plugin-release.yml@main` template (same shape as CI).
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
+- **Release**: v2026.12.37 published as GitHub Release (release id 494510808; tag CI Linux `package.zip` 2354701 B / SHA-256 `d6d10dea506d7fcdc90f5001e3ccf88035ca733ac91823accd5183d395d21a4e`; local Windows build 2354701 B / SHA-256 `76397e544a6fa0a39237d0c76a1d39551b1be5f72ccebd084ad54249f586cb13` same size, different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
