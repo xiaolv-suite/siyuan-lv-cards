@@ -56,7 +56,7 @@
     interface RepairBridge {
         loadTarget: () => Promise<BadCardTarget>;
         /** 让 AI 生成改写后的卡面 Markdown（只提出建议，不写库）；插件卡源改写时给 pluginData */
-        suggest: (target: BadCardTarget) => Promise<{ afterMarkdown: string; reason?: string; pluginData?: Record<string, unknown> }>;
+        suggest: (target: BadCardTarget, options?: { signal?: AbortSignal }) => Promise<{ afterMarkdown: string; reason?: string; pluginData?: Record<string, unknown> }>;
         readMarkdown: (blockID: string) => Promise<string | null>;
         writeMarkdown: (blockID: string, markdown: string) => Promise<void>;
         writePluginData?: (sourceID: string, pluginData: Record<string, unknown>) => Promise<void>;
@@ -75,9 +75,9 @@
         card: CoachCardContext;
         i18n?: Record<string, any> | null;
         /** 注入真实 AI 调用（返回模型原文）；不注入=未配置，面板只给明确提示，不假成功 */
-        requestHint?: (payload: CoachPrompt & { stage: HintStage }) => Promise<string>;
-        requestFeynman?: (payload: CoachPrompt) => Promise<string>;
-        requestErrorCause?: (payload: CoachPrompt) => Promise<string>;
+        requestHint?: (payload: CoachPrompt & { stage: HintStage }, options?: { signal?: AbortSignal }) => Promise<string>;
+        requestFeynman?: (payload: CoachPrompt, options?: { signal?: AbortSignal }) => Promise<string>;
+        requestErrorCause?: (payload: CoachPrompt, options?: { signal?: AbortSignal }) => Promise<string>;
         repair?: RepairBridge;
         configured?: boolean;
         onOpenSettings?: () => void;
@@ -136,16 +136,21 @@
     let hintBusy = $state(false);
     let hintError = $state("");
     let hintSeq = 0;
+    let hintAbort: AbortController | null = null;
 
     let feynmanDraft = $state("");
     let feynmanBusy = $state(false);
     let feynmanError = $state("");
     let feynmanResult = $state<FeynmanReview | null>(null);
+    let feynmanSeq = 0;
+    let feynmanAbort: AbortController | null = null;
 
     let userAnswer = $state("");
     let causeBusy = $state(false);
     let causeError = $state("");
     let probes = $state<ErrorCauseProbe[]>([]);
+    let causeSeq = 0;
+    let causeAbort: AbortController | null = null;
 
     let repairTarget = $state<BadCardTarget | null>(null);
     let repairDiff = $state<BadCardDiff | null>(null);
@@ -157,15 +162,33 @@
     let repairError = $state("");
     let repairMessage = $state("");
     let repairApplied = $state(false);
+    let repairSeq = 0;
+    let repairAbort: AbortController | null = null;
+    let repairCardKey = "";
+
+    function abortAndInvalidateInFlight() {
+        hintSeq += 1;
+        hintAbort?.abort();
+        hintAbort = null;
+        feynmanSeq += 1;
+        feynmanAbort?.abort();
+        feynmanAbort = null;
+        causeSeq += 1;
+        causeAbort?.abort();
+        causeAbort = null;
+        repairSeq += 1;
+        repairAbort?.abort();
+        repairAbort = null;
+    }
 
     const disposes: (() => void)[] = [];
     onDestroy(() => {
-        hintSeq += 1;
+        abortAndInvalidateInFlight();
         for (const dispose of disposes) dispose();
         disposes.length = 0;
     });
 
-    /** 卡换了：重置会话与修复状态（仍不发请求）。关闭面板时也要清，
+    /** 卡换了：中止在途请求、递增代次并重置会话与修复状态（仍不发请求）。关闭面板时也要清，
         否则切到卡 B 再打开会带着卡 A 的 repairSourcePlan，确认/撤销可能误改 A。 */
     $effect(() => {
         /* 必须用 coach.ts 的同一 key（stripFormatting + 120 字截断）：裸 question
@@ -173,14 +196,21 @@
            否则重赋 session 会再次触发本 effect（Svelte 5 死循环 P0）。 */
         const key = coachCardKey(card);
         if (untrack(() => session.cardKey) === key) return;
+        abortAndInvalidateInFlight();
         const fresh = createCoachSession(card);
         session = untrack(() => panelOpen) ? openCoachSession(fresh) : fresh;
         hints = [];
+        hintBusy = false;
         hintError = "";
+        feynmanDraft = "";
+        feynmanBusy = false;
+        feynmanError = "";
         feynmanResult = null;
         probes = [];
+        causeBusy = false;
         causeError = "";
         userAnswer = "";
+        repairCardKey = "";
         repairTarget = null;
         repairDiff = null;
         repairSourcePlan = null;
@@ -212,18 +242,25 @@
         if (!requestHint || hintBusy) return;
         hintBusy = true;
         hintError = "";
+        hintAbort?.abort();
+        const ctrl = new AbortController();
+        hintAbort = ctrl;
         const seq = ++hintSeq;
+        const cardKey = session.cardKey;
         try {
-            const raw = await requestHint({ ...buildHintPrompt(card, stage), stage });
-            if (seq !== hintSeq) return;
+            const raw = await requestHint({ ...buildHintPrompt(card, stage), stage }, { signal: ctrl.signal });
+            if (seq !== hintSeq || session.cardKey !== cardKey) return;
             const parsed = parseHintResponse(raw, stage, card);
             hints = [...hints.filter(item => item.stage !== stage), parsed].sort((a, b) => a.stage - b.stage);
             session = markStageRevealed(session, stage);
         } catch (e) {
-            if (seq !== hintSeq) return;
+            if (seq !== hintSeq || session.cardKey !== cardKey) return;
             hintError = `${L.genericError}：${e instanceof Error ? e.message : String(e ?? "")}`;
         } finally {
-            if (seq === hintSeq) hintBusy = false;
+            if (seq === hintSeq) {
+                hintAbort = null;
+                hintBusy = false;
+            }
         }
     }
 
@@ -235,6 +272,8 @@
     function cancelHint() {
         // 只让在途响应失效，不关闭会话：用户可能只是想停这一次请求
         hintSeq += 1;
+        hintAbort?.abort();
+        hintAbort = null;
         hintBusy = false;
     }
 
@@ -242,13 +281,23 @@
         if (!requestFeynman || feynmanBusy || !feynmanDraft.trim()) return;
         feynmanBusy = true;
         feynmanError = "";
+        feynmanAbort?.abort();
+        const ctrl = new AbortController();
+        feynmanAbort = ctrl;
+        const seq = ++feynmanSeq;
+        const cardKey = session.cardKey;
         try {
-            const raw = await requestFeynman(buildFeynmanPrompt(card, feynmanDraft));
+            const raw = await requestFeynman(buildFeynmanPrompt(card, feynmanDraft), { signal: ctrl.signal });
+            if (seq !== feynmanSeq || session.cardKey !== cardKey) return;
             feynmanResult = parseFeynmanReview(raw);
         } catch (e) {
+            if (seq !== feynmanSeq || session.cardKey !== cardKey) return;
             feynmanError = `${L.genericError}：${e instanceof Error ? e.message : String(e ?? "")}`;
         } finally {
-            feynmanBusy = false;
+            if (seq === feynmanSeq) {
+                feynmanAbort = null;
+                feynmanBusy = false;
+            }
         }
     }
 
@@ -256,17 +305,27 @@
         if (!requestErrorCause || causeBusy) return;
         causeBusy = true;
         causeError = "";
+        causeAbort?.abort();
+        const ctrl = new AbortController();
+        causeAbort = ctrl;
+        const seq = ++causeSeq;
+        const cardKey = session.cardKey;
         try {
             const raw = await requestErrorCause(buildErrorCauseProbePrompt(card, {
                 userAnswer: userAnswer.trim(),
                 verdict: "unknown",
-            }));
+            }), { signal: ctrl.signal });
+            if (seq !== causeSeq || session.cardKey !== cardKey) return;
             probes = parseErrorCauseProbe(raw);
             if (probes.length === 0) causeError = L.genericError;
         } catch (e) {
+            if (seq !== causeSeq || session.cardKey !== cardKey) return;
             causeError = `${L.genericError}：${e instanceof Error ? e.message : String(e ?? "")}`;
         } finally {
-            causeBusy = false;
+            if (seq === causeSeq) {
+                causeAbort = null;
+                causeBusy = false;
+            }
         }
     }
 
@@ -276,17 +335,25 @@
         repairError = "";
         repairMessage = "";
         repairApplied = false;
+        repairCardKey = "";
         repairTransaction = null;
         repairSourcePlan = null;
         repairSite = null;
         repairMode = "none";
+        repairAbort?.abort();
+        const ctrl = new AbortController();
+        repairAbort = ctrl;
+        const seq = ++repairSeq;
+        const cardKey = session.cardKey;
         try {
             const target = await repair.loadTarget();
+            if (seq !== repairSeq || session.cardKey !== cardKey) return;
             repairTarget = target;
             if (target.target === "user-note") {
                 throw new RepairPolicyError("user-markdown-forbidden", L.repairPolicyBlocked);
             }
-            const suggestion = await repair.suggest(target);
+            const suggestion = await repair.suggest(target, { signal: ctrl.signal });
+            if (seq !== repairSeq || session.cardKey !== cardKey) return;
             if (target.target === "plugin-card-source") {
                 const plan = planCardSourceRewrite({
                     sourceID: target.sourceID ?? "",
@@ -297,6 +364,7 @@
                 repairDiff = plan.diff;
                 repairMode = "source";
                 repairMessage = plan.message;
+                repairCardKey = cardKey;
                 return;
             }
             const plan = planBadCardRepair([target], [{
@@ -309,23 +377,35 @@
             repairMessage = plan.message;
             repairSite = plan;
             repairMode = "block";
+            repairCardKey = cardKey;
         } catch (e) {
+            if (seq !== repairSeq || session.cardKey !== cardKey) return;
             repairError = e instanceof RepairPolicyError && e.code === "user-markdown-forbidden"
                 ? L.repairPolicyBlocked
                 : `${L.genericError}：${e instanceof Error ? e.message : String(e ?? "")}`;
         } finally {
-            repairBusy = false;
+            if (seq === repairSeq) {
+                repairAbort = null;
+                repairBusy = false;
+            }
         }
     }
 
     async function confirmRepair() {
         if (!repair || repairBusy) return;
+        const cardKey = session.cardKey;
+        if (!repairCardKey || repairCardKey !== cardKey) {
+            repairError = "卡片已切换，请重新生成改写建议";
+            return;
+        }
         repairBusy = true;
         repairError = "";
+        const seq = ++repairSeq;
         try {
             if (repairSourcePlan) {
                 if (!repair.writePluginData) throw new RepairPolicyError("invalid-source-data", "宿主未提供卡源写入通道");
                 await applyCardSourceRewrite(repairSourcePlan, { writePluginData: repair.writePluginData });
+                if (seq !== repairSeq || session.cardKey !== cardKey) return;
                 repairApplied = true;
                 repairMessage = L.repairApplied;
                 return;
@@ -337,20 +417,28 @@
                 writeMarkdown: repair.writeMarkdown,
             });
             await applyBadCardRepair(transaction, storage);
+            if (seq !== repairSeq || session.cardKey !== cardKey) return;
             repairTransaction = transaction;
             repairApplied = true;
             repairMessage = L.repairApplied;
         } catch (e) {
+            if (seq !== repairSeq || session.cardKey !== cardKey) return;
             repairError = `${L.genericError}：${e instanceof Error ? e.message : String(e ?? "")}`;
         } finally {
-            repairBusy = false;
+            if (seq === repairSeq) repairBusy = false;
         }
     }
 
     async function undoRepair() {
         if (!repair || repairBusy) return;
+        const cardKey = session.cardKey;
+        if (!repairCardKey || repairCardKey !== cardKey) {
+            repairError = "卡片已切换，无法撤销原卡改写";
+            return;
+        }
         repairBusy = true;
         repairError = "";
+        const seq = ++repairSeq;
         try {
             if (repairSourcePlan) {
                 if (!repair.writePluginData) throw new RepairPolicyError("invalid-source-data", "宿主未提供卡源写入通道");
@@ -362,12 +450,14 @@
                 });
                 await rollbackBadCardRepair(repairTransaction, storage);
             }
+            if (seq !== repairSeq || session.cardKey !== cardKey) return;
             repairApplied = false;
             repairMessage = L.repairRolledBack;
         } catch (e) {
+            if (seq !== repairSeq || session.cardKey !== cardKey) return;
             repairError = `${L.genericError}：${e instanceof Error ? e.message : String(e ?? "")}`;
         } finally {
-            repairBusy = false;
+            if (seq === repairSeq) repairBusy = false;
         }
     }
 
