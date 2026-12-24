@@ -678,6 +678,21 @@
     let currentDocReviewItem = $state<DocReviewItem | null>(null);
     /** 文档温故评级防重锁：双击/连点只产生一次写入与一次队列推进 */
     let docRateBusy = $state(false);
+    /** LV-UX-10：文档温故 1–4 评分后的短撤销快照（8s 自动收起） */
+    let lastDocRatingUndo = $state<{
+        item: DocReviewItem;
+        rating: 1 | 2 | 3 | 4;
+        prevAttrs: Record<string, string | null>;
+    } | null>(null);
+    let docRatingUndoTimer: ReturnType<typeof setTimeout> | null = null;
+    const DOC_RATING_LABELS: Record<1 | 2 | 3 | 4, string> = { 1: "重读", 2: "需加强", 3: "顺畅", 4: "精通" };
+    function clearDocRatingUndo(): void {
+        if (docRatingUndoTimer) {
+            clearTimeout(docRatingUndoTimer);
+            docRatingUndoTimer = null;
+        }
+        lastDocRatingUndo = null;
+    }
     // WO-09：当前文档的阅读断点恢复计划（续读比例 / 块锚点 / PDF 页码）
     let docReadingResume = $state<DocReadingResume | null>(null);
     let decks: RiffDeck[] = $state([]);
@@ -4391,8 +4406,22 @@
                     ?? (t?.encryptedNotebookBlocked ?? "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"), 3600, "error");
                 return;
             }
-            await siyuanApi.setBlockAttrs(item.docId, buildDocReviewAttrs(rating, item));
-            showMessage(t?.docReviewDoneToast ?? "文档温故进度已更新", 2000, "info");
+            const nextAttrs = buildDocReviewAttrs(rating, item);
+            const prevAttrs: Record<string, string | null> = {};
+            const existingAttrs = await siyuanApi.getBlockAttrs?.(item.docId).catch(() => null);
+            for (const key of Object.keys(nextAttrs)) {
+                prevAttrs[key] = existingAttrs && Object.prototype.hasOwnProperty.call(existingAttrs, key)
+                    ? existingAttrs[key]
+                    : null;
+            }
+            await siyuanApi.setBlockAttrs(item.docId, nextAttrs);
+            clearDocRatingUndo();
+            lastDocRatingUndo = { item, rating, prevAttrs };
+            docRatingUndoTimer = setTimeout(() => {
+                docRatingUndoTimer = null;
+                lastDocRatingUndo = null;
+            }, 8000);
+            showMessage(t?.docReviewDoneToast ?? "文档温故进度已更新（8 秒内可撤销）", 2200, "info");
             docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
             currentDocReviewItem = docReviewQueue[0] ?? null;
             syncDocReadingResume(currentDocReviewItem);
@@ -4400,6 +4429,26 @@
                 isDocumentReview = false;
                 sessionDone = true;
             }
+        } catch (e) {
+            showMessage(friendlyError(e, t), 3000, "error");
+        } finally {
+            docRateBusy = false;
+        }
+    }
+
+    async function undoLastDocRate() {
+        const snap = lastDocRatingUndo;
+        if (!snap || !siyuanApi.setBlockAttrs || docRateBusy) return;
+        docRateBusy = true;
+        clearDocRatingUndo();
+        try {
+            await siyuanApi.setBlockAttrs(snap.item.docId, snap.prevAttrs as Record<string, string>);
+            docReviewQueue = [snap.item, ...docReviewQueue.filter(d => d.docId !== snap.item.docId)];
+            currentDocReviewItem = snap.item;
+            isDocumentReview = true;
+            sessionDone = false;
+            syncDocReadingResume(snap.item);
+            showMessage("已撤销本次温故评分", 2000, "info");
         } catch (e) {
             showMessage(friendlyError(e, t), 3000, "error");
         } finally {
@@ -4497,6 +4546,7 @@
         disarmReviewHistory(true);
         throttledViewportChange.cancel();
         clearAutoSubmitTimer();
+        clearDocRatingUndo();
         if (targetCelebrationTimer) {
             clearTimeout(targetCelebrationTimer);
             targetCelebrationTimer = null;
@@ -4592,6 +4642,17 @@
         onRecheckQuality={recheckQualityExcluded}
         onOpenMaintenance={() => ctx.openDashboard("maintenance")}
     />
+    {#if lastDocRatingUndo}
+        <div
+            role="status"
+            aria-live="polite"
+            data-testid="doc-rate-undo-bar"
+            style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;margin:8px 12px 0;border-radius:var(--lv-r-s);background:var(--lv-color-surface);border:1px solid var(--lv-border);font-size:12.5px"
+        >
+            <span>已将《{lastDocRatingUndo.item.title}》评为「{DOC_RATING_LABELS[lastDocRatingUndo.rating]}」</span>
+            <button type="button" class="b3-button b3-button--small b3-button--outline" disabled={docRateBusy} onclick={() => void undoLastDocRate()}>撤销</button>
+        </div>
+    {/if}
     {#if showTargetCelebration}
         <div class="lv-target-celebration" data-testid="target-celebration-banner" role="status">
             <div class="lv-celebration-particles" aria-hidden="true">

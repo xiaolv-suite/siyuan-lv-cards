@@ -6,6 +6,7 @@
     import LvError from "./kit/LvError.svelte";
     import LvSkeleton from "./kit/LvSkeleton.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
+    import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
 
     type RecoverySnapshot = {
         aiJobs: {
@@ -47,6 +48,7 @@
     let restoreSuspendedError = $state("");
     let disposed = false;
     let requestSeq = 0;
+    let rootEl = $state<HTMLElement | null>(null);
 
     async function handleRestoreSuspended() {
         if (!restoreSuspendedToday || restoringSuspended) return;
@@ -111,7 +113,7 @@
     }
 
     function onKeydown(e: KeyboardEvent) {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        if (!shouldHandleWindowShortcut(e, rootEl)) return;
         if (e.key === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
             void refresh();
@@ -121,6 +123,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+<div class="lv-recovery-root" bind:this={rootEl}>
 <LvPage eyebrow="学习现场恢复" title={t.title} subtitle={t.subtitle}>
     {#snippet actions()}
         <button
@@ -239,6 +242,7 @@
         <p class="lv-recovery-footnote">{t.noUnknownRating}</p>
     {/if}
 </LvPage>
+</div>
 
 <style>
     .lv-recovery-loading { display: grid; gap: var(--lv-sp-3); }

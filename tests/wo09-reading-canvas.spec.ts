@@ -145,3 +145,31 @@ describe("WO-09 边读边摘录：选区 → 渐进阅读队列", () => {
         expect(JSON.stringify(received[0])).not.toMatch(/custom-riff-|stability|difficulty/i);
     });
 });
+
+describe("LV-UX-10 文档温故画布：键盘评分防误触", () => {
+    it("忽略长按 repeat 与修饰键，不连写评分", async () => {
+        const onRate = vi.fn();
+        renderCanvas({ onRate });
+
+        await fireEvent.keyDown(window, { key: "1", repeat: true });
+        await fireEvent.keyDown(window, { key: "2", repeat: true });
+        await fireEvent.keyDown(window, { key: "3", ctrlKey: true });
+        await fireEvent.keyDown(window, { key: "4", metaKey: true });
+        await fireEvent.keyDown(window, { key: "1", altKey: true });
+        expect(onRate).not.toHaveBeenCalled();
+
+        await fireEvent.keyDown(window, { key: "3" });
+        expect(onRate).toHaveBeenCalledTimes(1);
+        expect(onRate).toHaveBeenCalledWith(3);
+    });
+
+    it("按钮获得焦点时 Enter/Space 放行原生激活，不触发画布滚动或重复处理", async () => {
+        const onRate = vi.fn();
+        renderCanvas({ onRate });
+        const rateBtn = screen.getByRole("button", { name: /顺畅/ });
+        rateBtn.focus();
+        const spaceEv = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+        rateBtn.dispatchEvent(spaceEv);
+        expect(spaceEv.defaultPrevented).toBe(false);
+    });
+});

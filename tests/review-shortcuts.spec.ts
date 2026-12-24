@@ -4,6 +4,7 @@ import {
     isInputOrEditable,
     isInteractiveControl,
     shouldIgnoreReviewKeydown,
+    shouldHandleWindowShortcut,
     resolveModalKeydownAction,
     isAnyReviewModalOpen,
     resolveRatingFromShortcutAction,
@@ -313,6 +314,40 @@ describe("review-shortcuts 键盘调度解析器", () => {
             expect(resolveRatingFromShortcutAction("reveal")).toBeNull();
             expect(resolveRatingFromShortcutAction("undo")).toBeNull();
             expect(resolveRatingFromShortcutAction(null)).toBeNull();
+        });
+    });
+
+    describe("LV-UX-10 shouldHandleWindowShortcut 交互控件放行", () => {
+        it("焦点在 button / a / role=button 等控件上时放行 Enter 与 Space", () => {
+            const btn = document.createElement("button");
+            const inner = document.createElement("span");
+            btn.appendChild(inner);
+            const link = document.createElement("a");
+            link.href = "#demo";
+            const tab = document.createElement("div");
+            tab.setAttribute("role", "tab");
+            document.body.append(btn, link, tab);
+
+            try {
+                expect(shouldHandleWindowShortcut({ key: "Enter", target: btn })).toBe(false);
+                expect(shouldHandleWindowShortcut({ key: " ", code: "Space", target: inner })).toBe(false);
+                expect(shouldHandleWindowShortcut({ key: "Enter", target: link })).toBe(false);
+                expect(shouldHandleWindowShortcut({ key: " ", code: "Space", target: tab })).toBe(false);
+
+                // 非 Enter/Space 键仍交给快捷键（如温故画布数字评分 1-4）
+                expect(shouldHandleWindowShortcut({ key: "1", target: btn })).toBe(true);
+                expect(shouldHandleWindowShortcut({ key: "r", target: document.body })).toBe(true);
+                expect(shouldHandleWindowShortcut({ key: "Enter", target: document.body })).toBe(true);
+            } finally {
+                btn.remove();
+                link.remove();
+                tab.remove();
+            }
+        });
+
+        it("repeat 为 true 时忽略（除非显式放行）", () => {
+            expect(shouldHandleWindowShortcut({ key: "r", repeat: true, target: document.body })).toBe(false);
+            expect(shouldHandleWindowShortcut({ key: "1", repeat: true, target: document.body })).toBe(false);
         });
     });
 });

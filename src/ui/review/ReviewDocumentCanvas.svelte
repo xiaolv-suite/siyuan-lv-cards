@@ -232,6 +232,7 @@
     });
 
     function handleKeyDown(e: KeyboardEvent) {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
         if (!shouldHandleWindowShortcut(e, rootEl)) return;
 
         if (e.key === "1") {

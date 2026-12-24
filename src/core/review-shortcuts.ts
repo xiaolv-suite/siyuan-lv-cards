@@ -274,22 +274,27 @@ export interface WindowShortcutGuardOptions {
     allowContentEditable?: boolean;
     allowForegroundModal?: boolean;
     requireVisibleContainer?: boolean;
+    allowRepeat?: boolean;
 }
 
 /**
  * 统一后台窗口快捷键守卫（覆盖全生态 12 个 <svelte:window onkeydown> 宿主表面）：
- * 1. 拦截 IME 合成期（isComposing / keyCode === 229）；
+ * 1. 拦截 IME 合成期（isComposing / keyCode === 229）与长按 repeat（可按需放行）；
  * 2. 拦截 input / textarea / select 与富文本 [contenteditable="true"] 祖先（思源 Protyle 编辑器）；
- * 3. 拦截不可见或已卸载的后台容器（切走页签后不劫持前台打字）；
- * 4. 拦截被前景弹窗遮挡的背景页面（b3-dialog / lv-modal-backdrop / aria-modal）。
+ * 3. Enter/Space 命中 button / a / ARIA 交互控件时放行原生激活，避免全局快捷键误触；
+ * 4. 拦截不可见或已卸载的后台容器（切走页签后不劫持前台打字）；
+ * 5. 拦截被前景弹窗遮挡的背景页面（b3-dialog / lv-modal-backdrop / aria-modal）。
  */
 export function shouldHandleWindowShortcut(
-    e: { isComposing?: boolean; keyCode?: number; target?: EventTarget | null } | null | undefined,
+    e: { key?: string; code?: string; repeat?: boolean; isComposing?: boolean; keyCode?: number; target?: EventTarget | null } | null | undefined,
     containerEl?: HTMLElement | null,
     options: WindowShortcutGuardOptions = {},
 ): boolean {
     if (!e) return false;
     if (e.isComposing || (typeof e.keyCode === "number" && e.keyCode === 229)) {
+        return false;
+    }
+    if (e.repeat && !options.allowRepeat) {
         return false;
     }
 
@@ -304,6 +309,14 @@ export function shouldHandleWindowShortcut(
                 || (typeof target.getAttribute === "function" && target.getAttribute("contenteditable") === "true")
                 || (typeof target.closest === "function" && Boolean(target.closest('[contenteditable="true"]')));
             if (isEditable) {
+                return false;
+            }
+        }
+        const isEnterOrSpace = e.key === "Enter" || e.key === " " || e.code === "Space";
+        if (isEnterOrSpace) {
+            const interactiveSelector = 'button, a, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"]';
+            if (tag === "button" || tag === "a" || tag === "summary"
+                || (typeof target.closest === "function" && Boolean(target.closest(interactiveSelector)))) {
                 return false;
             }
         }

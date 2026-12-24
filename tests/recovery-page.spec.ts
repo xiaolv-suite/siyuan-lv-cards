@@ -187,4 +187,37 @@ describe("recovery center page", () => {
         expect(await screen.findByText("review-2")).toBeTruthy();
         expect(loadWizard).toHaveBeenNthCalledWith(2, undefined, undefined, "review-2");
     });
+
+    it("LV-UX-10：恢复页 r 快捷键走统一守卫（忽略富文本、select、IME、长按重复与前景弹窗）", async () => {
+        const load = vi.fn().mockResolvedValue({ aiJobs: [], inboxCount: 0, suspendedCount: 0, session: null });
+        const { container } = render(RecoveryPage, props({ load }));
+        await screen.findByText("当前没有需要恢复的事项");
+        expect(load).toHaveBeenCalledTimes(1);
+
+        const editable = document.createElement("div");
+        editable.setAttribute("contenteditable", "true");
+        container.appendChild(editable);
+        await fireEvent.keyDown(editable, { key: "r" });
+        editable.remove();
+
+        const select = document.createElement("select");
+        container.appendChild(select);
+        await fireEvent.keyDown(select, { key: "r" });
+        select.remove();
+
+        await fireEvent.keyDown(window, { key: "r", isComposing: true });
+        await fireEvent.keyDown(window, { key: "r", repeat: true });
+
+        const modal = document.createElement("div");
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        document.body.appendChild(modal);
+        await fireEvent.keyDown(window, { key: "r" });
+        modal.remove();
+
+        expect(load).toHaveBeenCalledTimes(1);
+
+        await fireEvent.keyDown(window, { key: "r" });
+        await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    });
 });
