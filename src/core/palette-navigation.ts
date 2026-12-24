@@ -23,31 +23,31 @@ export function computePaletteCommands(config: PaletteCommandConfig): PaletteCom
     const isAdvanced = uiMode !== "simple";
 
     const commands: PaletteCommand[] = [
-        { id: "review", group: "actions", label: (i18n as any).dashboard?.openReview ?? i18n.menuReview ?? "开始复习" },
-        { id: "wizard", group: "actions", label: i18n.aiWizardTitle ?? "AI 制卡向导" },
-        { id: "quick", group: "actions", label: i18n.cmdQuickCard ?? "快速制卡" },
-        { id: "pairing", group: "actions", label: i18n.cmdPairing ?? "配对挑战" },
-        { id: "drill", group: "actions", label: i18n.drillTitle ?? "修卡演练" },
+        { id: "review", group: "actions", label: (i18n as any).dashboard?.openReview ?? i18n.menuReview },
+        { id: "wizard", group: "actions", label: i18n.aiWizardTitle },
+        { id: "quick", group: "actions", label: i18n.cmdQuickCard },
+        { id: "pairing", group: "actions", label: i18n.cmdPairing },
+        { id: "drill", group: "actions", label: i18n.drillTitle },
         { id: "dynamic-board", group: "actions", label: (i18n as any).cmdDynamicBoard ?? "动态看板与错题本" },
-        { id: "settings", group: "actions", label: i18n.settingsTitle ?? "设置" },
+        { id: "settings", group: "actions", label: i18n.settingsTitle },
         { id: "imports", group: "actions", label: i18n.settings?.importsTitle ?? "导入与迁移", keywords: "Anki Obsidian .apkg .colpkg .lvcards Markdown JSON CSV log import migrate backup 导入 迁移 日志 备份 恢复" },
         { id: "overview", group: "nav", label: i18n.hubTabOverview ?? "总览" },
-        { id: "manage", group: "nav", label: i18n.hubTabManage ?? "管理" },
-        { id: "authoring", group: "nav", label: i18n.hubTabAuthoring ?? "制卡" },
-        { id: "goals", group: "nav", label: i18n.hubTabGoals ?? "目标" },
+        { id: "manage", group: "nav", label: i18n.hubTabManage },
+        { id: "authoring", group: "nav", label: i18n.hubTabAuthoring },
+        { id: "goals", group: "nav", label: i18n.hubTabGoals },
     ];
 
     if (modules.inbox) {
-        commands.push({ id: "inbox", group: "nav", label: i18n.hubTabInbox ?? "材料" });
+        commands.push({ id: "inbox", group: "nav", label: i18n.hubTabInbox });
     }
 
     if (modules.exam && isAdvanced) {
         commands.push({ id: "cram", group: "actions", label: (i18n as any).exam?.cramOn ?? i18n.cmdCramNew ?? "考前冲刺" });
-        commands.push({ id: "exam", group: "nav", label: i18n.hubTabExam ?? "考试" });
+        commands.push({ id: "exam", group: "nav", label: i18n.hubTabExam });
     }
 
     if (isAdvanced) {
-        commands.push({ id: "maintenance", group: "nav", label: i18n.hubTabMaintenance ?? "维护" });
+        commands.push({ id: "maintenance", group: "nav", label: i18n.hubTabMaintenance });
     }
 
     return commands;

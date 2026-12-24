@@ -190,7 +190,7 @@ export class MobileDialogController {
                 }
 
                 const { dialog, close } = simpleDialog({
-                    title: i18n.menuDashboard ?? "闪卡中心",
+                    title: i18n.menuDashboard,
                     ele: container,
                     width: "100vw",
                     height: "100dvh",
@@ -217,7 +217,7 @@ export class MobileDialogController {
             } catch (e) {
                 if (seq === this._hubSeq) {
                     this._hubDialog = null;
-                    this.options.reportDialogOpenFailure(i18n.menuDashboard ?? "闪卡中心", e);
+                    this.options.reportDialogOpenFailure(i18n.menuDashboard, e);
                 }
             } finally {
                 if (this._hubOpening === run) {
@@ -288,7 +288,7 @@ export class MobileDialogController {
                 }
 
                 const { dialog, close } = simpleDialog({
-                    title: i18n.menuReview ?? "闪卡复习",
+                    title: i18n.menuReview,
                     ele: container,
                     width: "100vw",
                     height: "100dvh",
@@ -315,7 +315,7 @@ export class MobileDialogController {
             } catch (e) {
                 if (seq === this._reviewSeq) {
                     this._reviewDialog = null;
-                    this.options.reportDialogOpenFailure(i18n.menuReview ?? "闪卡复习", e);
+                    this.options.reportDialogOpenFailure(i18n.menuReview, e);
                 }
             } finally {
                 if (this._reviewOpening === run) {

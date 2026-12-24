@@ -528,7 +528,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         targetId = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: false });
     }
     if (!targetId) {
-        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中", 2500, "info");
+        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock, 2500, "info");
         return;
     }
 
@@ -657,7 +657,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         const initialDecks: RiffDeck[] = [];
         let dialogHandle: { close: () => void } | null = null;
         dialogHandle = svelteDialog({
-            title: plugin.i18n.cardQuestionTitle ?? "设置属性问答卡 (问题 · 自定义答案)",
+            title: plugin.i18n.cardQuestionTitle,
             component: QuestionAttrComp,
             width: "min(860px, 94vw)",
             props: {
@@ -862,7 +862,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     try {
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: clearTargetId, question: "", answer: "" } }));
                     } catch {}
-                    plugin.showNotice(plugin.i18n.cardQuestionCleared ?? "已清空闪卡问题并移出卡组", 2000, "info");
+                    plugin.showNotice(plugin.i18n.cardQuestionCleared, 2000, "info");
                 },
                 onClose: () => dialogHandle?.close(),
             },
@@ -878,7 +878,7 @@ export function openPluginActiveBlockQuestionDialog(plugin: any): void {
     if (blockID) {
         setTimeout(() => { void openPluginCardQuestionDialog(plugin, blockID); }, 60);
     } else {
-        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要提问的笔记段落中，正在为您打开快速制卡", 2500, "info");
+        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock, 2500, "info");
         void plugin.openQuickCard();
     }
 }
@@ -890,7 +890,7 @@ export function openPluginActiveBlockActionCenter(plugin: any): void {
     const blockID = resolveActiveEditorContentBlockId({ fallbackToFirstBlock: true });
 
     if (!blockID) {
-        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock ?? "请将光标置于要操作的笔记块中", 2500, "info");
+        plugin.showNotice(plugin.i18n.cardQuestionNoActiveBlock, 2500, "info");
         return;
     }
 
@@ -1679,12 +1679,12 @@ export async function removePluginCardsFromDeck(
             },
         );
         if (!result.hadCards) {
-            const msg = plugin.i18n.deckNotCard ?? "该块还不是闪卡";
+            const msg = plugin.i18n.deckNotCard;
             plugin.showNotice(msg, 2000, "info");
             return { success: false, removedCount: 0, error: msg };
         }
         if (result.verified === false) {
-            const msg = plugin.i18n.deckRemoveFailed ?? "移除未生效：卡片仍在卡组中";
+            const msg = plugin.i18n.deckRemoveFailed;
             plugin.showNotice(msg, 3200, "error");
             return { success: false, removedCount: 0, error: msg };
         }
@@ -1695,7 +1695,7 @@ export async function removePluginCardsFromDeck(
             lvBlockAssistant.refreshCapsule(id);
         }
         if (result.keptCard) {
-            plugin.showNotice(plugin.i18n.deckRemovedKeepCard ?? "已移出卡组，卡片保留", 2400, "info");
+            plugin.showNotice(plugin.i18n.deckRemovedKeepCard, 2400, "info");
         } else {
             plugin.showNotice(plugin.i18n.deckRemoved.replace("${n}", String(result.removedCount)), 2000, "info");
         }

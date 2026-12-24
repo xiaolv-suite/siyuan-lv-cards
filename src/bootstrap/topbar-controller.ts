@@ -234,7 +234,7 @@ export class TopbarController {
             this.topBarElement = this.host.addTopBar({
                 id: TopbarController.TOPBAR_ICON_ID,
                 icon: "iconLvCards",
-                title: this.host.i18n.topbarTitle || "小驴闪卡",
+                title: this.host.i18n.topbarTitle,
                 position: "right",
                 callback: () => this.handleIconClick(),
                 // 官方 contextMenu 通道：右键菜单并入思源原生顶栏条目菜单，不再 preventDefault 拦截
@@ -303,7 +303,7 @@ export class TopbarController {
         }
 
         // 将到期卡数与状态优雅呈现在顶栏图标原生悬浮提示中（带严格属性变更防抖，避免无意义的 DOM mutation）
-        const baseTitle = this.host.i18n.topbarTitle || "小驴闪卡";
+        const baseTitle = this.host.i18n.topbarTitle;
         const targetTitle = (desc.visible && desc.title) ? `${baseTitle} (${desc.title})` : baseTitle;
         const targetAria = (desc.visible && desc.title) ? `${baseTitle}，${desc.title}` : baseTitle;
 

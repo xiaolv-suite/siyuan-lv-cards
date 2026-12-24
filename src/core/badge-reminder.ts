@@ -174,7 +174,7 @@ export function computeBadgeDescriptor(params: {
     return {
         visible: true,
         text: count > 99 ? "99+" : String(count),
-        title: (i18n.badgeDue ?? "${n} 张待复习").replace("${n}", String(count)),
+        title: (i18n.badgeDue).replace("${n}", String(count)),
         isDone,
         isExam: false,
     };

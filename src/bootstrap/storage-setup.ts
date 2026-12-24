@@ -59,7 +59,7 @@ export function setupStorageInfrastructure(plugin: any) {
         plugin.storageLastWrite[file] = Date.now();
         if (hadPersistFail) {
             hadPersistFail = false;
-            try { plugin.showNotice(String(plugin.i18n.settingsSaved ?? "设置已保存"), 1500, "info"); } catch {}
+            try { plugin.showNotice(String(plugin.i18n.settingsSaved), 1500, "info"); } catch {}
         }
     };
 

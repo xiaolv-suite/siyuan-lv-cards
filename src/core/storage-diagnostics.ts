@@ -74,6 +74,6 @@ export async function probeAnkiConnection(
         const version = await fetchVersion(url, key);
         return `${i18n.ankiTestOk ?? "连接成功"} (v${version})`;
     } catch (e: any) {
-        return `${i18n.ankiTestFail ?? "连接失败"}: ${e?.message ?? String(e)}`;
+        return `${i18n.ankiTestFail}: ${e?.message ?? String(e)}`;
     }
 }

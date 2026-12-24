@@ -72,7 +72,7 @@ export function registerPluginCommands(host: CommandHost): void {
     // 快捷设题与制卡（Alt+Q 极速直达）
     host.addCommand({
         langKey: "setCardQuestion",
-        langText: host.i18n.cmdSetCardQuestion ?? "问答制卡",
+        langText: host.i18n.cmdSetCardQuestion,
         hotkey: "⌥Q",
         callback: () => host.openCurrentBlockQuestionDialog?.(),
     });
@@ -81,7 +81,7 @@ export function registerPluginCommands(host: CommandHost): void {
     if (typeof host.openBlockActionCenter === "function") {
         host.addCommand({
             langKey: "blockActionCenter",
-            langText: host.i18n.cmdBlockActionCenter ?? "打开块助手操作中心（当前块）",
+            langText: host.i18n.cmdBlockActionCenter,
             hotkey: "",
             callback: () => {
                 if (host.isBlockAssistantEnabled && !host.isBlockAssistantEnabled()) {
@@ -93,31 +93,31 @@ export function registerPluginCommands(host: CommandHost): void {
     }
     host.addCommand({
         langKey: "openDashboard",
-        langText: host.i18n.cmdOpenDashboard ?? host.i18n.menuDashboard ?? "打开闪卡中心",
+        langText: host.i18n.cmdOpenDashboard ?? host.i18n.menuDashboard,
         hotkey: "",
         callback: () => host.openDashboard(),
     });
     host.addCommand({
         langKey: "openManager",
-        langText: host.i18n.cmdOpenManager ?? host.i18n.menuManager ?? "打开闪卡管理器",
+        langText: host.i18n.cmdOpenManager ?? host.i18n.menuManager,
         hotkey: "",
         callback: () => (host.openManager ? host.openManager() : host.openDashboard("manage")),
     });
     host.addCommand({
         langKey: "startReview",
-        langText: host.i18n.cmdStartReview ?? host.i18n.menuReview ?? "开始复习",
+        langText: host.i18n.cmdStartReview ?? host.i18n.menuReview,
         hotkey: "",
         callback: () => host.openReview(),
     });
     host.addCommand({
         langKey: "quickCard",
-        langText: host.i18n.cmdQuickCard ?? host.i18n.menuQuickCard ?? "快速制卡",
+        langText: host.i18n.cmdQuickCard ?? host.i18n.menuQuickCard,
         hotkey: "",
         callback: () => host.openQuickCard(),
     });
     host.addCommand({
         langKey: "openAIWizard",
-        langText: host.i18n.cmdOpenAIWizard ?? host.i18n.menuAICard ?? "AI 制卡向导",
+        langText: host.i18n.cmdOpenAIWizard ?? host.i18n.menuAICard,
         hotkey: "",
         callback: () => (host.openAIWizard ? host.openAIWizard() : host.openDashboard("authoring")),
     });
@@ -186,7 +186,7 @@ export function registerPluginCommands(host: CommandHost): void {
     if (typeof host.openDynamicBoard === "function") {
         host.addCommand({
             langKey: "dynamicBoard",
-            langText: host.i18n.cmdDynamicBoard ?? "打开《闪卡动态看板与错题本》",
+            langText: host.i18n.cmdDynamicBoard,
             hotkey: "",
             callback: () => host.openDynamicBoard!(),
         });
@@ -197,7 +197,7 @@ export function registerPluginCommands(host: CommandHost): void {
     if (typeof host.openAnkiExport === "function") {
         host.addCommand({
             langKey: "ankiExport",
-            langText: host.i18n.cmdAnkiExport ?? "导出 Anki 卡包（.apkg，含媒体与标签）",
+            langText: host.i18n.cmdAnkiExport,
             hotkey: "",
             callback: () => host.openAnkiExport!(),
         });
@@ -205,7 +205,7 @@ export function registerPluginCommands(host: CommandHost): void {
     if (typeof host.openPrintSheet === "function") {
         host.addCommand({
             langKey: "printSheet",
-            langText: host.i18n.cmdPrintSheet ?? "导出 Markdown 打印复习卷",
+            langText: host.i18n.cmdPrintSheet,
             hotkey: "",
             callback: () => host.openPrintSheet!(),
         });
@@ -213,7 +213,7 @@ export function registerPluginCommands(host: CommandHost): void {
     if (typeof host.openTemplateEditor === "function") {
         host.addCommand({
             langKey: "templateEditor",
-            langText: host.i18n.cmdTemplateEditor ?? "打开卡模板设计器（CardSchema / Template）",
+            langText: host.i18n.cmdTemplateEditor,
             hotkey: "",
             callback: () => host.openTemplateEditor!(),
         });
@@ -221,7 +221,7 @@ export function registerPluginCommands(host: CommandHost): void {
     if (typeof host.openExternalImport === "function") {
         host.addCommand({
             langKey: "externalImport",
-            langText: host.i18n.cmdExternalImport ?? "导入 RemNote / Readwise 导出文件",
+            langText: host.i18n.cmdExternalImport,
             hotkey: "",
             callback: () => host.openExternalImport!(),
         });
@@ -230,7 +230,7 @@ export function registerPluginCommands(host: CommandHost): void {
     if (typeof host.togglePresentationPrivacy === "function") {
         host.addCommand({
             langKey: "presentationPrivacy",
-            langText: host.i18n.menuPresentationPrivacy ?? "演示私密模式",
+            langText: host.i18n.menuPresentationPrivacy,
             hotkey: "",
             callback: () => host.togglePresentationPrivacy!(),
         });

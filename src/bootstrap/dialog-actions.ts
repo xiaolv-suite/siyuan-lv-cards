@@ -108,7 +108,7 @@ export async function openPluginFormulaDualTool(plugin: any, mode: "formula" | "
 export function reportDialogOpenFailure(plugin: any, kind: string, error: unknown): void {
     const detail = error instanceof Error ? error.message : String(error);
     lvLog("error", `[dialog] ${kind} open failed: ${detail}`);
-    const prefix = plugin.i18n.chunkLoadFailedDetail ?? "加载失败";
+    const prefix = plugin.i18n.chunkLoadFailedDetail;
     plugin.showNotice(`${prefix}\n${detail}`, 4000, "error");
 }
 
@@ -179,7 +179,7 @@ export async function openPluginPalette(plugin: any): Promise<void> {
     } catch (e) {
         if (plugin.paletteState === state) {
             release();
-            reportDialogOpenFailure(plugin, plugin.i18n.cmdPalette ?? "命令面板", e);
+            reportDialogOpenFailure(plugin, plugin.i18n.cmdPalette, e);
         }
     }
 }
@@ -250,7 +250,7 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
                     if (!decision.ok) invalidIds.push(id);
                 }
                 if (invalidIds.length > 0) {
-                    const reason = plugin.i18n.flashcardNeedsAnswer || "选中的块尚未设置问题或挖空，无法加入卡组";
+                    const reason = plugin.i18n.flashcardNeedsAnswer;
                     plugin.showNotice(reason, 3000, "error");
                     throw new Error(reason);
                 }
@@ -353,7 +353,7 @@ export async function createQuickCard(
         lvLog("warn", `[receipt] rememberSourceFingerprint failed: ${e?.message || e}`);
     }
     if (!receipt) {
-        plugin.showNotice(options?.inPlace ? (plugin.i18n.quickCardDocInPlaceDone ?? "已在当前笔记就地制卡并加入卡组") : plugin.i18n.quickCardDone, 2000, "info");
+        plugin.showNotice(options?.inPlace ? (plugin.i18n.quickCardDocInPlaceDone) : plugin.i18n.quickCardDone, 2000, "info");
     } else {
         lvLog("info", `[receipt] quick-card created block=${created.blockID} deck=${deckID || "-"} undo=${CARD_RECEIPT_UNDO_MS}ms`);
     }
@@ -1861,7 +1861,7 @@ export async function openPluginMarkerCards(plugin: any): Promise<void> {
             const MarkerCards = await loadMarkerCards();
             let markerDialog: { close: () => void } | null = null;
             markerDialog = svelteDialog({
-                title: plugin.i18n.markerTitle ?? "标记符制卡",
+                title: plugin.i18n.markerTitle,
                 component: MarkerCards,
                 width: "min(680px, 92vw)",
                 props: {
@@ -2161,7 +2161,7 @@ export async function generateExamReport(plugin: any, plan: ExamPlan): Promise<v
         await navigator.clipboard.writeText(md);
         plugin.showNotice(plugin.i18n.examReportCopied, 2500, "info");
     } catch {
-        plugin.showNotice(plugin.i18n.diagFail ?? "复制到剪贴板失败", 3000, "error");
+        plugin.showNotice(plugin.i18n.diagFail, 3000, "error");
     }
 }
 

@@ -1183,11 +1183,11 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         if (state.enabled) {
             // 先退出再提示：退出后抑制规则已经不生效，用户一定能看到「已退出」
             this.presentationPrivacyController.exit();
-            this.showNotice(String(this.i18n.presentationPrivacyTipExited ?? "已退出演示模式"), 2500, "info");
+            this.showNotice(String(this.i18n.presentationPrivacyTipExited), 2500, "info");
             return;
         }
         // 先提示再进入：进入后非致命通知会被抑制（防录屏泄露），开关自身的状态回执必须照常显示
-        this.showNotice(String(this.i18n.presentationPrivacyTipActive ?? "私密演示模式已启用"), 3500, "info");
+        this.showNotice(String(this.i18n.presentationPrivacyTipActive), 3500, "info");
         this.presentationPrivacyController.enter("screen-sharing");
     }
     public openOrCreateDynamicBoardDoc(): Promise<string> { return openOrCreateDynamicBoardDoc(this); }
@@ -1263,8 +1263,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         try { (this.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent([INBOX_DATA])); } catch {}
     }
     public async addInboxItems(docIDs: string[]) { await this.mutateInbox(inbox => { for (const id of docIDs) addInboxItem(inbox, id); }); this.notifyInboxChanged(); }
-    public toastStorageFail(): never { this.showStorageFail(); throw new Error(String(this.i18n.storageWriteFail ?? "存储写入失败")); }
-    public showStorageFail() { this.showNotice(String(this.i18n.storageWriteFail ?? "存储写入失败"), 3500, "error"); }
+    public toastStorageFail(): never { this.showStorageFail(); throw new Error(String(this.i18n.storageWriteFail)); }
+    public showStorageFail() { this.showNotice(String(this.i18n.storageWriteFail), 3500, "error"); }
     public reloadLocalStoresBounded(files: string[] = [], options?: { discardPending?: boolean }) { return this.sessionService.reloadLocalStoresBounded(files, options); }
     public bindExamPlansSync() { this.deckExamSyncService.bind(); } public unbindExamPlansSync() { this.deckExamSyncService.unbind(); }
     public initEditorQaService(): void {

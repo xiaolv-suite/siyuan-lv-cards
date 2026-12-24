@@ -209,7 +209,7 @@ export class AICardService {
                 this.persistedCostLedgerSnapshot = next;
             }
             const i18n = this.options.getI18n();
-            this.options.showNotice(i18n.settingsSaved ?? "设置已保存", 2000, "info");
+            this.options.showNotice(i18n.settingsSaved, 2000, "info");
         } catch (e) {
             if (version === this.costLedgerMutationVersion) {
                 this.options.setCostLedger(cloneStore(this.persistedCostLedgerSnapshot ?? previous));
@@ -575,7 +575,7 @@ export class AICardService {
                 if (batchesVersion === this.aiBatchesMutationVersion) {
                     this.options.setAIBatches(cloneStore(this.persistedAIBatchesSnapshot ?? previousBatches));
                 }
-                this.options.showNotice(i18n.storageWriteFail ?? "写入失败", 6000, "error");
+                this.options.showNotice(i18n.storageWriteFail, 6000, "error");
             }
             await this.persistAIJobsOnce(`${job.id}:batch:${batchID}`).catch(() => {
                 // 批次绑定写失败只影响统计回填，不能连累本次生成结果
@@ -612,7 +612,7 @@ export class AICardService {
                 if (costVersion === this.costLedgerMutationVersion) {
                     this.options.setCostLedger(cloneStore(this.persistedCostLedgerSnapshot ?? previousCostLedger));
                 }
-                this.options.showNotice(i18n.storageWriteFail ?? "写入失败", 6000, "error");
+                this.options.showNotice(i18n.storageWriteFail, 6000, "error");
             }
 
             // 预算预警
@@ -791,7 +791,7 @@ export class AICardService {
         const i18n = this.options.getI18n();
         const plan = planDocumentChunks(source, opts.chunk ?? {});
         if (plan.chunks.length === 0) {
-            throw new Error(i18n.aiTooLong ?? "材料过长且没有可切分的正文，请缩短材料后再试");
+            throw new Error(i18n.aiTooLong);
         }
         const store = opts.chunk?.store;
         const fingerprint = `doc:${fnv1a(source)}`;
@@ -952,7 +952,7 @@ export class AICardService {
 
         const nb = await this.options.targetNotebook();
         if (!nb) {
-            throw new Error(i18n.onboardingNoNotebook ?? "请先选择目标笔记本");
+            throw new Error(i18n.onboardingNoNotebook);
         }
         // 落盘目标门禁：加密笔记本不能作为 AI 制卡落点（3.9 加密本跨接口写入语义不稳定）
         const targetEgress = await checkAiEgressAllowed({ notebookIDs: [nb.id], label: "AI 制卡落点" }, { i18n });
@@ -967,7 +967,7 @@ export class AICardService {
         if (!docID) {
             docID = (await createDocWithMd(nb.id, `/小驴闪卡/AI 制卡/${date}`, "")) ?? undefined;
             if (!docID) {
-                throw new Error(i18n.quickCardFail ?? "快速制卡失败");
+                throw new Error(i18n.quickCardFail);
             }
             await new Promise(r => setTimeout(r, 120));
         }
@@ -1025,7 +1025,7 @@ export class AICardService {
                     }
                 }
 
-                if (!blockID) throw new Error(i18n.quickCardFail ?? "快速制卡失败");
+                if (!blockID) throw new Error(i18n.quickCardFail);
                 blockIDs.push(blockID);
 
                 if (sourceMeta?.docId) {
@@ -1112,7 +1112,7 @@ export class AICardService {
             if (version === this.aiBatchesMutationVersion) {
                 this.options.setAIBatches(cloneStore(this.persistedAIBatchesSnapshot ?? previous));
             }
-            this.options.showNotice(i18n.storageWriteFail ?? "写入失败", 6000, "error");
+            this.options.showNotice(i18n.storageWriteFail, 6000, "error");
         }
     }
 
@@ -1157,7 +1157,7 @@ export class AICardService {
             if (costVersion === this.costLedgerMutationVersion) {
                 this.options.setCostLedger(cloneStore(this.persistedCostLedgerSnapshot ?? previousCostLedger));
             }
-            this.options.showNotice(i18n.storageWriteFail ?? "写入失败", 6000, "error");
+            this.options.showNotice(i18n.storageWriteFail, 6000, "error");
         }
     }
 }

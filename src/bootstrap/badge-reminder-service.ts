@@ -125,7 +125,7 @@ export class BadgeReminderService {
             const milestoneOpts: Wave1bCardOptions = {
                 source: "小驴闪卡",
                 category: "exam-milestone",
-                title: this.plugin.i18n.examNotifTitle || "备考倒计时提醒",
+                title: this.plugin.i18n.examNotifTitle,
                 message: this.plugin.i18n.examNotifBody.replace("${name}", decision.plan.name).replace("${n}", String(decision.daysLeft)),
                 level: "warn",
                 duration: 10000,
@@ -167,7 +167,7 @@ export class BadgeReminderService {
             }
             notifyDailyReviewReminder({
                 count,
-                title: this.plugin.i18n.topbarTitle || "今日复习提醒",
+                title: this.plugin.i18n.topbarTitle,
                 message: this.plugin.i18n.badgeDue.replace("${n}", String(count)),
                 onStartReview: () => this.plugin.openTabOf(TAB_REVIEW),
             });

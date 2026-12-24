@@ -1049,13 +1049,13 @@ export function setupPluginMenusAndCommands(plugin: any): void {
     plugin.protyleSlash = [
         {
             filter: ["flashcard", "card", "shanka", "zhika", "sk", "zk", "小驴闪卡", "闪卡", "制作闪卡"],
-            html: `<div class="b3-list-item__first"><span class="b3-list-item__text">${plugin.i18n.slashMakeCard ?? "小驴闪卡：将当前块制卡"}</span><span class="b3-list-item__meta">Flashcard</span></div>`,
+            html: `<div class="b3-list-item__first"><span class="b3-list-item__text">${plugin.i18n.slashMakeCard}</span><span class="b3-list-item__meta">Flashcard</span></div>`,
             id: "lv-cards-slash-make",
             callback: (_p: any, n: any) => { const id = n?.getAttribute("data-node-id"); if (id) void plugin.openDeckPicker([id]); else void plugin.openQuickCard(); },
         },
         {
             filter: ["qa", "q", "wd", "wenda", "question", "wentika", "属性问答", "问答卡", "设为问答卡", "免侵入制卡", "闪卡问题"],
-            html: `<div class="b3-list-item__first"><span class="b3-list-item__text">${plugin.i18n.slashSetCardQuestion ?? "小驴闪卡：问答制卡"}</span><span class="b3-list-item__meta">Alt+Q / Q&amp;A</span></div>`,
+            html: `<div class="b3-list-item__first"><span class="b3-list-item__text">${plugin.i18n.slashSetCardQuestion}</span><span class="b3-list-item__meta">Alt+Q / Q&amp;A</span></div>`,
             id: "lv-cards-slash-attr-qa",
             callback: (_p: any, n: any) => {
                 const id = n?.getAttribute("data-node-id") || n?.closest?.("[data-node-id]")?.getAttribute("data-node-id");

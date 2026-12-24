@@ -31,12 +31,12 @@ export async function maybeWriteWeeklyReport(ctx: WeeklyReportServiceContext): P
 
     const nb = await ctx.targetNotebook();
     if (!nb) {
-        throw new Error(ctx.i18n.onboardingNoNotebook ?? "Target notebook not found");
+        throw new Error(ctx.i18n.onboardingNoNotebook);
     }
 
     const docID = await createDocWithMd(nb.id, payload.docTitle, payload.markdown);
     if (!docID) {
-        throw new Error(ctx.i18n.quickCardFail ?? "Failed to create weekly report document");
+        throw new Error(ctx.i18n.quickCardFail);
     }
 
     // 幂等键推进（仅在写入成功后；失败下周随本周一起补）
