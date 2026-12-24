@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.38 - 2026-12-24
+
+### 2026.12.38 · 体验首包：AI 教练竞态修复与恢复/归档体验打磨（闪卡）
+> 承接上一版。本版为 2026.12.38 体验首包（闪卡）：聚焦现有复习与恢复流程的体验修复，不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
+- **AI 教练竞态修复（LV-P0-1）**：提示/费曼/错因/修卡四路 AI 请求各自持有独立序号与 `AbortController`，切卡或卸载时中断旧响应并清空 busy/error/结果；修卡确认/撤销校验目标卡，避免慢响应写错卡。
+- **归档与恢复路径（LV-UX-02/03）**：归档隐藏恢复路径文案更正为「卡组 → 闪卡明细 → 状态：已暂停」，补齐 V2 resume 清 dismissed；恢复中心可直接一键恢复「今日暂缓」（移动端 44px 热区）。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.37 - 2026-12-23
 
 ### 2026.12.37 · 八仓统一发版：AI 安全 4 条与 WP-11 legacy 清零（闪卡）

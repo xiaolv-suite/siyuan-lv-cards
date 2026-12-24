@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.37** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.38** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.37-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.38-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,20 +38,18 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.37 (Unified Release: Four AI Security Fixes & WP-11 Legacy Clear-Out)
+## 🚀 What's New in v2026.12.38 (Experience First Batch: AI Coach Race Fixes & Recovery/Archive Polish)
 
-> Follows the previous release, returning to the unified eight-plugin CalVer `2026.12.37`. This release lands the four AI security fixes (P2-4–P2-7), full WP-11 legacy chunk clear-out, the B-01 capture security fix and the shared focus-trap `parentNode` dedupe fix, and switches the release CI to the org reusable template; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines are unchanged.
+> Follows the previous release. This 2026.12.38 experience batch focuses on existing review and recovery flows; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines are unchanged.
 
-- **Four AI security fixes**: P2-4 all explicit/shared API keys must pass the authorized source allowlist (private-key bypass removed); P2-5 raw model responses no longer appear in error copy, and errors redact Bearer/`sk-`/phone numbers/emails/ID numbers/URL query strings; P2-6 each AI waiting overlay gets a unique per-instance id and clears only its own stack layer so concurrent waits no longer tear each other down; P2-7 the overlay records trigger element → initial focus → Tab focus trap → focus restore on close (`lv-kit-ai-hub` rebuilt).
-- **WP-11 legacy clear-out**: all 8 legacy chunks are now rebuilt from TypeScript — `lv-kit-ai-hub` (with P2-6/P2-7), `lv-kit-compass-settings` (equivalent rebuild), `lv-kit-compass-dock` (equivalent rebuild), and the `lv-kit-compass` main chunk (aligned with B-02 toast hide-only without clicking through, plus C-08 fixes to 51 stray closing parentheses restoring borders/backgrounds/shadows); `public/lv-kit-*.js` and `.lv-kit.lock.json` are synced across all 8 repos, with `legacyPatches: []`.
-- **B-01 capture & focus-trap**: `lv-kit-capture` HTML-escapes title/data-doc-id and sanitizes upload extensions against path traversal via an allowlist (57,406 B); `mountPortalOverlay` dedupes via `parentNode` so test/DOM roots without `parentElement` no longer double-mount (ai-hub 91,504 B).
-- **Release CI**: `release.yml` switches to the org `reusable-plugin-release.yml@main` template (same shape as CI).
+- **AI coach race fixes (LV-P0-1)**: the hint / Feynman / error-cause / card-repair AI requests each carry their own sequence number and `AbortController`; switching cards or unmounting aborts stale responses and clears busy/error/result, and repair confirm/undo validates the target card so slow responses never write to the wrong card.
+- **Archive & recovery paths (LV-UX-02/03)**: the hidden-archive recovery hint now reads "Decks → Card details → Status: Paused" and V2 resume clears dismissed; the recovery center can directly restore "Postponed today" in one click (44px touch target on mobile).
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
-- **Release**: v2026.12.37 published as GitHub Release (release id 494510808; tag CI Linux `package.zip` 2354701 B / SHA-256 `d6d10dea506d7fcdc90f5001e3ccf88035ca733ac91823accd5183d395d21a4e`; local Windows build 2354701 B / SHA-256 `76397e544a6fa0a39237d0c76a1d39551b1be5f72ccebd084ad54249f586cb13` same size, different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.37**: unified eight-plugin release: four AI security fixes (P2-4–P2-7), full WP-11 legacy chunk clear-out, the B-01 capture security fix and the shared focus-trap `parentNode` dedupe fix, and the release CI switch to the org reusable template; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines unchanged.
 - **v2026.12.36**: unified eight-plugin release: Batch 0 shared-base security hotfix and notice fixes; fail-closed 3.9 encrypted-notebook/read-only guards for all 7 Lv Cards block-assistant handlers plus AI privacy boundary hardening (ghostreader blocks AI on encrypted notebooks); card schema, review scheduling and user Markdown unchanged.
 - **v2026.12.35**: single-repo replacement release: adopts the Bazaar-accepted three-segment version `2026.12.35`, adds the pre-release Bazaar hard gate and the release CI sidecar contract-test compatibility fix (test contract only; product behavior unchanged).
 - **v2026.12.34**: 12.34 closing release: desktop 12px type floor and mobile 44×44 hit areas; new `--lv-color-data-text` data-text contrast token; root-scope `prefers-reduced-motion` blanket keeping opacity fades; three bare-Chinese notification strings migrated to bilingual keys and sidecar two-space format alignment.

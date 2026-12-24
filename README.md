@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.37** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.38** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.37-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.38-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,20 +26,18 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.37 · 八仓统一发版：AI 安全 4 条与 WP-11 legacy 清零）
+## 🚀 本次更新要点（v2026.12.38 · 体验首包：AI 教练竞态修复与恢复/归档体验打磨）
 
-> 承接上一版，回归八仓统一 CalVer `2026.12.37`。本版落地 AI 安全 4 条（P2-4~P2-7）、WP-11 legacy 分包全清零、B-01 capture 安全修复与共享 focus-trap `parentNode` 判重修复，并将发版 CI 切到组织 reusable 模板；不改卡片 schema、复习排期、用户 Markdown、预算 JSON 与根 artifact 基线。
+> 承接上一版。本版为 2026.12.38 体验首包（闪卡）：聚焦现有复习与恢复流程的体验修复，不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
 
-- **AI 安全 4 条**：P2-4 所有显式/共享 API Key 一律必须通过已授权 source 白名单（移除私有 Key 绕过）；P2-5 模型原始响应不再进错误文案，错误脱敏 Bearer/`sk-`/手机号/邮箱/身份证/URL query；P2-6 AI 等待浮层每实例唯一 id、只清自身栈层，并发不再互拆；P2-7 浮层记录触发元素→初始焦点→Tab 焦点陷阱→关闭恢复焦点（`lv-kit-ai-hub` 重建）。
-- **WP-11 legacy 全清零**：8 个 legacy 分包全部由 TypeScript 重建——`lv-kit-ai-hub`（含 P2-6/P2-7）、`lv-kit-compass-settings`（等价重建）、`lv-kit-compass-dock`（等价重建）、`lv-kit-compass` 主包（对齐 B-02 toast 只隐藏不代点 + 修复 C-08 51 处多余右括号恢复边框/背景/阴影）；8 仓 `public/lv-kit-*.js` 与 `.lv-kit.lock.json` 同步，`legacyPatches: []`。
-- **B-01 capture 与 focus-trap**：`lv-kit-capture` 的 title/data-doc-id HTML 转义、上传扩展名白名单清洗防路径穿越（57,406 B）；`mountPortalOverlay` 用 `parentNode` 判重，避免测试/无 parentElement DOM 重复挂载（ai-hub 同步 91,504 B）。
-- **发版 CI**：`release.yml` 切组织 `reusable-plugin-release.yml@main` 模板（与 CI 同构）。
+- **AI 教练竞态修复（LV-P0-1）**：提示/费曼/错因/修卡四路 AI 请求各自持有独立序号与 `AbortController`，切卡或卸载时中断旧响应并清空 busy/error/结果；修卡确认/撤销校验目标卡，慢响应不再写错卡。
+- **归档与恢复路径（LV-UX-02/03）**：归档隐藏恢复路径文案更正为「卡组 → 闪卡明细 → 状态：已暂停」，补齐 V2 resume 清 dismissed；恢复中心可直接一键恢复「今日暂缓」（移动端 44px 热区）。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
-- **发布**：v2026.12.37 已发布 GitHub Release（release id 494510808，tag CI Linux 实测 `package.zip` 2354701 B / SHA-256 `d6d10dea506d7fcdc90f5001e3ccf88035ca733ac91823accd5183d395d21a4e`；本地 Windows 构建 2354701 B / SHA-256 `76397e544a6fa0a39237d0c76a1d39551b1be5f72ccebd084ad54249f586cb13` 字节数相同、散列不同）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.37**：八仓统一发版：AI 安全 4 条（P2-4~P2-7）、WP-11 legacy 分包全清零、B-01 capture 安全修复与共享 focus-trap `parentNode` 判重，发版 CI 切组织 reusable 模板；不改卡片 schema、复习排期、用户 Markdown、预算 JSON 与根 artifact 基线。
 - **v2026.12.36**：八仓统一发版：批次 0 共享底座安全热修与通知修复；闪卡块助手 7 个 handler 补齐 3.9 加密本/只读 fail-closed 守卫与 AI 隐私边界加固（ghostreader 加密本禁 AI），不改卡片 schema、复习排期与用户 Markdown。
 - **v2026.12.35**：单仓补发：改用集市认可的合法三段版本号 `2026.12.35`，纳入发布前集市规则硬门禁与发版 CI sidecar 契约测试兼容修复（仅测试契约，不改产品行为）。
 - **v2026.12.34**：12.34 收口版：桌面字号 12px 地板与移动 44×44 热区；新增 `--lv-color-data-text` 数据文本对比度令牌；`prefers-reduced-motion` 根作用域统一并保留 opacity 淡入；3 处裸中文迁移双语键与 sidecar 两空格格式统一。
