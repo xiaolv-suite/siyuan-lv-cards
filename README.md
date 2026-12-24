@@ -36,6 +36,7 @@
 - **legacy riff 迁移**：workspace-samples 示例卡组创建改 V2-first 双轨（Active 走 listDecksDualTrack/createReviewSetOrRiffDeck，其余保持 riff）；维护中心扫描改 queryCardsDualTrack 分页（V2 Active 不依赖旧 riff 卡面，Legacy 自动回退）。
 - **旧卡修复闭环与人工入口**：apply/rollback 完整保留原属性（memo/custom-riff-decks/custom-lv-error-reason 等）、写后回读校验、半失败/残留态回滚、byQid 同题号择优并过滤空壳源；新增「未匹配旧卡人工确认/重同步入口」（只列 unmatched、保留原样仅写本地标记、按 qid/题干搜索或手填校验、强制预检快照 expectedBefore 必填拒写、单卡独立备份 apply/回滚且备份清理失败显式报错、重新扫描只读）。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
+- **发布**：v2026.12.41 已发布 GitHub Release（release id 496459366，published 2026-12-24T18:12:10Z，tag CI Linux 实测 `package.zip` 2423987 B / SHA-256 `f959021a79ae0ccda0a665da368cecd7e33aa7e9f6fd442fe5b32e5c7cb9799c`；本地 Windows 构建 2423988 B / SHA-256 `f4221ba6403cbd0c676dfe6d1c559d2c679aeedbcdb06cbc9b764ec2cefacce2` 字节数差 1 B、散列不同）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
