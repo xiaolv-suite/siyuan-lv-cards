@@ -6,7 +6,7 @@
 > 承接上一版。本版为 2026.12.38 体验首包（闪卡）：聚焦现有复习与恢复流程的体验修复，不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
 - **AI 教练竞态修复（LV-P0-1）**：提示/费曼/错因/修卡四路 AI 请求各自持有独立序号与 `AbortController`，切卡或卸载时中断旧响应并清空 busy/error/结果；修卡确认/撤销校验目标卡，避免慢响应写错卡。
 - **归档与恢复路径（LV-UX-02/03）**：归档隐藏恢复路径文案更正为「卡组 → 闪卡明细 → 状态：已暂停」，补齐 V2 resume 清 dismissed；恢复中心可直接一键恢复「今日暂缓」（移动端 44px 热区）。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
+- **发布回执**：v2026.12.38 已由 tag CI 发布 GitHub Release（release id 495464320）；Linux CI 构建 `package.zip` 2354982 B / SHA-256 `6415f3751ce39163522882c4d69c5aa661a1aa1e501b634adae13f26b9451150`（本地 Windows 构建 2354983 B / SHA-256 `e923667222ddbc25f9f11c01126b165fa95a0159ede50c6e5f6caf985dacf52a` 字节数差 1 B、散列不同，以 Release 实际资产为准）。
 
 ## v2026.12.37 - 2026-12-23
 

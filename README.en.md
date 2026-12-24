@@ -45,6 +45,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **AI coach race fixes (LV-P0-1)**: the hint / Feynman / error-cause / card-repair AI requests each carry their own sequence number and `AbortController`; switching cards or unmounting aborts stale responses and clears busy/error/result, and repair confirm/undo validates the target card so slow responses never write to the wrong card.
 - **Archive & recovery paths (LV-UX-02/03)**: the hidden-archive recovery hint now reads "Decks → Card details → Status: Paused" and V2 resume clears dismissed; the recovery center can directly restore "Postponed today" in one click (44px touch target on mobile).
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
+- **Release**: v2026.12.38 published as GitHub Release (release id 495464320; tag CI Linux `package.zip` 2354982 B / SHA-256 `6415f3751ce39163522882c4d69c5aa661a1aa1e501b634adae13f26b9451150`; local Windows build 2354983 B / SHA-256 `e923667222ddbc25f9f11c01126b165fa95a0159ede50c6e5f6caf985dacf52a`, 1 byte larger with a different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
