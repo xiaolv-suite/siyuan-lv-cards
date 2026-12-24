@@ -4421,7 +4421,7 @@
                 docRatingUndoTimer = null;
                 lastDocRatingUndo = null;
             }, 8000);
-            showMessage(t?.docReviewDoneToast ?? "文档温故进度已更新（8 秒内可撤销）", 2200, "info");
+            showMessage(t?.docReviewDoneUndoToast ?? "文档温故进度已更新（8 秒内可撤销）", 2200, "info");
             docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
             currentDocReviewItem = docReviewQueue[0] ?? null;
             syncDocReadingResume(currentDocReviewItem);

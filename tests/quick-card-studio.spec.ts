@@ -855,3 +855,32 @@ describe("LV-UX-11 快速制卡防丢稿守卫", () => {
         await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     });
 });
+
+describe("LV-UX-11 防丢稿守卫与温故撤销 i18n 键", () => {
+    it("zh-CN/en 均补齐 quickCardDirty* 4 键，且 quick-card 模板使用同一组 key", () => {
+        const zh = JSON.parse(readFileSync(resolve(process.cwd(), "public/i18n/zh-CN.json"), "utf8"));
+        const en = JSON.parse(readFileSync(resolve(process.cwd(), "public/i18n/en.json"), "utf8"));
+        const keys = ["quickCardDirtyTitle", "quickCardDirtySaveClose", "quickCardDirtyDiscard", "quickCardDirtyKeep"];
+        const src = readFileSync(resolve(process.cwd(), "src/ui/quick-card.svelte"), "utf8");
+        for (const k of keys) {
+            expect(zh[k], `zh-CN missing ${k}`).toBeTruthy();
+            expect(en[k], `en missing ${k}`).toBeTruthy();
+            expect(src).toContain(`t.${k}`);
+        }
+        expect(zh.quickCardDirtySaveClose).toBe("保存并关闭");
+        expect(zh.quickCardDirtyDiscard).toBe("放弃修改");
+        expect(zh.quickCardDirtyKeep).toBe("继续编辑");
+        expect(en.quickCardDirtySaveClose).toBe("Save and close");
+        expect(en.quickCardDirtyDiscard).toBe("Discard changes");
+        expect(en.quickCardDirtyKeep).toBe("Keep editing");
+    });
+
+    it("文档温故 8 秒撤销提示有专用键（zh-CN/en 对齐）", () => {
+        const zh = JSON.parse(readFileSync(resolve(process.cwd(), "public/i18n/zh-CN.json"), "utf8"));
+        const en = JSON.parse(readFileSync(resolve(process.cwd(), "public/i18n/en.json"), "utf8"));
+        const src = readFileSync(resolve(process.cwd(), "src/ui/review.svelte"), "utf8");
+        expect(zh.docReviewDoneUndoToast).toContain("8 秒内可撤销");
+        expect(en.docReviewDoneUndoToast).toContain("8 seconds");
+        expect(src).toContain("docReviewDoneUndoToast");
+    });
+});
