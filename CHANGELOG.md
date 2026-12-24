@@ -11,7 +11,8 @@
 - **统计热力图与图表数据表（P1）**：`LvHeatmap` 补月份/星期轴、图例、ARIA 摘要与中英 i18n，新增可展开「每日学习活跃度数据表」；统计页未来 7 日复习负载与记忆保持率实测曲线新增可展开数据表，图例/表头/单位全量 i18n（含英文 `times`）。
 - **移动改期与设置搜索（P1）**：改期弹窗天数输入改为自适应宽度（移动 16px/44px、按钮 44px 等分）；设置页移动搜索框 16px 字号、44px 清除热区；过渡动画 `transition: all` 收敛为显式属性列表。
 - **文案与测试**：中英 i18n 同步补齐 84 个新键，旧版修复/交互题型/热力图/单位英文渲染等补回归测试（含真实 `plugin-json-file` 契约测试）；不改用户 Markdown、数据模型与预算 JSON。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值在 build commit 回填）。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值已回填）。
+- **本地构建（2026-12-24）**：`dist/index.js` 986870 B（gzip 314191 B，棘轮 314,206 B 余 15 B，hard 340,000 B）、`dist/index.css` 146031 B、`dist/plugin.json` 2717 B（version 2026.12.40）、`package.zip` 2381738 B / SHA-256 `a0e9f2bea678b446569f547f61683e5d02d18ca2f40789fe99da2c3837861227`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` WARN 314191 ≤ 314206（高于 310000 告警线，按既有告警记录）；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
 
 ## v2026.12.39 - 2026-12-24
 
