@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.40 - 2026-12-24
+
+### 2026.12.40 · 全插件 UI 细节优化专项：旧版考试联动卡修复、结构化桥接防再生、交互题型无障碍与统计数据表（闪卡）
+> 承接上一版。本版为 2026.12.40 全插件 UI 细节优化专项之闪卡仓 P0/P1/P2：修复旧版考试联动卡降级根因并新增「预览→备份→确认→回滚」修复链路，交互题型补全 roving 键盘焦点与 aria-live 播报，统计热力图与图表补数据表和 i18n，改期弹窗/设置移动端触控与字号收口；不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
+
+- **旧版考试联动卡修复与防再生（P0）**：新增命令「修复旧版考试联动卡（预览→备份→确认）」与「撤销上次旧版考试卡修复」；先预览命中/跳过/冲突，修复前写入备份历史（`{schema:1, items:[...]}` 对象信封，按 `createdAt` 去重），确认后重建为交互题型卡，回滚可恢复原块并轮转备份；考试桥接 `createCard` 透传 `examType/options/answerKeys/judgeAnswer/analysis` 结构化字段，`prepareExternalCardPayload` / `prepareAtomicCardInput` / `buildWrongQuestionFallbackCard` 走统一解析器，避免再生成旧版降级卡；旧卡缺失题源时保留并提示，不再误伤。
+- **答案门禁与写入安全（复核 P2）**：新增 `exam-answer.ts` 严格归一化（单选恰 1 键 A–J、多选去重排序且校验选项范围、判断仅映射对/错、填空原文保留不剥前缀），核心修复/桥接/错题联动/入组门禁共用同一口径，脏题源标 `unmatched` 不生成修复方案；声明 `custom-exam-type` 的考试卡在最前直接 fail-closed（不退回属性问答或 Markdown `==答案==` 兜底），到期校验对存在正文的块补查属性防止绕过；归属属性收敛移除 `custom-lv-carded`；快速制卡属性写入失败即中止入组并清理本次已追加残块，免侵入原子卡入组前先过门禁；备份历史兼容旧数组读取并迁移对象信封，回滚轮转先写当前备份再写历史避免失败丢上一份。
+- **交互题型无障碍与交互反馈（P1）**：单选/判断选项区使用 roving tabindex + 方向键/Home/End 移动焦点（方向键不误提交），作答后以 `aria-disabled` 替代禁用；翻面增加 `role="status" aria-live="polite"` 结果播报（对错/部分正确/正确答案）；选项、判断按钮热区抬到 44px，补填空答案揭晓面板；交互提示、结果胶囊、乱序对照等文案接入中英 i18n。
+- **统计热力图与图表数据表（P1）**：`LvHeatmap` 补月份/星期轴、图例、ARIA 摘要与中英 i18n，新增可展开「每日学习活跃度数据表」；统计页未来 7 日复习负载与记忆保持率实测曲线新增可展开数据表，图例/表头/单位全量 i18n（含英文 `times`）。
+- **移动改期与设置搜索（P1）**：改期弹窗天数输入改为自适应宽度（移动 16px/44px、按钮 44px 等分）；设置页移动搜索框 16px 字号、44px 清除热区；过渡动画 `transition: all` 收敛为显式属性列表。
+- **文案与测试**：中英 i18n 同步补齐 84 个新键，旧版修复/交互题型/热力图/单位英文渲染等补回归测试（含真实 `plugin-json-file` 契约测试）；不改用户 Markdown、数据模型与预算 JSON。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值在 build commit 回填）。
+
 ## v2026.12.39 - 2026-12-24
 
 ### 2026.12.39 · 体验二包：AI 教练切卡真取消、键盘安全与制卡/卡组体验打磨（闪卡）

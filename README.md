@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.39** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.40** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.39-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.40-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,21 +26,21 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.39 · 体验二包：AI 教练切卡真取消、键盘安全与制卡/卡组体验打磨）
+## 🚀 本次更新要点（v2026.12.40 · 旧版考试联动卡修复、结构化桥接防再生、交互题型无障碍与统计数据表）
 
-> 承接上一版。本版为 2026.12.39 体验二包（闪卡）：聚焦复习键盘、AI 教练取消、快速制卡防丢稿与卡组菜单体验；不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
+> 承接上一版。本版为 2026.12.40 全插件 UI 细节优化专项之闪卡仓 P0/P1/P2：旧版考试联动卡可从预览→备份→确认→回滚修复，考试桥接透传结构化题型字段防再生，交互题型补全键盘焦点与读屏播报，统计热力图/图表补数据表与 i18n，改期弹窗与设置移动端触控收口；不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
 
-- **AI 教练切卡即真取消（LV-UX-01 收尾）**：提示/费曼/错因/修卡四路 `AbortController` 的 `signal` 真正透传到 AI service 请求，切卡/卸载即中止旧请求；旧响应不写回、不串 busy/error，修卡确认/撤销校验目标卡。
-- **键盘操作更安全（LV-UX-10）**：焦点在按钮/链接时 Enter/Space 放行原生激活；恢复页 `r` 走快捷键守卫；文档温故 1–4 防长按连发，并支持 8 秒内撤销误判。
-- **快速制卡防丢稿（LV-UX-11）**：脏稿时 Esc / X / 遮罩关闭改为「保存并关闭 / 放弃更改 / 继续编辑」三选一，保存中禁止关闭，空表单 Esc 仍直接关闭。
-- **卡组树「更多」菜单（LV-UX-04）**：菜单改为 body portal + 视口夹取，末行不再被滚动容器裁剪；粗指针下菜单项 44px 热区。
-- **文案与文档**：补齐相关中英文案/文档撤销提示与回归测试。
+- **旧版考试联动卡修复与防再生（P0）**：新增「修复旧版考试联动卡（预览→备份→确认）」与「撤销上次旧版考试卡修复」命令；先预览命中/跳过/冲突，修复前写入备份历史（对象信封 + `createdAt` 去重），确认后重建为交互题型卡，回滚可恢复原块并轮转备份；考试桥接 `createCard` 透传 `examType/options/answerKeys/judgeAnswer/analysis` 结构化字段，统一解析器避免再生成旧版降级卡，缺失题源时保留并提示。
+- **答案门禁与写入安全（复核 P2）**：`exam-answer.ts` 统一严格归一化（单选恰 1 键 A–J、多选去重排序并校验选项范围、判断仅映射对/错、填空原文保留），修复/桥接/错题联动/门禁共用，脏题源标 `unmatched`；声明 `custom-exam-type` 的考试卡最前直接 fail-closed（不走属性问答或 Markdown 兜底），到期校验补查属性防绕过；归属属性移除 `custom-lv-carded`；快速制卡属性写失败即中止入组并清理残块，免侵入入组前先过门禁；备份历史兼容旧数组并迁移对象信封，回滚轮转先写当前备份再写历史。
+- **交互题型无障碍（P1）**：单选/判断区 roving tabindex + 方向键/Home/End 移动焦点（不误提交），作答后 `aria-disabled` 替代禁用；翻面增加 `aria-live="polite"` 结果播报（对错/部分正确/正确答案）；选项与判断按钮热区 44px，补填空答案揭晓；交互文案接入中英 i18n。
+- **统计热力图与数据表（P1）**：`LvHeatmap` 补月份/星期轴、图例、ARIA 摘要与 i18n，新增可展开「每日学习活跃度数据表」；未来 7 日复习负载与记忆保持率实测曲线新增数据表，图例/表头/单位全量 i18n。
+- **移动改期与设置搜索（P1）**：改期天数输入自适应宽度（移动 16px/44px、按钮 44px 等分）；设置页移动搜索框 16px 字号与 44px 清除热区；过渡动画 `transition: all` 收敛为显式属性列表；中英 i18n 补 84 键并补回归测试。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
-- **发布**：v2026.12.39 已发布 GitHub Release（release id 495797366，tag CI Linux 实测 `package.zip` 2357962 B / SHA-256 `ea034ae02e1df3b878eab843dff380d8b85a7adf7acf5cf152ce8b7bf0db26b5`；本地 Windows 构建 2357962 B / SHA-256 `58e98719cff5bbb0d555031784600a8c4eda269a6fed26b447aed2c4a41e820a` 字节数相同、散列不同）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.39**：体验二包：AI 教练四路 `AbortController` `signal` 真正透传到 AI service（切卡/卸载中止旧请求，旧响应不写回）、键盘 Enter/Space 放行与恢复页 `r` 守卫/文档温故防连发+8 秒撤销、快速制卡脏稿关闭三选一、卡组树「更多」菜单 body portal + 粗指针 44px 热区。
 - **v2026.12.38**：体验首包：AI 教练四路请求独立序号与 `AbortController` 隔离切卡竞态、修卡确认/撤销校验目标卡；归档隐藏恢复路径文案更正并补齐 V2 resume 清 dismissed、恢复中心可一键恢复「今日暂缓」。
 - **v2026.12.37**：八仓统一发版：AI 安全 4 条（P2-4~P2-7）、WP-11 legacy 分包全清零、B-01 capture 安全修复与共享 focus-trap `parentNode` 判重，发版 CI 切组织 reusable 模板；不改卡片 schema、复习排期、用户 Markdown、预算 JSON 与根 artifact 基线。
 - **v2026.12.36**：八仓统一发版：批次 0 共享底座安全热修与通知修复；闪卡块助手 7 个 handler 补齐 3.9 加密本/只读 fail-closed 守卫与 AI 隐私边界加固（ghostreader 加密本禁 AI），不改卡片 schema、复习排期与用户 Markdown。

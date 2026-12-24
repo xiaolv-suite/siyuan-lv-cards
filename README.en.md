@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.39** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.40** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.39-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.40-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,21 +38,21 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.39 (Experience Batch 2: Real AI Coach Cancellation, Keyboard Safety & Quick-Card/Deck Polish)
+## 🚀 What's New in v2026.12.40 (Legacy Exam-Card Repair, Structured Bridge Anti-Regression, Interactive Quiz Accessibility & Stats Data Tables)
 
-> Follows the previous release. This 2026.12.39 experience batch focuses on review keyboard safety, real AI coach cancellation, quick-card draft protection and deck-menu polish; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines are unchanged.
+> Follows the previous release. The 2026.12.40 release covers flashcard P0/P1/P2 UI detail polish: legacy exam-linkage cards can be repaired through preview → backup → confirm → rollback, the exam bridge forwards structured question fields to prevent legacy degraded cards from being regenerated, interactive question types gain roving keyboard focus and screen-reader announcements, stats heatmap/charts gain data tables and i18n, and mobile reschedule/settings touch targets are tightened; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines are unchanged.
 
-- **AI coach cancellation now reaches the service (LV-UX-01 follow-up)**: the `AbortController` `signal` from the hint / Feynman / error-cause / card-repair requests is forwarded into the AI service call, so switching cards or unmounting aborts stale requests; old responses never write back or mix busy/error state, and repair confirm/undo validates the target card.
-- **Safer keyboard behavior (LV-UX-10)**: Enter/Space on focused buttons/links activates them natively; the recovery page `r` shortcut goes through the shortcut guard; document review 1–4 ignores key repeat and offers an 8-second undo for accidental ratings.
-- **Quick-card draft protection (LV-UX-11)**: with unsaved input, closing via Esc / X / scrim offers Save & close / Discard / Keep editing; closing is blocked while saving, while an empty form still closes on Esc.
-- **Deck tree More menu (LV-UX-04)**: the menu is portaled to body with viewport clamping so the last row is no longer clipped; coarse-pointer menu items use 44px touch targets.
-- **Copy & docs**: related bilingual strings, document review undo hints and regression tests are completed.
+- **Legacy exam-card repair & anti-regeneration (P0)**: new commands "Repair legacy exam-linkage cards (preview → backup → confirm)" and "Undo last legacy exam-card repair"; preview shows matched/skipped/conflicts, a backup history is written before applying (object envelope with `createdAt` dedupe), confirmed repairs rebuild interactive question cards, and rollback restores the original blocks while rotating backups; the exam bridge `createCard` forwards `examType/options/answerKeys/judgeAnswer/analysis` and the unified parser prevents degraded legacy cards from being regenerated; unmatched cards are preserved with a hint.
+- **Answer gate & write safety (review P2)**: `exam-answer.ts` provides one strict normalizer (single exactly one A–J key, multiple sorted/deduped with option-range checks, judge mapped to true/false, fill preserved verbatim) shared by repair, bridge, wrong-question linkage and the entry gate, marking dirty sources `unmatched`; cards declaring `custom-exam-type` fail closed at the very start (no attribute-QA or Markdown fallback), and due validation checks attributes on all blocks with content to prevent bypasses; ownership attrs drop `custom-lv-carded`; quick-card attribute write failures abort enrollment and clean up partial blocks, and zero-copy enrollment validates before writing; backup history reads legacy arrays and migrates to the object envelope, and rollback rotation writes the current backup before history so a failed write cannot lose the previous one.
+- **Interactive quiz accessibility (P1)**: single-choice/judge groups use roving tabindex with Arrow/Home/End focus movement (no accidental submit), post-answer controls use `aria-disabled` instead of disabled, results are announced via `aria-live="polite"` status (correct/partial/wrong/answer), option and judge buttons reach 44px hit areas, fill-in answers get a reveal panel, and quiz copy is bilingual.
+- **Stats heatmap & data tables (P1)**: `LvHeatmap` gains month/weekday axes, legend, ARIA summary and i18n, plus an expandable daily activity data table; the 7-day forecast and empirical retention curve gain expandable data tables with localized legends/headers/units.
+- **Mobile reschedule & settings search (P1)**: the reschedule days input becomes responsive (16px/44px on mobile, 44px equal-width buttons); the mobile settings search field uses 16px text and a 44px clear target; `transition: all` is narrowed to explicit property lists; 84 bilingual i18n keys and regression tests are added.
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
-- **Release**: v2026.12.39 published as GitHub Release (release id 495797366; tag CI Linux `package.zip` 2357962 B / SHA-256 `ea034ae02e1df3b878eab843dff380d8b85a7adf7acf5cf152ce8b7bf0db26b5`; local Windows build 2357962 B / SHA-256 `58e98719cff5bbb0d555031784600a8c4eda269a6fed26b447aed2c4a41e820a` same size, different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.39**: experience batch 2: the four AI coach `AbortController` signals now reach the AI service (switching/unmounting aborts stale requests, old responses never write back); Enter/Space native activation, recovery `r` shortcut guard, document review key-repeat guard + 8-second undo; quick-card dirty-draft close triage; deck tree More menu portaled to body with 44px coarse-pointer targets.
 - **v2026.12.38**: experience first batch: per-request sequence and `AbortController` isolation for the four AI coach requests, target-card validation on repair confirm/undo; corrected hidden-archive recovery hint, V2 resume clears dismissed, and one-click restore for "Postponed today" in the recovery center.
 - **v2026.12.37**: unified eight-plugin release: four AI security fixes (P2-4–P2-7), full WP-11 legacy chunk clear-out, the B-01 capture security fix and the shared focus-trap `parentNode` dedupe fix, and the release CI switch to the org reusable template; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines unchanged.
 - **v2026.12.36**: unified eight-plugin release: Batch 0 shared-base security hotfix and notice fixes; fail-closed 3.9 encrypted-notebook/read-only guards for all 7 Lv Cards block-assistant handlers plus AI privacy boundary hardening (ghostreader blocks AI on encrypted notebooks); card schema, review scheduling and user Markdown unchanged.
