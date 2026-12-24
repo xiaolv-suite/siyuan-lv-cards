@@ -7,7 +7,8 @@ import * as dueSharedApi from "../api/due-shared";
 import { addRiffCards, invalidateDueCache } from "../api/due-shared";
 import type { FlashcardV2State } from "../api/v2-contract";
 import * as riffApi from "../api/riff";
-import { getRiffCardsByBlockIDs, removeRiffCards } from "../api/riff";
+import { removeRiffCards } from "../api/riff";
+import { probeCardsByBlocks } from "../api/v2-adapter";
 import * as siyuanApi from "../api/siyuan";
 import { appendBlock, createDocWithMd, setBlockAttrs } from "../api/siyuan";
 import { withDocLock } from "../libs/lv-notice-kit";
@@ -29,22 +30,15 @@ export async function checkDuplicateCards(
 ): Promise<number> {
     const cleanIDs = [...new Set(blockIDs.map(id => String(id ?? "").trim()).filter(Boolean))];
     if (cleanIDs.length === 0) return 0;
-    if (v2State === "Active") {
-        try {
-            const v2Adapter = await import("../api/v2-adapter");
-            if (v2Adapter.hasV2TransportAvailable()) {
-                const existing = await v2Adapter.fetchV2CardBlockIDs(cleanIDs);
-                const hit = cleanIDs.filter(id => existing.has(id)).length;
-                // V2 探测可用时以它为准；探测为空再回落 Legacy，避免 V2 索引延迟时漏判。
-                if (hit > 0) return hit;
-            }
-        } catch {
-            // 探测失败回落到 Legacy 查询
-        }
-    }
     try {
-        const { blocks } = await getRiffCardsByBlockIDs(cleanIDs);
-        return (blocks ?? []).filter(b => !!b.id).length;
+        // 统一双轨探针：V2 Active 走 queryCards（blockID + primaryBlockID，includeConflicts:true），
+        // 其余状态直接 riff；fallbackOnEmpty 保留旧口径（V2 索引延迟为空时回落 Legacy 防漏判）。
+        const probe = await probeCardsByBlocks(cleanIDs, { v2State, fallbackOnEmpty: v2State === "Active" });
+        if (probe.track === "v2") {
+            return cleanIDs.filter(id => (probe.byBlock.get(id)?.length ?? 0) > 0).length;
+        }
+        // Legacy riff 响应：blocks[].id 即命中的卡片记录，保持与旧实现一致的计数口径。
+        return probe.cards.filter(card => Boolean(card.cardID)).length;
     } catch {
         return 0;
     }
@@ -139,9 +133,9 @@ export async function removeCardsFromDeckFlow(
         }
     }
 
-    const { blocks } = await getRiffCardsByBlockIDs(cleanInputIDs);
-    const matchedBlocks = (blocks ?? []).filter(b => Boolean(b?.id));
-    let ids = matchedBlocks.map(b => b.id);
+    const legacyProbe = await probeCardsByBlocks(cleanInputIDs, { v2State: options?.v2State ?? null });
+    const matchedBlocks = (legacyProbe.riffBlocks ?? []).filter(b => Boolean(b?.id));
+    let ids = matchedBlocks.map(b => String(b.id));
 
     let getBlockAttrsFn: ((id: string) => Promise<Record<string, string>>) | undefined;
     try {
@@ -238,8 +232,8 @@ export async function removeCardsFromDeckFlow(
     invalidateDueCache();
 
     // 删除后回读：内核可能忽略 removeRiffCards 或卡组归属解析错误；仍命中则不得报“已移除”。
-    const reread = await getRiffCardsByBlockIDs(cleanInputIDs).catch(() => null);
-    const verified = Boolean(reread) && !(reread?.blocks ?? []).some(b => Boolean(b?.id));
+    const reread = await probeCardsByBlocks(cleanInputIDs, { v2State: options?.v2State ?? null }).catch(() => null);
+    const verified = Boolean(reread) && (reread?.cards?.length ?? 0) === 0;
     if (!verified) {
         return { removedCount: 0, cardIDs: [], hadCards: true, verified: false };
     }
@@ -362,8 +356,8 @@ export async function executeQuickCardCreation(
 
     if (input.q && input.mutateKnowledgeObjects) {
         try {
-            const { blocks } = await getRiffCardsByBlockIDs([blockID]);
-            const cardID = blocks?.[0]?.id;
+            const probe = await probeCardsByBlocks([blockID], { v2State: input.v2State ?? null, fallbackOnEmpty: true });
+            const cardID = probe.cards[0]?.cardID;
             await input.mutateKnowledgeObjects(next => {
                 const obj = registerObject(next, input.q!, blockID);
                 if (cardID) {

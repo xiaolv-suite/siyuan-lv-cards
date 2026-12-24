@@ -13,7 +13,8 @@ import {
     type SourceHealthData,
 } from "./source-health-store";
 import { sqlQuery, updateBlock, getBlockAttrs } from "@/api/siyuan";
-import { getRiffCardsByBlockIDs } from "@/api/riff";
+import { probeCardsByBlocks } from "@/api/v2-adapter";
+import { resolveDueV2State } from "@/api/due-shared";
 import { validateCardEntry } from "./card-entry-gate";
 import { extractMediaRefs } from "./media-refs";
 import type {
@@ -98,8 +99,8 @@ export class MaintenanceService {
 
         const operation = this.contentVersionQueue.then(async () => {
             const restoring = recovery?.blockID === blockID && recovery.markdown === md;
-            const riff = restoring ? null : await getRiffCardsByBlockIDs([blockID]);
-            if (!restoring && (!riff?.blocks || riff.blocks.length === 0 || riff.blocks.some((block) => block.id === blockID))) {
+            const probe = restoring ? null : await probeCardsByBlocks([blockID], { v2State: resolveDueV2State(), fallbackOnEmpty: true });
+            if (!restoring && (!probe || probe.cards.length === 0 || (probe.byBlock.get(blockID)?.length ?? 0) > 0)) {
                 const attrs = await getBlockAttrs(blockID).catch(() => ({}));
                 const decision = validateCardEntry({
                     blockID,

@@ -164,8 +164,33 @@ export const getFlashcardRenderModel = (payload: { cardID: string; includeRating
 export const previewFlashcardReviewSet = (payload: Record<string, unknown>, options: RequestOptions = {}) =>
     v2Post<{ cardIDs?: string[]; cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("previewReviewSet", payload, options);
 
+export interface FlashcardV2QueryResponse {
+    cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>;
+    reviewStates?: FlashcardV2ReviewState[];
+    total?: number;
+    [key: string]: unknown;
+}
+
+/**
+ * 构造 queryCards 的 blockID / primaryBlockID 精确谓词（读路径统一探针共用）。
+ * 单块用 comparator:equal，多块用 comparator:in；空输入返回 null（调用方不得发空查询）。
+ */
+export function buildFlashcardV2BlockPredicate(
+    blockIDs: readonly string[],
+    field: "blockID" | "primaryBlockID" = "blockID",
+): Record<string, unknown> | null {
+    const ids = [...new Set(blockIDs.map(id => String(id ?? "").trim()).filter(Boolean))];
+    if (ids.length === 0) return null;
+    return {
+        version: 1,
+        root: ids.length === 1
+            ? { operator: "predicate", field, comparator: "equal", value: ids[0] }
+            : { operator: "predicate", field, comparator: "in", value: ids },
+    };
+}
+
 export const queryFlashcards = (payload: Record<string, unknown>, options: RequestOptions = {}) =>
-    v2Post<{ cards?: Array<FlashcardV2SearchResult | FlashcardV2Card>; reviewStates?: FlashcardV2ReviewState[]; total?: number }>("queryCards", payload, options);
+    v2Post<FlashcardV2QueryResponse>("queryCards", payload, options);
 
 export const manageFlashcards = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("manageCards", payload);

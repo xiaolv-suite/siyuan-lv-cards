@@ -36,6 +36,7 @@ import {
 } from "./v2-client";
 import { resolveV2BlockID } from "../core/v2-face-renderer";
 import { readBlockQuestionTitle } from "../core/block-attributes";
+import { parseRiffBlocksResponse } from "../core/superblock-card";
 import { batchGetBlockAttrs } from "./siyuan";
 import { SET_DUE_MANAGE_ACTION, buildSetDuePayload } from "../core/fsrs-helper";
 import { openTab } from "siyuan";
@@ -798,10 +799,10 @@ export async function listDecksDualTrack(v2State?: FlashcardV2State | null): Pro
             return riffMod.getRiffDecks();
         }
         const ids = entities.map(e => String(e.entityID || e.payload?.id || "")).filter(Boolean);
-        const sumRes = ids.length > 0
-            ? await summarizeFlashcardReviewSets({ reviewSetIDs: ids, now: Date.now() }).catch(() => null)
-            : null;
-        const summaries = sumRes?.summaries ?? {};
+        const summaryAgg = ids.length > 0
+            ? await summarizeReviewSetsAggregate(ids, { v2State: "Active", now: Date.now() })
+            : { perSet: {}, totalCards: 0, totalDue: 0, degraded: false };
+        const summaries = summaryAgg.degraded ? {} : summaryAgg.perSet;
         return entities.map(e => {
             const id = String(e.entityID || e.payload?.id || "");
             const sum = summaries[id];
@@ -950,13 +951,13 @@ export async function summarizeV2OverviewDualTrack(
     const now = Date.now();
     const deckList = decks ? [...decks] : await listDecksDualTrack(v2State);
     const ids = deckList.map(d => d.id).filter(Boolean);
-    const [sumRes, statsRes] = await Promise.all([
+    const [summaryAgg, statsRes] = await Promise.all([
         ids.length > 0
-            ? summarizeFlashcardReviewSets({ reviewSetIDs: ids, now }).catch(() => null)
-            : Promise.resolve(null),
+            ? summarizeReviewSetsAggregate(ids, { v2State: "Active", now })
+            : Promise.resolve({ perSet: {}, totalCards: 0, totalDue: 0, degraded: false }),
         fetchV2StatisticsSafe(),
     ]);
-    const summaries = sumRes?.summaries ?? {};
+    const summaries: ReviewSetSummaryAggregate["perSet"] = summaryAgg.degraded ? {} : summaryAgg.perSet;
     const perDeckSummary: Record<string, { cards: number; due: number }> = {};
     let sumDue = 0;
     let sumCards = 0;
@@ -1506,6 +1507,421 @@ export async function manageV2CardsSafe(action: string, cardIDs: string[], extra
         ...extra,
     });
     return true;
+}
+
+/**
+ * 读路径统一卡片探针（12.41 Phase 1）：
+ * - V2 Active：queryCards 按 blockID / primaryBlockID 精确谓词分页反查（默认 includeConflicts:true），
+ *   返回 cardID/sourceID/sourceType/reviewSetIDs/stateRevisionID 等结构化信息；
+ * - 其余状态（Legacy/Unknown/Preparing/LegacyDiverged 或 3.8.x 无 transport）：直接走 riff，0 次 V2 请求；
+ * - V2 查询失败/部分失败：回退 riff（degraded=true），调用方无需自行分支。
+ */
+export interface ProbedBlockCard {
+    cardID: string;
+    sourceID: string;
+    sourceType: string;
+    reviewSetIDs: string[];
+    stateRevisionID?: string;
+    blockID: string;
+    origin: "v2" | "riff";
+    primaryBlockID?: string;
+    reviewState?: string;
+    due?: number;
+    suspended?: boolean;
+    conflict?: boolean;
+    hasCardRecord?: boolean;
+    riffCard?: any;
+    raw?: any;
+}
+
+export interface ProbeV2CardsOptions {
+    includeConflicts?: boolean;
+    includeInactive?: boolean;
+    now?: number;
+    latestKey?: string;
+    pageSize?: number;
+    maxPages?: number;
+}
+
+export interface V2CardsProbeResult {
+    byBlock: Map<string, ProbedBlockCard[]>;
+    cards: ProbedBlockCard[];
+    readable: boolean;
+    complete: boolean;
+    includeConflicts: boolean;
+    fieldsSucceeded: string[];
+    fieldsFailed: string[];
+}
+
+function cleanProbeBlockIDs(ids: readonly unknown[]): string[] {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of ids ?? []) {
+        const value = typeof raw === "string" ? raw.trim() : "";
+        if (!value || seen.has(value)) continue;
+        seen.add(value);
+        out.push(value);
+    }
+    return out;
+}
+
+function collectReviewSetIDsFromUnknown(value: unknown, out: Set<string>): void {
+    if (typeof value === "string") {
+        const clean = value.trim();
+        if (clean) out.add(clean);
+        return;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) collectReviewSetIDsFromUnknown(item, out);
+        return;
+    }
+    if (value && typeof value === "object") {
+        const obj = value as Record<string, unknown>;
+        for (const key of ["reviewSetID", "reviewSetId", "id", "entityID", "reviewSet"]) {
+            const candidate = obj[key];
+            if (typeof candidate === "string" && candidate.trim()) {
+                out.add(candidate.trim());
+                return;
+            }
+        }
+    }
+}
+
+function buildProbeBlockPredicate(blockIDs: readonly string[], field: "blockID" | "primaryBlockID"): Record<string, unknown> | null {
+    const ids = cleanProbeBlockIDs(blockIDs);
+    if (ids.length === 0) return null;
+    return {
+        version: 1,
+        root: ids.length === 1
+            ? { operator: "predicate", field, comparator: "equal", value: ids[0] }
+            : { operator: "predicate", field, comparator: "in", value: ids },
+    };
+}
+
+function extractProbeReviewSetIDs(raw: any, card: any): string[] {
+    const out = new Set<string>();
+    const sources = [
+        raw?.reviewSetIDs, raw?.reviewSetIds, raw?.reviewSets, raw?.reviewSetMemberships, raw?.memberships,
+        raw?.source?.reviewSetIDs, raw?.card?.reviewSetIDs, card?.reviewSetIDs,
+        raw?.reviewSetID, raw?.reviewSetId, raw?.card?.reviewSetID, card?.reviewSetID,
+    ];
+    for (const source of sources) collectReviewSetIDsFromUnknown(source, out);
+    return [...out];
+}
+
+function collectProbeBlockCandidates(raw: any, card: any): string[] {
+    const out = new Set<string>();
+    const push = (value: unknown) => {
+        if (typeof value === "string" && value.trim()) out.add(value.trim());
+    };
+    push(resolveV2BlockID(raw));
+    push(raw?.sourceBlockID);
+    push(raw?.primaryRefID);
+    push(raw?.source?.primaryRefID);
+    push(raw?.blockID);
+    push(card?.blockID);
+    push(raw?.card?.blockID);
+    push(card?.sourceID);
+    push(raw?.sourceID);
+    const refs = Array.isArray(raw?.references) ? raw.references : [];
+    for (const ref of refs) {
+        if (ref?.entityID && (!ref?.entityType || ref.entityType === "block")) push(ref.entityID);
+    }
+    return [...out];
+}
+
+/** 低层 V2-only 探针：只查 /api/flashcard/queryCards，供统一探针与测试直接校验协议细节。 */
+export async function probeV2CardsByBlocks(
+    blockIDs: readonly string[],
+    options: ProbeV2CardsOptions = {},
+): Promise<V2CardsProbeResult> {
+    const clean = cleanProbeBlockIDs(blockIDs);
+    const includeConflicts = options.includeConflicts !== false;
+    if (clean.length === 0) {
+        return { byBlock: new Map(), cards: [], readable: true, complete: true, includeConflicts, fieldsSucceeded: [], fieldsFailed: [] };
+    }
+    if (!hasV2TransportAvailable()) {
+        return { byBlock: new Map(), cards: [], readable: false, complete: false, includeConflicts, fieldsSucceeded: [], fieldsFailed: ["blockID", "primaryBlockID"] };
+    }
+    const requested = new Set(clean);
+    const now = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now();
+    const pageSize = Math.max(1, Math.min(500, Number(options.pageSize ?? V2_ENTITY_PAGE_SIZE) || V2_ENTITY_PAGE_SIZE));
+    const maxPages = Math.max(1, Number(options.maxPages ?? 50) || 50);
+    const laneOptions = options.latestKey ? { latestKey: options.latestKey } : undefined;
+    const collected = new Map<string, { record: ProbedBlockCard; blocks: Set<string> }>();
+    const fieldsSucceeded: string[] = [];
+    const fieldsFailed: string[] = [];
+    let partialFailure = false;
+
+    const register = (raw: any) => {
+        const card = raw?.card ?? raw ?? {};
+        const cardID = String(card?.id ?? raw?.cardID ?? raw?.id ?? "").trim();
+        if (!cardID) return;
+        const matchedBlocks = collectProbeBlockCandidates(raw, card).filter(id => requested.has(id));
+        const sourceID = String(card?.sourceID ?? raw?.sourceID ?? "").trim();
+        const sourceType = String(raw?.sourceType ?? raw?.source?.sourceType ?? card?.sourceType ?? "").trim() || "block";
+        const reviewSetIDs = extractProbeReviewSetIDs(raw, card);
+        const rs = raw?.reviewState ?? raw?.state ?? {};
+        const stateRevisionID = String(rs?.stateRevisionID ?? raw?.stateRevisionID ?? card?.stateRevisionID ?? "").trim() || undefined;
+        const primaryBlockID = [raw?.primaryRefID, raw?.source?.primaryRefID, card?.primaryBlockID, raw?.primaryBlockID]
+            .map(v => (typeof v === "string" ? v.trim() : ""))
+            .find(Boolean);
+        const existing = collected.get(cardID);
+        if (existing) {
+            for (const bid of matchedBlocks) existing.blocks.add(bid);
+            if (existing.record.reviewSetIDs.length === 0 && reviewSetIDs.length > 0) existing.record.reviewSetIDs = reviewSetIDs;
+            if (!existing.record.stateRevisionID && stateRevisionID) existing.record.stateRevisionID = stateRevisionID;
+            return;
+        }
+        const dueNum = Number(rs?.due);
+        collected.set(cardID, {
+            blocks: new Set(matchedBlocks),
+            record: {
+                cardID,
+                sourceID,
+                sourceType,
+                reviewSetIDs,
+                ...(stateRevisionID ? { stateRevisionID } : {}),
+                blockID: matchedBlocks[0] ?? "",
+                origin: "v2",
+                ...(primaryBlockID ? { primaryBlockID } : {}),
+                ...(typeof rs?.state === "string" && rs.state.trim() ? { reviewState: rs.state.trim().toLowerCase() } : {}),
+                ...(Number.isFinite(dueNum) ? { due: dueNum } : {}),
+                suspended: Boolean(rs?.suspended),
+                conflict: Boolean(raw?.hasUnresolvedConflict),
+                hasCardRecord: true,
+            },
+        });
+    };
+
+    const CHUNK = 100;
+    for (const field of ["blockID", "primaryBlockID"] as const) {
+        let fieldOk = false;
+        for (let i = 0; i < clean.length; i += CHUNK) {
+            const chunk = clean.slice(i, i + CHUNK);
+            const query = buildProbeBlockPredicate(chunk, field);
+            if (!query) continue;
+            let offset = 0;
+            let prevSig = "";
+            try {
+                for (let page = 0; page < maxPages; page++) {
+                    const res = await queryFlashcards({
+                        query,
+                        options: {
+                            now,
+                            includeInactive: options.includeInactive === true,
+                            includeSuspended: true,
+                            includeBuried: true,
+                            includePaused: true,
+                            includeConflicts,
+                            groupBySource: false,
+                            limit: pageSize,
+                            offset,
+                        },
+                    }, laneOptions);
+                    const batch = Array.isArray(res?.cards) ? (res.cards as any[]) : [];
+                    for (const raw of batch) register(raw);
+                    fieldOk = true;
+                    if (batch.length === 0) break;
+                    const total = Number(res?.total);
+                    if (Number.isFinite(total) && total >= 0 && offset + batch.length >= total) break;
+                    if (batch.length < pageSize) break;
+                    const firstKey = String(batch[0]?.card?.id ?? batch[0]?.id ?? "");
+                    const lastKey = String(batch[batch.length - 1]?.card?.id ?? batch[batch.length - 1]?.id ?? "");
+                    const sig = `${firstKey}:${lastKey}:${batch.length}`;
+                    if (sig === prevSig) break; // 内核忽略 offset 时防死循环
+                    prevSig = sig;
+                    offset += batch.length;
+                }
+            } catch (err) {
+                if (isStaleRequestError(err)) throw err;
+                partialFailure = true;
+            }
+        }
+        if (fieldOk) fieldsSucceeded.push(field);
+        else fieldsFailed.push(field);
+    }
+
+    const cards = [...collected.values()].map(entry => entry.record);
+    const byBlock = new Map<string, ProbedBlockCard[]>();
+    for (const entry of collected.values()) {
+        for (const bid of entry.blocks) {
+            const list = byBlock.get(bid) ?? [];
+            list.push(entry.record);
+            byBlock.set(bid, list);
+        }
+    }
+    const complete = fieldsFailed.length === 0 && !partialFailure;
+    return { byBlock, cards, readable: fieldsSucceeded.length > 0, complete, includeConflicts, fieldsSucceeded, fieldsFailed };
+}
+
+export interface CardsByBlocksProbeOptions extends ProbeV2CardsOptions {
+    v2State?: FlashcardV2State | null;
+    /** V2 查询成功但 0 命中时是否再走 riff（兼容历史查重口径：V2 索引延迟时避免漏判）。 */
+    fallbackOnEmpty?: boolean;
+}
+
+export interface CardsByBlocksProbeResult {
+    byBlock: Map<string, ProbedBlockCard[]>;
+    cards: ProbedBlockCard[];
+    track: "v2" | "riff";
+    readable: boolean;
+    degraded: boolean;
+    riffBlocks?: any[];
+}
+
+function mapRiffProbeBlocks(rawBlocks: any[], cleanIDs: readonly string[]): { byBlock: Map<string, ProbedBlockCard[]>; cards: ProbedBlockCard[] } {
+    const requested = new Set(cleanIDs);
+    const byBlock = new Map<string, ProbedBlockCard[]>();
+    const cards: ProbedBlockCard[] = [];
+    for (const block of rawBlocks ?? []) {
+        if (!block || typeof block !== "object") continue;
+        const id = String(block.id ?? block.blockID ?? "").trim();
+        if (!id) continue;
+        const parsed = parseRiffBlocksResponse([block], id);
+        const record: ProbedBlockCard = {
+            cardID: id,
+            sourceID: String(block.riffCard?.sourceID ?? block.sourceID ?? id).trim(),
+            sourceType: "block",
+            reviewSetIDs: parsed.deckIDs,
+            blockID: id,
+            origin: "riff",
+            ...(block.riffCard ? { riffCard: block.riffCard } : {}),
+            hasCardRecord: parsed.hasCardRecord,
+            raw: block,
+        };
+        cards.push(record);
+        if (requested.has(id)) {
+            const list = byBlock.get(id) ?? [];
+            list.push(record);
+            byBlock.set(id, list);
+        }
+    }
+    return { byBlock, cards };
+}
+
+/**
+ * 双轨统一卡片探针：
+ * - `v2State === "Active"` 且有 transport：走 `probeV2CardsByBlocks`（V2-first）；失败/部分失败回退 riff；
+ * - 其余状态（Legacy/Unknown/Preparing/LegacyDiverged/未提供）：直接 riff，**0 次 V2 请求**（3.8.x 兼容）。
+ */
+export async function probeCardsByBlocks(
+    blockIDs: readonly string[],
+    options: CardsByBlocksProbeOptions = {},
+): Promise<CardsByBlocksProbeResult> {
+    const clean = cleanProbeBlockIDs(blockIDs);
+    const v2Eligible = isV2Active(options.v2State) && hasV2TransportAvailable();
+    if (clean.length === 0) {
+        return { byBlock: new Map(), cards: [], track: v2Eligible ? "v2" : "riff", readable: true, degraded: false, riffBlocks: [] };
+    }
+    let v2Result: V2CardsProbeResult | null = null;
+    let degraded = false;
+    if (v2Eligible) {
+        try {
+            v2Result = await probeV2CardsByBlocks(clean, options);
+        } catch (err) {
+            if (isStaleRequestError(err)) throw err;
+            v2Result = null;
+        }
+        if (v2Result?.complete) {
+            if (options.fallbackOnEmpty && v2Result.cards.length === 0) {
+                degraded = false; // 主动口径回落，不算降级
+            } else {
+                return {
+                    byBlock: v2Result.byBlock,
+                    cards: v2Result.cards,
+                    track: "v2",
+                    readable: true,
+                    degraded: false,
+                };
+            }
+        } else {
+            degraded = true;
+        }
+    }
+    try {
+        const res = await riffMod.getRiffCardsByBlockIDs(clean);
+        const rawBlocks = Array.isArray((res as any)?.blocks) ? ((res as any).blocks as any[]) : [];
+        const mapped = mapRiffProbeBlocks(rawBlocks, clean);
+        return {
+            byBlock: mapped.byBlock,
+            cards: mapped.cards,
+            track: "riff",
+            readable: true,
+            degraded,
+            riffBlocks: rawBlocks,
+        };
+    } catch (err) {
+        if (isStaleRequestError(err)) throw err;
+        if (v2Result?.complete) {
+            return { byBlock: v2Result.byBlock, cards: v2Result.cards, track: "v2", readable: true, degraded: false };
+        }
+        throw err;
+    }
+}
+
+export interface ReviewSetSummaryAggregate {
+    perSet: Record<string, { reviewSetID: string; cards: number; due: number; included?: number; excluded?: number }>;
+    totalCards: number;
+    totalDue: number;
+    degraded: boolean;
+}
+
+/**
+ * summarizeReviewSets 聚合封装（12.41）：dedupe + 分片请求（默认每片 100 个 reviewSet）+
+ * 冲突卡 `cards=0` 时沿用 included-excluded 口径 + 汇总 totalCards/totalDue。
+ * 非 Active / 无 transport 不发任何请求（degraded=true），由调用方决定回退。
+ */
+export async function summarizeReviewSetsAggregate(
+    reviewSetIDs: readonly string[],
+    options: { v2State?: FlashcardV2State | null; now?: number; chunkSize?: number } = {},
+): Promise<ReviewSetSummaryAggregate> {
+    const ids = cleanProbeBlockIDs(reviewSetIDs);
+    if (ids.length === 0) return { perSet: {}, totalCards: 0, totalDue: 0, degraded: false };
+    if (options.v2State !== undefined && !isV2Active(options.v2State)) {
+        return { perSet: {}, totalCards: 0, totalDue: 0, degraded: true };
+    }
+    if (!hasV2TransportAvailable()) return { perSet: {}, totalCards: 0, totalDue: 0, degraded: true };
+    const now = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now();
+    const chunkSize = Math.max(1, Math.min(500, Number(options.chunkSize ?? 100) || 100));
+    const perSet: ReviewSetSummaryAggregate["perSet"] = {};
+    let degraded = false;
+    for (let i = 0; i < ids.length; i += chunkSize) {
+        const chunk = ids.slice(i, i + chunkSize);
+        try {
+            const res = await summarizeFlashcardReviewSets({ reviewSetIDs: chunk, now });
+            const summaries = res?.summaries ?? {};
+            for (const id of chunk) {
+                const summary: any = (summaries as any)[id];
+                if (!summary || typeof summary !== "object") {
+                    perSet[id] = { reviewSetID: id, cards: 0, due: 0 };
+                    continue;
+                }
+                const included = Number.isFinite(Number(summary.included)) && Number(summary.included) >= 0 ? Number(summary.included) : undefined;
+                const excluded = Number.isFinite(Number(summary.excluded)) && Number(summary.excluded) >= 0 ? Number(summary.excluded) : undefined;
+                const dueNum = Number(summary.due);
+                perSet[id] = {
+                    reviewSetID: id,
+                    cards: summaryCardCount(summary),
+                    due: Number.isFinite(dueNum) && dueNum > 0 ? dueNum : 0,
+                    ...(included !== undefined ? { included } : {}),
+                    ...(excluded !== undefined ? { excluded } : {}),
+                };
+            }
+        } catch (err) {
+            if (isStaleRequestError(err)) throw err;
+            degraded = true;
+        }
+    }
+    let totalCards = 0;
+    let totalDue = 0;
+    for (const id of ids) {
+        const s = perSet[id];
+        if (!s) continue;
+        totalCards += s.cards;
+        totalDue += s.due;
+    }
+    return { perSet, totalCards, totalDue, degraded };
 }
 
 /** 统一卡源探测：V2 Active 下用 queryCards 的 blockID → primaryBlockID 精确判断。 */

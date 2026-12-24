@@ -22,7 +22,8 @@ import {
     deleteBlock,
     flushTransaction,
 } from "@/api/siyuan";
-import { getRiffDecks, createRiffDeck, getRiffCardsByBlockIDs, type RiffDeck } from "@/api/riff";
+import { getRiffDecks, createRiffDeck, type RiffDeck } from "@/api/riff";
+import { probeCardsByBlocks } from "@/api/v2-adapter";
 import {
     ATTR_LV_CARD_TYPE,
     extractCardQuestionAttr,
@@ -236,13 +237,13 @@ export async function verifyAndEnsureEnrolled(params: {
     }
 
     const probeBlockInDeck = async (): Promise<{ reachable: boolean; confirmed: boolean }> => {
-        const [attrsRes, riffRes] = await Promise.all([
+        const [attrsRes, probeRes] = await Promise.all([
             getBlockAttrs(blockID).catch((e) => ({ __probeErr: e })),
-            getRiffCardsByBlockIDs([blockID]).catch((e) => ({ __probeErr: e })),
+            probeCardsByBlocks([blockID], { v2State, fallbackOnEmpty: true }).catch((e) => ({ __probeErr: e })),
         ]);
         const hasAttrs = Boolean(attrsRes && typeof attrsRes === "object" && !("__probeErr" in attrsRes));
-        const hasRiff = Boolean(riffRes && typeof riffRes === "object" && !("__probeErr" in riffRes) && "blocks" in riffRes);
-        if (!hasAttrs && !hasRiff) {
+        const hasProbe = Boolean(probeRes && typeof probeRes === "object" && !("__probeErr" in probeRes) && Array.isArray((probeRes as any).cards));
+        if (!hasAttrs && !hasProbe) {
             return { reachable: false, confirmed: false };
         }
         if (hasAttrs) {
@@ -251,10 +252,15 @@ export async function verifyAndEnsureEnrolled(params: {
                 return { reachable: true, confirmed: true };
             }
         }
-        if (hasRiff) {
-            const parsed = parseRiffBlocksResponse((riffRes as any).blocks, blockID);
-            if (parsed.deckIDs.includes(deckID)) {
-                return { reachable: true, confirmed: true };
+        if (hasProbe) {
+            for (const card of (probeRes as any).cards ?? []) {
+                const decks = [
+                    ...(Array.isArray(card?.reviewSetIDs) ? card.reviewSetIDs : []),
+                    ...(Array.isArray(card?.raw?.riffCard?.deckIDs) ? card.raw.riffCard.deckIDs : []),
+                ].map((d: unknown) => String(d ?? "").trim());
+                if (decks.includes(deckID)) {
+                    return { reachable: true, confirmed: true };
+                }
             }
         }
         return { reachable: true, confirmed: false };
@@ -475,16 +481,17 @@ async function resolveQaBlockScopeSnapshot(
     }
     if (existingDeckIDs.size === 0) {
         try {
-            const { blocks } = await Promise.race([
-                getRiffCardsByBlockIDs([id]),
-                new Promise<{ blocks: any }>((resolve) => setTimeout(() => resolve({ blocks: [] }), 250)),
+            const probe = await Promise.race([
+                probeCardsByBlocks([id], { v2State: plugin?.flashcardV2?.state ?? null, fallbackOnEmpty: true }),
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), 250)),
             ]);
-            const parsedRiff = parseRiffBlocksResponse(blocks, id);
-            for (const d of parsedRiff.deckIDs) {
-                existingDeckIDs.add(d);
-            }
-            if (parsedRiff.hasCardRecord) {
-                isInV2Index = true;
+            if (probe) {
+                for (const card of probe.cards ?? []) {
+                    for (const d of card.reviewSetIDs ?? []) {
+                        if (d) existingDeckIDs.add(d);
+                    }
+                    if (card.hasCardRecord) isInV2Index = true;
+                }
             }
         } catch {}
     }

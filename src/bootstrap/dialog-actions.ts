@@ -652,18 +652,39 @@ export async function undoJustCreatedCard(plugin: any, target: CardReceiptTarget
 export async function tryJustCreatedCard(plugin: any, target: CardReceiptTarget): Promise<"native" | "legacy" | "unavailable"> {
     const blockIDs = receiptBlockIDs(target);
     if (blockIDs.length === 0) return "unavailable";
+    const readLegacyCardIDs = async (): Promise<string[]> => {
+        try {
+            const res = await getRiffCardsByBlockIDs(blockIDs);
+            return ((res as any)?.blocks ?? [])
+                .map((block: any) => String(block?.id ?? "").trim())
+                .filter(Boolean);
+        } catch {
+            return [];
+        }
+    };
     let cardIDs: string[] = [];
+    let v2Adapter: any = null;
     try {
-        const res = await getRiffCardsByBlockIDs(blockIDs);
-        cardIDs = ((res as any)?.blocks ?? [])
-            .map((block: any) => String(block?.id ?? "").trim())
-            .filter(Boolean);
+        v2Adapter = await import("@/api/v2-adapter");
+        if (typeof v2Adapter?.probeCardsByBlocks === "function") {
+            const probe = await v2Adapter.probeCardsByBlocks(blockIDs, {
+                v2State: plugin?.flashcardV2?.state ?? null,
+                fallbackOnEmpty: true,
+            });
+            cardIDs = (probe?.cards ?? [])
+                .map((card: any) => String(card?.cardID ?? "").trim())
+                .filter(Boolean);
+        } else {
+            cardIDs = await readLegacyCardIDs();
+        }
     } catch {
-        cardIDs = [];
+        cardIDs = await readLegacyCardIDs();
     }
     if (cardIDs.length > 0) {
-        const { openNativeV2ReviewTab } = await import("@/api/v2-adapter");
-        if (openNativeV2ReviewTab({ cardIDs, reviewMode: "practice" })) return "native";
+        try {
+            const opener = v2Adapter ?? await import("@/api/v2-adapter");
+            if (typeof opener?.openNativeV2ReviewTab === "function" && opener.openNativeV2ReviewTab({ cardIDs, reviewMode: "practice" })) return "native";
+        } catch { /* 原生试刷不可用时回落突击模式 */ }
     }
     if (typeof plugin?.openReviewTab === "function") {
         plugin.openReviewTab({ cram: true });

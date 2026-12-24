@@ -33,8 +33,9 @@
     } from "@/core/card-drag";
     import { safeDocTitleFromHPath, showDocTreeNativeMenu } from "@/libs/lv-notice-kit";
     import { showMessage } from "@/libs/notice";
-    import { getRiffCards, getRiffCardsByBlockIDs, getRiffDecks, createRiffDeck, removeRiffCards, resetRiffCards, type SearchBlock, type RiffDeck } from "@/api/riff";
+    import { getRiffCards, getRiffDecks, createRiffDeck, removeRiffCards, resetRiffCards, type SearchBlock, type RiffDeck } from "@/api/riff";
     import {
+        probeCardsByBlocks,
         listDecksDualTrack,
         queryCardsDualTrack,
         manageV2CardsSafe,
@@ -1975,9 +1976,10 @@
                     } else {
                         await resetRiffCards("0", "", "", blockIDs);
                         // SiYuan v3.8.12 ResetFlashcards 会先删后建并生成全新 cardID，回读最新 riffCardID 同步更新本地引用
-                        const refreshed = await getRiffCardsByBlockIDs(blockIDs).catch(() => null);
-                        if (refreshed?.blocks?.length) {
-                            const freshByBlock = new Map<string, any>(refreshed.blocks.map((nb: any) => [nb.id, nb]));
+                        const refreshed = await probeCardsByBlocks(blockIDs, { v2State: null }).catch(() => null);
+                        const refreshedBlocks = refreshed?.riffBlocks ?? [];
+                        if (refreshedBlocks.length) {
+                            const freshByBlock = new Map<string, any>(refreshedBlocks.map((nb: any) => [String(nb.id), nb]));
                             blocks = blocks.map(blk => {
                                 const fresh = freshByBlock.get(blk.id);
                                 if (!fresh) return blk;
@@ -2523,7 +2525,13 @@
         let cancelled = false;
         void (async () => {
             try {
-                let target = (await getRiffCardsByBlockIDs([targetID])).blocks?.find(b => b.id === targetID)
+                const detailProbe = await probeCardsByBlocks([targetID], {
+                    v2State: ctx.getV2State?.() ?? null,
+                    fallbackOnEmpty: true,
+                });
+                const probed = detailProbe.cards.find(c => c.blockID === targetID && c.raw)?.raw
+                    ?? detailProbe.riffBlocks?.find((b: any) => String(b?.id ?? "") === targetID);
+                let target = (probed ? { ...probed, id: targetID } : null)
                     ?? blocks.find(b => b.id === targetID);
                 if (!target && ctx.blockContent) {
                     const md = await ctx.blockContent(targetID);

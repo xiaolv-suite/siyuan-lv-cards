@@ -10,7 +10,8 @@ import { lvSnapshotVault, showMessage } from "@/libs/notice";
 import { withPreMigrationSnapshot } from "@/libs/lv-en-wire";
 import { getBlockDOM, sqlQuery, probeAssetRefs, getBlockDocMap, getDocTitles, setBlockAttrs, getBlockKramdown } from "@/api/siyuan";
 import { buildLeechAttrs, parseIalAttrs } from "@/core/block-attributes";
-import { getRiffCards, getRiffCardsByBlockIDs } from "@/api/riff";
+import { getRiffCards } from "@/api/riff";
+import { probeCardsByBlocks } from "@/api/v2-adapter";
 import { leechCards, localDate, docCoverage } from "@/core/revlog";
 import { daysLeft, type ExamPlan } from "@/core/exam";
 import { cachedDueBlockIDs, dueCache } from "@/api/due-shared";
@@ -568,8 +569,8 @@ export function buildHubMountProps(
                     if (!findBySource(plugin.knowledgeObjects, blockID)) {
                         throw new Error((plugin.i18n as any).review?.ko?.instanceChanged ?? "对象不存在");
                     }
-                    const { blocks } = await getRiffCardsByBlockIDs([blockID]);
-                    const cardID = blocks?.[0]?.id;
+                    const probe = await probeCardsByBlocks([blockID], { v2State: (plugin as any)?.flashcardV2?.state ?? null });
+                    const cardID = probe.cards[0]?.cardID;
                     if (!cardID) throw new Error((plugin.i18n as any).review?.ko?.deriveSourceMissing ?? "未找到实例");
                     await plugin.knowledgeObjectsMutations((next) => {
                         const obj = findBySource(next, blockID);

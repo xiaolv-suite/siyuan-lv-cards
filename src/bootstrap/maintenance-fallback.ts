@@ -3,8 +3,7 @@
  */
 
 import { getBlockAttrs, updateBlock, sqlQuery, setBlockAttrs, probeAssetRefs } from "@/api/siyuan";
-import { getRiffCardsByBlockIDs } from "@/api/riff";
-import { fetchV2CardBlockIDs, hasV2TransportAvailable, isV2Active } from "@/api/v2-adapter";
+import { fetchV2CardBlockIDs, hasV2TransportAvailable, isV2Active, probeCardsByBlocks } from "@/api/v2-adapter";
 import { resolveDueV2State } from "@/api/due-shared";
 import { validateCardEntry } from "@/core/card-entry-gate";
 import { runDualTrackSource } from "@/core/maintenance-v2-sources";
@@ -44,8 +43,8 @@ export async function probeExistingCardBlocks(blockIDs: string[]): Promise<{ blo
             return { blocks: cleanIDs.filter(id => existing.has(id)).map(id => ({ id })) };
         },
         v1: async () => {
-            const res = await getRiffCardsByBlockIDs(cleanIDs);
-            return { blocks: (res?.blocks ?? []).map((block: any) => ({ id: String(block?.id ?? "") })) };
+            const probe = await probeCardsByBlocks(cleanIDs);
+            return { blocks: cleanIDs.filter(id => (probe.byBlock.get(id)?.length ?? 0) > 0).map(id => ({ id })) };
         },
         onFallback: (error) => lvLog("warn", `[v2-probe] card source probe degraded to riff: ${error instanceof Error ? error.message : String(error)}`),
     });
