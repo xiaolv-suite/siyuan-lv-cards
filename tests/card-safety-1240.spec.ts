@@ -14,6 +14,10 @@ describe("12.40 数据安全回归：结构化答案门禁与零拷贝写前校�
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "single", "custom-exam-answer": "答案：B" } }).ok).toBe(true);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "single", "custom-exam-answer": "AEB" } }).ok).toBe(false);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "single", "custom-exam-answer": "" } }).ok).toBe(false);
+        // 声明 custom-exam-type 后答案空/脏，即使正文带 ==正确答案：B== 也不得回退 Markdown 放行
+        const withMarkdownAnswer = { blockID: "b-md-answer", markdown: "题干\nA. x\nB. y\n==正确答案：B==" };
+        expect(validateCardEntry({ ...withMarkdownAnswer, attrs: { "custom-exam-type": "single" } })).toMatchObject({ ok: false, issue: "missing-answer" });
+        expect(validateCardEntry({ ...withMarkdownAnswer, attrs: { "custom-exam-type": "single", "custom-exam-answer": "not sure" } })).toMatchObject({ ok: false, issue: "missing-answer" });
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "ABD" } }).ok).toBe(true);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "AA" } }).ok).toBe(false);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "judge", "custom-exam-answer": "对" } }).ok).toBe(true);
@@ -49,6 +53,18 @@ describe("12.40 数据安全回归：结构化答案门禁与零拷贝写前校�
         }, "atomic");
         expect(bad.ok).toBe(false);
         if (!bad.ok) expect(bad.code).toBe("invalid-card");
+        expect(attrs).not.toHaveBeenCalled();
+        expect(enroll).not.toHaveBeenCalled();
+
+        // zero-copy：声明 custom-exam-type 但答案脏/空，即使正文带 ==正确答案== 也不得写属性或入组
+        const badFallback = await intake({
+            content: "题干\nA. x\nB. y\n==正确答案：B==",
+            sourceBlockId: "src-dirty",
+            qid: "q-dirty",
+            cardAttrs: { "custom-exam-type": "single", "custom-exam-answer": "not sure" },
+        }, "atomic");
+        expect(badFallback.ok).toBe(false);
+        if (!badFallback.ok) expect(badFallback.code).toBe("invalid-card");
         expect(attrs).not.toHaveBeenCalled();
         expect(enroll).not.toHaveBeenCalled();
 

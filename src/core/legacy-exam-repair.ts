@@ -67,6 +67,12 @@ export interface LegacyRepairBackup {
     entries: LegacyRepairBackupEntry[];
 }
 
+/** 历史备份文件使用对象信封（plugin-json-file 拒收数组根文档）。 */
+export interface LegacyRepairBackupHistory {
+    schema: 1;
+    items: LegacyRepairBackup[];
+}
+
 /** 错题自动联动的独立卡面：题干+选项 / 答案（缺失时用解析），都没有则拒绝生成废卡。 */
 export function buildWrongQuestionFallbackCardMarkdown(payload: any): string | null {
     const question = String(payload?.question || payload?.title || payload?.stem || "").trim();
@@ -101,7 +107,6 @@ export const FLASHCARD_OWNERSHIP_ATTRS = [
     "custom-riff-decks",
     "custom-lv-source-block",
     "custom-lv-source-doc",
-    "custom-lv-carded",
 ] as const;
 
 export function hasFlashcardOwnershipAttrs(attrs: Record<string, string> | null | undefined): boolean {
@@ -553,19 +558,30 @@ export async function applyLegacyExamRepair(
     return result;
 }
 
-/** 备份历史：把上一份备份归档进历史（最新在前，最多 limit 份），避免单槽覆盖丢失旧备份。 */
+/** 备份历史：支持对象信封 `{schema:1, items}` 与历史数组，按 createdAt 去重（最新在前，最多 limit 份）。 */
 export function appendBackupHistory(
     history: unknown,
     previous: LegacyRepairBackup | null | undefined,
     limit = 10,
 ): LegacyRepairBackup[] {
-    const existing = Array.isArray(history)
-        ? history.filter((item): item is LegacyRepairBackup => Boolean(item && typeof item === "object"))
-        : [];
-    const next = previous && Array.isArray(previous.entries) && previous.entries.length > 0
-        ? [previous, ...existing]
-        : existing;
-    return next.slice(0, Math.max(1, limit));
+    const rawItems = Array.isArray(history)
+        ? history
+        : history && typeof history === "object" && Array.isArray((history as Partial<LegacyRepairBackupHistory>).items)
+            ? (history as Partial<LegacyRepairBackupHistory>).items!
+            : [];
+    const existing = rawItems.filter((item): item is LegacyRepairBackup => Boolean(item && typeof item === "object"));
+    const validPrevious = previous && Array.isArray(previous.entries) && previous.entries.length > 0 ? previous : null;
+    const merged = validPrevious ? [validPrevious, ...existing] : existing;
+    const seen = new Set<number>();
+    const deduped: LegacyRepairBackup[] = [];
+    for (const item of merged) {
+        if (typeof item.createdAt === "number") {
+            if (seen.has(item.createdAt)) continue;
+            seen.add(item.createdAt);
+        }
+        deduped.push(item);
+    }
+    return deduped.slice(0, Math.max(1, limit));
 }
 
 export interface LegacyRepairRollbackResult {
@@ -600,8 +616,8 @@ export async function rollbackLegacyExamRepair(
                 const attrsAfter = sameRepairAttrs(current.attrs, entry.afterAttrs);
                 const attrsBefore = sameRepairAttrs(current.attrs, entry.beforeAttrs);
                 const exactAfter = isAlreadyRepairedState(current.markdown, current.attrs, entry.afterMarkdown, entry.afterAttrs);
-                // 接受完整修复态，以及半应用态（正文已改/属性仍旧，或属性已改/正文仍旧），保证失败后仍可恢复
-                const rollbackSafe = exactAfter || (mdAfter && attrsBefore) || (mdBefore && attrsAfter);
+                // 接受完整修复态、完整 before 态（自动恢复成功/重复回滚），以及两种半应用态，保证失败后仍可恢复
+                const rollbackSafe = exactAfter || (mdBefore && attrsBefore) || (mdAfter && attrsBefore) || (mdBefore && attrsAfter);
                 if (!rollbackSafe) {
                     result.conflicts.push({ blockId: entry.blockId, reason: "卡片在修复后发生后续编辑，未回滚以保护新内容" });
                     continue;

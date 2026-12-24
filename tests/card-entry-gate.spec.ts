@@ -196,7 +196,7 @@ describe("card-entry-gate", () => {
             { blockID: "waste-no-answer", markdown: "只有一段普通文字没有任何答案标记" },
             { blockID: "waste-bad-cloze", markdown: "未闭合 ==答案" },
             { blockID: "waste-exam-no-answer", markdown: "哪项正确？\nA. 甲\nB. 乙", attrs: { "custom-exam-type": "single" } },
-            // 带 custom-exam-type=single 且 Markdown 自带合法 ==答案== 时仍允许入组
+            // 已声明 custom-exam-type 但答案属性缺失：不得回退到 Markdown ==答案== 兜底放行
             { blockID: "exam-md-answer", markdown: "哪项正确？\nA. 甲\nB. 乙\n==正确答案：A==", attrs: { "custom-exam-type": "single" } },
         ])).toEqual([
             { blockID: "qc-qa", ok: true, kind: "attribute-qa" },
@@ -211,7 +211,7 @@ describe("card-entry-gate", () => {
             { blockID: "waste-no-answer", ok: false, issue: "missing-answer" },
             { blockID: "waste-bad-cloze", ok: false, issue: "invalid-markup" },
             { blockID: "waste-exam-no-answer", ok: false, issue: "missing-answer" },
-            { blockID: "exam-md-answer", ok: true, kind: "markdown" },
+            { blockID: "exam-md-answer", ok: false, issue: "missing-answer" },
         ]);
     });
 

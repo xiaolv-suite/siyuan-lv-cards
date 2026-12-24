@@ -38,8 +38,12 @@ const STRUCTURED_EXAM_TYPES = new Set(["single", "multiple", "judge", "fill"]);
 function normalizeChoiceLetters(rawValue: string): string {
     const stripped = String(rawValue ?? "")
         .trim()
-        .replace(/^(?:[【\[]?(?:正确)?(?:答案|参考答案|Answer|Key)[】\]]?\s*[:：]?\s*)/i, "");
-    return stripped.toUpperCase().replace(/[^A-J]/g, "");
+        .replace(/^(?:[【\[（(]?(?:正确|标准)?(?:参考答案|答案|Answer|Key)[】\]）)]?\s*[:：]?\s*)/i, "")
+        .trim();
+    const unquoted = stripped.replace(/^["'“”‘’`「」『』\s]+|["'“”‘’`「」『』\s]+$/g, "");
+    // 仅剥已知前缀/空白/分隔符/引号；剩余字符必须全为 A-J 大写选项字母，不得把 "not sure"/"bad" 等词滤成合法键。
+    const compact = unquoted.replace(/[\s,，、;；/\\|&+·•.\-—–_"'“”‘’`「」『』]+/g, "");
+    return compact && /^[A-J]+$/.test(compact) ? compact : "";
 }
 
 /** 结构化考试答案归一化 + 强校验：选择题字母去前缀并限定选项范围，判断题只接受 对/错，填空题要求非空。 */
@@ -299,6 +303,8 @@ async function defaultEnrolledFlashcardIds(ids: string[]): Promise<Set<string>> 
 export async function collectLegacyExamRepairCandidates(
     isEnrolled?: (ids: string[]) => Promise<Set<string>>,
 ): Promise<LegacyExamCandidateCollection> {
+    // TODO(P2): 归属过滤（riff/V2 入组）在内存中完成；LIMIT 位于归属过滤之前，大量普通笔记含
+    // 「见题目解析」时可能占满 CANDIDATE_LIMIT+1 名额。后续可改分页推进或下推入组归属条件到 SQL。
     const rows = await sqlQuery(
         `SELECT id, markdown, ial FROM blocks WHERE type IN ('p','l','s') AND (markdown LIKE '%见题目解析%' OR (ial LIKE '%custom-exam-card-qid%' AND ial NOT LIKE '%custom-exam-type%') OR (ial LIKE '%custom-exam-qid%' AND ial NOT LIKE '%custom-exam-type%') OR ial LIKE '%custom-exam-legacy-repaired%' OR ial LIKE '%custom-riff-decks%' OR ial LIKE '%custom-lv-card-type%') LIMIT ${CANDIDATE_LIMIT + 1}`,
     ).catch(() => [] as Record<string, unknown>[]);
@@ -347,16 +353,33 @@ export async function previewLegacyExamCardRepair(): Promise<LegacyExamRepairPre
     return { plan, sourceCount: sourceResult.sources.length, warnings };
 }
 
-/** 写入新备份前把上一份备份归档进历史（最多 10 份），避免连续修复时单槽覆盖旧备份。 */
+/** 写入新备份前把上一份备份归档进历史（对象信封，最多 10 份），避免连续修复时单槽覆盖旧备份。 */
 export async function saveRepairBackupWithHistory(plugin: any, backup: LegacyRepairBackup): Promise<void> {
     const previousRaw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY).catch(() => null);
-    const previous = previousRaw && typeof previousRaw === "object" ? previousRaw as LegacyRepairBackup : null;
+    const previous = previousRaw && typeof previousRaw === "object" && !Array.isArray(previousRaw) ? previousRaw as LegacyRepairBackup : null;
     const historyRaw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY).catch(() => null);
     const nextHistory = appendBackupHistory(historyRaw, previous, BACKUP_HISTORY_LIMIT);
     if (nextHistory.length > 0) {
-        await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY, nextHistory);
+        // plugin-json-file 写后回读拒收数组根文档：历史必须用对象信封落盘。
+        await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY, { schema: 1, items: nextHistory });
     }
     await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY, backup);
+}
+
+/** 回滚成功后轮转当前备份：优先提升上一份历史备份，否则清理当前备份键，避免下次入口重复回滚。 */
+async function rotateRepairBackupAfterRollback(plugin: any): Promise<void> {
+    try {
+        const historyRaw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY).catch(() => null);
+        const [latest, ...rest] = appendBackupHistory(historyRaw, null, BACKUP_HISTORY_LIMIT);
+        if (latest) {
+            await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY, { schema: 1, items: rest });
+            await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY, latest);
+        } else {
+            await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY, null);
+        }
+    } catch {
+        // 备份键清理为回滚后的收尾动作，失败不影响已完成的回滚结果。
+    }
 }
 
 function repairDeps(plugin: any) {
@@ -389,9 +412,13 @@ export async function applyLegacyExamCardRepair(plugin: any, plan: LegacyRepairP
 /** 读取上次备份并回滚（修复后又被编辑的卡片自动跳过）。 */
 export async function rollbackLegacyExamCardRepair(plugin: any): Promise<LegacyRepairRollbackResult | null> {
     const raw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY).catch(() => null);
-    const backup = raw && typeof raw === "object" ? raw as LegacyRepairBackup : null;
+    const backup = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as LegacyRepairBackup : null;
     if (!backup || !Array.isArray(backup.entries) || backup.entries.length === 0) return null;
-    return await rollbackLegacyExamRepair(backup, repairDeps(plugin));
+    const result = await rollbackLegacyExamRepair(backup, repairDeps(plugin));
+    if (result.restoredBlockIds.length > 0 && result.failed.length === 0) {
+        await rotateRepairBackupAfterRollback(plugin);
+    }
+    return result;
 }
 
 function examTypeLabel(type: string): string {

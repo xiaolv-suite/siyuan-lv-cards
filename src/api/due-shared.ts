@@ -361,15 +361,9 @@ async function validateRiffCardEntries(blockIDs: string[], allowLegacyFormat = f
         }
     }
 
-    // 仅凭 markdown 尚不足以直接放行的块（含属性问答 custom-riff-title、阶梯列表 custom-lv-card-type、
-    // 考试选择题 custom-exam-type、图片遮挡 lv-occlusion、块备注 memo 等），补查块属性再交给门禁联合判定。
-    const attrCandidates = uniqueIDs.filter(id => {
-        if (!markdownByID.has(id)) return false;
-        if (excludedByID.has(id)) return false;
-        const markdown = markdownByID.get(id) ?? "";
-        if (hasDelimitedQa(markdown)) return false;
-        return validateFlashcardMarkdown(markdown) !== null || !hasQuestionContent(markdown);
-    });
+    // 所有存在正文的块都补查属性再交给门禁联合判定：custom-exam-type 可同时带合法 Markdown ==答案==，
+    // 若不查属性会绕过结构化答案校验（fail-closed）。
+    const attrCandidates = uniqueIDs.filter(id => markdownByID.has(id) && !excludedByID.has(id));
     const attrChunks = Array.from({ length: Math.ceil(attrCandidates.length / SQL_QUERY_CONCURRENCY) }, (_, index) =>
         attrCandidates.slice(index * SQL_QUERY_CONCURRENCY, (index + 1) * SQL_QUERY_CONCURRENCY),
     );

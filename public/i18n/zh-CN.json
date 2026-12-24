@@ -211,6 +211,7 @@
     "heatmap": "复习热力图",
     "heatmapAria": "学习活跃度热力图",
     "heatmapSummary": "近 ${days} 天 · 活跃 ${active} 天 · 共 ${total} ${unit}",
+    "heatmapUnit": "次",
     "heatmapLegend": "活跃度图例",
     "heatmapNew": "新卡",
     "heatmapReview": "复习",

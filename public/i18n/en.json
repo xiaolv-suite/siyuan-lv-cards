@@ -211,6 +211,7 @@
     "heatmap": "Review Heatmap",
     "heatmapAria": "Learning activity heatmap",
     "heatmapSummary": "Last ${days} days · ${active} active · ${total} ${unit}",
+    "heatmapUnit": "times",
     "heatmapLegend": "Activity legend",
     "heatmapNew": "New",
     "heatmapReview": "Reviews",

@@ -98,8 +98,9 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
         attrs["custom-exam-answer"] || attrs["exam-answer"] || attrs["custom-card-answer"] || attrs["custom-riff-answer"] || attrs["custom-lv-answer"] || ""
     ).trim();
     if (attrs["custom-exam-type"]) {
+        // 结构化考试卡一旦声明 custom-exam-type，答案脏/空必须就地 fail-closed，绝不回退到 Markdown ==答案== 兜底放行。
         const examType = String(attrs["custom-exam-type"] || "").trim().toLowerCase();
-        const cleanAns = examAns.replace(/^(?:[【\[]?(?:正确)?(?:答案|参考答案|Answer|Key)[】\]]?\s*[:：]?\s*)/i, "").trim();
+        const cleanAns = examAns.replace(/^(?:[【\[]?(?:正确|标准)?(?:参考答案|答案|Answer|Key)[】\]]?\s*[:：]?\s*)/i, "").trim();
         let answerOk = hasMeaningfulPrompt(examAns) || hasQuestionMediaContent(examAns);
         if (examType === "single") answerOk = /^[A-Ja-j]$/.test(cleanAns);
         else if (examType === "multiple") {
@@ -107,9 +108,11 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
             answerOk = /^[A-J]+$/.test(upper) && new Set(upper.split("")).size === upper.length;
         } else if (examType === "judge") answerOk = /^(对|错|正确|错误|true|false|t|f|√|×)$/i.test(cleanAns);
         else if (examType === "fill") answerOk = hasMeaningfulPrompt(cleanAns) || hasQuestionMediaContent(cleanAns);
-        if (answerOk && (hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
-            return { blockID, ok: true, kind: "qa" };
+        if (!answerOk) return { blockID, ok: false, issue: "missing-answer" };
+        if (!(hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
+            return { blockID, ok: false, issue: "missing-question" };
         }
+        return { blockID, ok: true, kind: "qa" };
     }
 
     // 1.8 阶梯列表卡（Sequence Card）：custom-lv-card-type === "sequence" 且正文具备实质列表/要点内容直接放行

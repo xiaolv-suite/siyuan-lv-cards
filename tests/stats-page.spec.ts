@@ -287,4 +287,20 @@ describe("小驴闪卡：今日页瘦身、独立「统计」菜单与雾靛（M
         expect(heatSrc).toContain("tabular-nums");
         expect(statsSrc).toContain("tabular-nums");
     });
+
+    it("LvHeatmap 统计页按 locale 传入本地化单位，英文摘要不再泄漏中文「次」", () => {
+        const statsSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/ui/stats-page.svelte"), "utf8");
+        const zh = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../public/i18n/zh-CN.json"), "utf8"));
+        const en = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../public/i18n/en.json"), "utf8"));
+        expect(statsSrc).toContain('unitLabel={t.dashboard.heatmapUnit ?? "次"}');
+        expect(zh.dashboard.heatmapUnit).toBe("次");
+        expect(en.dashboard.heatmapUnit).toBe("times");
+        const { container } = render(LvHeatmap, {
+            days: [{ date: "2026-11-20", stat: { new: 1, review: 2, forget: 0 } }],
+            unitLabel: en.dashboard.heatmapUnit,
+            t: en,
+        });
+        expect(container.querySelector(".lv-heat-summary")?.textContent).toContain("3 times");
+        expect(container.querySelector(".lv-heat-summary")?.textContent).not.toContain("次");
+    });
 });

@@ -170,12 +170,14 @@ describe("cachedDueBlockIDs", () => {
         expect(examRejected.decisions[0]).toEqual({ blockID: "audit-exam", ok: false, issue: "missing-answer" });
         expect(addRiffCards).not.toHaveBeenCalled();
 
-        // 正例：带 custom-exam-type=single 且正文含合法 ==答案== 标记时仍允许通过
+        // 负例：带 custom-exam-type=single 但答案属性缺失，即使正文含合法 ==答案== 也必须 fail-closed 拦截
+        addRiffCards.mockClear();
         sqlQuery.mockResolvedValueOnce([{ id: "exam-md-ans", markdown: "哪个说法正确？\nA. 选项一\nB. 选项二\n==正确答案：A==" }]);
         getBlockAttrs.mockResolvedValueOnce({ "custom-exam-type": "single" });
-        addRiffCards.mockResolvedValueOnce({ id: "deck" });
-        await expect(addCards("deck", ["exam-md-ans"])).resolves.toEqual({ id: "deck" });
-        expect(addRiffCards).toHaveBeenCalledWith("deck", ["exam-md-ans"]);
+        const examMdRejected = await addCards("deck", ["exam-md-ans"]).catch(e => e);
+        expect(examMdRejected).toBeInstanceOf(RiffCardEntryGateError);
+        expect(examMdRejected.decisions[0]).toEqual({ blockID: "exam-md-ans", ok: false, issue: "missing-answer" });
+        expect(addRiffCards).not.toHaveBeenCalled();
     });
 
     it("type='s' 超级块在 SQL markdown 剥离 {{{row 时，自动读回 Kramdown 放行且绝不误报缺 ==答案== 挖空", async () => {

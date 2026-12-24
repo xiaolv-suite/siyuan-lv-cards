@@ -913,7 +913,7 @@
                             {/each}
                         </div>
                     {/snippet}
-                    <LvHeatmap days={heat} lessLabel={sp.less ?? "少"} moreLabel={sp.more ?? "多"} {t} />
+                    <LvHeatmap days={heat} lessLabel={sp.less ?? "少"} moreLabel={sp.more ?? "多"} unitLabel={t.dashboard.heatmapUnit ?? "次"} {t} />
                 </LvSection>
             {/if}
 
