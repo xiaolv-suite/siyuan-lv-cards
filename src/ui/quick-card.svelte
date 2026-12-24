@@ -24,7 +24,7 @@
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
 
-    let { i18n, onCreate, onClose, embedded = false, activeDoc = null, initialDeckID = "", initialQ = "", onDeckUsed, getV2State, deckParentMap, deckOrderMap, getDeckTreeLayout }: {
+    let { i18n, onCreate, onClose, registerBeforeClose, embedded = false, activeDoc = null, initialDeckID = "", initialQ = "", onDeckUsed, getV2State, deckParentMap, deckOrderMap, getDeckTreeLayout }: {
         i18n: any;
         getV2State?: () => FlashcardV2State | null;
         /** 卡组树父子映射；用于树形选择器的层级。 */
@@ -44,6 +44,7 @@
             options?: { sourceDocID?: string; sourceTitle?: string; backlink?: boolean; inPlace?: boolean; examAttrs?: Record<string, string> },
         ) => Promise<{ docID: string; blockID: string } | void>;
         onClose: () => void;
+        registerBeforeClose?: (fn: (() => boolean | "keep") | null) => void;
         embedded?: boolean;
         activeDoc?: { name: string; docId: string } | null;
         /** R58 记住上次卡组：宿主传入的初选卡组（上次成功制卡使用的卡组） */
@@ -113,8 +114,12 @@
     );
 
     // svelte-ignore state_referenced_locally -- 选区预填为打开时一次性快照
-    let q = $state(initialQ.trim());
+    const initialTrimmedQ = initialQ.trim();
+    // svelte-ignore state_referenced_locally -- 选区预填为打开时一次性快照
+    let q = $state(initialTrimmedQ);
     let a = $state("");
+    let dirtyGuardOpen = $state(false);
+    let lastFocusBeforeGuard: HTMLElement | null = null;
     let decks: RiffDeck[] = $state([]);
     /** 宿主最新层级快照；为 null 时回退到打开时传入的 props。 */
     let liveParentMap = $state<DeckParentMap | null>(null);
@@ -1177,6 +1182,72 @@
         }
     }
 
+    const isDirty = $derived(Boolean(
+        q.trim() !== initialTrimmedQ
+        || a.trim()
+        || newName.trim()
+        || attrHint.trim()
+        || analysis.trim()
+        || optionTexts.some(o => o.text.trim())
+        || correctKeys.length > 0,
+    ));
+
+    function openDirtyGuard(): void {
+        if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+            if (!document.activeElement.closest('[data-testid="quick-card-dirty-guard"]')) {
+                lastFocusBeforeGuard = document.activeElement;
+            }
+        }
+        dirtyGuardOpen = true;
+    }
+
+    function keepEditingFromGuard(): void {
+        dirtyGuardOpen = false;
+        const target = lastFocusBeforeGuard;
+        lastFocusBeforeGuard = null;
+        void tick().then(() => {
+            if (target?.isConnected && typeof target.focus === "function") {
+                target.focus({ preventScroll: true });
+            } else {
+                const fallback = editorRoot?.querySelector<HTMLElement>("textarea, input");
+                fallback?.focus({ preventScroll: true });
+            }
+        });
+    }
+
+    function discardFromGuard(): void {
+        dirtyGuardOpen = false;
+        lastFocusBeforeGuard = null;
+        onClose();
+    }
+
+    async function saveAndCloseFromGuard(): Promise<void> {
+        dirtyGuardOpen = false;
+        lastFocusBeforeGuard = null;
+        await confirm();
+    }
+
+    function requestClose(): void {
+        if (busy) return;
+        if ((!embedded || Boolean(registerBeforeClose)) && isDirty) {
+            openDirtyGuard();
+            return;
+        }
+        onClose();
+    }
+
+    $effect(() => {
+        if (!registerBeforeClose) return;
+        const fn = (): boolean | "keep" => {
+            if (busy) return "keep";
+            if (!isDirty) return true;
+            openDirtyGuard();
+            return "keep";
+        };
+        registerBeforeClose(fn);
+        return () => registerBeforeClose(null);
+    });
+
     function onKeydown(e: KeyboardEvent) {
         if (e.isComposing || e.keyCode === 229) return;
         const inEditor = editorRoot && !editorRoot.closest("[hidden], [inert]")
@@ -1198,10 +1269,14 @@
                 e.preventDefault();
                 e.stopPropagation();
                 symbolDockOpen = false;
+            } else if (dirtyGuardOpen) {
+                e.preventDefault();
+                e.stopPropagation();
+                keepEditingFromGuard();
             } else if (!busy && !embedded) {
                 e.preventDefault();
                 e.stopPropagation();
-                onClose();
+                requestClose();
             }
         }
     }
@@ -1980,6 +2055,29 @@
     {#if errorMsg}
         <div class="ft__smaller lv-qc-error" role="alert" aria-live="assertive">{errorMsg}</div>
     {/if}
+    {#if dirtyGuardOpen}
+        <div
+            class="lv-qc-dirty-guard"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={t.quickCardDirtyTitle ?? "放弃未保存的卡片草稿？"}
+            data-testid="quick-card-dirty-guard"
+            style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;margin-bottom:8px;border-radius:var(--lv-r-m);border:1px solid var(--lv-color-warning, var(--lv-border));background:var(--lv-color-surface)"
+        >
+            <span style="font-size:13px;font-weight:500">{t.quickCardDirtyTitle ?? "当前草稿尚未制卡，要如何处理？"}</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={busy} onclick={() => void saveAndCloseFromGuard()}>
+                    {t.quickCardDirtySaveClose ?? "保存并关闭"}
+                </button>
+                <button type="button" class="b3-button b3-button--small b3-button--cancel" disabled={busy} onclick={discardFromGuard}>
+                    {t.quickCardDirtyDiscard ?? "放弃修改"}
+                </button>
+                <button type="button" class="b3-button b3-button--small b3-button--outline" disabled={busy} onclick={keepEditingFromGuard}>
+                    {t.quickCardDirtyKeep ?? "继续编辑"}
+                </button>
+            </div>
+        </div>
+    {/if}
     <div class="b3-dialog__action lv-qc-actions">
         <span
             class="lv-qc-ready-hint"
@@ -2002,7 +2100,7 @@
                 disabled={busy}
                 title={`${window.siyuan?.languages?.cancel ?? "取消"} (Esc)`}
                 aria-keyshortcuts="Escape"
-                onclick={onClose}
+                onclick={requestClose}
             >
                 {window.siyuan?.languages?.cancel ?? "取消"}
             </button>

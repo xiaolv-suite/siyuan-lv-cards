@@ -1056,12 +1056,18 @@ export async function openPluginQuickCard(plugin: any, prefillQ = ""): Promise<v
         const mobile = plugin.isMobileHost();
         const view = await createQuickCardView(plugin, mobile, prefillQ);
         let unbindVv: (() => void) | null = null;
-        const { dialog } = svelteDialog({
+        let beforeClose: (() => boolean | "keep") | null = null;
+        const { close, dialog } = svelteDialog({
             title: plugin.i18n.quickCardTitle,
             component: view.Component,
             width: mobile ? "100vw" : "min(620px, 94vw)",
             height: mobile ? "100dvh" : "min(820px, calc(100vh - 48px))",
-            props: view.props,
+            onBeforeDismiss: () => beforeClose?.(),
+            props: {
+                ...view.props,
+                onClose: () => close(),
+                registerBeforeClose: (fn: (() => boolean | "keep") | null) => { beforeClose = fn; },
+            },
             callback: () => {
                 unbindVv?.();
                 unbindVv = null;
@@ -1112,14 +1118,18 @@ export async function openPluginQuickCardFromSelection(plugin: any, blockID: str
             getBlockDocMap([blockID]).then(map => map.get(blockID)?.rootID ?? "").catch(() => ""),
         ]);
         let unbindVv: (() => void) | null = null;
-        const { dialog } = svelteDialog({
+        let beforeClose: (() => boolean | "keep") | null = null;
+        const { close, dialog } = svelteDialog({
             title: plugin.i18n.quickCardTitle,
             component: view.Component,
             width: mobile ? "100vw" : "min(620px, 94vw)",
             height: mobile ? "100dvh" : "min(820px, calc(100vh - 48px))",
+            onBeforeDismiss: () => beforeClose?.(),
             props: {
                 ...view.props,
                 activeDoc: await loadCurrentDoc().then(d => d ? { name: d.name, docId: d.docId ?? "" } : null).catch(() => null),
+                onClose: () => close(),
+                registerBeforeClose: (fn: (() => boolean | "keep") | null) => { beforeClose = fn; },
                 onCreate: (markdown: string, deckID: string, deckName: string, q?: string, a?: string, docID?: string, options?: any) =>
                     createQuickCard(plugin, markdown, deckID, deckName, q, a, docID, {
                         ...options,

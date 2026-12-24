@@ -743,3 +743,115 @@ describe("quick-card sticky action bar", () => {
         expect(source).toMatch(/:global\(\.lv-hub-studio-panel\) \.lv-qc-actions \{[\s\S]*?position: sticky;[\s\S]*?bottom: 0;/);
     });
 });
+
+describe("LV-UX-11 快速制卡防丢稿守卫", () => {
+    beforeEach(() => {
+        getRiffDecks.mockReset().mockResolvedValue([{ id: "deck-1", name: "默认卡组", size: 0 }]);
+        createRiffDeck.mockReset();
+        Object.defineProperty(window, "siyuan", {
+            configurable: true,
+            value: { languages: { cancel: "取消" } },
+        });
+    });
+
+    afterEach(cleanup);
+
+    it("空白草稿按 Esc 或取消直接关闭，不弹守卫", async () => {
+        const onClose = vi.fn();
+        render(QuickCard, { i18n, onCreate: vi.fn(), onClose });
+        const qInput = await screen.findByRole("textbox", { name: "问题" });
+        await fireEvent.keyDown(qInput, { key: "Escape" });
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId("quick-card-dirty-guard")).toBeNull();
+
+        await fireEvent.click(screen.getByRole("button", { name: "取消" }));
+        expect(onClose).toHaveBeenCalledTimes(2);
+    });
+
+    it("脏草稿关闭弹出三选一：继续编辑保留文本与焦点，放弃修改直接关闭", async () => {
+        const onClose = vi.fn();
+        let beforeClose: (() => boolean | "keep") | null = null;
+        render(QuickCard, {
+            i18n,
+            onCreate: vi.fn(),
+            onClose,
+            registerBeforeClose: (fn: (() => boolean | "keep") | null) => { beforeClose = fn; },
+        });
+
+        const qInput = await screen.findByRole("textbox", { name: "问题" }) as HTMLTextAreaElement;
+        qInput.focus();
+        await fireEvent.input(qInput, { target: { value: "尚未保存的草稿" } });
+
+        // 宿主 X/遮罩/lvSurfaceStack 走 beforeClose
+        expect(beforeClose?.()).toBe("keep");
+        expect(onClose).not.toHaveBeenCalled();
+        const guard = await screen.findByTestId("quick-card-dirty-guard");
+        expect(guard.textContent).toContain("保存并关闭");
+        expect(guard.textContent).toContain("放弃修改");
+        expect(guard.textContent).toContain("继续编辑");
+
+        // 继续编辑：关闭提示并恢复原输入框焦点与内容
+        await fireEvent.click(screen.getByRole("button", { name: "继续编辑" }));
+        await waitFor(() => expect(screen.queryByTestId("quick-card-dirty-guard")).toBeNull());
+        expect(qInput.value).toBe("尚未保存的草稿");
+        await waitFor(() => expect(document.activeElement).toBe(qInput));
+
+        // Esc 同样拦截
+        await fireEvent.keyDown(qInput, { key: "Escape" });
+        expect(await screen.findByTestId("quick-card-dirty-guard")).toBeTruthy();
+        expect(onClose).not.toHaveBeenCalled();
+
+        // 放弃修改：直接关闭
+        await fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("脏草稿选择保存并关闭：成功则关闭，失败保留输入与错误提示", async () => {
+        const onClose = vi.fn();
+        const onCreate = vi.fn()
+            .mockRejectedValueOnce(new Error("网络异常"))
+            .mockResolvedValueOnce(undefined);
+        render(QuickCard, { i18n, onCreate, onClose });
+
+        await fireEvent.input(await screen.findByRole("textbox", { name: "问题" }), { target: { value: "TCP 三次握手？" } });
+        await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "SYN / SYN-ACK / ACK" } });
+
+        await fireEvent.click(screen.getByRole("button", { name: "取消" }));
+        await fireEvent.click(await screen.findByRole("button", { name: "保存并关闭" }));
+
+        expect((await screen.findByRole("alert")).textContent).toContain("网络异常");
+        expect(onClose).not.toHaveBeenCalled();
+        expect((screen.getByRole("textbox", { name: "问题" }) as HTMLTextAreaElement).value).toBe("TCP 三次握手？");
+
+        await fireEvent.click(screen.getByRole("button", { name: "取消" }));
+        await fireEvent.click(await screen.findByRole("button", { name: "保存并关闭" }));
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it("保存中禁用关闭：Esc 与 beforeClose 均返回拦截，不触发 onClose", async () => {
+        let resolveSave!: () => void;
+        const onCreate = vi.fn(() => new Promise<void>((res) => { resolveSave = res; }));
+        const onClose = vi.fn();
+        let beforeClose: (() => boolean | "keep") | null = null;
+        render(QuickCard, {
+            i18n,
+            onCreate,
+            onClose,
+            registerBeforeClose: (fn: (() => boolean | "keep") | null) => { beforeClose = fn; },
+        });
+
+        await fireEvent.input(await screen.findByRole("textbox", { name: "问题" }), { target: { value: "慢请求问题" } });
+        await fireEvent.input(screen.getByRole("textbox", { name: "答案" }), { target: { value: "慢请求答案" } });
+        await fireEvent.click(screen.getByRole("button", { name: /制卡/ }));
+
+        const cancelBtn = screen.getByRole("button", { name: "取消" }) as HTMLButtonElement;
+        await waitFor(() => expect(cancelBtn.disabled).toBe(true));
+        expect(beforeClose?.()).toBe("keep");
+        await fireEvent.keyDown(window, { key: "Escape" });
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("quick-card-dirty-guard")).toBeNull();
+
+        resolveSave();
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+});
