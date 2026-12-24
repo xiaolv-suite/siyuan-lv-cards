@@ -200,6 +200,62 @@ describe("12.41 Phase 1 · probeV2CardsByBlocks 类型矩阵/分页/冲突", () 
         expect(res.cards.length).toBeGreaterThan(0);
         expect(captured.filter(c => c.url === "/api/flashcard/queryCards").length).toBeLessThanOrEqual(4);
     });
+
+    it("分页上限耗尽：complete=false 且保留已取到的 partial 结果", async () => {
+        const captured: Captured[] = [];
+        installKernelMock(captured);
+        const res = await probeV2CardsByBlocks(Object.values(B), { now: NOW, pageSize: 2, maxPages: 1 });
+        expect(res.readable).toBe(true);
+        expect(res.complete).toBe(false);
+        expect(res.cards.length).toBeGreaterThan(0);
+
+        // 双轨层：riff 回退为空时仍保留 partial V2 结果（degraded=true，track=v2）
+        const captured2: Captured[] = [];
+        const { riffCalls } = installKernelMock(captured2);
+        const dual = await probeCardsByBlocks(Object.values(B), { v2State: "Active", now: NOW, pageSize: 2, maxPages: 1 });
+        expect(riffCalls.length).toBeGreaterThan(0);
+        expect(dual.track).toBe("v2");
+        expect(dual.degraded).toBe(true);
+        expect(dual.cards.length).toBeGreaterThan(0);
+        expect(dual.byBlock.get(B.quick)?.some(c => c.cardID === "c-quick")).toBe(true);
+    });
+
+    it("部分字段失败：保留已成功的 V2 字段命中；riff 为空或抛错时不丢弃 partial V2 结果", async () => {
+        for (const riffMode of ["empty", "throw"] as const) {
+            const captured: Captured[] = [];
+            const queryMock = vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+                captured.push({ url, payload });
+                if (url !== "/api/flashcard/queryCards") return { code: 0, data: {} } as any;
+                const field = payload?.query?.root?.field;
+                if (field === "primaryBlockID") throw new Error("primary probe failed");
+                return {
+                    code: 0,
+                    data: {
+                        total: 1,
+                        cards: [{
+                            card: { id: "c-partial", sourceID: "src-partial" },
+                            sourceType: "quick",
+                            sourceBlockID: B.quick,
+                            reviewSetIDs: ["rs-a"],
+                            reviewState: { state: "review", stateRevisionID: "sr-partial" },
+                        }],
+                    },
+                } as any;
+            });
+            expect(queryMock).toBeTruthy();
+            const riffSpy = vi.spyOn(riffApi, "getRiffCardsByBlockIDs").mockImplementation(async () => {
+                if (riffMode === "throw") throw new Error("riff down");
+                return { blocks: [] } as any;
+            });
+            expect(riffSpy).toBeTruthy();
+            const res = await probeCardsByBlocks([B.quick], { v2State: "Active", now: NOW });
+            expect(res.track, riffMode).toBe("v2");
+            expect(res.readable, riffMode).toBe(true);
+            expect(res.degraded, riffMode).toBe(true);
+            expect(res.byBlock.get(B.quick)?.map(c => c.cardID), riffMode).toEqual(["c-partial"]);
+            expect(res.cards[0]?.stateRevisionID, riffMode).toBe("sr-partial");
+        }
+    });
 });
 
 describe("12.41 Phase 1 · probeCardsByBlocks 双轨与 3.8.x/404 回退", () => {

@@ -2529,10 +2529,36 @@
                     v2State: ctx.getV2State?.() ?? null,
                     fallbackOnEmpty: true,
                 });
-                const probed = detailProbe.cards.find(c => c.blockID === targetID && c.raw)?.raw
+                const detailCards = detailProbe.byBlock.get(targetID) ?? [];
+                const probed = detailCards.find(c => c.raw)?.raw
+                    ?? detailProbe.cards.find(c => c.blockID === targetID && c.raw)?.raw
                     ?? detailProbe.riffBlocks?.find((b: any) => String(b?.id ?? "") === targetID);
                 let target = (probed ? { ...probed, id: targetID } : null)
                     ?? blocks.find(b => b.id === targetID);
+                if (!target && detailCards.length > 0) {
+                    // V2 探针记录无原始块正文（raw 仅 riff 有）：用编号命中 byBlock 的卡记录，
+                    // 正文优先经宿主 blockContent 读取；读不到也打开详情（不误报「未找到卡片」）。
+                    const first = detailCards[0];
+                    let content = "";
+                    if (ctx.blockContent) {
+                        try {
+                            const md = await ctx.blockContent(targetID);
+                            if (md !== null) content = md;
+                        } catch { /* 读取失败仍打开详情空正文 */ }
+                    }
+                    target = {
+                        id: targetID,
+                        content,
+                        riffCard: {
+                            id: first.cardID,
+                            cardID: first.cardID,
+                            sourceID: first.sourceID,
+                            sourceType: first.sourceType,
+                            deckID: first.reviewSetIDs[0] ?? "",
+                            ...(first.stateRevisionID ? { stateRevisionID: first.stateRevisionID } : {}),
+                        },
+                    } as SearchBlock;
+                }
                 if (!target && ctx.blockContent) {
                     const md = await ctx.blockContent(targetID);
                     if (md !== null) {

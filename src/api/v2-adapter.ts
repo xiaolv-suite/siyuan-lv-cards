@@ -1704,6 +1704,7 @@ export async function probeV2CardsByBlocks(
             let offset = 0;
             let prevSig = "";
             try {
+                let reachedEnd = false;
                 for (let page = 0; page < maxPages; page++) {
                     const res = await queryFlashcards({
                         query,
@@ -1722,17 +1723,19 @@ export async function probeV2CardsByBlocks(
                     const batch = Array.isArray(res?.cards) ? (res.cards as any[]) : [];
                     for (const raw of batch) register(raw);
                     fieldOk = true;
-                    if (batch.length === 0) break;
+                    if (batch.length === 0) { reachedEnd = true; break; }
                     const total = Number(res?.total);
-                    if (Number.isFinite(total) && total >= 0 && offset + batch.length >= total) break;
-                    if (batch.length < pageSize) break;
+                    if (Number.isFinite(total) && total >= 0 && offset + batch.length >= total) { reachedEnd = true; break; }
+                    if (batch.length < pageSize) { reachedEnd = true; break; }
                     const firstKey = String(batch[0]?.card?.id ?? batch[0]?.id ?? "");
                     const lastKey = String(batch[batch.length - 1]?.card?.id ?? batch[batch.length - 1]?.id ?? "");
                     const sig = `${firstKey}:${lastKey}:${batch.length}`;
-                    if (sig === prevSig) break; // 内核忽略 offset 时防死循环
+                    if (sig === prevSig) { reachedEnd = true; break; } // 内核忽略 offset 时防死循环
                     prevSig = sig;
                     offset += batch.length;
                 }
+                // 翻页达到 maxPages 上限但尚未到末尾：结果不完整，标记 partialFailure 让双轨层保留 partial 并可回退 riff
+                if (!reachedEnd) partialFailure = true;
             } catch (err) {
                 if (isStaleRequestError(err)) throw err;
                 partialFailure = true;
@@ -1839,10 +1842,29 @@ export async function probeCardsByBlocks(
             degraded = true;
         }
     }
+    let riffRawBlocks: any[] = [];
     try {
         const res = await riffMod.getRiffCardsByBlockIDs(clean);
         const rawBlocks = Array.isArray((res as any)?.blocks) ? ((res as any).blocks as any[]) : [];
+        riffRawBlocks = rawBlocks;
         const mapped = mapRiffProbeBlocks(rawBlocks, clean);
+        // V2 部分字段成功（complete=false 但 readable=true）：与 riff 结果合并，保留已命中的 V2 结果
+        if (v2Result && !v2Result.complete && v2Result.readable) {
+            const byBlock = new Map<string, ProbedBlockCard[]>();
+            for (const [blockID, cards] of v2Result.byBlock) byBlock.set(blockID, [...cards]);
+            for (const [blockID, cards] of mapped.byBlock) {
+                const list = byBlock.get(blockID) ?? [];
+                for (const card of cards) {
+                    if (!list.some(existing => existing.origin === card.origin && existing.cardID === card.cardID)) list.push(card);
+                }
+                byBlock.set(blockID, list);
+            }
+            const cards: ProbedBlockCard[] = [...v2Result.cards];
+            for (const card of mapped.cards) {
+                if (!cards.some(existing => existing.origin === card.origin && existing.cardID === card.cardID)) cards.push(card);
+            }
+            return { byBlock, cards, track: "v2", readable: true, degraded: true, riffBlocks: rawBlocks };
+        }
         return {
             byBlock: mapped.byBlock,
             cards: mapped.cards,
@@ -1855,6 +1877,10 @@ export async function probeCardsByBlocks(
         if (isStaleRequestError(err)) throw err;
         if (v2Result?.complete) {
             return { byBlock: v2Result.byBlock, cards: v2Result.cards, track: "v2", readable: true, degraded: false };
+        }
+        // riff 回退也失败：保留 partial V2 命中，避免丢失已成功字段；完全无 V2 结果才上抛
+        if (v2Result?.readable) {
+            return { byBlock: v2Result.byBlock, cards: v2Result.cards, track: "v2", readable: true, degraded: true, ...(riffRawBlocks.length ? { riffBlocks: riffRawBlocks } : {}) };
         }
         throw err;
     }
