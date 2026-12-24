@@ -2157,7 +2157,10 @@ export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOpt
         const rawEntries: any[] = requestedRevision && source?.revision && typeof source.revision === "object"
             ? [source.revision]
             : extractSourceHistoryEntries(source);
-        const normalized = rawEntries
+        // P2 边界：先按原始页切片再归一/过滤墓碑。nextOffset 按原始行数（offset + limit）推进，
+        // 若先过滤墓碑再切片，探测行（第 limit+1 行）可能被补进本页并被下一页重取，导致重复 revisionID/key。
+        const pageEntries = rawEntries.slice(0, limit);
+        const normalized = pageEntries
             .map((raw) => normalizeSourceHistoryEntry(raw, sourceID))
             .filter((item): item is SourceHistoryRevision => Boolean(item));
         // P1：上游列表 SQL 含保留墓碑（deleted:true），过滤掉不可恢复的墓碑版本
@@ -2183,7 +2186,7 @@ export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOpt
             // limit+1 探测：返回超过 limit 条说明还有下一页；恰好 limit 条不算“还有更多”
             hasMore = rawCount > limit;
         }
-        const revisions = liveRevisions.slice(0, limit);
+        const revisions = liveRevisions;
         return {
             supported: true,
             degraded: false,

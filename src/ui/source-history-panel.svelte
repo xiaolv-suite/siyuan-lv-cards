@@ -101,7 +101,13 @@
                 return;
             }
             if (res.currentRevisionID) currentRevisionID = res.currentRevisionID;
-            revisions = append ? [...revisions, ...res.revisions] : res.revisions;
+            if (append) {
+                // 防御性去重：分页期间上游若插入新修订导致页边界偏移，已加载的 revisionID 不重复入列（防 each_key_duplicate）。
+                const seen = new Set(revisions.map(r => r.revisionID));
+                revisions = [...revisions, ...res.revisions.filter(r => !seen.has(r.revisionID))];
+            } else {
+                revisions = res.revisions;
+            }
             hasMore = res.hasMore;
             nextOffset = res.nextOffset;
             if (selectedRevisionID && !revisions.some(r => r.revisionID === selectedRevisionID)) selectedRevisionID = "";

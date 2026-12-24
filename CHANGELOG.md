@@ -12,7 +12,7 @@
 - **旧卡修复闭环（Phase 0）**：`applyLegacyExamRepair` 写回完整 merged attrs（保留 `memo`/`custom-riff-decks`/`custom-lv-error-reason` 等原属性）、写后回读校验；`rollback` 恢复完整 `beforeAttrs` 并兼容半失败/12.40 残留态；`byQid` 同题号按有效题干+合法答案择优、过滤 `</details>` 空壳源。
 - **未匹配旧卡人工确认/重同步入口**：只列 unmatched 旧卡（blockId/题干摘要/旧类型线索/原因）；「保留原样」仅写插件本地标记不写笔记；「手动修正」支持按 qid/题干搜索已有题源或手填类型+选项+答案（复用统一 `exam-answer` 校验 single/multiple/judge/fill），强制用户预检快照 `expectedBefore` 必填（缺失/非法返回 `snapshot-required`，不匹配返回 `conflict` 零写入），单卡独立备份 apply/回滚不覆盖既有批量备份，回滚备份清理失败显式报错；「重新扫描」只读刷新。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check-i18n`、`check-governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值已回填）。
-- **本地构建（2026-12-25）**：`dist/index.js` 942797 B（gzip 297321 B，棘轮 314,206 B 余 16,885 B，hard 340,000 B）、`dist/index.css` 146031 B、`dist/plugin.json` 2717 B（version 2026.12.41）、`package.zip` 2423982 B / SHA-256 `5e6ac045f2931204f23afe9508edba42c41a6323f8e0a581980c2021ed182731`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` PASS 297321 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
+- **本地构建（2026-12-25）**：`dist/index.js` 942790 B（gzip 297318 B，棘轮 314,206 B 余 16,888 B，hard 340,000 B）、`dist/index.css` 146031 B、`dist/plugin.json` 2717 B（version 2026.12.41）、`package.zip` 2423987 B / SHA-256 `46db503bb8d49ef654362e9c2d6df022f4370b7ff33a0af05ad6996071b41520`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` PASS 297318 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
 
 ## v2026.12.40 - 2026-12-24
 

@@ -277,6 +277,46 @@ describe("12.41 Phase 3 · fetchSourceHistoryDualTrack", () => {
         expect(c3.find(c => c.url === "/api/flashcard/getSourceHistory")?.payload.limit).toBe(100);
     });
 
+    it("P2 边界：首 20 行含 1 墓碑 + 第 21 行 live 时先切片再过滤——首页不含第 21 行，第二页无重复 revisionID", async () => {
+        // 模拟上游按原始行 offset/limit 分页（limit+1 探测）；第 6 行为墓碑，第 21 行（index 20）为 live 探测项
+        const rows = Array.from({ length: 21 }, (_, i) => ({
+            revisionID: `rev-${i + 1}`,
+            updatedAt: 1_800_000_000_000 - i * 1000,
+            payload: { preview: `版本 ${i + 1}` },
+            ...(i === 5 ? { deleted: true } : {}),
+        }));
+        const captured: Captured[] = [];
+        installV2Mock(captured, {
+            getEntity: () => ({ code: 0, data: { found: true, revision: { revisionID: "rev-1" } } }),
+            getSourceHistory: (payload) => ({
+                code: 0,
+                data: { versions: rows.slice(payload.offset, payload.offset + payload.limit) },
+            }),
+        });
+
+        const first = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1", limit: 20, offset: 0 });
+        expect(first.revisions).toHaveLength(19);
+        expect(first.revisions.map(r => r.revisionID)).not.toContain("rev-21");
+        expect(first.revisions.map(r => r.revisionID)).not.toContain("rev-6"); // 墓碑被过滤
+        expect(first.hasMore).toBe(true);
+        expect(first.nextOffset).toBe(20);
+        expect(first.total).toBeUndefined();
+
+        const second = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1", limit: 20, offset: 20 });
+        expect(second.revisions.map(r => r.revisionID)).toEqual(["rev-21"]);
+        expect(second.hasMore).toBe(false);
+        expect(second.nextOffset).toBeUndefined();
+
+        const calls = captured.filter(c => c.url === "/api/flashcard/getSourceHistory");
+        expect(calls.map(c => c.payload)).toMatchObject([
+            { sourceID: "src-1", limit: 21, offset: 0 },
+            { sourceID: "src-1", limit: 21, offset: 20 },
+        ]);
+        const merged = [...first.revisions, ...second.revisions].map(r => r.revisionID);
+        expect(new Set(merged).size).toBe(merged.length);
+        expect(merged).toHaveLength(20);
+    });
+
     it("上游 code:-1 业务错误分类：flashcard entity was not found → not-found（非 unsupported）；真实冲突文案 → conflict", async () => {
         // 读取历史遇到实体不存在（业务错误 code=-1）
         const c1: Captured[] = [];
