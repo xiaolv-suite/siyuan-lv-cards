@@ -48,6 +48,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **Deck tree More menu (LV-UX-04)**: the menu is portaled to body with viewport clamping so the last row is no longer clipped; coarse-pointer menu items use 44px touch targets.
 - **Copy & docs**: related bilingual strings, document review undo hints and regression tests are completed.
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
+- **Release**: v2026.12.39 published as GitHub Release (release id 495797366; tag CI Linux `package.zip` 2357962 B / SHA-256 `ea034ae02e1df3b878eab843dff380d8b85a7adf7acf5cf152ce8b7bf0db26b5`; local Windows build 2357962 B / SHA-256 `58e98719cff5bbb0d555031784600a8c4eda269a6fed26b447aed2c4a41e820a` same size, different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>

@@ -9,7 +9,7 @@
 - **快速制卡防丢稿（LV-UX-11）**：脏稿时 Esc / X / 遮罩关闭改为「保存并关闭 / 放弃更改 / 继续编辑」三选一，保存中禁止关闭，空表单 Esc 仍直接关闭。
 - **卡组树「更多」菜单（LV-UX-04）**：菜单改为 body portal + 视口夹取，末行不再被滚动容器裁剪；粗指针下菜单项 44px 热区。
 - **文案与文档**：补齐相关中英文案/文档撤销提示与回归测试。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
+- **发布回执**：v2026.12.39 已由 tag CI 发布 GitHub Release（release id 495797366）；Linux CI 构建 `package.zip` 2357962 B / SHA-256 `ea034ae02e1df3b878eab843dff380d8b85a7adf7acf5cf152ce8b7bf0db26b5`（本地 Windows 构建 2357962 B / SHA-256 `58e98719cff5bbb0d555031784600a8c4eda269a6fed26b447aed2c4a41e820a` 字节数相同、散列不同，以 Release 实际资产为准）。
 
 ## v2026.12.38 - 2026-12-24
 
