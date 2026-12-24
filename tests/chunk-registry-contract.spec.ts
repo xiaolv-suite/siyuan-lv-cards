@@ -50,7 +50,7 @@ describe("AT-17 chunk 注册契约", () => {
         const indexSrc = read("src/index.ts");
         expect(dialogsSrc).toMatch(/from "@\/bootstrap\/export-actions"/);
         for (const key of ["openAnkiExport", "openPrintSheet", "openTemplateEditor", "openExternalImport"]) {
-            expect(dialogsSrc).toMatch(new RegExp(`${key}:\\s*openPlugin`));
+            expect(dialogsSrc).toMatch(new RegExp(`${key}:\\s*(?:\\([^\\n]*?\\)\\s*=>\\s*)?openPlugin`));
         }
         expect(indexSrc).not.toMatch(/from "@\/bootstrap\/export-actions"/);
         expect(indexSrc).toMatch(/runDialogsExportAction/);

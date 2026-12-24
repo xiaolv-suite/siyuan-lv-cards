@@ -16,7 +16,6 @@ import { createDocWithMd, listAllNotebooks, sqlQuery } from "@/api/siyuan";
 import { hasV2TransportAvailable, listDecksDualTrack, queryCardsDualTrack } from "@/api/v2-adapter";
 import { addRiffCards, enrollCardsDualTrack } from "@/api/due-shared";
 import { getFlashcardEntity, listFlashcardEntities, mutateFlashcardEntities } from "@/api/v2-client";
-import { loadDialogsComp } from "@/bootstrap/chunk-loaders";
 import { downloadFile } from "@/core/data-transfer";
 import { encryptedNotebookBlockedMessage, isEncryptedNotebook } from "@/core/encrypted-notebook";
 import type { LvPackageCard } from "@/core/lvcards-package";
@@ -721,7 +720,7 @@ async function pickTemplateTarget(pool: LoadedTemplatePool): Promise<TemplateTar
     });
 }
 
-export async function openPluginTemplateEditor(plugin: any): Promise<void> {
+export async function openPluginTemplateEditor(plugin: any, component?: any): Promise<void> {
     try {
         const pool = await loadTemplatePool();
         if (pool.schemas.length === 0 && pool.templates.length === 0) {
@@ -730,7 +729,12 @@ export async function openPluginTemplateEditor(plugin: any): Promise<void> {
         }
         const target = await pickTemplateTarget(pool);
         if (!target) return;
-        const Component = await loadDialogsComp("TemplateEditor")();
+        // 12.41 P2：本函数随 dialogs chunk 分发时必须使用 chunk 注入的组件（dialogs.ts 静态已持有 TemplateEditor）；
+        // 绝不再经 chunk-loaders 回调加载自身——否则 dialogs chunk 在运行期会因 buildFingerprint 不一致再次加载自身，
+        // 触发整包二次下载/双 Svelte runtime/替换 window.__lvChunks.dialogs。非 chunk 调用仅回退已注册的组件表。
+        const Component = component
+            ?? (typeof window !== "undefined" ? (window as any).__lvChunks?.dialogs?.components?.TemplateEditor : undefined);
+        if (!Component) throw new Error("模板设计器组件不可用：请从闪卡对话框入口重新打开");
         // 分面 TTS 试听：每次点击用「该字段当前草稿参数」新建一次会话（手势触发，绝不自动播报）；
         // 弹窗关闭/卸载时 dispose，保证不残留朗读（切卡语义在会话内部由 onCardChange 处理）。
         let tts: TtsSession | null = null;

@@ -58,7 +58,8 @@ const dialogsModule: DialogsChunkModule = {
     aiChat,
     openAnkiExport: openPluginAnkiExport,
     openPrintSheet: openPluginPrintSheet,
-    openTemplateEditor: openPluginTemplateEditor,
+    // 注入本 chunk 静态持有的 TemplateEditor，避免 export-actions 在 dialogs chunk 内自加载自身（12.41 P2）。
+    openTemplateEditor: (plugin: any) => openPluginTemplateEditor(plugin, TemplateEditor),
     openExternalImport: openPluginExternalImport,
 };
 
