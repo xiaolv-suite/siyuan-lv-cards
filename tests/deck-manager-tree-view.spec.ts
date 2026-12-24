@@ -324,4 +324,52 @@ describe("deck-manager 目录树视图", () => {
         expect(source).toContain("indentPx={9}");
         expect(source).toMatch(/\.lv-dm-tree-row\s*\{[\s\S]*?padding:\s*6px 8px 6px calc\(8px \+ var\(--lv-deck-tree-indent/);
     });
+
+    it("LV-UX-04：目录树与卡片网格「更多」菜单均 portal 到 body（不被 .lv-deck-tree overflow 裁剪）并钳制视口与 44px", async () => {
+        Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+        Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+        const { container, unmount } = render(DeckManager, {
+            i18n: mockI18n,
+            deckParentMap: { d2: "d1" },
+            saveDeckParentMap: vi.fn(),
+        });
+        await screen.findByText("生物与医学");
+        const trigger = screen.getByRole("button", { name: "更多操作 生物与医学" });
+        trigger.getBoundingClientRect = () => ({
+            left: 310, top: 800, right: 380, bottom: 836, width: 70, height: 36, x: 310, y: 800, toJSON: () => ({}),
+        }) as DOMRect;
+
+        await fireEvent.click(trigger);
+        const menu = await screen.findByRole("menu", { name: "生物与医学 更多操作" });
+        const tree = container.querySelector(".lv-deck-tree")!;
+        expect(tree.contains(menu)).toBe(false);
+        expect(menu.closest(".lv-dtp-portal")).not.toBeNull();
+        expect(menu.parentElement?.parentElement).toBe(document.body);
+        const left = Number.parseFloat(menu.style.left);
+        const top = Number.parseFloat(menu.style.top);
+        expect(left).toBeGreaterThanOrEqual(8);
+        expect(top).toBeGreaterThanOrEqual(8);
+        expect(top).toBeLessThan(844);
+
+        // 点击菜单外部关闭并回收 portal
+        await fireEvent.click(document.body);
+        await waitFor(() => expect(document.querySelector(".lv-dm-more-menu")).toBeNull());
+        expect(document.querySelector('[data-dm-more-portal]')).toBeNull();
+
+        // 卡片网格同样走 body portal
+        await fireEvent.click(screen.getByRole("button", { name: "卡片网格" }));
+        const gridTrigger = screen.getByRole("button", { name: "更多操作 生物与医学" });
+        await fireEvent.click(gridTrigger);
+        const gridMenu = await screen.findByRole("menu", { name: "生物与医学 更多操作" });
+        expect(gridMenu.closest(".lv-dtp-portal")).not.toBeNull();
+        expect(gridMenu.parentElement?.parentElement).toBe(document.body);
+
+        // 卸载时回收 portal，不残留孤儿节点
+        unmount();
+        expect(document.querySelector('[data-dm-more-portal]')).toBeNull();
+
+        // 移动/粗指针 44px 触控热区规则
+        const source = readFileSync(resolve(import.meta.dirname, "../src/ui/deck-manager.svelte"), "utf8");
+        expect(source).toMatch(/@media\s*\(max-width:\s*680px\),\s*\(pointer:\s*coarse\)[\s\S]*?\.lv-dm-more-item[\s\S]*?min-height:\s*44px/);
+    });
 });

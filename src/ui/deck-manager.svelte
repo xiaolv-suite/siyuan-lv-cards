@@ -345,7 +345,72 @@
     // 卡片「更多 ▾」菜单与分享包导出状态
     let moreMenuDeckId = $state<string | null>(null);
     let moreMenuFlipUp = $state(false);
+    let moreMenuTriggerEl = $state<HTMLElement | null>(null);
     let exportBusy = $state(false);
+
+    function resolveMenuHostZIndex(el: HTMLElement | null): number {
+        let maxZ = 70;
+        let cur: HTMLElement | null = el;
+        while (cur && cur !== document.body) {
+            try {
+                const parsed = Number.parseInt(getComputedStyle(cur).zIndex, 10);
+                if (Number.isFinite(parsed) && parsed > maxZ) maxZ = parsed;
+            } catch { /* ignore */ }
+            cur = cur.parentElement;
+        }
+        return maxZ + 10;
+    }
+
+    function portalMoreMenu(node: HTMLElement, deckId: string) {
+        if (typeof document === "undefined" || !document.body) return {};
+        const trigger = moreMenuTriggerEl;
+        const hostZ = resolveMenuHostZIndex(trigger);
+        const portal = document.createElement("div");
+        portal.className = "lv-dtp-portal";
+        portal.setAttribute("data-dm-more-portal", deckId);
+        document.body.appendChild(portal);
+        portal.appendChild(node);
+
+        const position = () => {
+            if (!trigger || !trigger.isConnected) return;
+            const margin = 8;
+            const vw = window.innerWidth || 1024;
+            const vh = window.innerHeight || 768;
+            const rect = trigger.getBoundingClientRect();
+            const menuW = Math.min(node.offsetWidth || 224, Math.max(160, vw - margin * 2));
+            const estH = node.offsetHeight || 280;
+            const spaceBelow = vh - rect.bottom - margin;
+            const spaceAbove = rect.top - margin;
+            const flipUp = spaceBelow < estH && spaceAbove > spaceBelow;
+            moreMenuFlipUp = flipUp;
+            const left = Math.max(margin, Math.min(rect.right - menuW, vw - menuW - margin));
+            const rawTop = flipUp ? rect.top - estH - 6 : rect.bottom + 6;
+            const top = Math.max(margin, Math.min(rawTop, Math.max(margin, vh - estH - margin)));
+            const maxH = Math.max(120, vh - margin * 2);
+            node.style.position = "fixed";
+            node.style.left = `${Math.round(left)}px`;
+            node.style.top = `${Math.round(top)}px`;
+            node.style.right = "auto";
+            node.style.bottom = "auto";
+            node.style.zIndex = String(hostZ);
+            node.style.maxHeight = `${Math.round(maxH)}px`;
+            node.style.overflowY = "auto";
+        };
+
+        position();
+        const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(position) : 0;
+        window.addEventListener("resize", position);
+        window.addEventListener("scroll", position, true);
+
+        return {
+            destroy() {
+                if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+                window.removeEventListener("resize", position);
+                window.removeEventListener("scroll", position, true);
+                portal.remove();
+            },
+        };
+    }
 
     $effect(() => {
         if (!moreMenuDeckId) return;
@@ -458,9 +523,11 @@
         e.stopPropagation();
         if (moreMenuDeckId === deckId) {
             moreMenuDeckId = null;
+            moreMenuTriggerEl = null;
             return;
         }
         const btn = e.currentTarget as HTMLElement | null;
+        moreMenuTriggerEl = btn;
         if (btn && typeof window !== "undefined") {
             const rect = btn.getBoundingClientRect();
             const container = btn.closest(".lv-hub-panel");
@@ -479,7 +546,9 @@
         if (!moreMenuDeckId) return;
         const target = e.target as HTMLElement | null;
         if (target?.closest?.(`[data-dm-more-root="${moreMenuDeckId}"]`)) return;
+        if (target?.closest?.(`[data-dm-more-portal="${moreMenuDeckId}"]`)) return;
         moreMenuDeckId = null;
+        moreMenuTriggerEl = null;
     }
 
     function onWindowKeydown(e: KeyboardEvent) {
@@ -1409,7 +1478,7 @@
                                             <LvIcon name="chevron-down" size={12} />
                                         </button>
                                         {#if moreMenuDeckId === deck.id}
-                                            <div class="lv-dm-more-menu" class:lv-dm-more-menu--up={moreMenuFlipUp} role="menu" aria-label={`${deck.name} 更多操作`}>
+                                            <div class="lv-dm-more-menu" class:lv-dm-more-menu--up={moreMenuFlipUp} role="menu" aria-label={`${deck.name} 更多操作`} use:portalMoreMenu={deck.id}>
                                                 {#if ecoBadge?.origin === "exam" && hasExamBridge}
                                                     <button
                                                         type="button"
@@ -1796,7 +1865,7 @@
                                     <LvIcon name="chevron-down" size={12} />
                                 </button>
                                 {#if moreMenuDeckId === deck.id}
-                                    <div class="lv-dm-more-menu" class:lv-dm-more-menu--up={moreMenuFlipUp} role="menu" aria-label={`${deck.name} 更多操作`}>
+                                    <div class="lv-dm-more-menu" class:lv-dm-more-menu--up={moreMenuFlipUp} role="menu" aria-label={`${deck.name} 更多操作`} use:portalMoreMenu={deck.id}>
                                         {#if ecoBadge?.origin === "exam" && hasExamBridge}
                                             <button
                                                 type="button"
@@ -2290,6 +2359,12 @@
         height: 1px;
         margin: 4px 6px;
         background: var(--lv-border);
+    }
+    @media (max-width: 680px), (pointer: coarse) {
+        .lv-dm-more-item {
+            min-height: 44px;
+            padding: 10px 12px;
+        }
     }
     .lv-dm-error-banner {
         display: flex;
