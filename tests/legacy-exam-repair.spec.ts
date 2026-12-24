@@ -426,6 +426,8 @@ describe("旧版考试联动卡修复（预览→备份→确认→幂等/回滚
             { source: { qid: "q-ok-dup", examType: "multiple", stem: "重复多选", options: ["a", "b"], answer: "B, A, A" }, expected: "AB" },
             { source: { qid: "q-ok-judge-t", examType: "judge", stem: "判断T", options: [], answer: "T" }, expected: "对" },
             { source: { qid: "q-ok-judge-f", examType: "judge", stem: "判断F", options: [], answer: "F" }, expected: "错" },
+            { source: { qid: "q-ok-fill-sort", examType: "fill", stem: "自由填空", options: [], answer: "选择排序" }, expected: "选择排序" },
+            { source: { qid: "q-ok-fill-key", examType: "fill", stem: "自由填空Key", options: [], answer: "Key" }, expected: "Key" },
         ];
         for (const { source, expected } of validCases) {
             const candidate: FlashcardCandidate = {
@@ -466,6 +468,10 @@ describe("旧版考试联动卡修复（预览→备份→确认→幂等/回滚
         expect(normalizeStructuredExamAnswer("judge", "true").answer).toBe("对");
         expect(normalizeStructuredExamAnswer("judge", "maybe").error).toBe("invalid-judge-answer");
         expect(normalizeStructuredExamAnswer("fill", "SQLite").answer).toBe("SQLite");
+        expect(normalizeStructuredExamAnswer("fill", "选择排序").answer).toBe("选择排序");
+        expect(normalizeStructuredExamAnswer("fill", "答案唯一").answer).toBe("答案唯一");
+        expect(normalizeStructuredExamAnswer("fill", "Answer: 42").answer).toBe("Answer: 42");
+        expect(normalizeStructuredExamAnswer("fill", "Key").answer).toBe("Key");
         expect(normalizeStructuredExamAnswer("fill", "   ").error).toBe("missing-answer");
     });
 

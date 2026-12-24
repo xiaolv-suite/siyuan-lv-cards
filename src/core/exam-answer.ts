@@ -40,8 +40,8 @@ export function normalizeExamAnswerValue(
         if (/^(?:错|错误|f|false|×|x|否|n|no|0)$/.test(low)) return "错";
         return "";
     }
-    value = stripExamText(value);
     if (type !== "single" && type !== "multiple") return value;
+    value = stripExamText(value);
     const parsed = parseChoice(value);
     if (!parsed || (rejectDuplicates && parsed.duplicate)) return "";
     if (type === "single" && parsed.answer.length !== 1) return "";

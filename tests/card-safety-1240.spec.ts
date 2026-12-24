@@ -34,6 +34,8 @@ describe("12.40 数据安全回归：结构化答案门禁与零拷贝写前校�
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "judge", "custom-exam-answer": "true" } }).ok).toBe(true);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "judge", "custom-exam-answer": "maybe" } }).ok).toBe(false);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "fill", "custom-exam-answer": "SQLite" } }).ok).toBe(true);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "fill", "custom-exam-answer": "选择排序" } }).ok).toBe(true);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "fill", "custom-exam-answer": "Key" } }).ok).toBe(true);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "fill", "custom-exam-answer": "" } }).ok).toBe(false);
         // exam-type 必须在属性问答/direct 分支之前直接返回，不得被旧属性分支绕过
         const directBypass = {
