@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.38** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.39** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.38-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.39-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,18 +38,21 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.38 (Experience First Batch: AI Coach Race Fixes & Recovery/Archive Polish)
+## 🚀 What's New in v2026.12.39 (Experience Batch 2: Real AI Coach Cancellation, Keyboard Safety & Quick-Card/Deck Polish)
 
-> Follows the previous release. This 2026.12.38 experience batch focuses on existing review and recovery flows; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines are unchanged.
+> Follows the previous release. This 2026.12.39 experience batch focuses on review keyboard safety, real AI coach cancellation, quick-card draft protection and deck-menu polish; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines are unchanged.
 
-- **AI coach race fixes (LV-P0-1)**: the hint / Feynman / error-cause / card-repair AI requests each carry their own sequence number and `AbortController`; switching cards or unmounting aborts stale responses and clears busy/error/result, and repair confirm/undo validates the target card so slow responses never write to the wrong card.
-- **Archive & recovery paths (LV-UX-02/03)**: the hidden-archive recovery hint now reads "Decks → Card details → Status: Paused" and V2 resume clears dismissed; the recovery center can directly restore "Postponed today" in one click (44px touch target on mobile).
+- **AI coach cancellation now reaches the service (LV-UX-01 follow-up)**: the `AbortController` `signal` from the hint / Feynman / error-cause / card-repair requests is forwarded into the AI service call, so switching cards or unmounting aborts stale requests; old responses never write back or mix busy/error state, and repair confirm/undo validates the target card.
+- **Safer keyboard behavior (LV-UX-10)**: Enter/Space on focused buttons/links activates them natively; the recovery page `r` shortcut goes through the shortcut guard; document review 1–4 ignores key repeat and offers an 8-second undo for accidental ratings.
+- **Quick-card draft protection (LV-UX-11)**: with unsaved input, closing via Esc / X / scrim offers Save & close / Discard / Keep editing; closing is blocked while saving, while an empty form still closes on Esc.
+- **Deck tree More menu (LV-UX-04)**: the menu is portaled to body with viewport clamping so the last row is no longer clipped; coarse-pointer menu items use 44px touch targets.
+- **Copy & docs**: related bilingual strings, document review undo hints and regression tests are completed.
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
-- **Release**: v2026.12.38 published as GitHub Release (release id 495464320; tag CI Linux `package.zip` 2354982 B / SHA-256 `6415f3751ce39163522882c4d69c5aa661a1aa1e501b634adae13f26b9451150`; local Windows build 2354983 B / SHA-256 `e923667222ddbc25f9f11c01126b165fa95a0159ede50c6e5f6caf985dacf52a`, 1 byte larger with a different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.38**: experience first batch: per-request sequence and `AbortController` isolation for the four AI coach requests, target-card validation on repair confirm/undo; corrected hidden-archive recovery hint, V2 resume clears dismissed, and one-click restore for "Postponed today" in the recovery center.
 - **v2026.12.37**: unified eight-plugin release: four AI security fixes (P2-4–P2-7), full WP-11 legacy chunk clear-out, the B-01 capture security fix and the shared focus-trap `parentNode` dedupe fix, and the release CI switch to the org reusable template; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines unchanged.
 - **v2026.12.36**: unified eight-plugin release: Batch 0 shared-base security hotfix and notice fixes; fail-closed 3.9 encrypted-notebook/read-only guards for all 7 Lv Cards block-assistant handlers plus AI privacy boundary hardening (ghostreader blocks AI on encrypted notebooks); card schema, review scheduling and user Markdown unchanged.
 - **v2026.12.35**: single-repo replacement release: adopts the Bazaar-accepted three-segment version `2026.12.35`, adds the pre-release Bazaar hard gate and the release CI sidecar contract-test compatibility fix (test contract only; product behavior unchanged).

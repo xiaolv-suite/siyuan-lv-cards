@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.38** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.39** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.38-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.39-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,18 +26,21 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.38 · 体验首包：AI 教练竞态修复与恢复/归档体验打磨）
+## 🚀 本次更新要点（v2026.12.39 · 体验二包：AI 教练切卡真取消、键盘安全与制卡/卡组体验打磨）
 
-> 承接上一版。本版为 2026.12.38 体验首包（闪卡）：聚焦现有复习与恢复流程的体验修复，不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
+> 承接上一版。本版为 2026.12.39 体验二包（闪卡）：聚焦复习键盘、AI 教练取消、快速制卡防丢稿与卡组菜单体验；不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
 
-- **AI 教练竞态修复（LV-P0-1）**：提示/费曼/错因/修卡四路 AI 请求各自持有独立序号与 `AbortController`，切卡或卸载时中断旧响应并清空 busy/error/结果；修卡确认/撤销校验目标卡，慢响应不再写错卡。
-- **归档与恢复路径（LV-UX-02/03）**：归档隐藏恢复路径文案更正为「卡组 → 闪卡明细 → 状态：已暂停」，补齐 V2 resume 清 dismissed；恢复中心可直接一键恢复「今日暂缓」（移动端 44px 热区）。
+- **AI 教练切卡即真取消（LV-UX-01 收尾）**：提示/费曼/错因/修卡四路 `AbortController` 的 `signal` 真正透传到 AI service 请求，切卡/卸载即中止旧请求；旧响应不写回、不串 busy/error，修卡确认/撤销校验目标卡。
+- **键盘操作更安全（LV-UX-10）**：焦点在按钮/链接时 Enter/Space 放行原生激活；恢复页 `r` 走快捷键守卫；文档温故 1–4 防长按连发，并支持 8 秒内撤销误判。
+- **快速制卡防丢稿（LV-UX-11）**：脏稿时 Esc / X / 遮罩关闭改为「保存并关闭 / 放弃更改 / 继续编辑」三选一，保存中禁止关闭，空表单 Esc 仍直接关闭。
+- **卡组树「更多」菜单（LV-UX-04）**：菜单改为 body portal + 视口夹取，末行不再被滚动容器裁剪；粗指针下菜单项 44px 热区。
+- **文案与文档**：补齐相关中英文案/文档撤销提示与回归测试。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
-- **发布**：v2026.12.38 已发布 GitHub Release（release id 495464320，tag CI Linux 实测 `package.zip` 2354982 B / SHA-256 `6415f3751ce39163522882c4d69c5aa661a1aa1e501b634adae13f26b9451150`；本地 Windows 构建 2354983 B / SHA-256 `e923667222ddbc25f9f11c01126b165fa95a0159ede50c6e5f6caf985dacf52a` 字节数差 1 B、散列不同）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.38**：体验首包：AI 教练四路请求独立序号与 `AbortController` 隔离切卡竞态、修卡确认/撤销校验目标卡；归档隐藏恢复路径文案更正并补齐 V2 resume 清 dismissed、恢复中心可一键恢复「今日暂缓」。
 - **v2026.12.37**：八仓统一发版：AI 安全 4 条（P2-4~P2-7）、WP-11 legacy 分包全清零、B-01 capture 安全修复与共享 focus-trap `parentNode` 判重，发版 CI 切组织 reusable 模板；不改卡片 schema、复习排期、用户 Markdown、预算 JSON 与根 artifact 基线。
 - **v2026.12.36**：八仓统一发版：批次 0 共享底座安全热修与通知修复；闪卡块助手 7 个 handler 补齐 3.9 加密本/只读 fail-closed 守卫与 AI 隐私边界加固（ghostreader 加密本禁 AI），不改卡片 schema、复习排期与用户 Markdown。
 - **v2026.12.35**：单仓补发：改用集市认可的合法三段版本号 `2026.12.35`，纳入发布前集市规则硬门禁与发版 CI sidecar 契约测试兼容修复（仅测试契约，不改产品行为）。

@@ -1,5 +1,16 @@
 # Changelog
 
+## v2026.12.39 - 2026-12-24
+
+### 2026.12.39 · 体验二包：AI 教练切卡真取消、键盘安全与制卡/卡组体验打磨（闪卡）
+> 承接上一版。本版为 2026.12.39 体验二包（闪卡）：聚焦复习键盘、AI 教练取消、快速制卡防丢稿与卡组菜单体验；不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
+- **AI 教练切卡即真取消（LV-UX-01 收尾）**：提示/费曼/错因/修卡四路 `AbortController` 的 `signal` 真正透传到 AI service 请求，切卡/卸载即中止旧请求；旧响应不写回、不串 busy/error，修卡确认/撤销校验目标卡。
+- **键盘操作更安全（LV-UX-10）**：焦点在按钮/链接时 Enter/Space 放行原生激活；恢复页 `r` 走快捷键守卫；文档温故 1–4 防长按连发，并支持 8 秒内撤销误判。
+- **快速制卡防丢稿（LV-UX-11）**：脏稿时 Esc / X / 遮罩关闭改为「保存并关闭 / 放弃更改 / 继续编辑」三选一，保存中禁止关闭，空表单 Esc 仍直接关闭。
+- **卡组树「更多」菜单（LV-UX-04）**：菜单改为 body portal + 视口夹取，末行不再被滚动容器裁剪；粗指针下菜单项 44px 热区。
+- **文案与文档**：补齐相关中英文案/文档撤销提示与回归测试。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
+
 ## v2026.12.38 - 2026-12-24
 
 ### 2026.12.38 · 体验首包：AI 教练竞态修复与恢复/归档体验打磨（闪卡）
