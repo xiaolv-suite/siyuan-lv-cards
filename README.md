@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.40** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.41** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.40-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.41-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,21 +26,21 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.40 · 旧版考试联动卡修复、结构化桥接防再生、交互题型无障碍与统计数据表）
+## 🚀 本次更新要点（v2026.12.41 · 预算瘦身、V2 读路径统一探针、来源历史/恢复与旧卡修复/人工入口）
 
-> 承接上一版。本版为 2026.12.40 全插件 UI 细节优化专项之闪卡仓 P0/P1/P2：旧版考试联动卡可从预览→备份→确认→回滚修复，考试桥接透传结构化题型字段防再生，交互题型补全键盘焦点与读屏播报，统计热力图/图表补数据表与 i18n，改期弹窗与设置移动端触控收口；不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
+> 承接上一版。本版先做闪卡主包预算瘦身恢复迭代余量，再完成闪卡 V2 读路径 V2-first、来源历史/恢复数据层与来源历史面板 UI、示例工作区与维护扫描的 legacy riff 迁移；同时并入 Phase0 旧卡修复完整属性保留/byQid 择优与「未匹配旧卡人工确认/重同步入口」；不改卡片 schema、复习排期与用户 Markdown，不改预算 JSON 与根 artifact 基线。
 
-- **旧版考试联动卡修复与防再生（P0）**：新增「修复旧版考试联动卡（预览→备份→确认）」与「撤销上次旧版考试卡修复」命令；先预览命中/跳过/冲突，修复前写入备份历史（对象信封 + `createdAt` 去重），确认后重建为交互题型卡，回滚可恢复原块并轮转备份；考试桥接 `createCard` 透传 `examType/options/answerKeys/judgeAnswer/analysis` 结构化字段，统一解析器避免再生成旧版降级卡，缺失题源时保留并提示。
-- **答案门禁与写入安全（复核 P2）**：`exam-answer.ts` 统一严格归一化（单选恰 1 键 A–J、多选去重排序并校验选项范围、判断仅映射对/错、填空原文保留），修复/桥接/错题联动/门禁共用，脏题源标 `unmatched`；声明 `custom-exam-type` 的考试卡最前直接 fail-closed（不走属性问答或 Markdown 兜底），到期校验补查属性防绕过；归属属性移除 `custom-lv-carded`；快速制卡属性写失败即中止入组并清理残块，免侵入入组前先过门禁；备份历史兼容旧数组并迁移对象信封，回滚轮转先写当前备份再写历史。
-- **交互题型无障碍（P1）**：单选/判断区 roving tabindex + 方向键/Home/End 移动焦点（不误提交），作答后 `aria-disabled` 替代禁用；翻面增加 `aria-live="polite"` 结果播报（对错/部分正确/正确答案）；选项与判断按钮热区 44px，补填空答案揭晓；交互文案接入中英 i18n。
-- **统计热力图与数据表（P1）**：`LvHeatmap` 补月份/星期轴、图例、ARIA 摘要与 i18n，新增可展开「每日学习活跃度数据表」；未来 7 日复习负载与记忆保持率实测曲线新增数据表，图例/表头/单位全量 i18n。
-- **移动改期与设置搜索（P1）**：改期天数输入自适应宽度（移动 16px/44px、按钮 44px 等分）；设置页移动搜索框 16px 字号与 44px 清除热区；过渡动画 `transition: all` 收敛为显式属性列表；中英 i18n 补 84 键并补回归测试。
-- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
-- **发布**：v2026.12.40 已发布 GitHub Release（release id 496121115，published 2026-12-24T13:00:56Z，tag CI Linux 实测 `package.zip` 2381738 B / SHA-256 `be3870471a88fffa4f73bc14226384e854bea3e0308b31a47b33c76c44a7702d`；本地 Windows 构建 2381738 B / SHA-256 `a0e9f2bea678b446569f547f61683e5d02d18ca2f40789fe99da2c3837861227` 字节数相同、散列不同）。
+- **预算瘦身（主包 gzip 314,191 → ~297,076 B，余 ~17 KB）**：低频导出/导入动作（Anki .apkg 导出、打印复习卷、模板设计器、外部导入）移入现有 dialogs chunk 懒加载；dialogs chunk 静态注入 TemplateEditor 并给 __lvLibs.dialog 安装同一挂载器，消除 chunk 内自加载/二次下载，入口失败有既有提示并可重试。
+- **V2 读路径统一探针**：新增 probeV2CardsByBlocks / probeCardsByBlocks（queryCards 按 blockID/primaryBlockID 分页、默认 includeConflicts、返回 cardID/sourceID/sourceType/reviewSetIDs/stateRevisionID，字段部分失败/maxPages 截断保留 partial 并与 riff 合并）与 summarizeReviewSetsAggregate（去重分片+冲突卡 included-excluded 口径+汇总）；替换卡操作/维护/编辑器问答/管理器等处 getRiffCardsByBlockIDs，Legacy/Unknown/404/3.8.x 零 V2 请求回退 riff。
+- **来源历史/恢复**：v2-client/v2-adapter 接入 getSourceHistory / restoreSourceHistory（及 getCardHistory/listConflicts/resolveConflict 封装）；fetchSourceHistoryDualTrack 优先取 cardSource 实体 revisionID、多做多形态归一化与降级；restoreSourceHistoryDualTrack 带 operationID + expectedRevisionID + updatedAt 乐观锁幂等重试，409 冲突不重试不静默；管理器卡片详情「来源」分面新增来源历史面板（查看/选择/行内二次确认/取消与 Esc/焦点交接与回焦/冲突与失败提示/成功刷新详情，Legacy 0 请求）。
+- **legacy riff 迁移**：workspace-samples 示例卡组创建改 V2-first 双轨（Active 走 listDecksDualTrack/createReviewSetOrRiffDeck，其余保持 riff）；维护中心扫描改 queryCardsDualTrack 分页（V2 Active 不依赖旧 riff 卡面，Legacy 自动回退）。
+- **旧卡修复闭环与人工入口**：apply/rollback 完整保留原属性（memo/custom-riff-decks/custom-lv-error-reason 等）、写后回读校验、半失败/残留态回滚、byQid 同题号择优并过滤空壳源；新增「未匹配旧卡人工确认/重同步入口」（只列 unmatched、保留原样仅写本地标记、按 qid/题干搜索或手填校验、强制预检快照 expectedBefore 必填拒写、单卡独立备份 apply/回滚且备份清理失败显式报错、重新扫描只读）。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.40**：全插件 UI 细节优化专项：旧版考试联动卡「预览→备份→确认→回滚」修复链路与结构化桥接防再生、严格答案归一化与门禁 fail-closed、交互题型 roving 焦点/aria-live/44px、统计热力图与数据表、移动改期与设置触控、84 个中英 i18n 新键。
 - **v2026.12.39**：体验二包：AI 教练四路 `AbortController` `signal` 真正透传到 AI service（切卡/卸载中止旧请求，旧响应不写回）、键盘 Enter/Space 放行与恢复页 `r` 守卫/文档温故防连发+8 秒撤销、快速制卡脏稿关闭三选一、卡组树「更多」菜单 body portal + 粗指针 44px 热区。
 - **v2026.12.38**：体验首包：AI 教练四路请求独立序号与 `AbortController` 隔离切卡竞态、修卡确认/撤销校验目标卡；归档隐藏恢复路径文案更正并补齐 V2 resume 清 dismissed、恢复中心可一键恢复「今日暂缓」。
 - **v2026.12.37**：八仓统一发版：AI 安全 4 条（P2-4~P2-7）、WP-11 legacy 分包全清零、B-01 capture 安全修复与共享 focus-trap `parentNode` 判重，发版 CI 切组织 reusable 模板；不改卡片 schema、复习排期、用户 Markdown、预算 JSON 与根 artifact 基线。

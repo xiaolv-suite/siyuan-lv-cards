@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.41 - 2026-12-25
+
+### 2026.12.41 · 预算瘦身 + V2 读路径/来源历史恢复 + 旧卡修复闭环与未匹配旧卡人工入口（闪卡）
+> 承接 12.40。本版先做主包瘦身恢复迭代余量，再完成闪卡 V2 读路径 V2-first、来源历史/恢复数据层与来源历史面板 UI、示例工作区与维护扫描的 legacy riff 迁移；同时并入 Phase0 旧卡修复完整属性保留/`byQid` 择优与「未匹配旧卡人工确认/重同步入口」。不改卡片 schema、复习排期、用户 Markdown、预算 JSON 与根 artifact 基线。
+
+- **预算瘦身（主包 gzip 314,191 → ~297,076 B，余 ~17 KB）**：将低频导出/导入动作（Anki `.apkg` 导出、打印复习卷、模板设计器、外部导入）移入现有 `dialogs` chunk 懒加载，主包仅保留轻量入口；`dialogs` chunk 静态注入 `TemplateEditor` 组件并给 `__lvLibs.dialog` 安装同一挂载器，消除 chunk 内自加载/二次下载；入口失败走既有打开失败提示并支持重试。
+- **V2 读路径统一探针（Phase 1）**：新增 `probeV2CardsByBlocks` / `probeCardsByBlocks`（`queryCards` 按 `blockID`/`primaryBlockID` 谓词分页、默认 `includeConflicts:true`、返回 `cardID/sourceID/sourceType/reviewSetIDs/stateRevisionID` 等，字段部分失败与 `maxPages` 截断保留 partial 并与 riff 合并）与 `summarizeReviewSetsAggregate`（去重分片 + 冲突卡 `included-excluded` 口径 + 汇总）；替换卡操作/维护/编辑器问答页签/管理器等处的 `getRiffCardsByBlockIDs`，Legacy/Unknown/404/3.8.x 零 V2 请求回退 riff。
+- **来源历史/恢复（Phase 3）**：`v2-client`/`v2-adapter` 接入 `getSourceHistory`/`restoreSourceHistory`（及 `getCardHistory`/`listConflicts`/`resolveConflict` 封装）；`fetchSourceHistoryDualTrack` 优先取 `cardSource` 实体 revisionID 并归一化多形态历史响应，非 Active/404/found:false 优雅降级；`restoreSourceHistoryDualTrack` 携带 `operationID + expectedRevisionID + updatedAt` 乐观锁与幂等重试，409 冲突不重试不静默；管理器卡片详情「来源」分面新增来源历史面板（查看/选择/行内二次确认/取消与 Esc/焦点交接与回焦/冲突与失败提示/成功刷新详情，Legacy 0 请求）。
+- **legacy riff 迁移**：`workspace-samples` 示例卡组创建改 V2-first 双轨（Active 走 `listDecksDualTrack`/`createReviewSetOrRiffDeck`，其余保持 riff）；维护中心扫描改 `queryCardsDualTrack` 分页（V2 Active 不依赖旧 riff 卡面，Legacy 自动回退）。
+- **旧卡修复闭环（Phase 0）**：`applyLegacyExamRepair` 写回完整 merged attrs（保留 `memo`/`custom-riff-decks`/`custom-lv-error-reason` 等原属性）、写后回读校验；`rollback` 恢复完整 `beforeAttrs` 并兼容半失败/12.40 残留态；`byQid` 同题号按有效题干+合法答案择优、过滤 `</details>` 空壳源。
+- **未匹配旧卡人工确认/重同步入口**：只列 unmatched 旧卡（blockId/题干摘要/旧类型线索/原因）；「保留原样」仅写插件本地标记不写笔记；「手动修正」支持按 qid/题干搜索已有题源或手填类型+选项+答案（复用统一 `exam-answer` 校验 single/multiple/judge/fill），强制用户预检快照 `expectedBefore` 必填（缺失/非法返回 `snapshot-required`，不匹配返回 `conflict` 零写入），单卡独立备份 apply/回滚不覆盖既有批量备份，回滚备份清理失败显式报错；「重新扫描」只读刷新。
+- **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`check-i18n`、`check-governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值在 build commit 回填）。
+
 ## v2026.12.40 - 2026-12-24
 
 ### 2026.12.40 · 全插件 UI 细节优化专项：旧版考试联动卡修复、结构化桥接防再生、交互题型无障碍与统计数据表（闪卡）

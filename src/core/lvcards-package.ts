@@ -79,7 +79,7 @@ export function normalizeCardFingerprint(md: string): string {
 }
 
 /** 插件代码层版本常量（与 package.json / plugin.json / README.md 保持四处一致） */
-export const PLUGIN_VERSION = "2026.12.40";
+export const PLUGIN_VERSION = "2026.12.41";
 
 /** A-C-05：.lvcards 导入安全上限与分批建档参数（超限在任何宿主写入前拒绝）。 */
 export const LV_CARDS_IMPORT_LIMITS = {
