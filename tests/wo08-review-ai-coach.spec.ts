@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import ReviewAiCoach from "../src/ui/review/ReviewAiCoach.svelte";
+import { AICanceledError } from "../src/core/ai/transport/errors";
 
 afterEach(() => {
     cleanup();
@@ -208,5 +211,94 @@ describe("WO-08 复习页 AI 陪练：坏卡改写仅限插件自建卡", () => 
         await fireEvent.click(screen.getByRole("button", { name: "撤销本次改写" }));
         await waitFor(() => expect(repair.writeMarkdown).toHaveBeenCalledTimes(2));
         expect(store.value).toBe("旧问题 ==旧答案==");
+    });
+});
+
+describe("P0 AbortSignal 真透传（12.39 收口 LV-P0-1）", () => {
+    it("review.svelte 宿主适配器四路全部透传 options.signal 到 coachChat", () => {
+        const src = readFileSync(resolve(process.cwd(), "src/ui/review.svelte"), "utf8");
+        expect(src).toMatch(/async function coachRequest\([^)]*opts\?:\s*\{\s*signal\?:\s*AbortSignal\s*\}/);
+        expect(src).toMatch(/service\.coachChat\(\{[\s\S]*?signal:\s*opts\.signal/);
+        expect(src).toMatch(/suggest:\s*async\s*\([^)]*opts\?:\s*\{\s*signal\?:\s*AbortSignal\s*\}/);
+        expect(src).toMatch(/coachRequest\("card-repair",\s*buildPluginSourceRepairPrompt\([^;]*\),\s*opts\)/);
+        expect(src).toMatch(/coachRequest\("card-repair",\s*buildBadCardRewritePrompt\([^;]*\),\s*opts\)/);
+        expect(src).toMatch(/requestHint=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("hint",\s*payload,\s*opts\)\}/);
+        expect(src).toMatch(/requestFeynman=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("feynman",\s*payload,\s*opts\)\}/);
+        expect(src).toMatch(/requestErrorCause=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("error-cause",\s*payload,\s*opts\)\}/);
+    });
+
+    it("切卡时四路请求均真正收到 AbortSignal 并触发 abort，无写回、无错误提示", async () => {
+        const captured: Record<string, AbortSignal | undefined> = {};
+        const abortRejecting = (key: string) => (
+            _payload: unknown,
+            opts?: { signal?: AbortSignal },
+        ) => new Promise<string>((_resolve, reject) => {
+            captured[key] = opts?.signal;
+            opts?.signal?.addEventListener("abort", () => {
+                reject(new AICanceledError());
+            }, { once: true });
+        });
+        const writeMarkdown = vi.fn(async () => {});
+        const writePluginData = vi.fn(async () => {});
+        const repair = {
+            loadTarget: vi.fn(async () => ({
+                blockID: "ai-block",
+                markdown: "旧问题 ==旧答案==",
+                attrs: { "custom-lv-ai-card": "true" },
+                target: "plugin-created-block" as const,
+            })),
+            suggest: vi.fn((_target: unknown, opts?: { signal?: AbortSignal }) =>
+                new Promise<{ afterMarkdown: string }>((_resolve, reject) => {
+                    captured.repair = opts?.signal;
+                    opts?.signal?.addEventListener("abort", () => {
+                        reject(new AICanceledError());
+                    }, { once: true });
+                })),
+            readMarkdown: vi.fn(async () => "旧问题 ==旧答案=="),
+            writeMarkdown,
+            writePluginData,
+        };
+        const view = renderCoach({
+            requestHint: vi.fn(abortRejecting("hint")),
+            requestFeynman: vi.fn(abortRejecting("feynman")),
+            requestErrorCause: vi.fn(abortRejecting("cause")),
+            repair,
+        });
+
+        await fireEvent.click(screen.getByRole("button", { name: "AI 陪练" }));
+        await fireEvent.click(screen.getByRole("button", { name: "请求第 1 阶提示" }));
+        await fireEvent.click(screen.getByRole("tab", { name: "费曼自检" }));
+        await fireEvent.input(screen.getByRole("textbox", { name: /用自己的话讲一遍/ }), { target: { value: "我的解释" } });
+        await fireEvent.click(screen.getByRole("button", { name: "检查我的讲解" }));
+        await fireEvent.click(screen.getByRole("tab", { name: "错因追问" }));
+        await fireEvent.click(screen.getByRole("button", { name: "帮我定位错因" }));
+        await fireEvent.click(screen.getByRole("tab", { name: "修卡" }));
+        await fireEvent.click(screen.getByRole("button", { name: "生成改写建议" }));
+
+        await waitFor(() => {
+            expect(captured.hint).toBeInstanceOf(AbortSignal);
+            expect(captured.feynman).toBeInstanceOf(AbortSignal);
+            expect(captured.cause).toBeInstanceOf(AbortSignal);
+            expect(captured.repair).toBeInstanceOf(AbortSignal);
+        });
+        expect(captured.hint?.aborted).toBe(false);
+        expect(captured.feynman?.aborted).toBe(false);
+        expect(captured.cause?.aborted).toBe(false);
+        expect(captured.repair?.aborted).toBe(false);
+
+        await view.rerender({
+            card: { cardID: "card-2", blockID: "block-2", question: "第二张卡的问题是什么？", answer: "第二张卡的答案" },
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(captured.hint?.aborted).toBe(true);
+        expect(captured.feynman?.aborted).toBe(true);
+        expect(captured.cause?.aborted).toBe(true);
+        expect(captured.repair?.aborted).toBe(true);
+        expect(writeMarkdown).not.toHaveBeenCalled();
+        expect(writePluginData).not.toHaveBeenCalled();
+        expect(document.body.textContent).not.toContain("请求失败");
+        expect(document.body.textContent).not.toContain("已取消");
     });
 });

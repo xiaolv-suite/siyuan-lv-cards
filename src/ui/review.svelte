@@ -434,7 +434,11 @@
             return false;
         }
     });
-    async function coachRequest(task: "hint" | "feynman" | "error-cause" | "card-repair", payload: { system: string; user: string }): Promise<string> {
+    async function coachRequest(
+        task: "hint" | "feynman" | "error-cause" | "card-repair",
+        payload: { system: string; user: string },
+        opts?: { signal?: AbortSignal },
+    ): Promise<string> {
         const service = coachHost()?.aiCardService;
         if (!service?.coachChat) throw new Error(t?.review?.aiNotConfigured ?? "AI 尚未配置");
         const result = await service.coachChat({
@@ -444,6 +448,7 @@
             // 只带块级归属（不读取/外发笔记正文）：由 egress-guard 解析块→文档→笔记本，
             // 命中加密本或禁止外发名单一律阻断
             provenance: current?.blockID ? { blockIDs: [current.blockID] } : {},
+            ...(opts?.signal ? { signal: opts.signal } : {}),
         });
         return result?.text ?? "";
     }
@@ -573,17 +578,20 @@
                 target: attrs?.["custom-lv-ai-card"] === "true" ? ("plugin-created-block" as const) : ("user-note" as const),
             };
         },
-        suggest: async (target: { blockID: string; markdown: string; target: string; sourceID?: string; pluginData?: Record<string, unknown> }) => {
+        suggest: async (
+            target: { blockID: string; markdown: string; target: string; sourceID?: string; pluginData?: Record<string, unknown> },
+            opts?: { signal?: AbortSignal },
+        ) => {
             if (target.target === "plugin-card-source") {
                 const pluginData = target.pluginData ?? {};
                 const editableKeys = pluginRepairEditableKeys(pluginData);
                 if (editableKeys.length === 0) throw new Error("这张插件卡没有可改写的文字字段");
                 const sourceType = repairPluginSourceType || String((current as any)?.v2SourceType ?? "plugin:*");
-                const raw = await coachRequest("card-repair", buildPluginSourceRepairPrompt(coachCard, sourceType, pluginData, editableKeys));
+                const raw = await coachRequest("card-repair", buildPluginSourceRepairPrompt(coachCard, sourceType, pluginData, editableKeys), opts);
                 // 卡源模式的 diff 由 planCardSourceRewrite 按字段生成，afterMarkdown 不参与写入
                 return { afterMarkdown: "", pluginData: parsePluginSourceRepair(raw, editableKeys) };
             }
-            const raw = await coachRequest("card-repair", buildBadCardRewritePrompt(coachCard, target.markdown));
+            const raw = await coachRequest("card-repair", buildBadCardRewritePrompt(coachCard, target.markdown), opts);
             const proposal = parseBadCardRewrite(raw, target.markdown);
             return { afterMarkdown: proposal.afterMarkdown, reason: proposal.reason };
         },
@@ -4971,9 +4979,9 @@
                                     card={coachCard}
                                     i18n={t as any}
                                     configured={coachConfigured}
-                                    requestHint={(payload) => coachRequest("hint", payload)}
-                                    requestFeynman={(payload) => coachRequest("feynman", payload)}
-                                    requestErrorCause={(payload) => coachRequest("error-cause", payload)}
+                                    requestHint={(payload, opts) => coachRequest("hint", payload, opts)}
+                                    requestFeynman={(payload, opts) => coachRequest("feynman", payload, opts)}
+                                    requestErrorCause={(payload, opts) => coachRequest("error-cause", payload, opts)}
                                     repair={coachRepairBridge}
                                     onOpenSettings={() => { const plugin = coachHost(); if (plugin?.openSettingsDialog) void plugin.openSettingsDialog(); }}
                                 />
