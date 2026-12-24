@@ -163,6 +163,35 @@ function normalizeMarkdown(markdown: string): string {
     return String(markdown ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
 }
 
+const INTERNAL_ATTR_KEYS = new Set(["id", "updated"]);
+
+function withoutInternalAttrs(attrs: Record<string, string> | null | undefined): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(attrs ?? {})) {
+        if (INTERNAL_ATTR_KEYS.has(key)) continue;
+        out[key] = String(value ?? "");
+    }
+    return out;
+}
+
+function sameNonInternalAttrs(a: Record<string, string> | null | undefined, b: Record<string, string> | null | undefined): boolean {
+    const left = withoutInternalAttrs(a);
+    const right = withoutInternalAttrs(b);
+    const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+    for (const key of keys) {
+        if (String(left[key] ?? "") !== String(right[key] ?? "")) return false;
+    }
+    return true;
+}
+
+function isHtmlOnlyMarkdownLine(line: string): boolean {
+    const stripped = line
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/<\/?[a-z][^>]*>/gi, "")
+        .trim();
+    return stripped.length === 0 && /[<>]/.test(line);
+}
+
 /** 把题面/选项文本归一成用于题干匹配的指纹（去标记、去选项、去空白与标点）。 */
 export function normalizeStemKey(raw: string): string {
     let plain = htmlToPlain(String(raw ?? ""))
@@ -222,6 +251,8 @@ export function parseExamQuestionBlock(input: {
         const line = rawLine.trim();
         if (!line) continue;
         if (/^\{\{\{/.test(line) || /^\}\}\}\s*$/.test(line) || /^\{:.*\}\s*$/.test(line)) continue;
+        // 题册尾部残留的纯 HTML 壳（如只含 `</details>`）不是题干；避免同 qid 空源覆盖有效题源。
+        if (isHtmlOnlyMarkdownLine(line)) continue;
         if (line.startsWith(">")) {
             inAnalysis = true;
             parsedAnalysis.push(line.replace(/^>\s?/, ""));
@@ -243,7 +274,8 @@ export function parseExamQuestionBlock(input: {
     const answer = String(attrs["custom-exam-answer"] || attrs["exam-answer"] || "").trim();
     const analysis = String(attrs["custom-exam-analysis"] || attrs["exam-analysis"] || parsedAnalysis.join(" ")).trim();
     const stem = stemLines.join(" ").replace(/\s+/g, " ").trim();
-    if (!stem) return null;
+    const plainStem = htmlToPlain(stem).replace(/\s+/g, " ").trim();
+    if (!stem || !plainStem) return null;
     return {
         qid,
         blockId: input.blockId,
@@ -261,6 +293,47 @@ function repairSourceAnswer(source: ExamQuestionSource): { answer: string; error
         ? (Array.isArray(source.options) ? source.options.length : 0)
         : undefined;
     return normalizeExamAnswer(source.examType, source.answer, optionCount, false);
+}
+
+/** 同 qid 多题源时择优：有效题干 + 非空合法答案优先，其次看解析/选项完整度。 */
+export function scoreExamQuestionSource(source: ExamQuestionSource): number {
+    if (!source || typeof source !== "object") return Number.NEGATIVE_INFINITY;
+    let score = 0;
+    const stemKey = normalizeStemKey(source.stem);
+    if (stemKey.length >= 8) score += 20;
+    else if (stemKey.length > 0) score += 5;
+    if (repairSourceAnswer(source).answer) score += 100;
+    if (String(source.analysis ?? "").trim()) score += 10;
+    if ((source.examType === "single" || source.examType === "multiple")
+        && Array.isArray(source.options)
+        && source.options.some((option) => String(option ?? "").trim().length > 0)) score += 5;
+    return score;
+}
+
+export function preferExamQuestionSource(current: ExamQuestionSource | undefined, candidate: ExamQuestionSource): ExamQuestionSource {
+    if (!current) return candidate;
+    return scoreExamQuestionSource(candidate) > scoreExamQuestionSource(current) ? candidate : current;
+}
+
+/** 按 qid 去重并择优；没有 qid 的题源原样保留。 */
+export function dedupeExamQuestionSources(sources: readonly ExamQuestionSource[]): ExamQuestionSource[] {
+    const out: ExamQuestionSource[] = [];
+    const indexByQid = new Map<string, number>();
+    for (const source of sources) {
+        if (!source || !normalizeStemKey(source.stem)) continue;
+        if (!source.qid) {
+            out.push(source);
+            continue;
+        }
+        const index = indexByQid.get(source.qid);
+        if (index === undefined) {
+            indexByQid.set(source.qid, out.length);
+            out.push(source);
+        } else {
+            out[index] = preferExamQuestionSource(out[index], source);
+        }
+    }
+    return out;
 }
 
 /** 修复后的卡片正文：选择题为「题干 + 换行选项列表」；判断/填空只保留题干（答案放属性）。 */
@@ -319,11 +392,14 @@ export function buildLegacyExamRepairPlan(
     const byQid = new Map<string, ExamQuestionSource>();
     const byStem = new Map<string, ExamQuestionSource[]>();
     for (const source of sources) {
-        if (source.qid) byQid.set(source.qid, source);
+        if (!source) continue;
         const key = normalizeStemKey(source.stem);
         if (!key) continue;
+        if (source.qid) byQid.set(source.qid, preferExamQuestionSource(byQid.get(source.qid), source));
         const list = byStem.get(key) ?? [];
-        if (!list.some((item) => item.qid === source.qid)) list.push(source);
+        const duplicateIndex = list.findIndex((item) => item.qid === source.qid);
+        if (duplicateIndex < 0) list.push(source);
+        else list[duplicateIndex] = preferExamQuestionSource(list[duplicateIndex], source);
         byStem.set(key, list);
     }
     const MIN_STEM_KEY_LEN = 8;
@@ -439,14 +515,50 @@ export interface LegacyRepairApplyResult {
     backup: LegacyRepairBackup | null;
 }
 
-function buildAttrsPatch(current: Record<string, string>, desired: Record<string, string>): Record<string, string> {
-    const patch: Record<string, string> = {};
+function isSubsetAttrs(expected: Record<string, string>, actual: Record<string, string>): boolean {
+    return Object.entries(expected).every(([key, value]) => String(actual?.[key] ?? "") === String(value ?? ""));
+}
+
+/** 修复写入的完整属性：保留当前所有非内部属性，再覆盖 exam/repair 键并补齐预览前已有但当前缺失的原属性。 */
+function buildFullRepairAttrs(current: Record<string, string>, after: Record<string, string>): Record<string, string> {
+    const merged = withoutInternalAttrs(current);
     for (const key of LEGACY_REPAIR_ATTR_KEYS) {
-        const nextValue = desired[key];
-        if (typeof nextValue !== "string") continue;
-        if (String(current?.[key] ?? "") !== nextValue) patch[key] = nextValue;
+        if (typeof after?.[key] === "string") merged[key] = after[key];
     }
-    return patch;
+    for (const [key, value] of Object.entries(withoutInternalAttrs(after))) {
+        if (!(key in merged)) merged[key] = value;
+    }
+    return merged;
+}
+
+/** 完整恢复 before：覆盖所有 before 非内部属性，并清掉修复新增但 before 不存在的受管键；当前额外非受管键不写入、不删除。 */
+function buildFullRestoreAttrs(before: Record<string, string>, after: Record<string, string>): Record<string, string | null> {
+    const beforeAttrs = withoutInternalAttrs(before);
+    const afterAttrs = withoutInternalAttrs(after);
+    const write: Record<string, string | null> = {};
+    for (const [key, value] of Object.entries(beforeAttrs)) write[key] = value;
+    const managedAdded = new Set<string>([...LEGACY_REPAIR_ATTR_KEYS]);
+    for (const key of Object.keys(afterAttrs)) {
+        if (!(key in beforeAttrs)) managedAdded.add(key);
+    }
+    for (const key of managedAdded) {
+        if (!(key in beforeAttrs)) write[key] = null;
+    }
+    return write;
+}
+
+function buildRollbackWrite(current: Record<string, string>, before: Record<string, string>, after: Record<string, string>): Record<string, string | null> {
+    const currentAttrs = withoutInternalAttrs(current);
+    const fullRestore = buildFullRestoreAttrs(before, after);
+    const write: Record<string, string | null> = {};
+    for (const [key, value] of Object.entries(fullRestore)) {
+        if (value === null) {
+            if (Object.prototype.hasOwnProperty.call(currentAttrs, key)) write[key] = null;
+        } else if (!Object.prototype.hasOwnProperty.call(currentAttrs, key) || currentAttrs[key] !== value) {
+            write[key] = value;
+        }
+    }
+    return write;
 }
 
 /** 显式确认应用计划：先保存备份，再逐卡校验「仍等于预览前快照」后写入；单卡失败不中断其它卡。 */
@@ -481,7 +593,7 @@ export async function applyLegacyExamRepair(
                 continue;
             }
             const stillBefore = normalizeMarkdown(current.markdown) === normalizeMarkdown(item.beforeMarkdown)
-                && sameRepairAttrs(current.attrs, item.beforeAttrs);
+                && sameNonInternalAttrs(current.attrs, item.beforeAttrs);
             if (!stillBefore) {
                 result.conflicts.push({ blockId: item.blockId, reason: "卡片在预览后已被修改，未覆盖" });
                 continue;
@@ -514,29 +626,45 @@ export async function applyLegacyExamRepair(
     for (const { item, current } of ready) {
         let markdownTouched = false;
         try {
-            if (normalizeMarkdown(current.markdown) !== normalizeMarkdown(item.afterMarkdown!)) {
+            const expectedAttrs = buildFullRepairAttrs(current.attrs, item.afterAttrs!);
+            const needsMarkdown = normalizeMarkdown(current.markdown) !== normalizeMarkdown(item.afterMarkdown!);
+            const needsAttrsWrite = Object.entries(expectedAttrs).some(
+                ([key, value]) => String(current.attrs?.[key] ?? "") !== String(value ?? ""),
+            );
+            if (needsMarkdown) {
                 await deps.updateMarkdown(item.blockId, item.afterMarkdown!);
                 markdownTouched = true;
             }
-            const patch = buildAttrsPatch(current.attrs, item.afterAttrs!);
-            if (Object.keys(patch).length > 0) {
-                await deps.setAttrs(item.blockId, patch);
+            // 真实思源 updateBlock("markdown") 会重置块 IAL；因此只要正文或属性有变化，都写完整 merged attrs，
+            // 不能只补 exam 6 键，否则 memo/custom-riff-decks 等原属性会被覆盖丢失。
+            if (needsMarkdown || needsAttrsWrite) {
+                await deps.setAttrs(item.blockId, expectedAttrs);
+            }
+            const afterBlock = await deps.getBlock(item.blockId);
+            if (!afterBlock) throw new Error("写后回读校验失败：卡片不存在");
+            if (normalizeMarkdown(afterBlock.markdown) !== normalizeMarkdown(item.afterMarkdown!)) {
+                throw new Error("写后回读校验失败：正文与预期不一致");
+            }
+            for (const [key, value] of Object.entries(expectedAttrs)) {
+                if (String(afterBlock.attrs?.[key] ?? "") !== String(value ?? "")) {
+                    throw new Error(`写后回读校验失败：属性 ${key} 未保留或未生效`);
+                }
+            }
+            const currentId = String(current.attrs?.id ?? "");
+            const afterId = String(afterBlock.attrs?.id ?? "");
+            if (currentId && afterId && currentId !== afterId) {
+                throw new Error("写后回读校验失败：块 id 发生变化");
             }
             result.appliedBlockIds.push(item.blockId);
         } catch (error) {
-            // 半写入保护：best-effort 把本卡恢复为 before 正文与属性（缺失键清空），避免遗留「新正文+旧属性」
+            // 半写入保护：best-effort 把本卡恢复为 before 正文与完整属性（缺失的修复键清空），
+            // 避免遗留「新正文+旧属性」或因 IAL 被重置导致原属性再次丢失。
             let restored = true;
             try {
                 if (markdownTouched) {
                     await deps.updateMarkdown(item.blockId, item.beforeMarkdown);
                 }
-                const restore: Record<string, string | null> = {};
-                for (const key of LEGACY_REPAIR_ATTR_KEYS) {
-                    const hadBefore = Object.prototype.hasOwnProperty.call(item.beforeAttrs ?? {}, key);
-                    const beforeValue = hadBefore ? String(item.beforeAttrs[key] ?? "") : "";
-                    const afterValue = String(item.afterAttrs?.[key] ?? "");
-                    if (beforeValue !== afterValue) restore[key] = hadBefore ? beforeValue : null;
-                }
+                const restore = buildFullRestoreAttrs(item.beforeAttrs, item.afterAttrs!);
                 if (Object.keys(restore).length > 0) {
                     await deps.setAttrs(item.blockId, restore);
                 }
@@ -605,32 +733,67 @@ export async function rollbackLegacyExamRepair(
                 result.skippedBlockIds.push(entry.blockId);
                 continue;
             }
+            const beforeAttrs = withoutInternalAttrs(entry.beforeAttrs);
+            const afterAttrs = withoutInternalAttrs(entry.afterAttrs);
+            const currentAttrs = withoutInternalAttrs(current.attrs);
             if (entry.afterMarkdown && entry.afterAttrs) {
                 const mdAfter = normalizeMarkdown(current.markdown) === normalizeMarkdown(entry.afterMarkdown);
                 const mdBefore = normalizeMarkdown(current.markdown) === normalizeMarkdown(entry.beforeMarkdown);
-                const attrsAfter = sameRepairAttrs(current.attrs, entry.afterAttrs);
-                const attrsBefore = sameRepairAttrs(current.attrs, entry.beforeAttrs);
-                const exactAfter = isAlreadyRepairedState(current.markdown, current.attrs, entry.afterMarkdown, entry.afterAttrs);
-                // 接受完整修复态、完整 before 态（自动恢复成功/重复回滚），以及两种半应用态，保证失败后仍可恢复
-                const rollbackSafe = exactAfter || (mdBefore && attrsBefore) || (mdAfter && attrsBefore) || (mdBefore && attrsAfter);
+                const repairKeys = new Set<string>(LEGACY_REPAIR_ATTR_KEYS);
+                const repairAfter = sameRepairAttrs(currentAttrs, entry.afterAttrs);
+                const oldAfterCompatible = Object.entries(afterAttrs)
+                    .filter(([key]) => !repairKeys.has(key))
+                    .every(([key, value]) => !(key in currentAttrs) || String(currentAttrs[key] ?? "") === String(value ?? ""));
+                // 完整 after 态；或旧版 12.40 事故遗留的“exam 已修但旧属性被清”降级 after 态。
+                const attrsAfter = isSubsetAttrs(afterAttrs, currentAttrs) || (repairAfter && oldAfterCompatible);
+                const attrsBefore = isSubsetAttrs(beforeAttrs, currentAttrs);
+                const emptyCurrentAttrs = Object.keys(currentAttrs).length === 0;
+                // 接受完整修复态、完整 before 态（自动恢复成功/重复回滚），以及正文已切但属性为空/半应用的态，保证失败后仍可恢复
+                const rollbackSafe = (mdAfter && attrsAfter)
+                    || (mdBefore && attrsBefore)
+                    || (mdAfter && attrsBefore)
+                    || (mdBefore && attrsAfter)
+                    || (mdAfter && emptyCurrentAttrs)
+                    || (mdBefore && emptyCurrentAttrs);
                 if (!rollbackSafe) {
                     result.conflicts.push({ blockId: entry.blockId, reason: "卡片在修复后发生后续编辑，未回滚以保护新内容" });
                     continue;
                 }
             }
-            if (normalizeMarkdown(current.markdown) !== normalizeMarkdown(entry.beforeMarkdown)) {
+            const managedKeys = new Set<string>([...Object.keys(beforeAttrs), ...Object.keys(afterAttrs), ...LEGACY_REPAIR_ATTR_KEYS]);
+            const preserved = Object.fromEntries(Object.entries(currentAttrs).filter(([key]) => !managedKeys.has(key)));
+            const needsMarkdown = normalizeMarkdown(current.markdown) !== normalizeMarkdown(entry.beforeMarkdown);
+            if (needsMarkdown) {
                 await deps.updateMarkdown(entry.blockId, entry.beforeMarkdown);
             }
-            const restore: Record<string, string | null> = {};
-            for (const key of LEGACY_REPAIR_ATTR_KEYS) {
-                const had = Object.prototype.hasOwnProperty.call(entry.beforeAttrs ?? {}, key);
-                const currentValue = String(current.attrs?.[key] ?? "");
-                const beforeValue = had ? String(entry.beforeAttrs[key] ?? "") : "";
-                if (currentValue === beforeValue) continue;
-                restore[key] = had ? beforeValue : null;
+            // updateBlock 同样会重置 IAL：正文有写入时无条件回收完整 before 属性与当前非受管键；
+            // 否则只补差异并清掉修复新增键，不触碰额外非受管键。
+            const write = needsMarkdown
+                ? { ...preserved, ...buildFullRestoreAttrs(entry.beforeAttrs, entry.afterAttrs) }
+                : buildRollbackWrite(current.attrs, entry.beforeAttrs, entry.afterAttrs);
+            if (Object.keys(write).length > 0) {
+                await deps.setAttrs(entry.blockId, write);
             }
-            if (Object.keys(restore).length > 0) {
-                await deps.setAttrs(entry.blockId, restore);
+            const afterBlock = await deps.getBlock(entry.blockId);
+            if (!afterBlock) throw new Error("回滚回读校验失败：卡片不存在");
+            if (normalizeMarkdown(afterBlock.markdown) !== normalizeMarkdown(entry.beforeMarkdown)) {
+                throw new Error("回滚回读校验失败：正文未恢复为修复前状态");
+            }
+            const actualAttrs = withoutInternalAttrs(afterBlock.attrs);
+            for (const [key, value] of Object.entries(beforeAttrs)) {
+                if (String(actualAttrs[key] ?? "") !== String(value ?? "")) {
+                    throw new Error(`回滚回读校验失败：原属性 ${key} 未恢复`);
+                }
+            }
+            for (const key of Object.keys(afterAttrs)) {
+                if (!(key in beforeAttrs) && Object.prototype.hasOwnProperty.call(actualAttrs, key)) {
+                    throw new Error(`回滚回读校验失败：修复属性 ${key} 未清除`);
+                }
+            }
+            for (const [key, value] of Object.entries(preserved)) {
+                if (String(actualAttrs[key] ?? "") !== String(value ?? "")) {
+                    throw new Error(`回滚回读校验失败：非受管属性 ${key} 被改动`);
+                }
             }
             result.restoredBlockIds.push(entry.blockId);
         } catch (error) {

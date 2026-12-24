@@ -13,6 +13,7 @@ import {
     applyLegacyExamRepair,
     buildLegacyExamRepairPlan,
     buildWrongQuestionFallbackCardMarkdown,
+    dedupeExamQuestionSources,
     filterOwnedLegacyCandidates,
     hasFlashcardOwnershipAttrs,
     parseBlockIalAttrs,
@@ -231,7 +232,9 @@ export async function collectLegacyExamRepairSources(): Promise<LegacyExamSource
         const parsed = parseExamQuestionBlock({ blockId, markdown, attrs });
         if (parsed) sources.push(parsed);
     }
-    return { sources, truncated: truncatedAttrs };
+    // 同 qid 多源（例如「完整题册」里只含 </details> 的空壳块）按有效题干+合法答案择优，
+    // 避免后遍历到的空源覆盖有效题源；qid 去重后供计划与预览统一使用。
+    return { sources: dedupeExamQuestionSources(sources), truncated: truncatedAttrs };
 }
 
 export interface LegacyExamCandidateCollection {
