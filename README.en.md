@@ -48,6 +48,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **Stats heatmap & data tables (P1)**: `LvHeatmap` gains month/weekday axes, legend, ARIA summary and i18n, plus an expandable daily activity data table; the 7-day forecast and empirical retention curve gain expandable data tables with localized legends/headers/units.
 - **Mobile reschedule & settings search (P1)**: the reschedule days input becomes responsive (16px/44px on mobile, 44px equal-width buttons); the mobile settings search field uses 16px text and a 44px clear target; `transition: all` is narrowed to explicit property lists; 84 bilingual i18n keys and regression tests are added.
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `node scripts/check-governance.mjs`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and `bazaar-release-preflight` results per `docs/CURRENT-STATUS.md`.
+- **Release**: v2026.12.40 published as GitHub Release (release id 496121115, published 2026-12-24T13:00:56Z; tag CI Linux `package.zip` 2381738 B / SHA-256 `be3870471a88fffa4f73bc14226384e854bea3e0308b31a47b33c76c44a7702d`; local Windows build 2381738 B / SHA-256 `a0e9f2bea678b446569f547f61683e5d02d18ca2f40789fe99da2c3837861227` same size, different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>

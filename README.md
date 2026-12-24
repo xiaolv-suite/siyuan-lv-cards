@@ -36,6 +36,7 @@
 - **统计热力图与数据表（P1）**：`LvHeatmap` 补月份/星期轴、图例、ARIA 摘要与 i18n，新增可展开「每日学习活跃度数据表」；未来 7 日复习负载与记忆保持率实测曲线新增数据表，图例/表头/单位全量 i18n。
 - **移动改期与设置搜索（P1）**：改期天数输入自适应宽度（移动 16px/44px、按钮 44px 等分）；设置页移动搜索框 16px 字号与 44px 清除热区；过渡动画 `transition: all` 收敛为显式属性列表；中英 i18n 补 84 键并补回归测试。
 - **验证**：`pnpm check`、`check:versions`、`check:docs-facts`、`node scripts/check-governance.mjs`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 结果见 `docs/CURRENT-STATUS.md`。
+- **发布**：v2026.12.40 已发布 GitHub Release（release id 496121115，published 2026-12-24T13:00:56Z，tag CI Linux 实测 `package.zip` 2381738 B / SHA-256 `be3870471a88fffa4f73bc14226384e854bea3e0308b31a47b33c76c44a7702d`；本地 Windows 构建 2381738 B / SHA-256 `a0e9f2bea678b446569f547f61683e5d02d18ca2f40789fe99da2c3837861227` 字节数相同、散列不同）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
