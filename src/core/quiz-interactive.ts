@@ -100,11 +100,101 @@ export function checkIsAnswer(key: string, optionText: string, knownAnswer: stri
 /** 匹配以 A.、B.、(A)、[A] 等开头的选项行正则（支持 A 至 Z 选项） */
 const OPTION_LINE_REGEX = /^\s*(?:[•·●\-\*\+]\s*)?(?:<[^>]*>)*(?:[\(（\[【]?([A-Za-z])[\)）\]】]?[\.\、\:\：\s]\s*|[\(（\[【]?([A-Za-z])[\)）\]】]\s*)(.+)$/;
 
+function buildInteractiveOption(key: string, text: string, knownAnswer: string): InteractiveOption {
+    const opt: InteractiveOption = {
+        key,
+        text,
+        isAnswer: checkIsAnswer(key, text, knownAnswer),
+    };
+    Object.defineProperty(opt, "originalKey", { value: key, enumerable: false, configurable: true, writable: true });
+    return opt;
+}
+
+/** 去掉选项正文中的答案遮罩（DOM mark / data-type=mark / Markdown ==...==），避免尾随答案标记污染最后一个选项。 */
+function stripAnswerMarkup(text: string): string {
+    return String(text ?? "")
+        .replace(/<mark\b[^>]*>[\s\S]*?<\/mark>/gi, " ")
+        .replace(/<span\b[^>]*\bdata-type=["']mark["'][^>]*>[\s\S]*?<\/span>/gi, " ")
+        .replace(/==[^=\r\n]{1,200}?==/g, " ");
+}
+
+function stripTrailingAnswerText(text: string): string {
+    return String(text ?? "")
+        .replace(/\s*(?:正确答案|参考答案|答案)\s*[:：]?\s*[A-Ja-j](?:\s*[,，、/]?\s*[A-Ja-j])*\s*$/i, "")
+        .replace(/\s*见题目解析\s*$/g, "")
+        .trim();
+}
+
+interface InlineOptionMarker { key: string; start: number; textStart: number; }
+
+const OPTION_MARKER_BOUNDARY = "(?:^|[\\s,，;；•·●：:。？！?!]|(?<=[\\u4e00-\\u9fff]))";
+
+function findOptionMarkers(text: string): InlineOptionMarker[] {
+    const markerRe = new RegExp(`${OPTION_MARKER_BOUNDARY}(?:[\\(（\\[【]\\s*([A-Za-z])\\s*[\\)）\\]】]\\s*|([A-Za-z])\\s*[\\.\\、\\:\\：\\)）]\\s*)`, "g");
+    const marks: InlineOptionMarker[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = markerRe.exec(text)) !== null) {
+        const key = String(m[1] || m[2] || "").toUpperCase();
+        if (!/^[A-J]$/.test(key)) continue;
+        marks.push({ key, start: m.index, textStart: markerRe.lastIndex });
+    }
+    return marks;
+}
+
+function findOptionMarkerIndex(text: string, key: string): number {
+    if (!text || !key) return -1;
+    const k = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`${OPTION_MARKER_BOUNDARY}(?:[\\(（\\[【]\\s*${k}\\s*[\\)）\\]】]\\s*|${k}\\s*[\\.\\、\\:\\：\\)）]\\s*)`, "i");
+    const m = re.exec(text);
+    return m ? m.index : -1;
+}
+
+function hasInlineOptionStart(text: string, firstKey = "A"): boolean {
+    const first = findOptionMarkerIndex(text, firstKey);
+    if (first < 0) return false;
+    const nextKey = String.fromCharCode(firstKey.toUpperCase().charCodeAt(0) + 1);
+    const second = findOptionMarkerIndex(text, nextKey);
+    return second > first;
+}
+
+/**
+ * 单行内多选项提取：按「A/B/C/D 顺序标记」切段，不再用字符排除表限制选项正文，
+ * 因此 "5 m/s"、"3.14" 等含英文/小数点的选项以及末尾 ==答案== 标记都不会漏项。
+ */
+function extractInlineChoiceOptions(text: string, knownAnswer: string): InteractiveOption[] {
+    const normalized = String(text ?? "").replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, " \n ");
+    const body = stripTrailingAnswerText(cleanText(normalized));
+    const marks = findOptionMarkers(body);
+    if (marks.length < 2) return [];
+    let best: { key: string; text: string }[] = [];
+    for (let startIdx = 0; startIdx < marks.length; startIdx++) {
+        if (marks[startIdx].key !== "A") continue;
+        const seq: { key: string; text: string }[] = [];
+        let expected = 0;
+        for (let i = startIdx; i < marks.length; i++) {
+            const mark = marks[i];
+            if (mark.key !== String.fromCharCode(65 + expected)) continue;
+            const nextKey = String.fromCharCode(65 + expected + 1);
+            const nextIdx = marks.findIndex((candidate, idx) => idx > i && candidate.key === nextKey);
+            const nextStart = nextIdx >= 0 ? marks[nextIdx].start : body.length;
+            const optionText = stripTrailingAnswerText(
+                body.slice(mark.textStart, nextStart).replace(/^[\s,，;；]+/, "").replace(/[\s,，;；]+$/, ""),
+            );
+            if (!optionText) continue;
+            seq.push({ key: mark.key, text: optionText });
+            expected++;
+        }
+        if (seq.length > best.length) best = seq;
+    }
+    if (best.length < 2) return [];
+    return best.map(({ key, text }) => buildInteractiveOption(key, text, knownAnswer));
+}
+
 /**
  * 解析并提取题干中的选项列表（如 A. 20%  B. 25% 等）
  */
 export function extractChoiceOptionsFromText(content: string, knownAnswer = ""): InteractiveOption[] {
-    const text = String(content ?? "");
+    const text = stripAnswerMarkup(String(content ?? ""));
     const options: InteractiveOption[] = [];
 
     // 1. 按行或列表项逐项扫描：支持 "A. 选项"、"A、选项"、"A: 选项"、"A) 选项"、"(A) 选项"、"[A] 选项"、"• A. 选项" 等
@@ -119,37 +209,14 @@ export function extractChoiceOptionsFromText(content: string, knownAnswer = ""):
             const optionText = match[3].trim();
             // 避免重复追加同一字母
             if (!options.some(o => o.key === key) && optionText) {
-                const opt: InteractiveOption = {
-                    key,
-                    text: optionText,
-                    isAnswer: checkIsAnswer(key, optionText, knownAnswer),
-                };
-                Object.defineProperty(opt, "originalKey", { value: key, enumerable: false, configurable: true, writable: true });
-                options.push(opt);
+                options.push(buildInteractiveOption(key, optionText, knownAnswer));
             }
         }
     }
 
-    // 2. 如果分行没拆出来，尝试单行内多选项正则扫描（如 "A. 20% B. 25% C. 80% D. 125%" 或 "(A) 选项一 (B) 选项二"）
+    // 2. 如果分行没拆出来，按标记顺序解析单行内多选项（如 "题干 A. 20% B. 25% C. 80% D. 125%" 或 "(A) 选项一 (B) 选项二"）
     if (options.length < 2) {
-        const inlineRegex = /(?:^|\s+)(?:[\(（\[【]?([A-Za-z])[\)）\]】]?[\.\、\:\：\s]\s*|[\(（\[【]?([A-Za-z])[\)）\]】]\s*)([^\sA-Za-z\.\、\:\：\)\）\]】][^A-Za-z\.\、\:\：\)\）\]】]*?)(?=(?:\s+(?:[\(（\[【]?[A-Za-z][\)）\]】]?[\.\、\:\：\s]|[\(（\[【]?[A-Za-z][\)）\]】]))|$)/g;
-        let m: RegExpExecArray | null;
-        const inlineOpts: InteractiveOption[] = [];
-        const cleanContent = cleanText(text);
-        while ((m = inlineRegex.exec(cleanContent)) !== null) {
-            const rawKey = m[1] || m[2];
-            const key = rawKey.toUpperCase();
-            const optionText = m[3].trim();
-            if (!inlineOpts.some(o => o.key === key) && optionText) {
-                const opt: InteractiveOption = {
-                    key,
-                    text: optionText,
-                    isAnswer: checkIsAnswer(key, optionText, knownAnswer),
-                };
-                Object.defineProperty(opt, "originalKey", { value: key, enumerable: false, configurable: true, writable: true });
-                inlineOpts.push(opt);
-            }
-        }
+        const inlineOpts = extractInlineChoiceOptions(text, knownAnswer);
         if (inlineOpts.length >= 2) {
             return inlineOpts;
         }
@@ -190,25 +257,72 @@ export function parseJudgeAnswer(answerText: string): boolean | null {
  * 从可能混杂选项的内容中干净提取纯题干（剥离 A/B/C/D 选项部分）
  */
 export function extractStemFromChoice(content: string, options: InteractiveOption[]): string {
-    if (!content || !options || options.length < 2) return cleanText(content);
-    const lines = content.split(/\r?\n|<br\s*\/?>|<\/p>|<\/li>|<\/div>/i);
+    const strippedContent = stripAnswerMarkup(String(content ?? ""));
+    if (!strippedContent || !options || options.length < 2) return cleanText(strippedContent);
+    const firstKey = options[0]?.key || "A";
+    const lines = strippedContent.split(/\r?\n|<br\s*\/?>|<\/p>|<\/li>|<\/div>/i);
     const stemLines: string[] = [];
     let matchedOption = false;
     for (const line of lines) {
         const cleaned = cleanText(line);
-        if (OPTION_LINE_REGEX.test(cleaned)) {
+        if (!cleaned) continue;
+        if (OPTION_LINE_REGEX.test(cleaned) || hasInlineOptionStart(cleaned, firstKey)) {
             matchedOption = true;
             break;
         }
-        stemLines.push(line);
+        stemLines.push(cleaned);
     }
     if (matchedOption && stemLines.length > 0) {
-        const res = cleanText(stemLines.join(" ")).trim();
+        const res = stemLines.join(" ").trim();
         if (res.length > 0) return res;
     }
-    return cleanText(content)
-        .replace(/(?:^|\s+)(?:[•·●\-\*\+]\s*)?(?:[\(（\[【]?[A-Za-z][\)）\]】]?[\.\、\:\：\s]|[\(（\[【]?[A-Za-z][\)）\]】]\s*).*$/i, "")
-        .trim();
+    const plain = cleanText(strippedContent);
+    const markerIdx = findOptionMarkerIndex(plain, firstKey);
+    if (markerIdx > 0) return plain.slice(0, markerIdx).trim();
+    return plain.trim();
+}
+
+/** 截断 DOM 元素内某个文本偏移之后的全部文本节点/兄弟节点（保留题干富文本前缀）。 */
+function trimElementFromTextOffset(root: Element, offset: number): void {
+    if (offset <= 0) {
+        root.remove();
+        return;
+    }
+    const doc = root.ownerDocument;
+    if (!doc || typeof doc.createTreeWalker !== "function") {
+        root.remove();
+        return;
+    }
+    const walker = doc.createTreeWalker(root, 4);
+    const textNodes: Text[] = [];
+    let current: Node | null;
+    while ((current = walker.nextNode())) textNodes.push(current as Text);
+    let remaining = offset;
+    const removeAfter = (node: Node) => {
+        let cursor: Node | null = node;
+        while (cursor && cursor !== root) {
+            let next: Node | null = cursor.nextSibling;
+            while (next) {
+                const after: Node | null = next.nextSibling;
+                next.parentNode?.removeChild(next);
+                next = after;
+            }
+            cursor = cursor.parentNode;
+        }
+    };
+    for (const node of textNodes) {
+        const len = node.data.length;
+        if (remaining < len) {
+            node.data = node.data.slice(0, remaining);
+            removeAfter(node);
+            return;
+        }
+        remaining -= len;
+        if (remaining === 0) {
+            removeAfter(node);
+            return;
+        }
+    }
 }
 
 /**
@@ -222,7 +336,7 @@ export function cleanChoiceHtml(html: string, options: InteractiveOption[]): str
 
         // 1. 优先扫描并移除列表项 (NodeListItem, li) 中的选项项
         template.content.querySelectorAll(":is([data-type='NodeListItem'], li)").forEach(el => {
-            const text = (el.textContent ?? "").trim();
+            const text = cleanText(stripAnswerMarkup(el.textContent ?? ""));
             if (OPTION_LINE_REGEX.test(text)) {
                 el.remove();
             }
@@ -237,17 +351,20 @@ export function cleanChoiceHtml(html: string, options: InteractiveOption[]): str
             }
         });
 
-        // 3. 移除单独成段的选项段落 (以 A.、B.、(A) 开头)
+        // 3. 移除单独成段的选项段落 (以 A.、B.、(A) 开头)；单段内联选项只截掉题干之后的选项部分
+        const firstKey = options[0]?.key || "A";
+        const secondKey = String.fromCharCode(firstKey.toUpperCase().charCodeAt(0) + 1);
         template.content.querySelectorAll(":is([data-type='NodeParagraph'], p, .p)").forEach(el => {
-            const text = (el.textContent ?? "").trim();
+            const rawText = el.textContent ?? "";
+            const text = cleanText(stripAnswerMarkup(rawText));
             if (OPTION_LINE_REGEX.test(text)) {
                 el.remove();
-            } else {
-                // 如果段落中包含换行或尾随内联选项，剥离掉末尾的选项部分，保留前面的题干
-                const stripped = el.innerHTML.replace(/(?:<br\s*\/?>|\s+)(?:[•·●\-\*\+]\s*)?(?:[\(（\[【]?[A-Za-z][\)）\]】]?[\.\、\:\：\s]|[\(（\[【]?[A-Za-z][\)）\]】]).*$/is, "");
-                if (stripped && stripped !== el.innerHTML) {
-                    el.innerHTML = stripped.trim();
-                }
+                return;
+            }
+            const firstIdx = findOptionMarkerIndex(rawText, firstKey);
+            const secondIdx = findOptionMarkerIndex(rawText, secondKey);
+            if (firstIdx >= 0 && secondIdx > firstIdx) {
+                trimElementFromTextOffset(el, firstIdx);
             }
         });
 

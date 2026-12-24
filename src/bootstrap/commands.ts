@@ -40,6 +40,8 @@ export interface CommandHost {
     openTemplateEditor?: () => void | Promise<void>;
     /** WO-13：RemNote / Readwise 导入（逐条报错，不吞） */
     openExternalImport?: () => void | Promise<void>;
+    /** 旧版考试联动卡修复：预览→备份→确认应用 */
+    repairLegacyExamCards?: () => void | Promise<void>;
 }
 
 export const REGISTERED_COMMAND_KEYS = [
@@ -235,4 +237,6 @@ export function registerPluginCommands(host: CommandHost): void {
             callback: () => host.togglePresentationPrivacy!(),
         });
     }
+
+    if (host.repairLegacyExamCards) host.addCommand({ langKey: "repairLegacyExamCards", langText: host.i18n.cmdRepairLegacyExamCards, hotkey: "", callback: () => host.repairLegacyExamCards!() });
 }

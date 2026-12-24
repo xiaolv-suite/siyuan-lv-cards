@@ -96,6 +96,7 @@
     import { lvLog } from "@/libs/log";
     import { resolveCardBreadcrumbsFromRows, resolveBreadcrumbsFromHeadingNodes, buildHPathQuerySql, buildRecursiveAncestorSql, createBreadcrumbCache, type ReviewBreadcrumbChain } from "@/core/review-breadcrumbs";
     import { parseInteractiveQuiz, evaluateChoiceQuiz, evaluateJudgeQuiz, evaluateFillQuiz, resolveQuizKeyboardAction, toggleChoiceSelection, updateQuizScoreCounters, createInitialEphemeralQuizState, type InteractiveQuizData } from "@/core/quiz-interactive";
+    import { isLegacyExamCard } from "@/core/legacy-exam-repair";
     import { syncReviewCheckinProgress } from "@/core/checkin-sync";
     import { ATTR_LV_DISMISSED, buildDismissAttrs, readReadingPosition, shouldBypassFsrs, writeReadingPosition, type ReadingPosition } from "@/core/incremental-learning";
     import { openExternalSourceInGlean, resolveExternalSourceTarget, type ExternalSourceTarget } from "@/core/external-source";
@@ -239,6 +240,8 @@
         checkEncryptedBlocks?: (blockIDs: readonly string[]) => Promise<{ ok: boolean }>;
         /** 3.9 加密本准入：统一提示文案 */
         encryptedNotebookBlockedText?: (result: { ok: boolean; names?: string[]; notebookIDs?: string[] }) => string;
+        /** 旧版考试联动卡：预览→备份→确认修复当前卡（宿主未接线时不显示按钮） */
+        repairLegacyExamCard?: (blockID: string) => Promise<{ ok: boolean; applied?: boolean; message?: string } | void>;
     }
 
     let { ctx, initialScope = "all", initialCram = false, initialEntry = null }: {
@@ -327,6 +330,7 @@
     // qid/card-qid 只是推送联动键（独立卡块也会有），不能据此判定原块归考试所有。
     const isExternalExamSource = $derived(Boolean(currentCardAttrs?.["custom-exam-id"]));
     let cardHtml = $state("");
+    const legacyExamCard = $derived(Boolean(currentCardAttrs && isLegacyExamCard(currentCardAttrs, cardHtml)));
     let v2NextDues = $state<Record<string, string> | null>(null);
     let v2CustomMaskedHtml = $state("");
     let v2CustomAnswerHtml = $state("");
@@ -686,6 +690,18 @@
     } | null>(null);
     let docRatingUndoTimer: ReturnType<typeof setTimeout> | null = null;
     const DOC_RATING_LABELS: Record<1 | 2 | 3 | 4, string> = { 1: "重读", 2: "需加强", 3: "顺畅", 4: "精通" };
+    function docRatingLabel(rating: 1 | 2 | 3 | 4): string {
+        const label = t?.review?.docRatingLabels?.[String(rating)];
+        return typeof label === "string" && label.trim() ? label : DOC_RATING_LABELS[rating];
+    }
+    function docRatingUndoBarText(title: string, rating: 1 | 2 | 3 | 4): string {
+        const label = docRatingLabel(rating);
+        const tpl = t?.review?.docReviewRatedAs;
+        if (typeof tpl === "string" && tpl.trim()) {
+            return tpl.replace(/\$\{title\}/g, title).replace(/\$\{rating\}/g, label);
+        }
+        return `已将《${title}》评为「${label}」`;
+    }
     function clearDocRatingUndo(): void {
         if (docRatingUndoTimer) {
             clearTimeout(docRatingUndoTimer);
@@ -1808,6 +1824,23 @@
         }
         faceError = "";
         await loadBlockDOM(current.blockID);
+    }
+
+    /** 旧版考试联动卡：预览→确认→备份→修复当前卡，成功后重载卡面与交互题型。 */
+    async function repairLegacyExamCard() {
+        const blockID = current?.blockID;
+        if (!blockID || !ctx.repairLegacyExamCard) return;
+        try {
+            const res = await ctx.repairLegacyExamCard(blockID);
+            if (res && res.message) {
+                showMessage(res.message, res.ok ? 2600 : 3200, res.ok ? "info" : "error");
+            }
+            if (res && res.applied) {
+                await loadBlockDOM(blockID);
+            }
+        } catch (e) {
+            showMessage(friendlyError(e, t), 3000, "error");
+        }
     }
 
     function positionOcclusion() {
@@ -4109,7 +4142,7 @@
     }
 
     function submitChoiceAnswer() {
-        if (!interactiveQuiz || selectedChoiceKeys.length === 0) return;
+        if (!interactiveQuiz || selectedChoiceKeys.length === 0 || showAnswer) return;
         const res = evaluateChoiceQuiz(interactiveQuiz.options, selectedChoiceKeys, interactiveQuiz.isMultiple);
         if (res) {
             const nextScore = updateQuizScoreCounters({ total: sessionQuizTotal, correct: sessionQuizCorrect }, res.isCorrect);
@@ -4448,7 +4481,7 @@
             isDocumentReview = true;
             sessionDone = false;
             syncDocReadingResume(snap.item);
-            showMessage("已撤销本次温故评分", 2000, "info");
+            showMessage(t?.review?.docReviewUndoDoneToast ?? t?.review?.undoDone ?? "", 2000, "info");
         } catch (e) {
             showMessage(friendlyError(e, t), 3000, "error");
         } finally {
@@ -4649,8 +4682,8 @@
             data-testid="doc-rate-undo-bar"
             style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;margin:8px 12px 0;border-radius:var(--lv-r-s);background:var(--lv-color-surface);border:1px solid var(--lv-border);font-size:12.5px"
         >
-            <span>已将《{lastDocRatingUndo.item.title}》评为「{DOC_RATING_LABELS[lastDocRatingUndo.rating]}」</span>
-            <button type="button" class="b3-button b3-button--small b3-button--outline" disabled={docRateBusy} onclick={() => void undoLastDocRate()}>撤销</button>
+            <span>{docRatingUndoBarText(lastDocRatingUndo.item.title, lastDocRatingUndo.rating)}</span>
+            <button type="button" class="b3-button b3-button--small b3-button--outline" disabled={docRateBusy} onclick={() => void undoLastDocRate()}>{t?.review?.docReviewUndo ?? "撤销"}</button>
         </div>
     {/if}
     {#if showTargetCelebration}
@@ -4968,6 +5001,8 @@
                             onTypingInput={(val) => { typingInput = val; }}
                             onSequenceFullyRevealed={() => { revealAnswer(); }}
                             onToggleReversed={() => { reversedRecall = !reversedRecall; }}
+                            legacyExamCard={legacyExamCard}
+                            onRepairLegacyExamCard={ctx.repairLegacyExamCard ? repairLegacyExamCard : undefined}
                         />
                         {#if isPeekingAnswer && !showAnswer}
                             <div class="lv-peeking-banner" data-testid="review-peeking-badge" role="status">

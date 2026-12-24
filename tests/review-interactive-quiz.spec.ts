@@ -199,4 +199,87 @@ describe("ReviewInteractiveQuiz 交互式题型作答组件", () => {
         expect(getByText((content) => content.includes("正确答案") && content.includes("原 B"))).toBeTruthy();
         expect(getByText(/本题原选项为 B/)).toBeTruthy();
     });
+
+    it("翻面后不因 disabled 丢焦点，并用 aria-disabled 保持可聚焦", async () => {
+        const { getAllByRole, rerender } = render(ReviewInteractiveQuiz, {
+            props: {
+                interactiveQuiz: choiceQuiz,
+                showAnswer: false,
+                selectedChoiceKeys: ["B"],
+                userJudgeChoice: null,
+                typingInput: "",
+                onOptionPick: vi.fn(),
+                onSubmitChoice: vi.fn(),
+                onJudgePick: vi.fn(),
+                onFillCheck: vi.fn(),
+            },
+        });
+        const radios = getAllByRole("radio") as HTMLButtonElement[];
+        radios[1].focus();
+        expect(document.activeElement).toBe(radios[1]);
+
+        rerender({
+            interactiveQuiz: choiceQuiz,
+            showAnswer: true,
+            selectedChoiceKeys: ["B"],
+            userJudgeChoice: null,
+            typingInput: "",
+            onOptionPick: vi.fn(),
+            onSubmitChoice: vi.fn(),
+            onJudgePick: vi.fn(),
+            onFillCheck: vi.fn(),
+        });
+
+        const after = getAllByRole("radio") as HTMLButtonElement[];
+        expect(after[1].disabled).toBe(false);
+        expect(after[1].getAttribute("aria-disabled")).toBe("true");
+        expect(document.activeElement).toBe(after[1]);
+    });
+
+    it("翻面后用 role=status 播报对错与正确答案", () => {
+        const { getByTestId } = render(ReviewInteractiveQuiz, {
+            props: {
+                interactiveQuiz: choiceQuiz,
+                showAnswer: true,
+                selectedChoiceKeys: ["B"],
+                userJudgeChoice: null,
+                typingInput: "",
+                onOptionPick: vi.fn(),
+                onSubmitChoice: vi.fn(),
+                onJudgePick: vi.fn(),
+                onFillCheck: vi.fn(),
+            },
+        });
+        const announcer = getByTestId("quiz-result-announcer");
+        expect(announcer.getAttribute("role")).toBe("status");
+        expect(announcer.getAttribute("aria-live")).toBe("polite");
+        expect(announcer.textContent).toContain("回答错误");
+        expect(announcer.textContent).toContain("正确答案：A");
+    });
+
+    it("单选题 radiogroup 使用 roving tabindex，方向键移动焦点且不自动提交", async () => {
+        const onOptionPick = vi.fn();
+        const { getAllByRole, container } = render(ReviewInteractiveQuiz, {
+            props: {
+                interactiveQuiz: choiceQuiz,
+                showAnswer: false,
+                selectedChoiceKeys: [],
+                userJudgeChoice: null,
+                typingInput: "",
+                onOptionPick,
+                onSubmitChoice: vi.fn(),
+                onJudgePick: vi.fn(),
+                onFillCheck: vi.fn(),
+            },
+        });
+        const radios = getAllByRole("radio") as HTMLButtonElement[];
+        expect(radios[0].tabIndex).toBe(0);
+        expect(radios[1].tabIndex).toBe(-1);
+        radios[0].focus();
+        await fireEvent.keyDown(container.querySelector(".lv-interactive-choice-container")!, { key: "ArrowDown" });
+        expect(document.activeElement).toBe(radios[1]);
+        expect(radios[1].tabIndex).toBe(0);
+        expect(radios[0].tabIndex).toBe(-1);
+        expect(onOptionPick).not.toHaveBeenCalled();
+    });
 });

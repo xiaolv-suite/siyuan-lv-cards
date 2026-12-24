@@ -362,4 +362,46 @@ describe("ReviewCardBody 卡面正文渲染与题型呈现组件", () => {
         expect(revealedEl.querySelector(".lv-qa-attr-title [contenteditable]")).toBeNull();
         expect(revealedEl.querySelector(".lv-card-a-body")?.textContent).toContain("Choose the concept");
     });
+
+    it("可点击揭晓的挖空 mark 具备键盘可达性（tabindex/role/aria-label + Enter 触发）", async () => {
+        const onCardContentClick = vi.fn();
+        const cardHtml = `<p>光合作用的场所是 <span data-type="mark">叶绿体</span>。</p>`;
+        const { getByTestId, rerender } = render(ReviewCardBody, {
+            props: {
+                cardHtml,
+                maskedCardHtml: cardHtml,
+                showAnswer: false,
+                t: mockT,
+                onCardContentClick,
+            },
+        });
+        const content = getByTestId("review-card-content");
+        const mark = content.querySelector("span[data-type='mark']") as HTMLElement;
+        expect(mark.getAttribute("tabindex")).toBe("0");
+        expect(mark.getAttribute("role")).toBe("button");
+        expect(mark.getAttribute("aria-label")).toBeTruthy();
+        await fireEvent.keyDown(mark, { key: "Enter" });
+        expect(onCardContentClick).toHaveBeenCalledTimes(1);
+
+        rerender({ cardHtml, maskedCardHtml: cardHtml, showAnswer: true, t: mockT, onCardContentClick });
+        const markAfter = getByTestId("review-card-content").querySelector("span[data-type='mark']") as HTMLElement;
+        expect(markAfter.getAttribute("tabindex")).toBeNull();
+    });
+
+    it("旧版考试联动卡显示兜底提示与一键修复按钮", async () => {
+        const onRepairLegacyExamCard = vi.fn();
+        const { getByTestId, getByText } = render(ReviewCardBody, {
+            props: {
+                cardHtml: `<p>【判断示例】题干 <span data-type="mark">见题目解析</span></p>`,
+                showAnswer: false,
+                t: mockT,
+                legacyExamCard: true,
+                onRepairLegacyExamCard,
+            },
+        });
+        expect(getByTestId("legacy-exam-card-hint")).toBeTruthy();
+        expect(getByText(/旧版考试联动卡/)).toBeTruthy();
+        await fireEvent.click(getByTestId("legacy-exam-repair-btn"));
+        expect(onRepairLegacyExamCard).toHaveBeenCalledTimes(1);
+    });
 });

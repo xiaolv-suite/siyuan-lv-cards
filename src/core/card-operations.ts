@@ -306,8 +306,11 @@ export async function executeQuickCardCreation(
         : input.markdown;
 
     const blockID = await withDocLock(docID, async () => {
-        const ids = await appendBlock("markdown", cardMarkdown, docID);
-        if (!ids || ids.length === 0) {
+        const rawIds = await appendBlock("markdown", cardMarkdown, docID);
+        const ids = Array.isArray(rawIds)
+            ? rawIds.map((id) => String(id ?? "").trim()).filter(Boolean)
+            : [];
+        if (ids.length === 0) {
             throw new Error("quickCardFail");
         }
         const blkId = ids[0];
@@ -326,9 +329,15 @@ export async function executeQuickCardCreation(
         }
         if (Object.keys(attrsToSet).length > 0) {
             try {
-                await setBlockAttrs(blkId, attrsToSet);
-            } catch {
-                // 属性写入旁路容错
+                // 内核偶发把一个 markdown 拆成多块时，所有返回块都挂属性，避免选项/答案块属性丢失。
+                for (const targetId of ids) {
+                    await setBlockAttrs(targetId, attrsToSet);
+                }
+            } catch (error) {
+                // 题型/答案等属性写入失败必须中止入组：宁可报制卡失败，也不能静默留下缺题型的废卡。
+                const fail = new Error("quickCardFail");
+                (fail as { cause?: unknown }).cause = error;
+                throw fail;
             }
         }
 

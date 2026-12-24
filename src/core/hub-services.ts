@@ -31,6 +31,16 @@ import {
     exportRevlogToCsv,
     exportAiCostLedger,
 } from "../features/data-export-manager";
+import { buildWrongQuestionFallbackCardMarkdown } from "./legacy-exam-repair";
+import {
+    previewLegacyExamCardRepair,
+    applyLegacyExamCardRepair,
+    rollbackLegacyExamCardRepair,
+    repairCurrentLegacyExamCard,
+    repairLegacyExamCardsInteractive,
+    rollbackLegacyExamCardsInteractive,
+    prepareStructuredExamCard,
+} from "../bootstrap/legacy-exam-repair-host";
 
 export const hubServices = {
     findApproximateDuplicateCandidates,
@@ -71,6 +81,14 @@ export const hubServices = {
     exportRevlogToCsv,
     exportAiCostLedger,
     previewRestore,
+    previewLegacyExamCardRepair,
+    applyLegacyExamCardRepair,
+    rollbackLegacyExamCardRepair,
+    repairCurrentLegacyExamCard,
+    repairLegacyExamCardsInteractive,
+    rollbackLegacyExamCardsInteractive,
+    prepareStructuredExamCard,
+    buildWrongQuestionFallbackCardMarkdown,
 };
 
 export type HubServices = typeof hubServices;

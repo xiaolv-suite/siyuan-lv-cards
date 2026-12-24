@@ -1067,6 +1067,11 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         }
         return { migrated, failed };
     }
+    /** 旧版考试联动卡修复（逻辑在 hub chunk）：current=当前卡，interactive=批量修复。 */
+    public async legacyExamRepairOp(op: "current" | "interactive", arg?: any): Promise<any> {
+        const s = await loadHubServices() as any;
+        return op === "current" ? s.repairCurrentLegacyExamCard(this, arg) : s.repairLegacyExamCardsInteractive(this);
+    }
     public async toggleStarCard(id: string): Promise<boolean> {
         const cleanId = String(id || "").trim();
         if (!cleanId) return false;

@@ -42,6 +42,9 @@
         onTypingInput?: (val: string) => void;
         onSequenceFullyRevealed?: () => void;
         onToggleReversed?: () => void;
+        /** 旧版考试联动卡（缺题型属性）兜底提示 + 一键修复入口 */
+        legacyExamCard?: boolean;
+        onRepairLegacyExamCard?: () => void;
     }
 
     let {
@@ -75,6 +78,8 @@
         onTypingInput = () => {},
         onSequenceFullyRevealed = () => {},
         onToggleReversed,
+        legacyExamCard = false,
+        onRepairLegacyExamCard,
     }: Props = $props();
 
     /** 判断当前卡片是否为 RemNote 风格列表阶梯展开卡 */
@@ -299,6 +304,39 @@
         markLongImages(root);
     });
 
+    /** 可点击揭晓的挖空 mark 补键盘可达性（tabindex/role/aria-label），翻面或交互题型时移除。 */
+    $effect(() => {
+        const root = contentEl;
+        void displayHtml;
+        void effectiveShowAnswer;
+        void canClickCloze;
+        if (!root) return;
+        const clickable = !effectiveShowAnswer && canClickCloze;
+        const marks = root.querySelectorAll<HTMLElement>("mark:not(.lv-step-revealed), span[data-type='mark']:not(.lv-step-revealed)");
+        for (const mark of marks) {
+            if (clickable) {
+                mark.setAttribute("tabindex", "0");
+                mark.setAttribute("role", "button");
+                mark.setAttribute("aria-label", t?.review?.clozeRevealAria ?? "点击或按 Enter 揭晓挖空");
+            } else {
+                mark.removeAttribute("tabindex");
+                mark.removeAttribute("role");
+                mark.removeAttribute("aria-label");
+            }
+        }
+    });
+
+    function onContentKeydown(e: KeyboardEvent) {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        const target = e.target as HTMLElement | null;
+        if (!target || typeof target.closest !== "function") return;
+        const mark = target.closest("mark, span[data-type='mark']") as HTMLElement | null;
+        if (!mark || !contentEl?.contains(mark)) return;
+        if (effectiveShowAnswer || !canClickCloze) return;
+        e.preventDefault();
+        onCardContentClick(e as unknown as MouseEvent);
+    }
+
     function markLongImages(root: HTMLElement) {
         const images = Array.from(root.querySelectorAll("img"));
         for (const img of images) {
@@ -356,6 +394,22 @@
         <span class="ft__smaller ft__on-surface">{t?.dashboard?.loading ?? "加载中..."}</span>
     </div>
 {:else}
+    {#if legacyExamCard}
+        <div class="lv-legacy-exam-hint" role="note" data-testid="legacy-exam-card-hint">
+            <LvIcon name="warning" size={14} />
+            <span>{t?.review?.legacyExamCardHint ?? "这是一张旧版考试联动卡，缺少题型信息；可先预览再修复为判断/单选/多选交互卡。"}</span>
+            {#if onRepairLegacyExamCard}
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline"
+                    onclick={onRepairLegacyExamCard}
+                    data-testid="legacy-exam-repair-btn"
+                >
+                    {t?.review?.legacyExamRepairBtn ?? "一键修复"}
+                </button>
+            {/if}
+        </div>
+    {/if}
     {#key currentCardID}
         {#if isSeq && seqModel}
             <!-- RemNote 风格列表阶梯展开卡视图（Zero CLS + 状态机步进） -->
@@ -385,6 +439,7 @@
                 class:lv-cloze-clickable={!effectiveShowAnswer && canClickCloze}
                 onclick={onCardContentClick}
                 ondblclick={onCardContentDblClick}
+                onkeydown={onContentKeydown}
                 style:font-size={`${cardFontScale || 1}em`}
                 style:min-height={lockedMinHeight || null}
                 data-testid="review-card-content"
@@ -459,6 +514,26 @@
 {/if}
 
 <style lang="scss">
+    .lv-legacy-exam-hint {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: var(--lv-sp-2);
+        padding: 8px 12px;
+        border: 1px solid color-mix(in srgb, var(--lv-color-warning, #b45309) 40%, var(--lv-border));
+        border-radius: var(--lv-r-m, 10px);
+        background: color-mix(in srgb, var(--lv-color-warning, #b45309) 8%, var(--lv-color-surface));
+        color: var(--lv-color-text);
+        font-size: var(--lv-type-meta-size);
+        line-height: 1.5;
+
+        > span {
+            flex: 1 1 220px;
+            min-width: 0;
+        }
+    }
+
     .lv-center {
         margin: auto;
         color: var(--lv-color-text-muted);

@@ -1007,6 +1007,7 @@ export function buildReviewMountProps(
             unsuspendToday: (cardID: string) => plugin.suspendTodayMutations.unsuspend([cardID]),
             removeFromDeck: (blockID: string, deckID?: string) => plugin.removeCardsFromDeck([blockID], deckID),
             saveBlockMarkdown: (blockID: string, markdown: string) => plugin.saveBlockContentVersion(blockID, markdown, "review-inline-edit"),
+            repairLegacyExamCard: (blockID: string) => (plugin as any).legacyExamRepairOp("current", blockID),
             openDashboard: (tab?: string) => {
                 if (hooks?.onOpenDashboard) {
                     hooks.onOpenDashboard(tab);

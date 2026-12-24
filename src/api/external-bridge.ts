@@ -10,6 +10,7 @@
 
 import type { IntakeReceipt, IntakeInput } from "@/core/external-card-intake";
 import type { ExtractEnvelope } from "@/core/incremental-learning";
+import { loadHubServices } from "@/bootstrap/chunk-loaders";
 
 export const CARDS_BRIDGE_PROTOCOL = 1;
 export const CARDS_BRIDGE_NAME = "xiaolv-cards" as const;
@@ -92,6 +93,12 @@ export interface CardsBridgeApi {
         sourceBlockId?: string;
         requestId?: string;
         qid?: string;
+        /** 小驴考试结构化题型：single | multiple | judge | fill（缺省时保持普通问答/挖空卡兼容路径） */
+        examType?: string;
+        options?: string[];
+        answerKeys?: string;
+        judgeAnswer?: string | boolean;
+        analysis?: string;
     }): Promise<ActionResult<IntakeReceipt>>;
     generateDailyTaskMarkdown(options?: { customPrefix?: string }): Promise<ActionResult<{ markdown: string; dueCount: number }>>;
     getTodaySummaryText(options?: { customPrefix?: string }): Promise<ActionResult<{ text: string; dueCount: number }>>;
@@ -229,25 +236,37 @@ export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
                 }
 
                 let content = rawFront;
-                if (rawBack) {
-                    const safeInline = !rawBack.includes("\n") && !rawBack.includes("==") && !rawFront.includes("==");
-                    if (safeInline) {
-                        content = `${rawFront} ==${rawBack}==`;
-                    } else {
-                        // 多行反思/上下文或含 == 时安全走免侵入 direct 属性问答，避免破坏挖空语法
-                        extraAttrs["custom-lv-attr-subtype"] = "direct";
-                        extraAttrs["custom-lv-answer"] = rawBack.replace(/[\r\n]+/g, " ").trim();
-                        extraAttrs["custom-riff-answer"] = rawBack.replace(/[\r\n]+/g, " ").trim();
+                let structured = false;
+                if (options.examType) {
+                    // 小驴考试结构化联动：正文/属性准备逻辑在 hub chunk，主包仅保留按需调用。
+                    const prepared = (await loadHubServices()).prepareStructuredExamCard?.(options);
+                    if (prepared?.structured) {
+                        content = prepared.content;
+                        Object.assign(extraAttrs, prepared.extraAttrs);
+                        structured = true;
                     }
-                } else if (rawFront && !rawFront.includes("==") && !/::/.test(rawFront)) {
-                    // 普通高亮划词无背面时，自动按「摘录 + 反思」结构安全入库
-                    const reflectionPrompt = options.deckName
-                        ? `💡 反思与要点（来自《${options.deckName.trim()}》）：请结合原文回顾该摘录的核心含义与启发`
-                        : "💡 反思与要点：请回顾该摘录的核心含义、适用场景与个人启发";
-                    content = rawFront.startsWith(">") ? rawFront : `> 📌 摘录：${rawFront}`;
-                    extraAttrs["custom-lv-attr-subtype"] = "direct";
-                    extraAttrs["custom-lv-answer"] = reflectionPrompt;
-                    extraAttrs["custom-riff-answer"] = reflectionPrompt;
+                }
+                if (!structured) {
+                    if (rawBack) {
+                        const safeInline = !rawBack.includes("\n") && !rawBack.includes("==") && !rawFront.includes("==");
+                        if (safeInline) {
+                            content = `${rawFront} ==${rawBack}==`;
+                        } else {
+                            // 多行反思/上下文或含 == 时安全走免侵入 direct 属性问答，避免破坏挖空语法
+                            extraAttrs["custom-lv-attr-subtype"] = "direct";
+                            extraAttrs["custom-lv-answer"] = rawBack.replace(/[\r\n]+/g, " ").trim();
+                            extraAttrs["custom-riff-answer"] = rawBack.replace(/[\r\n]+/g, " ").trim();
+                        }
+                    } else if (rawFront && !rawFront.includes("==") && !/::/.test(rawFront)) {
+                        // 普通高亮划词无背面时，自动按「摘录 + 反思」结构安全入库
+                        const reflectionPrompt = options.deckName
+                            ? `💡 反思与要点（来自《${options.deckName.trim()}》）：请结合原文回顾该摘录的核心含义与启发`
+                            : "💡 反思与要点：请回顾该摘录的核心含义、适用场景与个人启发";
+                        content = rawFront.startsWith(">") ? rawFront : `> 📌 摘录：${rawFront}`;
+                        extraAttrs["custom-lv-attr-subtype"] = "direct";
+                        extraAttrs["custom-lv-answer"] = reflectionPrompt;
+                        extraAttrs["custom-riff-answer"] = reflectionPrompt;
+                    }
                 }
 
                 const receipt = await host.createCard({

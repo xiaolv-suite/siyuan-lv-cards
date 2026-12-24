@@ -20,7 +20,10 @@ import { localDate, calcStreak } from "@/core/revlog";
 import { rollDateIfNeeded } from "@/core/suspend-today";
 import { cachedDueCount, getDueCardsDualTrack, invalidateDueCache, addRiffCards, enrollCardsDualTrack } from "@/api/due-shared";
 import { mountCardsBridge } from "@/api/external-bridge";
+import { loadHubServices } from "@/bootstrap/chunk-loaders";
 import { getBridgeSafely, type RaikiriBridgeApi, type RaikiriHomeModuleOptions } from "@/libs/ecosystem-bridge-kit";
+
+const isExamType = (v: any) => /^(single|multiple|judge|fill)$/.test(String(v ?? "").trim().toLowerCase());
 
 /**
  * 向小驴雷切注册首页小组件（自家安全壳，替代 kit 的同名便捷函数）：
@@ -178,26 +181,6 @@ export async function createCardFromWrongQuestion(plugin: any, payload: any): Pr
     return runCreateCardFromWrongQuestion(plugin, payload);
 }
 
-/** 错题自动联动的独立卡面：题干+选项 / 答案（缺失时用解析），都没有则拒绝生成废卡。 */
-export function buildWrongQuestionFallbackCardMarkdown(payload: any): string | null {
-    const question = String(payload?.question || payload?.title || payload?.stem || "").trim();
-    if (!question) return null;
-    const options = Array.isArray(payload?.options)
-        ? payload.options.map((option: any) => String(option ?? "").trim()).filter(Boolean)
-        : [];
-    const optionsText = options.length
-        ? "\n" + options.map((option: string, index: number) => `${String.fromCharCode(65 + index)}. ${option}`).join("\n")
-        : "";
-    const answer = String(payload?.answer || payload?.standardAnswer || "").trim();
-    const analysis = String(payload?.analysis || payload?.explanation || payload?.memo || "").trim();
-    const back = answer || analysis;
-    if (!back) return null;
-    const cleanQ = (question + optionsText).replace(/==/g, "").replace(/\s*\n+\s*/g, " ").trim();
-    const cleanA = back.replace(/==/g, "").replace(/\s*\n+\s*/g, " ").trim();
-    if (!cleanQ || !cleanA) return null;
-    return `${cleanQ} ==${cleanA}==`;
-}
-
 async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promise<boolean> {
     if (!payload) return false;
     try {
@@ -269,7 +252,7 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
             } catch {}
         }
 
-        const cardMd = buildWrongQuestionFallbackCardMarkdown(payload);
+        const cardMd = await (await loadHubServices()).buildWrongQuestionFallbackCardMarkdown(payload);
         if (!cardMd) return false;
 
         // 与外部收卡 / UI 快速制卡共用同一严格解析器（Fix #3 口径）：
@@ -283,8 +266,14 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
         }
         const defaultNb = intakeTarget.id;
 
+        const examType = String(payload.examType || payload.type || "").trim().toLowerCase();
         const examAttrs: Record<string, string> = {};
-        if (payload.examType) examAttrs["custom-exam-type"] = String(payload.examType);
+        if (examType) examAttrs["custom-exam-type"] = examType;
+        if (isExamType(examType)) {
+            const examAnswer = String(payload.answer || payload.standardAnswer || "").trim();
+            if (examAnswer) examAttrs["custom-exam-answer"] = examAnswer;
+            if (analysis) examAttrs["custom-exam-analysis"] = analysis.replace(/\s*\n+\s*/g, " ").trim();
+        }
         if (qid) {
             examAttrs["custom-exam-card-qid"] = qid;
             examAttrs["custom-exam-qid"] = qid;
@@ -473,7 +462,10 @@ export function receiveCardsExtract(plugin: any, envelope: ExtractEnvelope) {
 }
 
 export function createCardsExternalAtomicCard(plugin: any, input: IntakeInput) {
-    const content = input.content.replace(/\s*\n+\s*/g, " ").trim();
+    const raw = String(input.content ?? "").trim();
+    const structured = isExamType(input.cardAttrs?.["custom-exam-type"]);
+    // 结构化考试卡保留选项换行（单行段落块），普通外部卡维持单行压平兼容旧读物。
+    const content = structured ? raw.replace(/[ \t]*\r?\n[ \t]*/g, "\n").replace(/\n{2,}/g, "\n").trim() : raw.replace(/\s*\n+\s*/g, " ");
     const qid = String(input.qid || input.cardAttrs?.["custom-exam-qid"] || input.cardAttrs?.["custom-exam-card-qid"] || "").trim();
     const mergedCardAttrs = qid
         ? { ...(input.cardAttrs ?? {}), "custom-exam-qid": qid, "custom-exam-card-qid": qid }
@@ -1093,6 +1085,7 @@ export function setupPluginMenusAndCommands(plugin: any): void {
         // WO-13：双向导出 / 模板设计器 / 外部导入（均为只读导出或 V2 实体写入，不碰用户 Markdown）
         openAnkiExport: () => plugin.openAnkiExport(), openPrintSheet: () => plugin.openPrintSheet(),
         openTemplateEditor: () => plugin.openTemplateEditor(), openExternalImport: () => plugin.openExternalImport(),
+        repairLegacyExamCards: () => plugin.legacyExamRepairOp("interactive"),
     });
 
     plugin.eventBus.on("click-flashcard-action", plugin.sessionService.onNativeCardAction);

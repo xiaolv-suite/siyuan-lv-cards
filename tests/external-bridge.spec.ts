@@ -213,6 +213,59 @@ describe("小驴闪卡对外窗口桥与事件总线（Epoch 6）", () => {
         }
     });
 
+    it("createCard：结构化考试题透传题型/选项/答案/解析并保留选项换行", async () => {
+        const createCard = vi.fn(async () => ({
+            ok: true as const,
+            data: { kind: "atomic", createdBlockID: "blk-exam-1", blockID: "blk-exam-1", enrolled: true, ok: true },
+        }));
+        const bridge = buildCardsBridge(makeHost({ createCard }));
+        const res = await bridge.createCard!({
+            front: "【多选示例】答错一道题后，哪些做法有助于复盘？\nA. 记录具体错因\nB. 重做一道相似题\nC. 只抄答案，不思考原因\nD. 过一段时间再次尝试独立作答",
+            back: "ABD\n\n解析",
+            qid: "q-1",
+            deckName: "测试库",
+            tags: ["学习方法"],
+            examType: "multiple",
+            options: ["记录具体错因", "重做一道相似题", "只抄答案，不思考原因", "过一段时间再次尝试独立作答"],
+            answerKeys: "ABD",
+            analysis: "解析",
+        });
+        expect(res.ok).toBe(true);
+        const input = createCard.mock.calls[0][0] as any;
+        expect(input.content).toContain("\nA. 记录具体错因\nB. 重做一道相似题");
+        expect(input.content).not.toContain("==");
+        expect(input.cardAttrs).toMatchObject({
+            "custom-exam-type": "multiple",
+            "custom-exam-answer": "ABD",
+            "custom-exam-analysis": "解析",
+            "custom-exam-card-qid": "q-1",
+        });
+        expect(input.cardAttrs["custom-lv-attr-subtype"]).toBeUndefined();
+    });
+
+    it("createCard：判断题结构化字段写 custom-exam-type=judge 与对错答案", async () => {
+        const createCard = vi.fn(async () => ({
+            ok: true as const,
+            data: { kind: "atomic", createdBlockID: "blk-judge-1", blockID: "blk-judge-1", enrolled: true, ok: true },
+        }));
+        const bridge = buildCardsBridge(makeHost({ createCard }));
+        await bridge.createCard!({
+            front: "【判断示例】计算增长率时，应以基期数值作为分母。",
+            back: "对",
+            qid: "q-judge",
+            examType: "judge",
+            judgeAnswer: "对",
+            analysis: "增长率公式",
+        });
+        const input = createCard.mock.calls[0][0] as any;
+        expect(input.content).toBe("【判断示例】计算增长率时，应以基期数值作为分母。");
+        expect(input.cardAttrs).toMatchObject({
+            "custom-exam-type": "judge",
+            "custom-exam-answer": "对",
+            "custom-exam-analysis": "增长率公式",
+        });
+    });
+
     it("dispatchCardReviewedEvent：通过 window.dispatchEvent 派发标准生态事件", () => {
         const dispatchSpy = vi.spyOn(window, "dispatchEvent");
         try {

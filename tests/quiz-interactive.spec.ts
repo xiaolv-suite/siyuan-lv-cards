@@ -422,4 +422,51 @@ G. 选项G
             expect(res.options[6].isAnswer).toBe(true);
         });
     });
+
+    describe("旧版考试联动/单行压平选项回归", () => {
+        it("单行压平多选含长中文选项与 ==见题目解析== 尾标时 4 项齐全且 ABD 判分正确", () => {
+            const text = "【多选示例】答错一道题后，哪些做法有助于复盘？ A. 记录具体错因 B. 重做一道相似题 C. 只抄答案，不思考原因 D. 过一段时间再次尝试独立作答 ==见题目解析==";
+            const opts = extractChoiceOptionsFromText(text, "ABD");
+            expect(opts.map(o => o.key)).toEqual(["A", "B", "C", "D"]);
+            expect(opts[3].text).toBe("过一段时间再次尝试独立作答");
+            expect(opts.filter(o => o.isAnswer).map(o => o.key)).toEqual(["A", "B", "D"]);
+        });
+
+        it("单行压平单选含小数点/英文单位选项不丢项", () => {
+            const text = "【单选示例】将 3.14159 四舍五入保留两位小数，结果是？ A. 3.14 B. 3.15 C. 3.10 D. 3.20 ==见题目解析==";
+            const opts = extractChoiceOptionsFromText(text, "A");
+            expect(opts).toHaveLength(4);
+            expect(opts[0].text).toBe("3.14");
+            expect(opts[0].isAnswer).toBe(true);
+            expect(opts[1].isAnswer).toBe(false);
+        });
+
+        it("parseInteractiveQuiz 从 DOM 单段内联选项 + custom-exam-* 属性恢复多选交互", () => {
+            const dom = `<div class="p" data-type="NodeParagraph">【多选示例】答错一道题后，哪些做法有助于复盘？ A. 记录具体错因 B. 重做一道相似题 C. 只抄答案，不思考原因 D. 过一段时间再次尝试独立作答 <span data-type="mark">见题目解析</span></div>`;
+            const res = parseInteractiveQuiz({
+                domHtml: dom,
+                attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "ABD", "custom-exam-analysis": "解析" },
+            });
+            expect(res.kind).toBe("choice");
+            expect(res.isMultiple).toBe(true);
+            expect(res.options).toHaveLength(4);
+            expect(res.options.filter(o => o.isAnswer).map(o => o.key)).toEqual(["A", "B", "D"]);
+            expect(res.stem).toContain("答错一道题后");
+            expect(res.stem).not.toContain("记录具体错因");
+        });
+
+        it("cleanChoiceHtml 对单段内联选项只保留题干，不误删含英文的题干", () => {
+            const dom = `<div class="p" data-type="NodeParagraph">关于 HTTP 协议与 A. 选项一 B. 选项二 C. 选项三 D. 选项四</div>`;
+            const options = [
+                { key: "A", text: "选项一", isAnswer: false },
+                { key: "B", text: "选项二", isAnswer: true },
+                { key: "C", text: "选项三", isAnswer: false },
+                { key: "D", text: "选项四", isAnswer: false },
+            ];
+            const cleaned = cleanChoiceHtml(dom, options);
+            expect(cleaned).toContain("关于 HTTP 协议与");
+            expect(cleaned).not.toContain("选项一");
+            expect(cleaned).not.toContain("选项四");
+        });
+    });
 });
