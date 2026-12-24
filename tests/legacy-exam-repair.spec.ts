@@ -397,6 +397,49 @@ describe("旧版考试联动卡修复（预览→备份→确认→幂等/回滚
         expect(setAttrs).not.toHaveBeenCalled();
     });
 
+    it("核心修复计划严格归一化题源答案：脏选择/判断/空答案标 unmatched 不生成 afterAttrs，合法小写包装与多选去重可修", () => {
+        const dirtyCases: { source: ExamQuestionSource; error: RegExp }[] = [
+            { source: { qid: "q-dirty-single", examType: "single", stem: "脏单选", options: ["a", "b", "c", "d", "e"], answer: "not sure" }, error: /invalid-choice-answer/ },
+            { source: { qid: "q-dirty-multi", examType: "multiple", stem: "脏多选", options: ["a", "b", "c", "d"], answer: "bad" }, error: /invalid-choice-answer/ },
+            { source: { qid: "q-dirty-ace", examType: "multiple", stem: "脏多选2", options: ["a", "b", "c", "d"], answer: "ace" }, error: /invalid-choice-answer/ },
+            { source: { qid: "q-dirty-judge", examType: "judge", stem: "脏判断", options: [], answer: "maybe" }, error: /invalid-judge-answer/ },
+            { source: { qid: "q-out-range", examType: "single", stem: "越界单选", options: ["a", "b"], answer: "C" }, error: /answer-key-out-of-range/ },
+            { source: { qid: "q-dirty-fill", examType: "fill", stem: "空填空", options: [], answer: "   " }, error: /missing-answer/ },
+        ];
+        for (const { source, error } of dirtyCases) {
+            const candidate: FlashcardCandidate = {
+                blockId: `cand-${source.qid}`,
+                markdown: `${source.stem} ==见题目解析==`,
+                attrs: { "custom-exam-card-qid": source.qid },
+            };
+            const plan = buildLegacyExamRepairPlan([candidate], [source], 1000);
+            const item = plan.items.find((entry) => entry.blockId === candidate.blockId)!;
+            expect(item.status, source.qid).toBe("unmatched");
+            expect(item.afterAttrs, source.qid).toBeUndefined();
+            expect(item.afterMarkdown, source.qid).toBeUndefined();
+            expect(item.reason, source.qid).toMatch(error);
+        }
+        const validCases: { source: ExamQuestionSource; expected: string }[] = [
+            { source: { qid: "q-ok-single", examType: "single", stem: "小写单选", options: ["a", "b"], answer: "b" }, expected: "B" },
+            { source: { qid: "q-ok-wrap", examType: "single", stem: "包装单选", options: ["a", "b"], answer: "选B" }, expected: "B" },
+            { source: { qid: "q-ok-multi", examType: "multiple", stem: "小写多选", options: ["a", "b", "c"], answer: "A, c" }, expected: "AC" },
+            { source: { qid: "q-ok-dup", examType: "multiple", stem: "重复多选", options: ["a", "b"], answer: "B, A, A" }, expected: "AB" },
+            { source: { qid: "q-ok-judge-t", examType: "judge", stem: "判断T", options: [], answer: "T" }, expected: "对" },
+            { source: { qid: "q-ok-judge-f", examType: "judge", stem: "判断F", options: [], answer: "F" }, expected: "错" },
+        ];
+        for (const { source, expected } of validCases) {
+            const candidate: FlashcardCandidate = {
+                blockId: `cand-${source.qid}`,
+                markdown: `${source.stem} ==见题目解析==`,
+                attrs: { "custom-exam-card-qid": source.qid },
+            };
+            const plan = buildLegacyExamRepairPlan([candidate], [source], 2000);
+            const item = plan.items.find((entry) => entry.blockId === candidate.blockId)!;
+            expect(item.status, source.qid).toBe("repairable");
+            expect(item.afterAttrs?.["custom-exam-answer"], source.qid).toBe(expected);
+        }
+    });
+
     it("parseBlockIalAttrs 支持转义引号、反斜杠与换行", () => {
         const attrs = parseBlockIalAttrs('custom-exam-analysis="解法：\\"先乘除\\"\\n后加减" custom-exam-id="q\\"1" custom-path="a\\\\b"');
         expect(attrs["custom-exam-analysis"]).toBe('解法："先乘除"\n后加减');
@@ -410,7 +453,12 @@ describe("旧版考试联动卡修复（预览→备份→确认→幂等/回滚
         expect(normalizeStructuredExamAnswer("multiple", "B, A, D", undefined, ["a", "b", "c", "d"])).toEqual({ answer: "ABD" });
         expect(normalizeStructuredExamAnswer("single", "not sure", undefined, ["a", "b", "c", "d", "e"]).error).toBe("invalid-choice-answer");
         expect(normalizeStructuredExamAnswer("multiple", "bad", undefined, ["a", "b", "c", "d"]).error).toBe("invalid-choice-answer");
+        expect(normalizeStructuredExamAnswer("multiple", "ace", undefined, ["a", "b", "c", "d"]).error).toBe("invalid-choice-answer");
         expect(normalizeStructuredExamAnswer("single", "\"A\"", undefined, ["a", "b"]).answer).toBe("A");
+        expect(normalizeStructuredExamAnswer("single", "b", undefined, ["a", "b"]).answer).toBe("B");
+        expect(normalizeStructuredExamAnswer("single", "（B）", undefined, ["a", "b"]).answer).toBe("B");
+        expect(normalizeStructuredExamAnswer("single", "选B", undefined, ["a", "b"]).answer).toBe("B");
+        expect(normalizeStructuredExamAnswer("multiple", "A, c", undefined, ["a", "b", "c"]).answer).toBe("AC");
         expect(normalizeStructuredExamAnswer("single", "C", undefined, ["x", "y"]).error).toBe("answer-key-out-of-range");
         expect(normalizeStructuredExamAnswer("single", "AB", undefined, ["x", "y"]).error).toBe("single-choice-needs-one-key");
         expect(normalizeStructuredExamAnswer("multiple", "AA", undefined, ["x", "y"])).toEqual({ answer: "A" });

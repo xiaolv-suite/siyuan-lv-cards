@@ -89,11 +89,13 @@ function makeDeps(): LegacyRepairDeps {
 describe("旧版考试卡修复备份历史：真实 plugin-json-file 契约（不 mock 文件层）", () => {
     let disk: Map<string, unknown>;
     let failNextPutFor: string | null;
+    let failPutAlwaysFor: string | null;
 
     beforeEach(() => {
         blocks.clear();
         disk = new Map();
         failNextPutFor = null;
+        failPutAlwaysFor = null;
         const fetcher = vi.fn(async (route: string, options: any) => {
             if (route.endsWith("getFile")) {
                 const path = JSON.parse(options.body).path as string;
@@ -102,8 +104,8 @@ describe("旧版考试卡修复备份历史：真实 plugin-json-file 契约（�
             }
             if (route.endsWith("putFile")) {
                 const path = options.body.get("path") as string;
-                if (failNextPutFor && path.endsWith(failNextPutFor)) {
-                    failNextPutFor = null;
+                if ((failNextPutFor && path.endsWith(failNextPutFor)) || (failPutAlwaysFor && path.endsWith(failPutAlwaysFor))) {
+                    if (failNextPutFor && path.endsWith(failNextPutFor)) failNextPutFor = null;
                     return new Response('{"code":500,"msg":"disk full"}', { status: 500 });
                 }
                 disk.set(path, JSON.parse(await options.body.get("file").text()));
@@ -153,6 +155,46 @@ describe("旧版考试卡修复备份历史：真实 plugin-json-file 契约（�
         const historyAfterRetry = await readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_HISTORY_KEY) as any;
         expect(historyAfterRetry.items.map((item: any) => item.createdAt)).toEqual([2, 1]);
         expect(await readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_BACKUP_KEY)).toMatchObject({ createdAt: 3 });
+    });
+
+    it("旧版数组历史可兼容读取并在下次保存时迁移为对象信封，不覆盖丢失历史", async () => {
+        disk.set(`${PATH_PREFIX}${LEGACY_EXAM_REPAIR_HISTORY_KEY}`, [backup(1, "blk-1")]);
+        await expect(readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_HISTORY_KEY)).rejects.toThrow();
+        await saveRepairBackupWithHistory({ name: PLUGIN }, backup(2, "blk-2"));
+        const migrated = disk.get(`${PATH_PREFIX}${LEGACY_EXAM_REPAIR_HISTORY_KEY}`) as any;
+        expect(Array.isArray(migrated)).toBe(false);
+        expect(migrated).toMatchObject({ schema: 1 });
+        expect(migrated.items.map((item: any) => item.createdAt)).toEqual([1]);
+        expect(await readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_HISTORY_KEY)).toMatchObject({ schema: 1 });
+        expect(await readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_BACKUP_KEY)).toMatchObject({ createdAt: 2 });
+    });
+
+    it("回滚轮转先写当前备份：第二次写历史失败会重试，持续失败显式 warning 且不丢备份", async () => {
+        blocks.set("blk-1", { markdown: "after-blk-1", attrs: { "custom-exam-card-qid": "q-blk-1", "custom-exam-type": "single", "custom-exam-answer": "A" } });
+        blocks.set("blk-2", { markdown: "after-blk-2", attrs: { "custom-exam-card-qid": "q-blk-2", "custom-exam-type": "single", "custom-exam-answer": "A" } });
+        await writePluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_HISTORY_KEY, { schema: 1, items: [backup(1, "blk-1")] });
+        await writePluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_BACKUP_KEY, backup(2, "blk-2"));
+        // 第二次写（历史 rest）首次失败：重试成功且当前备份已是提升后的 1
+        failNextPutFor = LEGACY_EXAM_REPAIR_HISTORY_KEY;
+        const rolledOnce = await rollbackLegacyExamCardRepair({ name: PLUGIN });
+        expect(rolledOnce?.restoredBlockIds).toEqual(["blk-2"]);
+        expect(await readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_BACKUP_KEY)).toMatchObject({ createdAt: 1 });
+        expect(((await readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_HISTORY_KEY)) as any).items).toEqual([]);
+
+        // 当前备份=1，历史预置 0；再次回滚提升 0，但历史写持续失败：当前备份仍为 0，历史仍保留 0（无丢失），显式 warning
+        blocks.set("blk-0", { markdown: "before-blk-0", attrs: {} });
+        blocks.get("blk-1")!.markdown = "after-blk-1";
+        blocks.get("blk-1")!.attrs = { "custom-exam-card-qid": "q-blk-1", "custom-exam-type": "single", "custom-exam-answer": "A" };
+        await writePluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_BACKUP_KEY, backup(1, "blk-1"));
+        await writePluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_HISTORY_KEY, { schema: 1, items: [backup(0, "blk-0")] });
+        failPutAlwaysFor = LEGACY_EXAM_REPAIR_HISTORY_KEY;
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const rolledPersistent = await rollbackLegacyExamCardRepair({ name: PLUGIN });
+        expect(rolledPersistent?.restoredBlockIds).toEqual(["blk-1"]);
+        expect(await readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_BACKUP_KEY)).toMatchObject({ createdAt: 0 });
+        expect(((await readPluginJsonFile(PLUGIN, LEGACY_EXAM_REPAIR_HISTORY_KEY)) as any).items.map((item: any) => item.createdAt)).toEqual([0]);
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
     });
 
     it("回滚成功后轮转/清理当前备份键：有历史提升上一份，无历史清理为可再次进入空态", async () => {

@@ -18,13 +18,36 @@ describe("12.40 数据安全回归：结构化答案门禁与零拷贝写前校�
         const withMarkdownAnswer = { blockID: "b-md-answer", markdown: "题干\nA. x\nB. y\n==正确答案：B==" };
         expect(validateCardEntry({ ...withMarkdownAnswer, attrs: { "custom-exam-type": "single" } })).toMatchObject({ ok: false, issue: "missing-answer" });
         expect(validateCardEntry({ ...withMarkdownAnswer, attrs: { "custom-exam-type": "single", "custom-exam-answer": "not sure" } })).toMatchObject({ ok: false, issue: "missing-answer" });
-        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "ABD" } }).ok).toBe(true);
+        const multiFull = { blockID: "b-multi-full", markdown: "题干\nA. w\nB. x\nC. y\nD. z" };
+        const multiBase = { blockID: "b-multi", markdown: "题干\nA. x\nB. y\nC. z" };
+        expect(validateCardEntry({ ...multiFull, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "ABD" } }).ok).toBe(true);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "ABD" } }).ok).toBe(false);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "AA" } }).ok).toBe(false);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "bad" } }).ok).toBe(false);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "ace" } }).ok).toBe(false);
+        expect(validateCardEntry({ ...multiBase, attrs: { "custom-exam-type": "multiple", "custom-exam-answer": "A, c" } }).ok).toBe(true);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "single", "custom-exam-answer": "b" } }).ok).toBe(true);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "single", "custom-exam-answer": "（B）" } }).ok).toBe(true);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "single", "custom-exam-answer": "选B" } }).ok).toBe(true);
+        expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "single", "custom-exam-answer": "C" } }).ok).toBe(false);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "judge", "custom-exam-answer": "对" } }).ok).toBe(true);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "judge", "custom-exam-answer": "true" } }).ok).toBe(true);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "judge", "custom-exam-answer": "maybe" } }).ok).toBe(false);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "fill", "custom-exam-answer": "SQLite" } }).ok).toBe(true);
         expect(validateCardEntry({ ...base, attrs: { "custom-exam-type": "fill", "custom-exam-answer": "" } }).ok).toBe(false);
+        // exam-type 必须在属性问答/direct 分支之前直接返回，不得被旧属性分支绕过
+        const directBypass = {
+            blockID: "b-exam-direct",
+            markdown: "题干\nA. x\nB. y",
+            attrs: {
+                "custom-exam-type": "single",
+                "custom-exam-answer": "not sure",
+                "custom-lv-attr-subtype": "direct",
+                "custom-riff-title": "题干",
+                "custom-lv-answer": "B",
+            },
+        };
+        expect(validateCardEntry(directBypass)).toMatchObject({ ok: false, issue: "missing-answer" });
     });
 
     it("零拷贝收卡写前同样走门禁：缺/脏答案不写属性、不入组", async () => {

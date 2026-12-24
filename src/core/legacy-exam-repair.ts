@@ -8,6 +8,8 @@
  * 真正的写入由宿主（src/bootstrap/legacy-exam-repair-host.ts）注入 deps 后执行。
  */
 
+import { normalizeExamAnswer } from "./exam-answer";
+
 export type LegacyExamType = "single" | "multiple" | "judge" | "fill";
 
 export interface ExamQuestionSource {
@@ -253,16 +255,12 @@ export function parseExamQuestionBlock(input: {
     };
 }
 
-function normalizeJudgeAnswerText(raw: string): string {
-    const low = String(raw ?? "").trim().toLowerCase();
-    if (["对", "正确", "t", "true", "√", "是", "y", "yes", "1"].includes(low)) return "对";
-    if (["错", "错误", "f", "false", "×", "x", "否", "n", "no", "0"].includes(low)) return "错";
-    return String(raw ?? "").trim();
-}
-
-function normalizeChoiceAnswer(raw: string): string {
-    const text = String(raw ?? "").trim();
-    return text.toUpperCase().replace(/[^A-J]/g, "") || text;
+/** 修复计划与属性构造共用严格题源答案校验：选择/判断/填空非法直接返回空答案。 */
+function repairSourceAnswer(source: ExamQuestionSource): { answer: string; error?: string } {
+    const optionCount = source.examType === "single" || source.examType === "multiple"
+        ? (Array.isArray(source.options) ? source.options.length : 0)
+        : undefined;
+    return normalizeExamAnswer(source.examType, source.answer, optionCount, false);
 }
 
 /** 修复后的卡片正文：选择题为「题干 + 换行选项列表」；判断/填空只保留题干（答案放属性）。 */
@@ -284,11 +282,7 @@ export function buildRepairedCardAttrs(
     existing: Record<string, string>,
     qidHint?: string,
 ): Record<string, string> {
-    const answer = source.examType === "judge"
-        ? normalizeJudgeAnswerText(source.answer)
-        : source.examType === "fill"
-            ? String(source.answer ?? "").trim()
-            : normalizeChoiceAnswer(source.answer);
+    const answer = repairSourceAnswer(source).answer;
     const attrs: Record<string, string> = { ...(existing ?? {}) };
     attrs["custom-exam-type"] = source.examType;
     attrs["custom-exam-answer"] = answer;
@@ -380,9 +374,10 @@ export function buildLegacyExamRepairPlan(
             });
             continue;
         }
-        const afterMarkdown = buildRepairedCardMarkdown(source);
-        const afterAttrs = buildRepairedCardAttrs(source, attrs, qid);
-        if (!afterMarkdown || !afterAttrs["custom-exam-answer"]) {
+        const answerResult = repairSourceAnswer(source);
+        const afterMarkdown = answerResult.answer ? buildRepairedCardMarkdown(source) : "";
+        const afterAttrs = answerResult.answer ? buildRepairedCardAttrs(source, attrs, qid) : undefined;
+        if (!answerResult.answer || !afterMarkdown || !afterAttrs?.["custom-exam-answer"]) {
             if (!legacy) continue;
             items.push({
                 blockId: candidate.blockId,
@@ -391,7 +386,7 @@ export function buildLegacyExamRepairPlan(
                 qid: source.qid,
                 beforeMarkdown: markdown,
                 beforeAttrs: attrs,
-                reason: "考试题源缺少可用的题干或答案，未生成修复方案",
+                reason: `考试题源答案非法（${answerResult.error ?? "missing-answer"}）或缺少可用题干，未生成修复方案`,
             });
             continue;
         }

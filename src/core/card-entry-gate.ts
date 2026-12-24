@@ -8,6 +8,7 @@ import { hasQuestionContent, hasQuestionMediaContent, validateFlashcardMarkdown,
 import { parseOcclusion } from "./occlusion";
 import { hasDelimitedQa } from "./delimited-qa";
 import { ATTR_LV_ATTR_SUBTYPE, extractCardQuestionAttr, isBlockFlashcardExcluded } from "./block-attributes";
+import { normalizeExamAnswerValue } from "./exam-answer";
 
 export type CardEntryKind = "markdown" | "image-occlusion" | "memo-qa" | "free-recall" | "attribute-qa" | "qa";
 export type CardEntryIssue =
@@ -52,6 +53,21 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
 
     const attrs = candidate.attrs ?? {};
 
+    // 0. 考试客观题卡最高优先级：声明 custom-exam-type 后只走结构化答案校验并直接返回，
+    // 不允许 attribute-qa/direct/正文 ==答案== 等路径绕过；答案脏/空/越界一律 fail-closed。
+    const examType = (attrs["custom-exam-type"] ?? "").trim().toLowerCase();
+    if (examType) {
+        const examAns = attrs["custom-exam-answer"] || attrs["exam-answer"] || "";
+        const optionCount = (markdown.match(/(?:^|\s)[A-J][.、:：)）]/g) ?? []).length;
+        if (!normalizeExamAnswerValue(examType, examAns, optionCount, true)) {
+            return { blockID, ok: false, issue: "missing-answer" };
+        }
+        if (!(hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
+            return { blockID, ok: false, issue: "missing-question" };
+        }
+        return { blockID, ok: true, kind: "qa" };
+    }
+
     // 1. 核心解耦：免侵入零标记属性问答卡 3 子型（Attribute Q&A）—— 零挖空直接放行！
     // - 显式 direct：严格要求正文为题干 + 有效答案属性（extractCardAnswerAttr 统一优先级），忽略存量 custom-riff-title；
     // - 显式 recite / dual：要求题干属性（custom-riff-title 等）+ 正文或答案属性；
@@ -90,29 +106,6 @@ export function validateCardEntry(candidate: CardEntryCandidate): CardEntryDecis
             && (!markdown.includes("==") || hasMarkedAnswer(markdown))) {
             return { blockID, ok: true, kind: "attribute-qa" };
         }
-    }
-
-    // 1.5 核心解耦：考试客观题卡（Exam Question：单选/多选/判断/填空）—— 必须同时具备题干与可解析答案属性方可直接放行
-    // （无答案属性的纯 custom-exam-type=single 块交由后续 Markdown 挖空/分隔符/备注门禁严格校验，防无答案废卡绕过）
-    const examAns = String(
-        attrs["custom-exam-answer"] || attrs["exam-answer"] || attrs["custom-card-answer"] || attrs["custom-riff-answer"] || attrs["custom-lv-answer"] || ""
-    ).trim();
-    if (attrs["custom-exam-type"]) {
-        // 结构化考试卡一旦声明 custom-exam-type，答案脏/空必须就地 fail-closed，绝不回退到 Markdown ==答案== 兜底放行。
-        const examType = String(attrs["custom-exam-type"] || "").trim().toLowerCase();
-        const cleanAns = examAns.replace(/^(?:[【\[]?(?:正确|标准)?(?:参考答案|答案|Answer|Key)[】\]]?\s*[:：]?\s*)/i, "").trim();
-        let answerOk = hasMeaningfulPrompt(examAns) || hasQuestionMediaContent(examAns);
-        if (examType === "single") answerOk = /^[A-Ja-j]$/.test(cleanAns);
-        else if (examType === "multiple") {
-            const upper = cleanAns.toUpperCase();
-            answerOk = /^[A-J]+$/.test(upper) && new Set(upper.split("")).size === upper.length;
-        } else if (examType === "judge") answerOk = /^(对|错|正确|错误|true|false|t|f|√|×)$/i.test(cleanAns);
-        else if (examType === "fill") answerOk = hasMeaningfulPrompt(cleanAns) || hasQuestionMediaContent(cleanAns);
-        if (!answerOk) return { blockID, ok: false, issue: "missing-answer" };
-        if (!(hasMeaningfulPrompt(markdown) || hasQuestionMediaContent(markdown))) {
-            return { blockID, ok: false, issue: "missing-question" };
-        }
-        return { blockID, ok: true, kind: "qa" };
     }
 
     // 1.8 阶梯列表卡（Sequence Card）：custom-lv-card-type === "sequence" 且正文具备实质列表/要点内容直接放行

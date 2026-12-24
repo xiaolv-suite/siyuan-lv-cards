@@ -33,50 +33,10 @@ const SOURCE_ATTR_LIMIT = 4000;
 const CANDIDATE_LIMIT = 500;
 const BACKUP_HISTORY_LIMIT = 10;
 
+import { normalizeStructuredExamAnswer } from "@/core/exam-answer";
+export { normalizeStructuredExamAnswer };
+
 const STRUCTURED_EXAM_TYPES = new Set(["single", "multiple", "judge", "fill"]);
-
-function normalizeChoiceLetters(rawValue: string): string {
-    const stripped = String(rawValue ?? "")
-        .trim()
-        .replace(/^(?:[【\[（(]?(?:正确|标准)?(?:参考答案|答案|Answer|Key)[】\]）)]?\s*[:：]?\s*)/i, "")
-        .trim();
-    const unquoted = stripped.replace(/^["'“”‘’`「」『』\s]+|["'“”‘’`「」『』\s]+$/g, "");
-    // 仅剥已知前缀/空白/分隔符/引号；剩余字符必须全为 A-J 大写选项字母，不得把 "not sure"/"bad" 等词滤成合法键。
-    const compact = unquoted.replace(/[\s,，、;；/\\|&+·•.\-—–_"'“”‘’`「」『』]+/g, "");
-    return compact && /^[A-J]+$/.test(compact) ? compact : "";
-}
-
-/** 结构化考试答案归一化 + 强校验：选择题字母去前缀并限定选项范围，判断题只接受 对/错，填空题要求非空。 */
-export function normalizeStructuredExamAnswer(
-    examType: string,
-    answerKeys?: string,
-    judgeAnswer?: string | boolean,
-    options: string[] = [],
-): { answer: string; error?: string } {
-    const primary = examType === "judge" ? (judgeAnswer ?? answerKeys) : (answerKeys ?? judgeAnswer);
-    if (typeof primary === "boolean") {
-        return examType === "judge" ? { answer: primary ? "对" : "错" } : { answer: "", error: "invalid-answer" };
-    }
-    const raw = String(primary ?? "").trim();
-    if (!raw) return { answer: "", error: "missing-answer" };
-    if (examType === "judge") {
-        const low = raw.toLowerCase();
-        if (["对", "正确", "t", "true", "√", "是", "y", "yes", "1"].includes(low)) return { answer: "对" };
-        if (["错", "错误", "f", "false", "×", "x", "否", "n", "no", "0"].includes(low)) return { answer: "错" };
-        return { answer: "", error: "invalid-judge-answer" };
-    }
-    if (examType === "single" || examType === "multiple") {
-        const letters = normalizeChoiceLetters(raw);
-        const keys = [...new Set(letters.split(""))].sort();
-        if (!keys.length) return { answer: "", error: "invalid-choice-answer" };
-        if (examType === "single" && keys.length !== 1) return { answer: "", error: "single-choice-needs-one-key" };
-        if (options.length < 2) return { answer: "", error: "choice-options-required" };
-        if (keys.some((key) => key.charCodeAt(0) - 65 >= options.length)) return { answer: "", error: "answer-key-out-of-range" };
-        return { answer: keys.join("") };
-    }
-    if (examType === "fill") return { answer: raw };
-    return { answer: raw };
-}
 
 /**
  * 结构化考试卡载荷准备（external-bridge 通过 hub chunk 服务调用，避免把这段逻辑打进主包）：
@@ -353,11 +313,31 @@ export async function previewLegacyExamCardRepair(): Promise<LegacyExamRepairPre
     return { plan, sourceCount: sourceResult.sources.length, warnings };
 }
 
+/** 读取历史文件：兼容旧版数组根文档（readPluginJsonFile 拒收数组时回退原始 getFile）并在下次写入迁移为对象信封。 */
+async function readRepairHistory(plugin: any): Promise<unknown> {
+    const raw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY).catch(() => null);
+    if (raw) return raw;
+    try {
+        const path = `/data/storage/petal/${plugin.name}/${LEGACY_EXAM_REPAIR_HISTORY_KEY}`;
+        const res = await fetch("/api/file/getFile", {
+            method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }),
+        });
+        if (res.status === 200) {
+            const value = JSON.parse(await res.text());
+            if (Array.isArray(value)) return value;
+        }
+    } catch {
+        // 原始回退读取失败按无历史处理，不影响新备份写入。
+    }
+    return null;
+}
+
 /** 写入新备份前把上一份备份归档进历史（对象信封，最多 10 份），避免连续修复时单槽覆盖旧备份。 */
 export async function saveRepairBackupWithHistory(plugin: any, backup: LegacyRepairBackup): Promise<void> {
     const previousRaw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY).catch(() => null);
     const previous = previousRaw && typeof previousRaw === "object" && !Array.isArray(previousRaw) ? previousRaw as LegacyRepairBackup : null;
-    const historyRaw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY).catch(() => null);
+    const historyRaw = await readRepairHistory(plugin);
     const nextHistory = appendBackupHistory(historyRaw, previous, BACKUP_HISTORY_LIMIT);
     if (nextHistory.length > 0) {
         // plugin-json-file 写后回读拒收数组根文档：历史必须用对象信封落盘。
@@ -366,19 +346,33 @@ export async function saveRepairBackupWithHistory(plugin: any, backup: LegacyRep
     await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY, backup);
 }
 
-/** 回滚成功后轮转当前备份：优先提升上一份历史备份，否则清理当前备份键，避免下次入口重复回滚。 */
+/** 回滚成功后轮转当前备份：先写当前备份 latest，成功后再写历史 rest，避免第二次写失败丢备份。 */
 async function rotateRepairBackupAfterRollback(plugin: any): Promise<void> {
     try {
-        const historyRaw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY).catch(() => null);
-        const [latest, ...rest] = appendBackupHistory(historyRaw, null, BACKUP_HISTORY_LIMIT);
-        if (latest) {
-            await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY, { schema: 1, items: rest });
-            await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY, latest);
-        } else {
+        const [latest, ...rest] = appendBackupHistory(await readRepairHistory(plugin), null, BACKUP_HISTORY_LIMIT);
+        if (!latest) {
             await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY, null);
+            return;
         }
-    } catch {
+        await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_BACKUP_KEY, latest);
+        try {
+            let lastError: unknown;
+            for (let attempt = 0; attempt < 2; attempt++) {
+                try {
+                    await writePluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY, { schema: 1, items: rest });
+                    return;
+                } catch (error) {
+                    lastError = error;
+                }
+            }
+            throw lastError;
+        } catch (error) {
+            // 当前备份已成功提升到 latest，历史仍包含 latest（可恢复一致态）：下次保存按 createdAt 去重或重试自愈。
+            console.warn("[lv-cards] legacy repair history rotation pending:", error);
+        }
+    } catch (error) {
         // 备份键清理为回滚后的收尾动作，失败不影响已完成的回滚结果。
+        console.warn("[lv-cards] legacy repair backup rotation failed:", error);
     }
 }
 

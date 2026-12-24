@@ -9,7 +9,7 @@ import { addRiffCards as kernelAddRiffCards, getRiffDueCardsForScope, type RiffD
 import { createDueCache } from "../libs/due-cache";
 import * as siyuanApi from "./siyuan";
 import { flushTransaction, getBlockAttrs, getBlockMarkdown, SQL_QUERY_CHUNK_SIZE, SQL_QUERY_CONCURRENCY, sqlQuery } from "./siyuan";
-import { hasQuestionContent, parseSuperBlockMarkdown, validateFlashcardMarkdown } from "../core/flashcard-quality";
+import { parseSuperBlockMarkdown, validateFlashcardMarkdown } from "../core/flashcard-quality";
 import { hasDelimitedQa } from "../core/delimited-qa";
 import { validateCardEntries, type CardEntryDecision } from "../core/card-entry-gate";
 import { isBlockFlashcardExcluded } from "../core/block-attributes";

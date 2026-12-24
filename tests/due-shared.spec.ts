@@ -178,6 +178,14 @@ describe("cachedDueBlockIDs", () => {
         expect(examMdRejected).toBeInstanceOf(RiffCardEntryGateError);
         expect(examMdRejected.decisions[0]).toEqual({ blockID: "exam-md-ans", ok: false, issue: "missing-answer" });
         expect(addRiffCards).not.toHaveBeenCalled();
+
+        // 负例：多选题脏词答案 "bad"/"ace" 不得被整词大写洗成合法字母集
+        sqlQuery.mockResolvedValueOnce([{ id: "exam-bad-multi", markdown: "哪个说法正确？\nA. 选项一\nB. 选项二\nC. 选项三\n==正确答案：A==" }]);
+        getBlockAttrs.mockResolvedValueOnce({ "custom-exam-type": "multiple", "custom-exam-answer": "bad" });
+        const badMulti = await addCards("deck", ["exam-bad-multi"]).catch(e => e);
+        expect(badMulti).toBeInstanceOf(RiffCardEntryGateError);
+        expect(badMulti.decisions[0]).toEqual({ blockID: "exam-bad-multi", ok: false, issue: "missing-answer" });
+        expect(addRiffCards).not.toHaveBeenCalled();
     });
 
     it("type='s' 超级块在 SQL markdown 剥离 {{{row 时，自动读回 Kramdown 放行且绝不误报缺 ==答案== 挖空", async () => {
