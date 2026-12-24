@@ -8,12 +8,12 @@ import {
     SOURCE_HEALTH_DATA, AI_KILL_SWITCH_DATA, TIER1_STORE_KEYS, TIER2_STORE_KEYS, ALL_STORE_KEYS,
 } from "@/bootstrap/storage-keys";
 import { TAB_DASHBOARD, TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars"; import type { TabHostPlugin } from "@/bootstrap/tab-host";
-import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback } from "@/bootstrap/chunk-loaders";
+import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback, loadDialogsModule } from "@/bootstrap/chunk-loaders";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
 import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, makePluginSuperblockCard, makePluginMergedAttrQaCard, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
 import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, openPluginQuickCardFromSelection, openPluginOnboarding, openPluginPalette, openPluginAIWizard, openPluginMarkerCards, openPluginFormulaDualTool, openPluginChallenge, openPluginPairing, openPluginRepairDrill, openPluginHelpDoc, createSampleWorkspace, openOrCreateDynamicBoardDoc, copyDiagnostics, reportDialogOpenFailure, destroyCardReceipt } from "@/bootstrap/dialog-actions";
 // WO-13：双向导出 / 模板设计器 / 外部导入（只读导出 + V2 实体写入，绝不改用户 Markdown）
-import { openPluginAnkiExport, openPluginPrintSheet, openPluginTemplateEditor, openPluginExternalImport } from "@/bootstrap/export-actions";
+// 低频动作已随 dialogs chunk 懒加载（主包瘦身）；入口经 chunk-loaders 取同一实现。
 import { createBadgeReminderService, type BadgeReminderService } from "@/bootstrap/badge-reminder-service"; import { createSessionLifecycleService, type SessionLifecycleService } from "@/bootstrap/session-lifecycle";
 import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAction, receiveCardsExtract, createCardsExternalAtomicCard, setupPluginMenusAndCommands, buildPluginTopbarMenuProps } from "@/bootstrap/ecosystem-setup";
 import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { TopbarController } from "@/bootstrap/topbar-controller"; import { appendPluginTopbarMenuItems } from "@/bootstrap/topbar-menu";
@@ -1237,10 +1237,20 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public openHelpDoc() { return openPluginHelpDoc(this); } public createSampleWorkspace() { return createSampleWorkspace(this); }
     // WO-13：命令面板入口（不与 tab 生命周期耦合；数据读取在 export-actions 内完成）
-    public openAnkiExport() { return openPluginAnkiExport(this); }
-    public openPrintSheet() { return openPluginPrintSheet(this); }
-    public openTemplateEditor() { return openPluginTemplateEditor(this); }
-    public openExternalImport() { return openPluginExternalImport(this); }
+    public openAnkiExport() { return this.runDialogsExportAction("anki-export", "openAnkiExport"); }
+    public openPrintSheet() { return this.runDialogsExportAction("print-sheet", "openPrintSheet"); }
+    public openTemplateEditor() { return this.runDialogsExportAction("template-editor", "openTemplateEditor"); }
+    public openExternalImport() { return this.runDialogsExportAction("external-import", "openExternalImport"); }
+    private async runDialogsExportAction(kind: string, key: "openAnkiExport" | "openPrintSheet" | "openTemplateEditor" | "openExternalImport"): Promise<void> {
+        try {
+            const mod = await loadDialogsModule();
+            const action = mod[key];
+            if (typeof action !== "function") throw new Error(`lv dialogs chunk missing action: ${key}`);
+            await action(this);
+        } catch (e) {
+            reportDialogOpenFailure(this, kind, e);
+        }
+    }
     public copyDiagnostics() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on copyDiagnostics failed: ${err}`); });
         return copyDiagnostics(this);

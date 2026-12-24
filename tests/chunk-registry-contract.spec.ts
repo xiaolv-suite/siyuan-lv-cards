@@ -45,6 +45,21 @@ describe("AT-17 chunk 注册契约", () => {
         expect(src).not.toMatch(/openDrill:\s*\(\)\s*=>\s*this\.openRepairDrill\(\)/);
     });
 
+    it("低频导出/导入动作随 dialogs chunk 懒加载（主包不能静态 import export-actions）", () => {
+        const dialogsSrc = read("src/chunks/dialogs.ts");
+        const indexSrc = read("src/index.ts");
+        expect(dialogsSrc).toMatch(/from "@\/bootstrap\/export-actions"/);
+        for (const key of ["openAnkiExport", "openPrintSheet", "openTemplateEditor", "openExternalImport"]) {
+            expect(dialogsSrc).toMatch(new RegExp(`${key}:\\s*openPlugin`));
+        }
+        expect(indexSrc).not.toMatch(/from "@\/bootstrap\/export-actions"/);
+        expect(indexSrc).toMatch(/runDialogsExportAction/);
+        // dialogs chunk 内 kit 走 __lvLibs 实例：加载后必须给该实例也安装同一挂载器
+        const loadersSrc = read("src/bootstrap/chunk-loaders.ts");
+        expect(loadersSrc).toMatch(/__lvLibs\?\.dialog/);
+        expect(loadersSrc).toMatch(/setDialogMounter/);
+    });
+
     it("卡片详情版本回调使用插件实例（避免保存/接受操作丢失）", () => {
         const tabSrc = read("src/bootstrap/tab-registrars.ts");
         const indexSrc = read("src/index.ts");

@@ -28,6 +28,11 @@ export interface DialogsChunkModule {
     mountDialogComponent(comp: any, target: HTMLElement, props: Record<string, any>): { destroy(): void };
     createPaletteView: any;
     aiChat?: (...args: any[]) => Promise<string>;
+    /** WO-13 低频导出/导入动作随 dialogs chunk 懒加载（主包瘦身；行为与 shell 直调一致） */
+    openAnkiExport?: (plugin: any) => Promise<void>;
+    openPrintSheet?: (plugin: any) => Promise<void>;
+    openTemplateEditor?: (plugin: any) => Promise<void>;
+    openExternalImport?: (plugin: any) => Promise<void>;
 }
 
 export interface ChunkModuleMap {

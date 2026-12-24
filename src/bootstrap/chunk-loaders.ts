@@ -53,6 +53,12 @@ export async function loadDialogsModule(): Promise<Record<string, any>> {
     dialogsChunkReady ??= loadChunk("dialogs")
         .then(m => {
             setDialogMounter(m.mountDialogComponent);
+            // dialogs chunk 内的 kit 外置到 __lvLibs（与主包内联副本不同实例）：
+            // 把同一挂载器也装到 libs 的 dialog 模块，chunk 内导出动作才能用同一 svelteDialog。
+            const libsDialog = typeof window !== "undefined"
+                ? (window as unknown as { __lvLibs?: { dialog?: { setDialogMounter?: (mounter: unknown) => void } } }).__lvLibs?.dialog
+                : undefined;
+            if (typeof libsDialog?.setDialogMounter === "function") libsDialog.setDialogMounter(m.mountDialogComponent);
         })
         .catch(e => {
             dialogsChunkReady = null;

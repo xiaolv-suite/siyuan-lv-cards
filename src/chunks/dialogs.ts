@@ -22,6 +22,7 @@ import TemplateEditor from "@/ui/template-editor.svelte"; // WO-13：可视化 C
 import FormulaDualTool from "@/ui/formula-dual-tool.svelte"; // WO-12：公式局部挖空 / 双向双卡工具面板
 import { createPaletteView } from "@/ui/palette-view";
 import { aiChat } from "@/api/ai";
+import { openPluginAnkiExport, openPluginPrintSheet, openPluginTemplateEditor, openPluginExternalImport } from "@/bootstrap/export-actions";
 import type { DialogsChunkModule } from "@/libs/chunk-loader";
 
 type Props = Record<string, any>;
@@ -55,6 +56,10 @@ const dialogsModule: DialogsChunkModule = {
     mountDialogComponent,
     createPaletteView,
     aiChat,
+    openAnkiExport: openPluginAnkiExport,
+    openPrintSheet: openPluginPrintSheet,
+    openTemplateEditor: openPluginTemplateEditor,
+    openExternalImport: openPluginExternalImport,
 };
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };
