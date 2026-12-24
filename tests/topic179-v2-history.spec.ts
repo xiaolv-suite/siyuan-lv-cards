@@ -120,7 +120,7 @@ describe("12.41 Phase 3 · fetchSourceHistoryDualTrack", () => {
     });
 
     it("getEntity / getSourceHistory 404 → supported:false reason:unsupported 不抛错", async () => {
-        // 1) getEntity 404
+        // 1) getEntity 404（端点不支持）
         const c1: Captured[] = [];
         installV2Mock(c1, { getEntity: () => ({ code: 404, msg: "not found" }) });
         const r1 = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1" });
@@ -138,6 +138,34 @@ describe("12.41 Phase 3 · fetchSourceHistoryDualTrack", () => {
         expect(r2.supported).toBe(false);
         expect(r2.reason).toBe("unsupported");
         expect(r2.message).toContain("不支持");
+    });
+
+    it("getEntity found:false → reason:not-found，不再发 getSourceHistory 请求", async () => {
+        const captured: Captured[] = [];
+        installV2Mock(captured, {
+            getEntity: () => ({ code: 0, data: { found: false } }),
+            getSourceHistory: () => ({ code: 0, data: { revisions: [{ revisionID: "rev-x" }] } }),
+        });
+        const res = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1" });
+        expect(res.supported).toBe(false);
+        expect(res.degraded).toBe(true);
+        expect(res.reason).toBe("not-found");
+        expect(res.message).toContain("来源不存在");
+        expect(captured.some(c => c.url === "/api/flashcard/getSourceHistory")).toBe(false);
+    });
+
+    it("expectedRevisionID 基准优先保留 cardSource 实体 revisionID，不被 history 返回的 currentRevisionID 覆盖", async () => {
+        const captured: Captured[] = [];
+        installV2Mock(captured, {
+            getEntity: () => ({ code: 0, data: { found: true, revision: { revisionID: "entity-rev-1" } } }),
+            getSourceHistory: () => ({
+                code: 0,
+                data: { currentRevisionID: "history-rev-different", revisions: [{ revisionID: "rev-old" }], total: 1 },
+            }),
+        });
+        const res = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1" });
+        expect(res.supported).toBe(true);
+        expect(res.currentRevisionID).toBe("entity-rev-1");
     });
 
     it("其它读取错误：degraded 返回错误信息且不抛", async () => {

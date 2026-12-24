@@ -10,11 +10,10 @@ import { lvSnapshotVault, showMessage } from "@/libs/notice";
 import { withPreMigrationSnapshot } from "@/libs/lv-en-wire";
 import { getBlockDOM, sqlQuery, probeAssetRefs, getBlockDocMap, getDocTitles, setBlockAttrs, getBlockKramdown } from "@/api/siyuan";
 import { buildLeechAttrs, parseIalAttrs } from "@/core/block-attributes";
-import { getRiffCards } from "@/api/riff";
-import { probeCardsByBlocks } from "@/api/v2-adapter";
+import { probeCardsByBlocks, queryCardsDualTrack } from "@/api/v2-adapter";
 import { leechCards, localDate, docCoverage } from "@/core/revlog";
 import { daysLeft, type ExamPlan } from "@/core/exam";
-import { cachedDueBlockIDs, dueCache } from "@/api/due-shared";
+import { cachedDueBlockIDs, dueCache, resolveDueV2State } from "@/api/due-shared";
 import { relationsOf, addRelation, removeRelation, detachCard, type RelationType } from "@/core/card-relations";
 import { findBySource, registerObject, toggleInstance, removeInstance, deriveInstance } from "@/core/knowledge-objects";
 import { capabilityShare } from "@/core/capability-types";
@@ -707,7 +706,15 @@ export function buildHubMountProps(
                 const out: { blockID: string; md: string; baselineMarkdown?: string; memo?: string; attrs?: Record<string, string>; state?: string; rootID?: string; occlusion?: boolean; exists?: boolean; mediaRefs?: string[]; mediaBroken?: string[]; mediaUnknown?: string[]; sourceHealthIssues?: { kind: string; detail: string }[] }[] = [];
                 let error = "";
                 try {
-                    const scan = await scanAllMaintenanceCardIds((page, pageSize) => getRiffCards("", page, pageSize));
+                    // 维护扫描双轨：V2 Active 走 queryCards 分页（含冲突卡，不依赖 legacy riff 卡面）；
+                    // Legacy/3.8.x 由 queryCardsDualTrack 回退 getRiffCards，保持旧轨一致。
+                    const v2State = (plugin as any)?.flashcardV2?.state ?? resolveDueV2State() ?? null;
+                    const scan = await scanAllMaintenanceCardIds((page, pageSize) => queryCardsDualTrack({
+                        v2State,
+                        page,
+                        pageSize,
+                        latestKey: "v2:maintenance:scan",
+                    }));
                     const ids = scan.ids;
                     error = scan.error ?? (scan.issue
                         ? ((plugin.i18n as any).maintenance[scan.issue.kind === "empty-page" ? "scanEmptyPage" : "scanRepeatedPage"] as string)

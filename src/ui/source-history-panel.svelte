@@ -5,6 +5,7 @@
      * - 恢复必须显式二次确认，带 expectedRevisionID 乐观锁与幂等 operationID（失败重试复用同一 ID）；
      * - 冲突/不支持/失败全部显式提示，不静默写、不自动重试。
      */
+    import { tick } from "svelte";
     import { probeCardsByBlocks, fetchSourceHistoryDualTrack, restoreSourceHistoryDualTrack, type SourceHistoryRevision } from "@/api/v2-adapter";
 
     let {
@@ -34,7 +35,10 @@
     let errorMsg = $state("");
     let unsupportedMsg = $state("");
     let conflict = $state(false);
-    let pendingOp = $state<{ key: string; operationID: string } | null>(null);
+    let pendingOp = $state<{ key: string; operationID: string; updatedAt: number } | null>(null);
+    let headActionBtn = $state<HTMLButtonElement | null>(null);
+    let restoreTriggerBtn = $state<HTMLButtonElement | null>(null);
+    let confirmBtn = $state<HTMLButtonElement | null>(null);
 
     function newOperationID(): string {
         try {
@@ -129,11 +133,19 @@
         conflict = false;
     }
 
-    function operationFor(key: string): string {
-        if (pendingOp?.key === key) return pendingOp.operationID;
-        const operationID = newOperationID();
-        pendingOp = { key, operationID };
-        return operationID;
+    function operationFor(key: string): { operationID: string; updatedAt: number } {
+        if (pendingOp?.key === key) return { operationID: pendingOp.operationID, updatedAt: pendingOp.updatedAt };
+        const next = { key, operationID: newOperationID(), updatedAt: Date.now() };
+        pendingOp = next;
+        return { operationID: next.operationID, updatedAt: next.updatedAt };
+    }
+
+    async function focusAfterTick(getEl: () => HTMLButtonElement | null): Promise<void> {
+        await tick();
+        try {
+            const el = getEl();
+            if (el && el.isConnected) el.focus();
+        } catch { /* 元素已卸载则忽略 */ }
     }
 
     function requestRestore(): void {
@@ -142,16 +154,35 @@
         statusMsg = "";
         errorMsg = "";
         conflict = false;
+        // 打开确认区后原「恢复到此版本」按钮被移除：主动把焦点移交到「确认恢复」，避免焦点掉回 body
+        void focusAfterTick(() => confirmBtn);
+    }
+
+    function cancelConfirm(): void {
+        if (busy) return;
+        confirming = false;
+        pendingOp = null;
+        errorMsg = "";
+        void focusAfterTick(() => restoreTriggerBtn);
+    }
+
+    function onConfirmKeydown(event: KeyboardEvent): void {
+        if (event.key === "Escape" && !busy) {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelConfirm();
+        }
     }
 
     async function confirmRestore(): Promise<void> {
         if (busy || !selectedRevisionID || !sourceID) return;
         const key = `${sourceID}:${selectedRevisionID}:${currentRevisionID}`;
-        const operationID = operationFor(key);
+        const { operationID, updatedAt } = operationFor(key);
         busy = true;
         errorMsg = "";
         conflict = false;
         statusMsg = "";
+        let focusTarget: (() => HTMLButtonElement | null) | null = null;
         try {
             const res = await restoreSourceHistoryDualTrack({
                 v2State,
@@ -159,6 +190,7 @@
                 revisionID: selectedRevisionID,
                 expectedRevisionID: currentRevisionID,
                 operationID,
+                updatedAt,
             });
             if (res.ok) {
                 confirming = false;
@@ -168,6 +200,8 @@
                 // loadHistory 会清空旧状态提示；成功提示必须在刷新完成后写入，避免被覆盖
                 statusMsg = String(st.restoreOk ?? "已恢复到所选版本");
                 try { await onRestored?.(blockID); } catch { /* 宿主刷新失败不推翻已成功的恢复结果 */ }
+                // 成功后恢复按钮已随选择态消失：回焦面板顶部刷新按钮，键盘用户不会丢焦点
+                focusTarget = () => headActionBtn;
                 return;
             }
             if (res.code === "conflict") {
@@ -175,23 +209,29 @@
                 confirming = false;
                 pendingOp = null;
                 statusMsg = res.message ?? String(st.conflict ?? "来源已被更新（版本冲突），已中止恢复；请刷新历史后重试。");
+                focusTarget = () => headActionBtn;
                 return;
             }
             if (res.code === "error") {
-                // 保留 confirming 与同一 operationID：用户点「重试」幂等重发，不生成新操作
+                // 保留 confirming 与同一 operationID/updatedAt：用户点「重试」幂等重发，不生成新操作
                 errorMsg = res.message ?? String(st.restoreFailed ?? "恢复失败：{error}").replace("{error}", "");
+                focusTarget = () => confirmBtn;
                 return;
             }
             confirming = false;
             pendingOp = null;
             errorMsg = res.message ?? String(st.restoreFailed ?? "恢复失败：{error}").replace("{error}", "");
+            focusTarget = () => restoreTriggerBtn;
         } catch (error) {
             errorMsg = String(st.restoreFailed ?? "恢复失败：{error}").replace(
                 "{error}",
                 error instanceof Error ? error.message : String(error ?? ""),
             );
+            focusTarget = () => confirmBtn;
         } finally {
+            // 先解除 busy（按钮 disabled 绑定刷新后再聚焦，否则 disabled 元素无法接收焦点）
             busy = false;
+            if (focusTarget) await focusAfterTick(focusTarget);
         }
     }
 
@@ -212,6 +252,7 @@
         <button
             type="button"
             class="b3-button b3-button--small b3-button--outline lv-src-history__btn"
+            bind:this={headActionBtn}
             disabled={loading || busy}
             aria-busy={loading}
             onclick={openOrReload}
@@ -276,12 +317,17 @@
                 <button
                     type="button"
                     class="b3-button b3-button--text lv-src-history__restore"
+                    bind:this={restoreTriggerBtn}
                     disabled={busy || !currentRevisionID}
                     onclick={requestRestore}
                 >{st.restore ?? "恢复到此版本"}</button>
             {/if}
             {#if confirming}
-                <div class="lv-src-history__confirm" role="group" aria-label={st.confirmTitle ?? "确认恢复来源版本？"}>
+                <div
+                    class="lv-src-history__confirm"
+                    role="group"
+                    aria-label={st.confirmTitle ?? "确认恢复来源版本？"}
+                >
                     <div class="lv-src-history__confirm-title">{st.confirmTitle ?? "确认恢复来源版本？"}</div>
                     <div class="lv-src-history__confirm-body">{st.confirmBody ?? "将把来源恢复到所选版本；若当前来源已被其他窗口或操作修改，会中止并提示冲突。"}</div>
                     {#if selectedPreview}
@@ -291,15 +337,18 @@
                         <button
                             type="button"
                             class="b3-button b3-button--text lv-src-history__btn lv-src-history__btn--primary"
+                            bind:this={confirmBtn}
                             disabled={busy}
                             aria-busy={busy}
                             onclick={confirmRestore}
+                            onkeydown={onConfirmKeydown}
                         >{restoreBtnLabel}</button>
                         <button
                             type="button"
                             class="b3-button b3-button--cancel lv-src-history__btn"
                             disabled={busy}
-                            onclick={() => { confirming = false; pendingOp = null; errorMsg = ""; }}
+                            onclick={cancelConfirm}
+                            onkeydown={onConfirmKeydown}
                         >{st.confirmCancel ?? "取消"}</button>
                     </div>
                 </div>

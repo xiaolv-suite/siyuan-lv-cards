@@ -1970,7 +1970,7 @@ export interface SourceHistoryRevision {
 export interface SourceHistoryResult {
     supported: boolean;
     degraded: boolean;
-    reason?: "invalid" | "v2-inactive" | "no-transport" | "unsupported" | "error";
+    reason?: "invalid" | "v2-inactive" | "no-transport" | "not-found" | "unsupported" | "error";
     message?: string;
     sourceID: string;
     currentRevisionID: string;
@@ -2111,13 +2111,15 @@ export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOpt
     let currentRevisionID = "";
 
     // 先取 cardSource 当前 revisionID（页面展示“当前版本”+ 恢复时作为 expectedRevisionID 基准）
+    // 契约：expectedRevisionID 必须来自 cardSource 实体 revision；history 返回的 currentRevisionID 仅作兜底，不覆盖实体值。
     try {
         const entity = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
-        if (entity?.found !== false) {
-            currentRevisionID = String(
-                entity?.revision?.revisionID ?? entity?.revision?.payload?.revisionID ?? "",
-            ).trim();
+        if (entity?.found === false) {
+            return { ...base, reason: "not-found", message: "来源不存在或已被删除" };
         }
+        currentRevisionID = String(
+            entity?.revision?.revisionID ?? entity?.revision?.payload?.revisionID ?? "",
+        ).trim();
     } catch (err) {
         if (isStaleRequestError(err)) throw err;
         if (isUnsupportedHistoryError(err)) {
@@ -2136,11 +2138,12 @@ export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOpt
         const revisions = entries
             .map((raw) => normalizeSourceHistoryEntry(raw, sourceID))
             .filter((item): item is SourceHistoryRevision => Boolean(item));
+        // 优先保留实体 revision（expectedRevisionID 基准）；仅实体未给出 revisionID 时才用 history 返回值兜底
         const resCurrent = String(
             source?.currentRevisionID ?? source?.currentStateRevisionID ?? source?.headRevisionID
             ?? source?.revision?.revisionID ?? source?.entity?.revisionID ?? source?.revisionID ?? "",
         ).trim();
-        if (resCurrent) currentRevisionID = resCurrent;
+        if (!currentRevisionID && resCurrent) currentRevisionID = resCurrent;
         const totalRaw = Number(source?.total ?? source?.count);
         const totalKnown = Number.isFinite(totalRaw) && totalRaw >= 0;
         const total = totalKnown ? totalRaw : offset + revisions.length;

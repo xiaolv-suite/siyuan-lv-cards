@@ -150,7 +150,7 @@ describe("12.41 Phase 3 · SourceHistoryPanel 行为", () => {
         expect(screen.queryByText("确认恢复来源版本？")).toBeNull();
     });
 
-    it("500 失败保留确认区，重试复用同一 operationID 并成功", async () => {
+    it("500 失败保留确认区，重试复用同一 operationID 且 payload 完全一致并成功", async () => {
         const captured: Captured[] = [];
         const { state } = { state: { value: "rev-current" } };
         const { restoreCalls } = installKernelMock(captured, {
@@ -167,12 +167,43 @@ describe("12.41 Phase 3 · SourceHistoryPanel 行为", () => {
         await fireEvent.click(screen.getByRole("button", { name: "确认恢复" }));
         await screen.findByText(/恢复失败：/);
         expect(screen.getByText("确认恢复来源版本？")).toBeTruthy();
-        const retryBtn = screen.getByRole("button", { name: "重试" });
+        const retryBtn = await screen.findByRole("button", { name: "重试" });
         await fireEvent.click(retryBtn);
         await screen.findByText("已恢复到所选版本");
         expect(restoreCalls()).toBe(2);
         const calls = captured.filter(c => c.url === "/api/flashcard/restoreSourceHistory");
         expect(calls).toHaveLength(2);
         expect(calls[0].payload.operationID).toBe(calls[1].payload.operationID);
+        // 幂等重试：operationID 与 updatedAt 及全部 payload 必须完全一致（不能每次 Date.now() 重新生成）
+        expect(calls[1].payload).toEqual(calls[0].payload);
+        expect(typeof calls[0].payload.updatedAt).toBe("number");
+    });
+
+    it("确认区焦点与键盘：打开自动聚焦确认按钮，Esc 取消并回焦恢复按钮，取消按钮同样回焦；成功后回焦刷新按钮", async () => {
+        const captured: Captured[] = [];
+        installKernelMock(captured);
+        render(SourceHistoryPanel, { blockID: BLOCK, v2State: "Active", t: zh });
+        await openHistory();
+        await selectOldAndOpenConfirm();
+        await waitFor(() => expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toContain("确认恢复"));
+
+        // Esc 取消确认区并回焦「恢复到此版本」
+        await fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
+        await waitFor(() => expect(screen.queryByText("确认恢复来源版本？")).toBeNull());
+        await waitFor(() => expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toBe("恢复到此版本"));
+
+        // 再次打开确认区并点取消：同样回焦恢复按钮
+        await selectOldAndOpenConfirm();
+        await waitFor(() => expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toContain("确认恢复"));
+        await fireEvent.click(screen.getByRole("button", { name: "取消" }));
+        await waitFor(() => expect(screen.queryByText("确认恢复来源版本？")).toBeNull());
+        await waitFor(() => expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toBe("恢复到此版本"));
+
+        // 成功恢复后焦点回到面板顶部刷新按钮（原恢复按钮已随选择态消失）
+        await selectOldAndOpenConfirm();
+        await waitFor(() => expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toContain("确认恢复"));
+        await fireEvent.click(screen.getByRole("button", { name: "确认恢复" }));
+        await screen.findByText("已恢复到所选版本");
+        await waitFor(() => expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toBe("刷新历史"));
     });
 });
