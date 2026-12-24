@@ -310,7 +310,7 @@
             color: var(--lv-color-text-muted);
             font-size: var(--lv-type-meta-size);
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-            transition: all var(--lv-dur-1) var(--lv-ease);
+            transition: background-color var(--lv-dur-1) var(--lv-ease), border-color var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease), transform var(--lv-dur-1) var(--lv-ease), opacity var(--lv-dur-1) var(--lv-ease);
 
             &:hover:not(:disabled) {
                 background: color-mix(in srgb, var(--lv-color-brand) 10%, var(--lv-color-surface));

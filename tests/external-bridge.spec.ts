@@ -266,6 +266,52 @@ describe("小驴闪卡对外窗口桥与事件总线（Epoch 6）", () => {
         });
     });
 
+    it("createCard：结构化缺答案/脏答案/越界答案拒绝生成，Answer: B 归一为 B", async () => {
+        const createCard = vi.fn(async () => ({
+            ok: true as const,
+            data: { kind: "atomic", createdBlockID: "blk-ok", blockID: "blk-ok", enrolled: true, ok: true },
+        }));
+        const bridge = buildCardsBridge(makeHost({ createCard }));
+
+        const missing = await bridge.createCard!({
+            front: "【单选】题干\nA. 3.14\nB. 3.15",
+            qid: "q-missing",
+            examType: "single",
+            options: ["3.14", "3.15"],
+        });
+        expect(missing.ok).toBe(false);
+        if (!missing.ok) expect(missing.code).toBe("invalid-structured-card");
+
+        const outOfRange = await bridge.createCard!({
+            front: "【单选】题干\nA. 3.14\nB. 3.15",
+            qid: "q-range",
+            examType: "single",
+            options: ["3.14", "3.15"],
+            answerKeys: "C",
+        });
+        expect(outOfRange.ok).toBe(false);
+
+        const badJudge = await bridge.createCard!({
+            front: "【判断】题干",
+            qid: "q-judge-bad",
+            examType: "judge",
+            judgeAnswer: "maybe",
+        });
+        expect(badJudge.ok).toBe(false);
+        expect(createCard).not.toHaveBeenCalled();
+
+        const dirty = await bridge.createCard!({
+            front: "【单选】题干\nA. 3.14\nB. 3.15",
+            qid: "q-dirty",
+            examType: "single",
+            options: ["3.14", "3.15"],
+            answerKeys: "Answer: B",
+        });
+        expect(dirty.ok).toBe(true);
+        expect(createCard).toHaveBeenCalledTimes(1);
+        expect((createCard.mock.calls[0][0] as any).cardAttrs["custom-exam-answer"]).toBe("B");
+    });
+
     it("dispatchCardReviewedEvent：通过 window.dispatchEvent 派发标准生态事件", () => {
         const dispatchSpy = vi.spyOn(window, "dispatchEvent");
         try {

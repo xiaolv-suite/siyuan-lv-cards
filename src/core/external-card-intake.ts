@@ -1,6 +1,7 @@
 import type { ActionResult } from "../api/external-bridge";
 import { EXTERNAL_CARD_INTAKE_DATA } from "../bootstrap/storage-keys";
 import { withExternalIntakeLock } from "../libs/external-intake-lock";
+import { validateCardEntry } from "./card-entry-gate";
 
 export interface IntakeReceipt { createdBlockID: string; blockID: string; kind: "extract" | "atomic"; enrolled: boolean; zeroCopy?: boolean; }
 export interface IntakeInput { content: string; sourceBlockId?: string; sourceDocId?: string; sourceTitle?: string; deckName?: string; requestId?: string; tags?: string[]; cardAttrs?: Record<string, string>; qid?: string; zeroCopy?: boolean; }
@@ -85,6 +86,12 @@ export function createExternalCardIntake(deps: IntakeDependencies) {
                             ...(input.tags?.length ? { "custom-riff-tags": input.tags.join(" ") } : {}),
                             ...(input.cardAttrs ?? {}),
                         };
+                        if (String(sharedAttrs["custom-exam-type"] ?? "").trim()) {
+                            const zeroCopyDecision = validateCardEntry({ blockID: sourceId, markdown: String(input.content ?? ""), attrs: sharedAttrs });
+                            if (!zeroCopyDecision.ok) {
+                                return { ok: false, code: "invalid-card", message: "Atomic card requires an independently recallable question and answer" };
+                            }
+                        }
                         if (Object.keys(sharedAttrs).length > 0) {
                             await deps.attrs(sourceId, sharedAttrs);
                         }

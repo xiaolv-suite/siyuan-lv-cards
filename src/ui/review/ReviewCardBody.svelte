@@ -484,6 +484,7 @@
             <!-- 交互式题型作答组件（选择题/判断题/填空题） -->
             <ReviewInteractiveQuiz
                 {interactiveQuiz}
+                {t}
                 showAnswer={effectiveShowAnswer}
                 {selectedChoiceKeys}
                 {userJudgeChoice}
@@ -572,7 +573,7 @@
                 cursor: default;
                 user-select: none !important;
                 -webkit-user-select: none !important;
-                transition: all 0.15s ease-out;
+                transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, box-shadow 0.15s ease-out, transform 0.15s ease-out, opacity 0.15s ease-out;
             }
 
             &.lv-cloze-clickable {
@@ -800,7 +801,7 @@
             margin: 6px 0;
             cursor: pointer;
             user-select: none;
-            transition: all var(--lv-dur-1) var(--lv-ease);
+            transition: background-color var(--lv-dur-1) var(--lv-ease), border-color var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease), transform var(--lv-dur-1) var(--lv-ease), opacity var(--lv-dur-1) var(--lv-ease);
 
             &:hover {
                 border-color: var(--lv-color-brand);

@@ -1508,7 +1508,7 @@ pre,
     justify-content: center !important;
     vertical-align: baseline;
     cursor: pointer;
-    transition: all 0.15s ease-out;
+    transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, box-shadow 0.15s ease-out, transform 0.15s ease-out, opacity 0.15s ease-out;
 
     &:hover {
         background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 22%, var(--lv-color-surface)) !important;
@@ -2844,6 +2844,44 @@ pre,
         color: var(--lv-color-text);
         max-width: 48em;
         text-wrap: pretty;
+    }
+}
+
+.lv-interactive-fill-answer {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: var(--lv-r-m);
+    background: color-mix(in srgb, var(--lv-color-success) 8%, var(--lv-color-surface));
+    border: 1px solid color-mix(in srgb, var(--lv-color-success) 34%, transparent);
+    box-shadow: var(--lv-shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .lv-fill-answer-row {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .lv-fill-answer-label {
+        font-size: var(--lv-type-caption-size);
+        color: var(--lv-color-text-muted);
+    }
+    .lv-fill-answer-value {
+        font-size: var(--lv-type-label-size);
+        font-weight: var(--lv-fw-semibold);
+        color: var(--lv-color-success);
+        overflow-wrap: anywhere;
+    }
+    .lv-fill-answer-row--user {
+        padding-top: 4px;
+        border-top: 1px dashed var(--lv-border);
+    }
+    .lv-fill-answer-user {
+        font-size: var(--lv-type-meta-size);
+        color: var(--lv-color-text);
+        overflow-wrap: anywhere;
     }
 }
 

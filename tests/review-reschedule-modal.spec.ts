@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
 import ReviewRescheduleModal from "@/ui/review/ReviewRescheduleModal.svelte";
 
@@ -103,5 +105,14 @@ describe("ReviewRescheduleModal 快速改期组件", () => {
         const cancelBtn = getByText("取消");
         await fireEvent.click(cancelBtn);
         expect(onClose).toHaveBeenCalled();
+    });
+
+    it("输入自适应宽度、移动端控件 ≥44px，并保留 Enter/Esc 键盘处理", () => {
+        const src = readFileSync(resolve(__dirname, "../src/ui/review/ReviewRescheduleModal.svelte"), "utf8");
+        expect(src).not.toContain('style="width: 70px"');
+        expect(src).toMatch(/\.lv-reschedule-days\s*\{[\s\S]*?width:\s*96px/);
+        expect(src).toMatch(/@media \(max-width: 680px\), \(pointer: coarse\)[\s\S]*?min-height:\s*44px/);
+        expect(src).toContain('e.key === "Enter"');
+        expect(src).toContain('e.key === "Escape"');
     });
 });

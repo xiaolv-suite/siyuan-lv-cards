@@ -143,6 +143,8 @@
     let forecast7Days = $state<ForecastDay[]>([]);
     let forecast7Max = $state(1);
     let forecast7Total = $state(0);
+    let forecastTableOpen = $state(false);
+    let curveTableOpen = $state(false);
 
     // ---- FSRS Helper（WO-10）：负荷削峰 / 轻松日减负 / 姐妹卡跨天打散 ----
     const HELPER_UNDO_STORAGE_KEY = "lv-cards-fsrs-helper-undo";
@@ -911,7 +913,7 @@
                             {/each}
                         </div>
                     {/snippet}
-                    <LvHeatmap days={heat} lessLabel={sp.less ?? "少"} moreLabel={sp.more ?? "多"} />
+                    <LvHeatmap days={heat} lessLabel={sp.less ?? "少"} moreLabel={sp.more ?? "多"} {t} />
                 </LvSection>
             {/if}
 
@@ -1185,13 +1187,47 @@
                                     <div class="lv-forecast-foot">
                                         <span>{(t.dashboard.forecast7TotalDue ?? "总预计到期 ${n} 张").replace("${n}", String(forecast7Total))}</span>
                                         <div class="lv-forecast-foot-legend">
-                                            <span class="lv-forecast-dot lv-forecast-dot--review"></span><span>复习</span>
-                                            <span class="lv-forecast-dot lv-forecast-dot--new"></span><span>新卡</span>
+                                            <span class="lv-forecast-dot lv-forecast-dot--review"></span><span>{t.dashboard.heatmapReview ?? "复习"}</span>
+                                            <span class="lv-forecast-dot lv-forecast-dot--new"></span><span>{t.dashboard.heatmapNew ?? "新卡"}</span>
                                             {#if smoothLoadEnabled}
                                                 <span class="lv-chip2 lv-chip2--primary"><LvIcon name="check" size={11} /> {t.dashboard.smoothLoadBadge ?? "削峰填谷已优化"}</span>
                                             {/if}
+                                            <button
+                                                type="button"
+                                                class="lv-mini-link-btn"
+                                                aria-expanded={forecastTableOpen}
+                                                aria-controls="lv-forecast-data-table"
+                                                onclick={() => (forecastTableOpen = !forecastTableOpen)}
+                                            >
+                                                {forecastTableOpen ? (t.dashboard.dataTableHide ?? "收起数据表") : (t.dashboard.dataTable ?? "数据表")}
+                                            </button>
                                         </div>
                                     </div>
+                                    {#if forecastTableOpen}
+                                        <div class="lv-inline-table-wrap" id="lv-forecast-data-table" data-testid="forecast-data-table">
+                                            <table class="lv-inline-data-table">
+                                                <caption>{t.dashboard.forecastTableCaption ?? "未来 7 日复习负载数据表"}</caption>
+                                                <thead>
+                                                    <tr>
+                                                        <th scope="col">{t.dashboard.forecastColDate ?? "日期"}</th>
+                                                        <th scope="col">{t.dashboard.forecastColReview ?? "复习"}</th>
+                                                        <th scope="col">{t.dashboard.forecastColNew ?? "新卡"}</th>
+                                                        <th scope="col">{t.dashboard.forecastColTotal ?? "合计"}</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {#each forecast7Days as day (day.date)}
+                                                        <tr>
+                                                            <td>{day.date}</td>
+                                                            <td>{day.reviews}</td>
+                                                            <td>{day.news}</td>
+                                                            <td>{day.reviews + day.news}</td>
+                                                        </tr>
+                                                    {/each}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    {/if}
                                 {:else}
                                     <div class="lv-forecast-foot">
                                         <span>{calLoading ? (t.dashboard.loading ?? "计算预测中...") : (t.dashboard.calEmpty ?? "预测窗口内没有到期卡片")}</span>
@@ -1206,6 +1242,16 @@
                                     {#if curve.length >= 2}
                                         <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.retention.exportPng} onclick={exportCurvePng}>
                                             <LvIcon name="image" size={12} /> <span>PNG</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                                            aria-expanded={curveTableOpen}
+                                            aria-controls="lv-curve-data-table"
+                                            onclick={() => (curveTableOpen = !curveTableOpen)}
+                                        >
+                                            <LvIcon name="table" size={12} />
+                                            <span>{curveTableOpen ? (t.dashboard.dataTableHide ?? "收起数据表") : (t.dashboard.dataTable ?? "数据表")}</span>
                                         </button>
                                     {/if}
                                 {/snippet}
@@ -1239,10 +1285,33 @@
                                             {/each}
                                         </svg>
                                         <div class="lv-curve-legend">
-                                            <span><i class="lv-curve-swatch lv-curve-swatch--emp"></i> 实测保持率</span>
+                                            <span><i class="lv-curve-swatch lv-curve-swatch--emp"></i> {t.retention.empirical ?? "实测保持率"}</span>
                                             <span><i class="lv-curve-swatch lv-curve-swatch--theory"></i> {t.retention.theory}</span>
                                         </div>
                                     </div>
+                                    {#if curveTableOpen}
+                                        <div class="lv-inline-table-wrap" id="lv-curve-data-table" data-testid="curve-data-table">
+                                            <table class="lv-inline-data-table">
+                                                <caption>{t.dashboard.curveTableCaption ?? "记忆保持率实测数据表"}</caption>
+                                                <thead>
+                                                    <tr>
+                                                        <th scope="col">{t.dashboard.curveColDays ?? "间隔天数"}</th>
+                                                        <th scope="col">{t.dashboard.curveColRate ?? "保持率"}</th>
+                                                        <th scope="col">{t.dashboard.curveColSamples ?? "样本数"}</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {#each curve as p (p.days)}
+                                                        <tr>
+                                                            <td>{p.days}</td>
+                                                            <td>{Math.round(p.rate * 100)}%</td>
+                                                            <td>{p.n}</td>
+                                                        </tr>
+                                                    {/each}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    {/if}
                                 {:else}
                                     <div class="lv-hint">{t.retention.curveNone}</div>
                                 {/if}
@@ -2228,6 +2297,70 @@
         .lv-fh-input,
         .lv-fh-date {
             min-height: 40px;
+        }
+    }
+    .lv-mini-link-btn {
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-pill, 999px);
+        background: transparent;
+        color: var(--lv-color-text-muted);
+        font-size: var(--lv-type-meta-size, 12px);
+        padding: 3px 10px;
+        min-height: 28px;
+        cursor: pointer;
+        touch-action: manipulation;
+        &:hover {
+            color: var(--lv-color-brand);
+            border-color: var(--lv-color-brand);
+        }
+        &:focus-visible {
+            outline: 2px solid var(--lv-color-focus, var(--lv-color-brand));
+            outline-offset: 2px;
+        }
+    }
+    .lv-inline-table-wrap {
+        margin-top: 10px;
+        max-height: 220px;
+        overflow: auto;
+        border: 1px solid var(--lv-border);
+        border-radius: var(--lv-r-m, 10px);
+        background: var(--lv-color-surface);
+    }
+    .lv-inline-data-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: var(--lv-type-meta-size, 12px);
+        font-variant-numeric: tabular-nums;
+        caption {
+            text-align: left;
+            padding: 8px 10px 4px;
+            color: var(--lv-color-text);
+            font-weight: 600;
+        }
+        th, td {
+            padding: 5px 10px;
+            border-bottom: 1px solid var(--lv-border);
+            text-align: left;
+            white-space: nowrap;
+        }
+        th {
+            position: sticky;
+            top: 0;
+            background: var(--lv-color-surface);
+            color: var(--lv-color-text-muted);
+            font-weight: 500;
+        }
+        td:not(:first-child), th:not(:first-child) {
+            text-align: right;
+        }
+        tbody tr:last-child td {
+            border-bottom: 0;
+        }
+    }
+    @media (max-width: 680px), (pointer: coarse) {
+        .lv-mini-link-btn {
+            min-height: 44px;
+            padding: 6px 14px;
         }
     }
 </style>

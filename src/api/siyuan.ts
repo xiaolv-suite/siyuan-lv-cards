@@ -366,20 +366,29 @@ export const appendBlock = async (dataType: "markdown", data: string, parentID: 
     // A transport failure can follow a committed append; switching endpoints would duplicate it.
             const body: any = await kernelPost("/api/block/appendBlock", { dataType, data, parentID });
             const ids: string[] = [];
-            const collect = (ops: { id?: string; action?: string }[] | undefined) => {
-                for (const op of ops ?? []) {
-                    if (op.id && (op.action ?? "insert") !== "delete") ids.push(op.id);
+            let sawOps = false;
+            const collect = (ops: unknown) => {
+                if (!Array.isArray(ops)) throw new Error("Invalid appendBlock transaction response");
+                sawOps = true;
+                for (const op of ops as Array<{ id?: unknown; action?: unknown }>) {
+                    const id = typeof op?.id === "string" ? op.id.trim() : "";
+                    const action = String(op?.action ?? "").toLowerCase();
+                    // 只收集新增 insert 操作；事务里可能混有父块 update/updateAttrs，不能把目标块 ID 当新块
+                    if (id && action.includes("insert")) ids.push(id);
                 }
             };
             if (Array.isArray(body)) {
-                for (const tx of body) collect(tx?.doOperations);
-            } else if (body && typeof body === "object") {
-                collect(body?.operations);
-                if (ids.length === 0 && typeof body?.id === "string" && body.id) {
-                    ids.push(body.id);
+                for (const tx of body) {
+                    if (tx?.doOperations !== undefined) collect(tx.doOperations);
                 }
+            } else if (body && typeof body === "object") {
+                if (body.operations !== undefined) collect(body.operations);
+                if (body.doOperations !== undefined) collect(body.doOperations);
+                if (!sawOps && typeof body.id === "string" && body.id.trim()) ids.push(body.id.trim());
+            } else {
+                throw new Error("Invalid appendBlock response");
             }
-            return ids;
+            return [...new Set(ids)];
 };
 
 /** 读块自定义属性（遮挡数据存于 lv-occlusion 属性） */

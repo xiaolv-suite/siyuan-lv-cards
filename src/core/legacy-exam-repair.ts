@@ -90,6 +90,33 @@ export function buildWrongQuestionFallbackCardMarkdown(payload: any): string | n
     return structured ? cleanQ : `${cleanQ} ==${cleanA}==`;
 }
 
+/** 闪卡归属证据属性：批量修复只允许处理带这些属性、或已入组（riff/V2）的块。 */
+export const FLASHCARD_OWNERSHIP_ATTRS = [
+    "custom-exam-card-qid",
+    "custom-exam-qid",
+    "custom-exam-legacy-repaired",
+    "custom-lv-card-type",
+    "custom-riff-title",
+    "custom-riff-answer",
+    "custom-riff-decks",
+    "custom-lv-source-block",
+    "custom-lv-source-doc",
+    "custom-lv-carded",
+] as const;
+
+export function hasFlashcardOwnershipAttrs(attrs: Record<string, string> | null | undefined): boolean {
+    if (!attrs) return false;
+    return FLASHCARD_OWNERSHIP_ATTRS.some((key) => String(attrs[key] ?? "").trim().length > 0);
+}
+
+/** 批量修复候选过滤：仅保留带闪卡属性或已入组（riff/V2）的块，防止误伤正文同名的普通笔记。 */
+export function filterOwnedLegacyCandidates(
+    candidates: readonly FlashcardCandidate[],
+    enrolledIds: ReadonlySet<string>,
+): FlashcardCandidate[] {
+    return candidates.filter((item) => hasFlashcardOwnershipAttrs(item.attrs) || enrolledIds.has(item.blockId));
+}
+
 export const LEGACY_REPAIR_ATTR_KEYS = [
     "custom-exam-type",
     "custom-exam-answer",
@@ -261,7 +288,7 @@ export function buildRepairedCardAttrs(
     attrs["custom-exam-type"] = source.examType;
     attrs["custom-exam-answer"] = answer;
     attrs["custom-exam-analysis"] = String(source.analysis ?? "").trim();
-    const qid = String(qidHint || source.qid || "").trim();
+    const qid = String(source.qid || qidHint || "").trim();
     if (qid) {
         attrs["custom-exam-qid"] = qid;
         attrs["custom-exam-card-qid"] = qid;
@@ -291,12 +318,16 @@ export function buildLegacyExamRepairPlan(
     now = Date.now(),
 ): LegacyRepairPlan {
     const byQid = new Map<string, ExamQuestionSource>();
-    const byStem = new Map<string, ExamQuestionSource>();
+    const byStem = new Map<string, ExamQuestionSource[]>();
     for (const source of sources) {
         if (source.qid) byQid.set(source.qid, source);
         const key = normalizeStemKey(source.stem);
-        if (key && !byStem.has(key)) byStem.set(key, source);
+        if (!key) continue;
+        const list = byStem.get(key) ?? [];
+        if (!list.some((item) => item.qid === source.qid)) list.push(source);
+        byStem.set(key, list);
     }
+    const MIN_STEM_KEY_LEN = 8;
     const items: LegacyRepairPlanItem[] = [];
     const seenBlocks = new Set<string>();
     for (const candidate of candidates) {
@@ -304,16 +335,31 @@ export function buildLegacyExamRepairPlan(
         seenBlocks.add(candidate.blockId);
         const attrs = { ...(candidate.attrs ?? {}) };
         const markdown = String(candidate.markdown ?? "");
-        if (!isLegacyExamCard(attrs, markdown)) continue;
+        const legacy = isLegacyExamCard(attrs, markdown);
+        // 已修复过的卡（带修复标记）也参与计划，用于准确统计 already-ok 且不重复写入
+        const repairedMarker = String(attrs["custom-exam-legacy-repaired"] ?? "") === "1";
+        if (!legacy && !repairedMarker) continue;
         const qid = String(attrs["custom-exam-card-qid"] || attrs["custom-exam-qid"] || "").trim();
         let source: ExamQuestionSource | undefined = qid ? byQid.get(qid) : undefined;
         let matchBy: "qid" | "stem" | null = source ? "qid" : null;
+        let ambiguousStem = false;
+        let genericStem = false;
         if (!source) {
             const key = normalizeStemKey(markdown);
-            source = key ? byStem.get(key) : undefined;
-            if (source) matchBy = "stem";
+            if (key.length < MIN_STEM_KEY_LEN) {
+                genericStem = true;
+            } else {
+                const matches = byStem.get(key) ?? [];
+                if (matches.length === 1) {
+                    source = matches[0];
+                    matchBy = "stem";
+                } else if (matches.length > 1) {
+                    ambiguousStem = true;
+                }
+            }
         }
         if (!source) {
+            if (!legacy) continue;
             items.push({
                 blockId: candidate.blockId,
                 status: "unmatched",
@@ -321,13 +367,18 @@ export function buildLegacyExamRepairPlan(
                 qid: qid || undefined,
                 beforeMarkdown: markdown,
                 beforeAttrs: attrs,
-                reason: "未在考试题库中找到同题号或同题干的题目，保留为旧版降级卡",
+                reason: ambiguousStem
+                    ? "题干匹配到多道考试题（歧义），未自动匹配，请按题号确认"
+                    : genericStem
+                        ? "题干过短或过于泛化，未自动匹配"
+                        : "未在考试题库中找到同题号或同题干的题目，保留为旧版降级卡",
             });
             continue;
         }
         const afterMarkdown = buildRepairedCardMarkdown(source);
         const afterAttrs = buildRepairedCardAttrs(source, attrs, qid);
         if (!afterMarkdown || !afterAttrs["custom-exam-answer"]) {
+            if (!legacy) continue;
             items.push({
                 blockId: candidate.blockId,
                 status: "unmatched",
@@ -340,6 +391,22 @@ export function buildLegacyExamRepairPlan(
             continue;
         }
         const already = isAlreadyRepairedState(markdown, attrs, afterMarkdown, afterAttrs);
+        if (!legacy) {
+            if (already) {
+                items.push({
+                    blockId: candidate.blockId,
+                    status: "already-ok",
+                    matchBy,
+                    qid: source.qid,
+                    beforeMarkdown: markdown,
+                    beforeAttrs: attrs,
+                    afterMarkdown,
+                    afterAttrs,
+                    reason: "已是修复后状态",
+                });
+            }
+            continue;
+        }
         items.push({
             blockId: candidate.blockId,
             status: already ? "already-ok" : "repairable",
@@ -445,9 +512,11 @@ export async function applyLegacyExamRepair(
     result.backup = backup;
 
     for (const { item, current } of ready) {
+        let markdownTouched = false;
         try {
             if (normalizeMarkdown(current.markdown) !== normalizeMarkdown(item.afterMarkdown!)) {
                 await deps.updateMarkdown(item.blockId, item.afterMarkdown!);
+                markdownTouched = true;
             }
             const patch = buildAttrsPatch(current.attrs, item.afterAttrs!);
             if (Object.keys(patch).length > 0) {
@@ -455,13 +524,48 @@ export async function applyLegacyExamRepair(
             }
             result.appliedBlockIds.push(item.blockId);
         } catch (error) {
+            // 半写入保护：best-effort 把本卡恢复为 before 正文与属性（缺失键清空），避免遗留「新正文+旧属性」
+            let restored = true;
+            try {
+                if (markdownTouched) {
+                    await deps.updateMarkdown(item.blockId, item.beforeMarkdown);
+                }
+                const restore: Record<string, string | null> = {};
+                for (const key of LEGACY_REPAIR_ATTR_KEYS) {
+                    const hadBefore = Object.prototype.hasOwnProperty.call(item.beforeAttrs ?? {}, key);
+                    const beforeValue = hadBefore ? String(item.beforeAttrs[key] ?? "") : "";
+                    const afterValue = String(item.afterAttrs?.[key] ?? "");
+                    if (beforeValue !== afterValue) restore[key] = hadBefore ? beforeValue : null;
+                }
+                if (Object.keys(restore).length > 0) {
+                    await deps.setAttrs(item.blockId, restore);
+                }
+            } catch {
+                restored = false;
+            }
             result.failed.push({
                 blockId: item.blockId,
-                message: error instanceof Error ? error.message : String(error),
+                message: (error instanceof Error ? error.message : String(error))
+                    + (restored ? "" : "（自动回滚未完成，可使用撤销修复恢复）"),
             });
         }
     }
     return result;
+}
+
+/** 备份历史：把上一份备份归档进历史（最新在前，最多 limit 份），避免单槽覆盖丢失旧备份。 */
+export function appendBackupHistory(
+    history: unknown,
+    previous: LegacyRepairBackup | null | undefined,
+    limit = 10,
+): LegacyRepairBackup[] {
+    const existing = Array.isArray(history)
+        ? history.filter((item): item is LegacyRepairBackup => Boolean(item && typeof item === "object"))
+        : [];
+    const next = previous && Array.isArray(previous.entries) && previous.entries.length > 0
+        ? [previous, ...existing]
+        : existing;
+    return next.slice(0, Math.max(1, limit));
 }
 
 export interface LegacyRepairRollbackResult {
@@ -491,7 +595,14 @@ export async function rollbackLegacyExamRepair(
                 continue;
             }
             if (entry.afterMarkdown && entry.afterAttrs) {
-                if (!isAlreadyRepairedState(current.markdown, current.attrs, entry.afterMarkdown, entry.afterAttrs)) {
+                const mdAfter = normalizeMarkdown(current.markdown) === normalizeMarkdown(entry.afterMarkdown);
+                const mdBefore = normalizeMarkdown(current.markdown) === normalizeMarkdown(entry.beforeMarkdown);
+                const attrsAfter = sameRepairAttrs(current.attrs, entry.afterAttrs);
+                const attrsBefore = sameRepairAttrs(current.attrs, entry.beforeAttrs);
+                const exactAfter = isAlreadyRepairedState(current.markdown, current.attrs, entry.afterMarkdown, entry.afterAttrs);
+                // 接受完整修复态，以及半应用态（正文已改/属性仍旧，或属性已改/正文仍旧），保证失败后仍可恢复
+                const rollbackSafe = exactAfter || (mdAfter && attrsBefore) || (mdBefore && attrsAfter);
+                if (!rollbackSafe) {
                     result.conflicts.push({ blockId: entry.blockId, reason: "卡片在修复后发生后续编辑，未回滚以保护新内容" });
                     continue;
                 }
@@ -521,13 +632,16 @@ export async function rollbackLegacyExamRepair(
     return result;
 }
 
-/** 把 blocks.ial 里的属性解析出来（host 读取 blocks.ial 时用）。 */
+/** 把 blocks.ial 里的属性解析出来（host 读取 blocks.ial 时用；支持 \" 等转义引号与 \\\\ 转义）。 */
 export function parseBlockIalAttrs(ial: string): Record<string, string> {
     const attrs: Record<string, string> = {};
-    const re = /([A-Za-z0-9_-]+)="([^"]*)"/g;
+    const re = /([A-Za-z0-9_-]+)="((?:[^"\\]|\\.)*)"/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(String(ial ?? ""))) !== null) {
-        attrs[m[1]] = decodeEntities(m[2].replace(/\\n/g, "\n").replace(/\\"/g, "\""));
+        const raw = m[2]
+            .replace(/\\(["\\])/g, "$1")
+            .replace(/\\n/g, "\n");
+        attrs[m[1]] = decodeEntities(raw);
     }
     return attrs;
 }

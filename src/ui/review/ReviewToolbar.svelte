@@ -577,7 +577,7 @@
             white-space: nowrap;
             flex-shrink: 0;
             box-shadow: 0 1px 2px color-mix(in srgb, black 3%, transparent);
-            transition: all var(--lv-dur-1) var(--lv-ease);
+            transition: background-color var(--lv-dur-1) var(--lv-ease), border-color var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease), transform var(--lv-dur-1) var(--lv-ease), opacity var(--lv-dur-1) var(--lv-ease);
 
             .lv-scope-summary-text {
                 overflow: hidden;

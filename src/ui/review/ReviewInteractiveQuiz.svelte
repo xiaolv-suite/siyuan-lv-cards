@@ -9,6 +9,7 @@
         selectedChoiceKeys = [],
         userJudgeChoice = null,
         typingInput = "",
+        t = null,
         onOptionPick,
         onSubmitChoice,
         onJudgePick,
@@ -20,12 +21,26 @@
         selectedChoiceKeys?: string[];
         userJudgeChoice?: boolean | null;
         typingInput?: string;
+        t?: any;
         onOptionPick: (key: string) => void;
         onSubmitChoice: () => void;
         onJudgePick: (choice: boolean) => void;
         onFillCheck: () => void;
         onTypingInput?: (val: string) => void;
     } = $props();
+
+    function qt(key: string, fallback: string): string {
+        const v = t?.review?.[key];
+        return typeof v === "string" && v.trim() ? v : fallback;
+    }
+
+    function qtf(key: string, fallback: string, vars: Record<string, string | number>): string {
+        let text = qt(key, fallback);
+        for (const [name, value] of Object.entries(vars)) {
+            text = text.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(value));
+        }
+        return text;
+    }
 
     function autoFocusInput(node: HTMLElement) {
         // 移动端不自动弹软键盘，避免遮挡题目上下文与视口震荡（WCAG / Apple HIG 可访问性准则）
@@ -85,8 +100,11 @@
         const quiz = interactiveQuiz;
         if (!quiz) return;
         if (quiz.kind === "choice") {
-            const selectedIdx = quiz.options.findIndex((o) => selectedChoiceKeys.includes(o.key));
-            activeChoiceIndex = selectedIdx >= 0 ? selectedIdx : 0;
+            // 多选保持用户当前 roving 焦点，不因勾选变化重置（否则会跳到首项/焦点漂移）
+            if (!quiz.isMultiple) {
+                const selectedIdx = quiz.options.findIndex((o) => selectedChoiceKeys.includes(o.key));
+                activeChoiceIndex = selectedIdx >= 0 ? selectedIdx : 0;
+            }
         } else if (quiz.kind === "judge") {
             activeJudgeIndex = userJudgeChoice === true ? 0 : userJudgeChoice === false ? 1 : 0;
         }
@@ -102,6 +120,10 @@
 
     function onChoiceKeydown(e: KeyboardEvent) {
         if (!interactiveQuiz || interactiveQuiz.kind !== "choice") return;
+        if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement | null)?.closest?.("button")) {
+            e.stopPropagation();
+            return;
+        }
         if (e.key === "ArrowDown" || e.key === "ArrowRight") {
             e.preventDefault();
             e.stopPropagation();
@@ -146,20 +168,31 @@
             const correctKeys = interactiveQuiz.options.filter((o) => o.isAnswer).map((o) => o.key);
             if (correctKeys.length === 0) return "";
             const selected = selectedChoiceKeys.filter((k) => interactiveQuiz.options.some((o) => o.key === k));
+            if (selected.length === 0) {
+                return qt("quizResultUnanswered", "未作答") + qtf("quizResultAnswerSuffix", "，正确答案：${keys}", { keys: correctKeys.join("、") });
+            }
             const allMatch = correctKeys.length === selected.length && selected.every((k) => correctKeys.includes(k));
             const hasWrong = selected.some((k) => !correctKeys.includes(k));
             const verdict = allMatch
-                ? "回答正确"
-                : (!hasWrong && selected.length < correctKeys.length ? "回答部分正确" : "回答错误");
-            return `${verdict}，正确答案：${correctKeys.join("、")}`;
+                ? qt("quizResultCorrect", "回答正确")
+                : (!hasWrong && selected.length < correctKeys.length ? qt("quizResultPartial", "回答部分正确") : qt("quizResultWrong", "回答错误"));
+            return verdict + qtf("quizResultAnswerSuffix", "，正确答案：${keys}", { keys: correctKeys.join("、") });
         }
         if (interactiveQuiz.kind === "judge") {
             if (interactiveQuiz.judgeAnswer === null || interactiveQuiz.judgeAnswer === undefined) return "";
-            const expected = interactiveQuiz.judgeAnswer ? "正确" : "错误";
-            if (userJudgeChoice === null || userJudgeChoice === undefined) return `正确答案：${expected}`;
-            return userJudgeChoice === interactiveQuiz.judgeAnswer ? "判断正确" : `判断错误，正确答案：${expected}`;
+            const expected = interactiveQuiz.judgeAnswer ? qt("quizJudgeTrueWord", "正确") : qt("quizJudgeFalseWord", "错误");
+            if (userJudgeChoice === null || userJudgeChoice === undefined) {
+                return qtf("quizResultAnswerOnly", "正确答案：${answer}", { answer: expected });
+            }
+            return userJudgeChoice === interactiveQuiz.judgeAnswer
+                ? qt("quizResultJudgeCorrect", "判断正确")
+                : qtf("quizResultJudgeWrong", "判断错误，正确答案：${answer}", { answer: expected });
         }
-        if (interactiveQuiz.kind === "fill") return "已揭晓答案";
+        if (interactiveQuiz.kind === "fill") {
+            const expected = interactiveQuiz.fillExpected || "";
+            if (!expected) return qt("quizFillRevealed", "已揭晓答案");
+            return qtf("quizFillRevealedWithAnswer", "已揭晓答案，正确答案：${answer}", { answer: expected });
+        }
         return "";
     });
 </script>
@@ -171,7 +204,7 @@
         <div
             class="lv-interactive-choice-container"
             role={interactiveQuiz.isMultiple ? "group" : "radiogroup"}
-            aria-label={interactiveQuiz.isMultiple ? "多选题选项列表" : "单选题选项列表"}
+            aria-label={interactiveQuiz.isMultiple ? qt("quizOptionListMultiAria", "多选题选项列表") : qt("quizOptionListSingleAria", "单选题选项列表")}
             tabindex="-1"
             onkeydown={onChoiceKeydown}
         >
@@ -179,15 +212,15 @@
                 <LvIcon name="check" size={14} />
                 <span>
                     {#if interactiveQuiz.isMultiple}
-                        多选作答（点击选项）
+                        {qt("quizMultiPrompt", "多选作答（点击选项）")}
                     {:else}
-                        选择作答（点击选项<span class="lv-quiz-kbd-hint">或敲键盘 A/B/C/D</span>）
+                        {qt("quizSinglePrompt", "选择作答（点击选项")}<span class="lv-quiz-kbd-hint">{qt("quizSingleKbdHint", "或敲键盘 A/B/C/D")}</span>{qt("quizParenClose", "）")}
                     {/if}
                 </span>
                 {#if interactiveQuiz.isShuffled}
-                    <span class="lv-choice-shuffled-badge" title="选项顺序已随机打乱，打破位置记忆">
+                    <span class="lv-choice-shuffled-badge" title={qt("quizShuffledTitle", "选项顺序已随机打乱，打破位置记忆")}>
                         <LvIcon name="refresh" size={12} />
-                        <span>选项已乱序</span>
+                        <span>{qt("quizShuffled", "选项已乱序")}</span>
                     </span>
                 {/if}
             </div>
@@ -215,19 +248,19 @@
                             <span class="lv-choice-text-body">{opt.text}</span>
                         {/if}
                         {#if showAnswer && interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}
-                            <span class="lv-choice-orig-badge" title={`原题中为选项 ${opt.originalKey}`}>原 {opt.originalKey}</span>
+                            <span class="lv-choice-orig-badge" title={qtf("quizOptionOrigTitle", "原题中为选项 ${key}", { key: opt.originalKey })}>{qt("quizOrigShort", "原")} {opt.originalKey}</span>
                         {/if}
                         <span class="lv-choice-kbd-badge" aria-hidden="true">{opt.key}</span>
                         {#if showAnswer}
                             {#if opt.isAnswer}
                                 <span class="lv-choice-result-pill lv-result-correct">
                                     <LvIcon name="check" size={12} />
-                                    <span>正确答案{#if interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}&nbsp;· 原 {opt.originalKey}{/if}</span>
+                                    <span>{qt("quizCorrectAnswer", "正确答案")}{#if interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}&nbsp;· {qt("quizOrigShort", "原")} {opt.originalKey}{/if}</span>
                                 </span>
                             {:else if selectedChoiceKeys.includes(opt.key)}
                                 <span class="lv-choice-result-pill lv-result-wrong">
                                     <LvIcon name="close" size={12} />
-                                    <span>你的选择{#if interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}&nbsp;· 原 {opt.originalKey}{/if}</span>
+                                    <span>{qt("quizYourChoice", "你的选择")}{#if interactiveQuiz.isShuffled && opt.originalKey && opt.originalKey !== opt.key}&nbsp;· {qt("quizOrigShort", "原")} {opt.originalKey}{/if}</span>
                                 </span>
                             {/if}
                         {/if}
@@ -243,7 +276,7 @@
                         aria-keyshortcuts="Enter"
                         onclick={onSubmitChoice}
                     >
-                        <LvIcon name="check" size={14} /> 确认提交多选 ({selectedChoiceKeys.length} 项)<span class="lv-quiz-kbd-hint"> · Enter</span>
+                        <LvIcon name="check" size={14} /> {qtf("quizSubmitMultiple", "确认提交多选 (${count} 项)", { count: selectedChoiceKeys.length })}<span class="lv-quiz-kbd-hint"> · Enter</span>
                     </button>
                 </div>
             {/if}
@@ -252,10 +285,10 @@
 
     <!-- 交互式判断题按钮组（点击或按 T/F 作答） -->
     {#if interactiveQuiz.kind === "judge"}
-        <div class="lv-interactive-judge-container" role="radiogroup" aria-label="判断题正误判定" tabindex="-1" onkeydown={onJudgeKeydown}>
+        <div class="lv-interactive-judge-container" role="radiogroup" aria-label={qt("quizJudgeGroupAria", "判断题正误判定")} tabindex="-1" onkeydown={onJudgeKeydown}>
             <div class="lv-interactive-choice-prompt">
                 <LvIcon name="target" size={14} />
-                <span>判断作答（点击判定<span class="lv-quiz-kbd-hint">或敲键盘 T/F</span>）</span>
+                <span>{qt("quizJudgePrompt", "判断作答（点击判定")}<span class="lv-quiz-kbd-hint">{qt("quizJudgeKbdHint", "或敲键盘 T/F")}</span>{qt("quizParenClose", "）")}</span>
             </div>
             <div class="lv-interactive-judge-grid">
                 <button
@@ -275,12 +308,12 @@
                 >
                     <span class="lv-judge-circle-icon"><LvIcon name="check" size={18} /></span>
                     <div class="lv-judge-text-wrap">
-                        <strong class="lv-judge-main-label">正确 / 对</strong>
-                        <small class="lv-judge-sub-label">True</small>
+                        <strong class="lv-judge-main-label">{qt("quizJudgeTrueMain", "正确 / 对")}</strong>
+                        <small class="lv-judge-sub-label">{qt("quizJudgeTrueSub", "True")}</small>
                     </div>
                     <span class="lv-judge-kbd-badge" aria-hidden="true">T / 1</span>
                     {#if showAnswer && interactiveQuiz.judgeAnswer === true}
-                        <span class="lv-judge-result-badge lv-result-correct"><LvIcon name="check" size={12} /> <span>正确结论</span></span>
+                        <span class="lv-judge-result-badge lv-result-correct"><LvIcon name="check" size={12} /> <span>{qt("quizCorrectConclusion", "正确结论")}</span></span>
                     {/if}
                 </button>
                 <button
@@ -300,12 +333,12 @@
                 >
                     <span class="lv-judge-circle-icon"><LvIcon name="close" size={18} /></span>
                     <div class="lv-judge-text-wrap">
-                        <strong class="lv-judge-main-label">错误 / 错</strong>
-                        <small class="lv-judge-sub-label">False</small>
+                        <strong class="lv-judge-main-label">{qt("quizJudgeFalseMain", "错误 / 错")}</strong>
+                        <small class="lv-judge-sub-label">{qt("quizJudgeFalseSub", "False")}</small>
                     </div>
                     <span class="lv-judge-kbd-badge" aria-hidden="true">F / 2</span>
                     {#if showAnswer && interactiveQuiz.judgeAnswer === false}
-                        <span class="lv-judge-result-badge lv-result-correct"><LvIcon name="check" size={12} /> <span>正确结论</span></span>
+                        <span class="lv-judge-result-badge lv-result-correct"><LvIcon name="check" size={12} /> <span>{qt("quizCorrectConclusion", "正确结论")}</span></span>
                     {/if}
                 </button>
             </div>
@@ -325,13 +358,33 @@
                     spellcheck="false"
                     autocomplete="off"
                     oninput={(e) => onTypingInput?.((e.target as HTMLInputElement).value)}
-                    placeholder="在此输入作答..."
+                    placeholder={qt("quizFillPlaceholder", "在此输入作答...")}
                     onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") onFillCheck(); }}
                 />
                 <button type="button" class="b3-button lv-btn-primary lv-btn-tool lv-fill-submit-btn" aria-keyshortcuts="Enter" onclick={onFillCheck}>
-                    <LvIcon name="check" size={13} /> <span>判定</span>
+                    <LvIcon name="check" size={13} /> <span>{qt("quizFillSubmit", "判定")}</span>
                 </button>
             </div>
+        </div>
+    {/if}
+
+    <!-- 填空题翻面：明示标准答案与用户作答（此前只显示解析，答案不可见） -->
+    {#if showAnswer && interactiveQuiz.kind === "fill"}
+        <div class="lv-interactive-fill-answer" data-testid="quiz-fill-answer" role="status">
+            <div class="lv-fill-answer-row">
+                <span class="lv-fill-answer-label">{qt("quizCorrectAnswer", "正确答案")}</span>
+                <strong class="lv-fill-answer-value">{interactiveQuiz.fillExpected || "—"}</strong>
+            </div>
+            {#if typingInput.trim()}
+                <div class="lv-fill-answer-row lv-fill-answer-row--user">
+                    <span class="lv-fill-answer-label">{qt("quizFillYourAnswer", "你的作答")}</span>
+                    <span class="lv-fill-answer-user">{typingInput.trim()}</span>
+                </div>
+            {:else}
+                <div class="lv-fill-answer-row lv-fill-answer-row--user">
+                    <span class="lv-fill-answer-user">{qt("quizFillNoAnswer", "（未作答）")}</span>
+                </div>
+            {/if}
         </div>
     {/if}
 
@@ -340,10 +393,10 @@
         <div class="lv-interactive-analysis-card">
             <div class="lv-analysis-head">
                 <span class="lv-analysis-icon"><LvIcon name="lightbulb" size={16} /></span>
-                <strong>参考解析</strong>
+                <strong>{qt("quizAnalysisTitle", "参考解析")}</strong>
                 {#if interactiveQuiz.isShuffled && interactiveQuiz.originalAnswerKeys && interactiveQuiz.originalAnswerKeys.length > 0}
-                    <span class="lv-choice-mapping-pill" title="选项乱序对照关系">
-                        原题 {interactiveQuiz.originalAnswerKeys.join("、")} ➔ 当前 {interactiveQuiz.shuffledAnswerKeys?.join("、") || ""}
+                    <span class="lv-choice-mapping-pill" title={qt("quizShuffleMappingTitle", "选项乱序对照关系")}>
+                        {qtf("quizShuffleMapping", "原题 ${orig} ➔ 当前 ${cur}", { orig: interactiveQuiz.originalAnswerKeys.join("、"), cur: interactiveQuiz.shuffledAnswerKeys?.join("、") || "" })}
                     </span>
                 {/if}
             </div>

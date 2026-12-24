@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, fireEvent, cleanup } from "@testing-library/svelte";
 import ReviewInteractiveQuiz from "@/ui/review/ReviewInteractiveQuiz.svelte";
 import type { InteractiveQuizData } from "@/core/quiz-interactive";
@@ -281,5 +283,100 @@ describe("ReviewInteractiveQuiz 交互式题型作答组件", () => {
         expect(radios[1].tabIndex).toBe(0);
         expect(radios[0].tabIndex).toBe(-1);
         expect(onOptionPick).not.toHaveBeenCalled();
+    });
+
+    it("接入 i18n 双语键：英文 UI 渲染不混中文（多选/单选/判断/填空）", () => {
+        const en = JSON.parse(readFileSync(resolve(__dirname, "../public/i18n/en.json"), "utf8"));
+        const base = {
+            t: { review: en.review },
+            showAnswer: true,
+            selectedChoiceKeys: ["B"],
+            userJudgeChoice: false,
+            typingInput: "",
+            onOptionPick: vi.fn(),
+            onSubmitChoice: vi.fn(),
+            onJudgePick: vi.fn(),
+            onFillCheck: vi.fn(),
+        };
+        const multi = render(ReviewInteractiveQuiz, {
+            props: { ...base, interactiveQuiz: { ...choiceQuiz, kind: "choice", isMultiple: true, options: [{ key: "A", text: "Photon", isAnswer: true }, { key: "B", text: "Electron", isAnswer: false }] } as any },
+        });
+        expect(multi.container.textContent).toContain("Multiple choice");
+        expect(multi.container.textContent).toContain("Correct answer");
+        expect(multi.container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+        cleanup();
+
+        const single = render(ReviewInteractiveQuiz, {
+            props: { ...base, interactiveQuiz: { ...choiceQuiz, kind: "choice", isMultiple: false, options: [{ key: "A", text: "Photon", isAnswer: true }, { key: "B", text: "Electron", isAnswer: false }] } as any },
+        });
+        expect(single.container.textContent).toContain("Correct answer");
+        expect(single.container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+        cleanup();
+
+        const judge = render(ReviewInteractiveQuiz, {
+            props: { ...base, interactiveQuiz: { ...judgeQuiz, kind: "judge", judgeAnswer: true } as any },
+        });
+        expect(judge.container.textContent).toContain("True");
+        expect(judge.container.textContent).toContain("Incorrect");
+        expect(judge.container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+        cleanup();
+
+        const fill = render(ReviewInteractiveQuiz, {
+            props: { ...base, showAnswer: false, interactiveQuiz: { ...fillQuiz, kind: "fill", fillExpected: "quantum" } as any },
+        });
+        expect(fill.getByPlaceholderText("Type your answer...")).toBeTruthy();
+        expect(fill.container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+        cleanup();
+    });
+
+    it("填空题翻面显示标准答案与用户作答，并播报正确答案", () => {
+        const fillQuiz = {
+            kind: "fill",
+            options: [],
+            isMultiple: false,
+            judgeAnswer: null,
+            fillExpected: "量子",
+            analysis: "普朗克在1900年提出了量子假说。",
+            hasInteractiveWidgets: true,
+        } as any;
+        const { getByTestId } = render(ReviewInteractiveQuiz, {
+            props: {
+                interactiveQuiz: fillQuiz,
+                showAnswer: true,
+                selectedChoiceKeys: [],
+                userJudgeChoice: null,
+                typingInput: "量子",
+                onOptionPick: vi.fn(),
+                onSubmitChoice: vi.fn(),
+                onJudgePick: vi.fn(),
+                onFillCheck: vi.fn(),
+            },
+        });
+        const answerBox = getByTestId("quiz-fill-answer");
+        expect(answerBox.textContent).toContain("正确答案");
+        expect(answerBox.textContent).toContain("量子");
+        expect(answerBox.textContent).toContain("你的作答");
+        const announcer = getByTestId("quiz-result-announcer");
+        expect(announcer.textContent).toContain("已揭晓答案，正确答案：量子");
+    });
+
+    it("选择题未选择直接翻面时播报未作答而不是部分正确", () => {
+        const { getByTestId } = render(ReviewInteractiveQuiz, {
+            props: {
+                interactiveQuiz: { ...choiceQuiz, kind: "choice", isMultiple: false, options: [{ key: "A", text: "光子", isAnswer: true }, { key: "B", text: "电子", isAnswer: false }] } as any,
+                showAnswer: true,
+                selectedChoiceKeys: [],
+                userJudgeChoice: null,
+                typingInput: "",
+                onOptionPick: vi.fn(),
+                onSubmitChoice: vi.fn(),
+                onJudgePick: vi.fn(),
+                onFillCheck: vi.fn(),
+            },
+        });
+        const announcer = getByTestId("quiz-result-announcer");
+        expect(announcer.textContent).toContain("未作答");
+        expect(announcer.textContent).toContain("正确答案：A");
+        expect(announcer.textContent).not.toContain("部分正确");
     });
 });

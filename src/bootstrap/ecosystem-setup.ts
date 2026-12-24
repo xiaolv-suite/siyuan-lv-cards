@@ -23,8 +23,6 @@ import { mountCardsBridge } from "@/api/external-bridge";
 import { loadHubServices } from "@/bootstrap/chunk-loaders";
 import { getBridgeSafely, type RaikiriBridgeApi, type RaikiriHomeModuleOptions } from "@/libs/ecosystem-bridge-kit";
 
-const isExamType = (v: any) => /^(single|multiple|judge|fill)$/.test(String(v ?? "").trim().toLowerCase());
-
 /**
  * 向小驴雷切注册首页小组件（自家安全壳，替代 kit 的同名便捷函数）：
  * - 宿主把 home surface 退役后会抛 `HomeSurfaceRetiredError`，kit 版只吞同步异常、异步拒绝会冒到控制台，
@@ -252,8 +250,9 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
             } catch {}
         }
 
-        const cardMd = await (await loadHubServices()).buildWrongQuestionFallbackCardMarkdown(payload);
-        if (!cardMd) return false;
+        const fallback = await (await loadHubServices()).buildWrongQuestionFallbackCard(payload);
+        if (!fallback) return false;
+        const cardMd = fallback.markdown;
 
         // 与外部收卡 / UI 快速制卡共用同一严格解析器（Fix #3 口径）：
         // 显式目标本被删除/关闭/加密锁定时 fail-closed，绝不静默回退默认本。
@@ -266,18 +265,10 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
         }
         const defaultNb = intakeTarget.id;
 
-        const examType = String(payload.examType || payload.type || "").trim().toLowerCase();
-        const examAttrs: Record<string, string> = {};
-        if (examType) examAttrs["custom-exam-type"] = examType;
-        if (isExamType(examType)) {
-            const examAnswer = String(payload.answer || payload.standardAnswer || "").trim();
-            if (examAnswer) examAttrs["custom-exam-answer"] = examAnswer;
-            if (analysis) examAttrs["custom-exam-analysis"] = analysis.replace(/\s*\n+\s*/g, " ").trim();
-        }
-        if (qid) {
-            examAttrs["custom-exam-card-qid"] = qid;
-            examAttrs["custom-exam-qid"] = qid;
-        }
+        const examAttrs: Record<string, string> = {
+            ...fallback.examAttrs,
+            ...(qid ? { "custom-exam-card-qid": qid, "custom-exam-qid": qid } : {}),
+        };
 
         // 写链（createDocWithMd + appendBlock + addRiffCards）严禁包裹在 retryTransientKernel 中盲目重放
         let created: { docID: string; blockID: string } | null = null;
@@ -461,24 +452,23 @@ export function receiveCardsExtract(plugin: any, envelope: ExtractEnvelope) {
     return getExternalIntake(plugin)(envelope, "extract");
 }
 
-export function createCardsExternalAtomicCard(plugin: any, input: IntakeInput) {
-    const raw = String(input.content ?? "").trim();
-    const structured = isExamType(input.cardAttrs?.["custom-exam-type"]);
-    // 结构化考试卡保留选项换行（单行段落块），普通外部卡维持单行压平兼容旧读物。
-    const content = structured ? raw.replace(/[ \t]*\r?\n[ \t]*/g, "\n").replace(/\n{2,}/g, "\n").trim() : raw.replace(/\s*\n+\s*/g, " ");
-    const qid = String(input.qid || input.cardAttrs?.["custom-exam-qid"] || input.cardAttrs?.["custom-exam-card-qid"] || "").trim();
-    const mergedCardAttrs = qid
-        ? { ...(input.cardAttrs ?? {}), "custom-exam-qid": qid, "custom-exam-card-qid": qid }
-        : input.cardAttrs;
-    if (!(input.sourceBlockId && qid)) {
-        const decision = validateCardEntry({ blockID: "external-draft", markdown: content, attrs: mergedCardAttrs });
-        if (!decision.ok) return Promise.resolve({ ok: false as const, code: "invalid-card", message: "Atomic card requires an independently recallable question and answer" });
+export async function createCardsExternalAtomicCard(plugin: any, input: IntakeInput) {
+    const prepared = (await loadHubServices()).prepareAtomicCardInput?.(input) ?? {
+        content: String(input.content ?? "").trim(),
+        cardAttrs: input.cardAttrs,
+        qid: String(input.qid || "").trim(),
+        structured: false,
+    };
+    const { content, cardAttrs, qid, structured } = prepared;
+    if (structured || !(input.sourceBlockId && qid)) {
+        const decision = validateCardEntry({ blockID: "external-draft", markdown: content, attrs: cardAttrs });
+        if (!decision.ok) return { ok: false as const, code: "invalid-card", message: "Atomic card requires an independently recallable question and answer" };
     }
     if (qid && input.sourceBlockId) {
         if (!plugin.blockQidCache) plugin.blockQidCache = new Map<string, string>();
         plugin.blockQidCache.set(input.sourceBlockId, qid);
     }
-    return getExternalIntake(plugin)({ ...input, content, cardAttrs: mergedCardAttrs, ...(qid ? { qid } : {}) }, "atomic");
+    return getExternalIntake(plugin)({ ...input, content, cardAttrs, ...(qid ? { qid } : {}) }, "atomic");
 }
 
 export function handleCardsQuickAction(plugin: any, action: string): void {

@@ -1,8 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
+
+const jsonStore = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("@/api/plugin-json-file", () => ({
+    readPluginJsonFile: vi.fn(async (_plugin: string, key: string) => jsonStore.get(key) ?? null),
+    writePluginJsonFile: vi.fn(async (_plugin: string, key: string, value: unknown) => {
+        jsonStore.set(key, value);
+    }),
+}));
+
 import {
+    appendBackupHistory,
     applyLegacyExamRepair,
     buildLegacyExamRepairPlan,
+    buildRepairedCardAttrs,
+    buildRepairedCardMarkdown,
+    filterOwnedLegacyCandidates,
+    hasFlashcardOwnershipAttrs,
     isLegacyExamCard,
+    parseBlockIalAttrs,
     parseExamQuestionBlock,
     rollbackLegacyExamRepair,
     type ExamQuestionSource,
@@ -10,6 +25,13 @@ import {
     type LegacyRepairBackup,
     type LegacyRepairDeps,
 } from "@/core/legacy-exam-repair";
+import {
+    LEGACY_EXAM_REPAIR_BACKUP_KEY,
+    LEGACY_EXAM_REPAIR_HISTORY_KEY,
+    buildWrongQuestionFallbackCard,
+    normalizeStructuredExamAnswer,
+    saveRepairBackupWithHistory,
+} from "@/bootstrap/legacy-exam-repair-host";
 
 const sources: ExamQuestionSource[] = [
     {
@@ -228,5 +250,196 @@ describe("旧版考试联动卡修复（预览→备份→确认→幂等/回滚
         await expect(applyLegacyExamRepair(plan, deps, 9100)).rejects.toThrow("disk full");
         expect(updateMarkdown).not.toHaveBeenCalled();
         expect(setAttrs).not.toHaveBeenCalled();
+    });
+
+    it("half-failure：正文已写、属性写入抛出时 best-effort 恢复原正文与属性", async () => {
+        const store = new Map<string, { markdown: string; attrs: Record<string, string> }>([
+            [legacyMulti.blockId, { markdown: legacyMulti.markdown, attrs: { ...legacyMulti.attrs } }],
+        ]);
+        let attrsCalls = 0;
+        const deps: LegacyRepairDeps = {
+            getBlock: async (id) => {
+                const cur = store.get(id);
+                return cur ? { markdown: cur.markdown, attrs: { ...cur.attrs } } : null;
+            },
+            updateMarkdown: async (id, markdown) => { store.get(id)!.markdown = markdown; },
+            setAttrs: async (id, attrs) => {
+                attrsCalls++;
+                if (attrsCalls === 1) throw new Error("setAttrs failed");
+                const cur = store.get(id)!;
+                for (const [k, v] of Object.entries(attrs)) {
+                    if (v === null) delete cur.attrs[k];
+                    else cur.attrs[k] = v;
+                }
+            },
+            saveBackup: async () => {},
+        };
+        const plan = buildLegacyExamRepairPlan([legacyMulti], sources, 9200);
+        const res = await applyLegacyExamRepair(plan, deps, 9300);
+        expect(res.appliedBlockIds).toEqual([]);
+        expect(res.failed.map((f) => f.blockId)).toEqual(["blk-multi"]);
+        expect(store.get("blk-multi")!.markdown).toBe(legacyMulti.markdown);
+        expect(store.get("blk-multi")!.attrs).toEqual({ "custom-exam-card-qid": "q-multi" });
+    });
+
+    it("half-failure 无法自动恢复（新正文+旧属性）：rollback 仍识别半应用态并恢复原状", async () => {
+        const store = new Map<string, { markdown: string; attrs: Record<string, string> }>([
+            [legacyMulti.blockId, { markdown: legacyMulti.markdown, attrs: { ...legacyMulti.attrs } }],
+        ]);
+        let backup: LegacyRepairBackup | null = null;
+        const brokenDeps: LegacyRepairDeps = {
+            getBlock: async (id) => {
+                const cur = store.get(id);
+                return cur ? { markdown: cur.markdown, attrs: { ...cur.attrs } } : null;
+            },
+            updateMarkdown: vi.fn()
+                .mockImplementationOnce(async (id: string, markdown: string) => { store.get(id)!.markdown = markdown; })
+                .mockRejectedValueOnce(new Error("restore markdown failed")),
+            setAttrs: async () => { throw new Error("setAttrs always failed"); },
+            saveBackup: async (b) => { backup = b; },
+        };
+        const plan = buildLegacyExamRepairPlan([legacyMulti], sources, 9400);
+        const res = await applyLegacyExamRepair(plan, brokenDeps, 9500);
+        expect(res.failed).toHaveLength(1);
+        expect(res.failed[0].message).toContain("自动回滚未完成");
+        // 留在半应用态：正文已更新为 after，属性仍是 before
+        expect(store.get("blk-multi")!.markdown).not.toBe(legacyMulti.markdown);
+        expect(store.get("blk-multi")!.attrs).toEqual({ "custom-exam-card-qid": "q-multi" });
+        expect(backup).not.toBeNull();
+
+        const healthyDeps: LegacyRepairDeps = {
+            getBlock: async (id) => {
+                const cur = store.get(id);
+                return cur ? { markdown: cur.markdown, attrs: { ...cur.attrs } } : null;
+            },
+            updateMarkdown: async (id, markdown) => { store.get(id)!.markdown = markdown; },
+            setAttrs: async (id, attrs) => {
+                const cur = store.get(id)!;
+                for (const [k, v] of Object.entries(attrs)) {
+                    if (v === null) delete cur.attrs[k];
+                    else cur.attrs[k] = v;
+                }
+            },
+            saveBackup: async () => {},
+        };
+        const rolled = await rollbackLegacyExamRepair(backup, healthyDeps);
+        expect(rolled.restoredBlockIds).toEqual(["blk-multi"]);
+        expect(rolled.conflicts).toEqual([]);
+        expect(store.get("blk-multi")!.markdown).toBe(legacyMulti.markdown);
+        expect(store.get("blk-multi")!.attrs).toEqual({ "custom-exam-card-qid": "q-multi" });
+    });
+
+    it("已修复标记卡参与 already-ok 统计，不被当作可修复项重复写入", () => {
+        const type = "multiple" as const;
+        const source = sources[0];
+        const repairedMarkdown = buildRepairedCardMarkdown({ ...source, examType: type });
+        const repairedAttrs = buildRepairedCardAttrs({ ...source, examType: type }, { "custom-exam-card-qid": source.qid }, source.qid);
+        const repairedCandidate: FlashcardCandidate = {
+            blockId: "blk-repaired",
+            markdown: repairedMarkdown,
+            attrs: repairedAttrs,
+        };
+        const plan = buildLegacyExamRepairPlan([repairedCandidate, legacyJudge], sources, 9600);
+        expect(plan.summary).toEqual({ repairable: 1, unmatched: 0, alreadyOk: 1 });
+        const repaired = plan.items.find((i) => i.blockId === "blk-repaired")!;
+        expect(repaired.status).toBe("already-ok");
+        expect(repaired.reason).toBe("已是修复后状态");
+    });
+
+    it("备份历史：连续两批备份保留旧备份（最新在前、上限截断），不单槽覆盖", async () => {
+        expect(appendBackupHistory([], null)).toEqual([]);
+        const b1: LegacyRepairBackup = { schema: 1, createdAt: 1, entries: [{ blockId: "b1", beforeMarkdown: "m1", beforeAttrs: {} }] };
+        const b2: LegacyRepairBackup = { schema: 1, createdAt: 2, entries: [{ blockId: "b2", beforeMarkdown: "m2", beforeAttrs: {} }] };
+        const b3: LegacyRepairBackup = { schema: 1, createdAt: 3, entries: [{ blockId: "b3", beforeMarkdown: "m3", beforeAttrs: {} }] };
+        const hist = appendBackupHistory([b3, b2], b1, 2);
+        expect(hist.map((b) => b.createdAt)).toEqual([1, 3]);
+
+        jsonStore.clear();
+        const plugin = { name: "siyuan-lv-cards" };
+        await saveRepairBackupWithHistory(plugin, b1);
+        await saveRepairBackupWithHistory(plugin, b2);
+        expect((jsonStore.get(LEGACY_EXAM_REPAIR_BACKUP_KEY) as LegacyRepairBackup).createdAt).toBe(2);
+        expect((jsonStore.get(LEGACY_EXAM_REPAIR_HISTORY_KEY) as LegacyRepairBackup[]).map((b) => b.createdAt)).toEqual([1]);
+        await saveRepairBackupWithHistory(plugin, b3);
+        expect((jsonStore.get(LEGACY_EXAM_REPAIR_BACKUP_KEY) as LegacyRepairBackup).createdAt).toBe(3);
+        expect((jsonStore.get(LEGACY_EXAM_REPAIR_HISTORY_KEY) as LegacyRepairBackup[]).map((b) => b.createdAt)).toEqual([2, 1]);
+    });
+
+    it("parseBlockIalAttrs 支持转义引号、反斜杠与换行", () => {
+        const attrs = parseBlockIalAttrs('custom-exam-analysis="解法：\\"先乘除\\"\\n后加减" custom-exam-id="q\\"1" custom-path="a\\\\b"');
+        expect(attrs["custom-exam-analysis"]).toBe('解法："先乘除"\n后加减');
+        expect(attrs["custom-exam-id"]).toBe('q"1');
+        expect(attrs["custom-path"]).toBe("a\\b");
+    });
+
+    it("normalizeStructuredExamAnswer：Answer: B 归一为 B，越界/多选单键/脏判断/缺答案均拒绝", () => {
+        expect(normalizeStructuredExamAnswer("single", "Answer: B", undefined, ["x", "y"])).toEqual({ answer: "B" });
+        expect(normalizeStructuredExamAnswer("single", "答案：B", undefined, ["x", "y"])).toEqual({ answer: "B" });
+        expect(normalizeStructuredExamAnswer("multiple", "B, A, D", undefined, ["a", "b", "c", "d"])).toEqual({ answer: "ABD" });
+        expect(normalizeStructuredExamAnswer("single", "C", undefined, ["x", "y"]).error).toBe("answer-key-out-of-range");
+        expect(normalizeStructuredExamAnswer("single", "AB", undefined, ["x", "y"]).error).toBe("single-choice-needs-one-key");
+        expect(normalizeStructuredExamAnswer("multiple", "AA", undefined, ["x", "y"])).toEqual({ answer: "A" });
+        expect(normalizeStructuredExamAnswer("single", "B", undefined, []).error).toBe("choice-options-required");
+        expect(normalizeStructuredExamAnswer("judge", "true").answer).toBe("对");
+        expect(normalizeStructuredExamAnswer("judge", "maybe").error).toBe("invalid-judge-answer");
+        expect(normalizeStructuredExamAnswer("fill", "SQLite").answer).toBe("SQLite");
+        expect(normalizeStructuredExamAnswer("fill", "   ").error).toBe("missing-answer");
+    });
+
+    it("错题联动卡：结构化缺答案/脏答案失败返回 null；有效 Answer: B 归一后写 custom-exam-answer=B", () => {
+        expect(buildWrongQuestionFallbackCard({
+            question: "【单选】题干",
+            options: ["x", "y"],
+            analysis: "只有解析没有答案",
+            examType: "single",
+        })).toBeNull();
+        expect(buildWrongQuestionFallbackCard({
+            question: "【判断】题干",
+            answer: "maybe",
+            examType: "judge",
+        })).toBeNull();
+        const built = buildWrongQuestionFallbackCard({
+            question: "【单选】题干",
+            options: ["x", "y"],
+            answer: "Answer: B",
+            analysis: "解析",
+            examType: "single",
+        });
+        expect(built).not.toBeNull();
+        expect(built!.markdown).toContain("A. x\nB. y");
+        expect(built!.markdown).not.toContain("==");
+        expect(built!.examAttrs).toMatchObject({ "custom-exam-type": "single", "custom-exam-answer": "B", "custom-exam-analysis": "解析" });
+    });
+
+    it("批量修复候选归属过滤：普通同名笔记被排除，已入组旧卡与带闪卡属性块保留", () => {
+        const ordinary: FlashcardCandidate = { blockId: "note-1", markdown: "普通笔记 ==见题目解析==", attrs: {} };
+        const enrolledOld: FlashcardCandidate = { blockId: "old-1", markdown: "题干 ==见题目解析==", attrs: {} };
+        const attrCard: FlashcardCandidate = { blockId: "card-1", markdown: "题干", attrs: { "custom-exam-card-qid": "q-1" } };
+        expect(hasFlashcardOwnershipAttrs(ordinary.attrs)).toBe(false);
+        expect(hasFlashcardOwnershipAttrs(attrCard.attrs)).toBe(true);
+        const kept = filterOwnedLegacyCandidates([ordinary, enrolledOld, attrCard], new Set(["old-1"]));
+        expect(kept.map((item) => item.blockId)).toEqual(["old-1", "card-1"]);
+    });
+
+    it("批量修复歧义/泛化题干不自动匹配：重复题干与过短题干标记为 unmatched", () => {
+        const dupSources: ExamQuestionSource[] = [
+            { ...sources[0], qid: "q-a", stem: "【多选示例】请选出所有正确表述" },
+            { ...sources[0], qid: "q-b", stem: "【多选示例】请选出所有正确表述" },
+        ];
+        const dupCandidate: FlashcardCandidate = {
+            blockId: "blk-dup",
+            markdown: "【多选示例】请选出所有正确表述 A. x B. y ==见题目解析==",
+            attrs: {},
+        };
+        const genericCandidate: FlashcardCandidate = {
+            blockId: "blk-generic",
+            markdown: "题干 ==见题目解析==",
+            attrs: {},
+        };
+        const plan = buildLegacyExamRepairPlan([dupCandidate, genericCandidate], dupSources, 9700);
+        expect(plan.summary.repairable).toBe(0);
+        expect(plan.summary.unmatched).toBe(2);
+        expect(plan.items.find((i) => i.blockId === "blk-dup")!.reason).toContain("歧义");
+        expect(plan.items.find((i) => i.blockId === "blk-generic")!.reason).toContain("过短或过于泛化");
     });
 });

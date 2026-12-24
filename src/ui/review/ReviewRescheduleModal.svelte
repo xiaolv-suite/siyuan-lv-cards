@@ -61,8 +61,7 @@
         <div class="lv-reschedule-inputs">
             <span class="ft__smaller ft__on-surface">{t.review?.rescheduleIn ?? "安排在"}</span>
             <input
-                class="b3-text-field"
-                style="width: 70px"
+                class="b3-text-field lv-reschedule-days"
                 type="number"
                 inputMode="numeric"
                 min="1"
@@ -152,6 +151,15 @@
             }
         }
 
+        .lv-reschedule-days {
+            width: 96px;
+            min-width: 84px;
+            max-width: 100%;
+            flex: 0 1 112px;
+            min-height: 36px;
+            font-variant-numeric: tabular-nums;
+        }
+
         .lv-reschedule-inputs {
             display: flex;
             gap: var(--lv-sp-2);
@@ -162,6 +170,27 @@
                 color: var(--lv-color-brand);
                 margin-left: var(--lv-sp-2);
                 font-variant-numeric: tabular-nums;
+            }
+        }
+
+        @media (max-width: 680px), (pointer: coarse) {
+            .lv-reschedule-days {
+                width: 100%;
+                flex: 1 1 120px;
+                min-height: 44px;
+                font-size: 16px;
+            }
+
+            .lv-reschedule-actions {
+                gap: 8px;
+
+                .b3-button {
+                    flex: 1 1 0;
+                    min-height: 44px;
+                    min-width: 44px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                }
             }
         }
 

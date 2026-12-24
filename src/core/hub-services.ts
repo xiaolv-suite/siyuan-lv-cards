@@ -40,6 +40,9 @@ import {
     repairLegacyExamCardsInteractive,
     rollbackLegacyExamCardsInteractive,
     prepareStructuredExamCard,
+    prepareExternalCardPayload,
+    prepareAtomicCardInput,
+    buildWrongQuestionFallbackCard,
 } from "../bootstrap/legacy-exam-repair-host";
 
 export const hubServices = {
@@ -88,6 +91,9 @@ export const hubServices = {
     repairLegacyExamCardsInteractive,
     rollbackLegacyExamCardsInteractive,
     prepareStructuredExamCard,
+    prepareExternalCardPayload,
+    prepareAtomicCardInput,
+    buildWrongQuestionFallbackCard,
     buildWrongQuestionFallbackCardMarkdown,
 };
 

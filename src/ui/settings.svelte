@@ -3027,6 +3027,18 @@
                 padding: var(--lv-sp-2) var(--lv-sp-3) max(var(--lv-sp-2), env(safe-area-inset-bottom, 0px));
                 flex-wrap: wrap;
             }
+            .lv-searchbar {
+                .b3-text-field {
+                    min-height: 44px;
+                    font-size: 16px;
+                    padding-right: 52px;
+                }
+                .lv-searchbar-clear {
+                    width: 44px;
+                    height: 44px;
+                    right: 0;
+                }
+            }
         }
     }
 </style>

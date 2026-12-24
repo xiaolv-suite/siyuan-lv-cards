@@ -1235,7 +1235,7 @@
         font-size: 12px;
         font-weight: 500;
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 
         &.is-active {
             border-color: var(--b3-theme-primary);
@@ -1399,7 +1399,7 @@
         font-size: 12px;
         opacity: 0.75;
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 
         &:hover, &.is-active {
             opacity: 1;
@@ -1544,7 +1544,7 @@
         font-size: 12px;
         font-weight: 500;
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 
         &:hover {
             background: color-mix(in srgb, var(--b3-theme-primary) 18%, transparent);
@@ -1851,7 +1851,7 @@
             font-weight: 500;
             opacity: 0.72;
             cursor: pointer;
-            transition: all 0.15s ease;
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 
             &.is-active {
                 opacity: 1;

@@ -17,6 +17,7 @@ const {
     createDocWithMd,
     appendBlock,
     setBlockAttrs,
+    deleteBlock,
 } = vi.hoisted(() => ({
     getRiffCardsByBlockIDs: vi.fn(),
     getRiffDecks: vi.fn(),
@@ -26,6 +27,7 @@ const {
     createDocWithMd: vi.fn(),
     appendBlock: vi.fn(),
     setBlockAttrs: vi.fn().mockResolvedValue(undefined),
+    deleteBlock: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock("../src/api/riff", () => ({
@@ -43,6 +45,7 @@ vi.mock("../src/api/siyuan", () => ({
     createDocWithMd,
     appendBlock,
     setBlockAttrs,
+    deleteBlock,
 }));
 
 describe("card-operations 卡片操作与制卡核心引擎", () => {
@@ -319,6 +322,23 @@ describe("card-operations 卡片操作与制卡核心引擎", () => {
             await executeQuickCardCreation({ nbId: "nb-1", deckID: "d1", markdown: "质能方程\n==$E=mc^2$==" });
 
             expect(addRiffCards).toHaveBeenCalledTimes(6);
+        });
+
+        it("属性写入失败时清理本次 append 的残块且不入组，避免重试产生重复半成品", async () => {
+            createDocWithMd.mockResolvedValueOnce("doc-quick-fail");
+            appendBlock.mockResolvedValueOnce(["blk-fail-1", "blk-fail-2"]);
+            setBlockAttrs.mockRejectedValueOnce(new Error("attr write failed"));
+
+            await expect(executeQuickCardCreation({
+                nbId: "nb-1",
+                deckID: "d1",
+                markdown: "题干\nA. 1\nB. 2",
+                examAttrs: { "custom-exam-type": "single", "custom-exam-answer": "A" },
+            })).rejects.toThrow("quickCardFail");
+
+            expect(deleteBlock).toHaveBeenCalledWith("blk-fail-1");
+            expect(deleteBlock).toHaveBeenCalledWith("blk-fail-2");
+            expect(addRiffCards).not.toHaveBeenCalled();
         });
     });
 

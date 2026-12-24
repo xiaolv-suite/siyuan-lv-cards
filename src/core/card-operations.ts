@@ -334,7 +334,10 @@ export async function executeQuickCardCreation(
                     await setBlockAttrs(targetId, attrsToSet);
                 }
             } catch (error) {
-                // 题型/答案等属性写入失败必须中止入组：宁可报制卡失败，也不能静默留下缺题型的废卡。
+                // 题型/答案等属性写入失败必须中止入组，并清理本次 append 的残块，避免重试产生重复半成品。
+                for (const targetId of ids) {
+                    try { await siyuanApi.deleteBlock?.(targetId); } catch { /* best-effort 清理 */ }
+                }
                 const fail = new Error("quickCardFail");
                 (fail as { cause?: unknown }).cause = error;
                 throw fail;
