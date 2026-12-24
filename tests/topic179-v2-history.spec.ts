@@ -90,7 +90,38 @@ describe("12.41 Phase 3 · fetchSourceHistoryDualTrack", () => {
         const entityCall = captured.find(c => c.url === "/api/flashcard/getEntity");
         expect(entityCall?.payload).toMatchObject({ entityType: "cardSource", entityID: "src-1" });
         const historyCall = captured.find(c => c.url === "/api/flashcard/getSourceHistory");
-        expect(historyCall?.payload).toMatchObject({ sourceID: "src-1", revisionID: "rev-current", limit: 2, offset: 0 });
+        // P0：列表请求绝不默认携带 revisionID（即使 getEntity 已有当前 revision），否则 3.9 返回详情对象导致列表恒空；
+        // P2：limit+1 探测下一页（请求 limit=2 → 发送 3）。
+        expect(historyCall?.payload).toMatchObject({ sourceID: "src-1", limit: 3, offset: 0 });
+        expect(historyCall?.payload.revisionID).toBeUndefined();
+    });
+
+    it("显式 revisionID 详情：单独请求带 revisionID，并将 {revision} 详情归一为单条历史", async () => {
+        const captured: Captured[] = [];
+        installV2Mock(captured, {
+            getEntity: () => ({ code: 0, data: { found: true, revision: { revisionID: "rev-current" } } }),
+            getSourceHistory: () => ({
+                code: 0,
+                data: {
+                    revision: {
+                        revisionID: "rev-detail",
+                        updatedAt: 1_800_000_000_000,
+                        payload: { preview: "详情版本内容", sourceType: "quick" },
+                    },
+                    references: [],
+                    modes: [],
+                    documents: [],
+                },
+            }),
+        });
+        const res = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1", revisionID: "rev-detail" });
+        expect(res.supported).toBe(true);
+        expect(res.degraded).toBe(false);
+        expect(res.revisions.map(r => r.revisionID)).toEqual(["rev-detail"]);
+        expect(res.revisions[0]?.preview).toBe("详情版本内容");
+        expect(res.hasMore).toBe(false);
+        const historyCall = captured.find(c => c.url === "/api/flashcard/getSourceHistory");
+        expect(historyCall?.payload).toMatchObject({ sourceID: "src-1", revisionID: "rev-detail" });
     });
 
     it("传 offset/revisionID 时原样透传并对齐下一页", async () => {
@@ -104,7 +135,7 @@ describe("12.41 Phase 3 · fetchSourceHistoryDualTrack", () => {
         expect(res.hasMore).toBe(false);
         expect(res.nextOffset).toBeUndefined();
         const historyCall = captured.find(c => c.url === "/api/flashcard/getSourceHistory");
-        expect(historyCall?.payload).toMatchObject({ revisionID: "rev-2", limit: 2, offset: 2 });
+        expect(historyCall?.payload).toMatchObject({ revisionID: "rev-2", limit: 3, offset: 2 });
     });
 
     it.each(["Legacy", "Unknown", "Preparing", "LegacyDiverged", null, undefined] as const)("状态 %s：0 次 V2 请求且优雅降级", async (state) => {
@@ -179,6 +210,85 @@ describe("12.41 Phase 3 · fetchSourceHistoryDualTrack", () => {
         expect(res.degraded).toBe(true);
         expect(res.reason).toBe("error");
         expect(res.message).toContain("boom");
+    });
+    it("墓碑修订 deleted:true 被过滤跳过，不进入可选列表；不伪造 total", async () => {
+        const captured: Captured[] = [];
+        installV2Mock(captured, {
+            getEntity: () => ({ code: 0, data: { found: true, revision: { revisionID: "rev-current" } } }),
+            getSourceHistory: () => ({
+                code: 0,
+                data: {
+                    versions: [
+                        { revisionID: "rev-current", updatedAt: 3, payload: { preview: "当前" } },
+                        { revisionID: "rev-tombstone", deleted: true, updatedAt: 2, payload: { preview: "墓碑" } },
+                        { revisionID: "rev-old", updatedAt: 1, payload: { preview: "旧版" } },
+                    ],
+                },
+            }),
+        });
+        const res = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1" });
+        expect(res.supported).toBe(true);
+        expect(res.revisions.map(r => r.revisionID)).toEqual(["rev-current", "rev-old"]);
+        expect(res.total).toBeUndefined();
+        expect(res.hasMore).toBe(false);
+    });
+
+    it("分页 limit+1 探测：上游仅返回 versions 无 total 时，恰好 limit 条→hasMore=false；limit+1 条→hasMore=true 且只展示 limit 条", async () => {
+        const makeVersions = (count: number) => Array.from({ length: count }, (_, i) => ({
+            revisionID: `rev-${i + 1}`,
+            updatedAt: 1_800_000_000_000 - i * 1000,
+            payload: { preview: `版本 ${i + 1}` },
+        }));
+
+        // 恰好 limit 条：不误判“还有更多”
+        const c1: Captured[] = [];
+        installV2Mock(c1, {
+            getEntity: () => ({ code: 0, data: { found: true, revision: { revisionID: "rev-1" } } }),
+            getSourceHistory: () => ({ code: 0, data: { versions: makeVersions(20) } }),
+        });
+        const exact = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1", limit: 20, offset: 0 });
+        expect(exact.revisions).toHaveLength(20);
+        expect(exact.hasMore).toBe(false);
+        expect(exact.nextOffset).toBeUndefined();
+        expect(exact.total).toBeUndefined();
+        expect(c1.find(c => c.url === "/api/flashcard/getSourceHistory")?.payload).toMatchObject({ limit: 21, offset: 0 });
+
+        // limit+1 条：探测到还有下一页，截断为 limit 条，nextOffset 按页大小推进
+        const c2: Captured[] = [];
+        installV2Mock(c2, {
+            getEntity: () => ({ code: 0, data: { found: true, revision: { revisionID: "rev-1" } } }),
+            getSourceHistory: () => ({ code: 0, data: { versions: makeVersions(21) } }),
+        });
+        const more = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1", limit: 20, offset: 0 });
+        expect(more.revisions).toHaveLength(20);
+        expect(more.revisions.map(r => r.revisionID)[0]).toBe("rev-1");
+        expect(more.revisions.map(r => r.revisionID)[19]).toBe("rev-20");
+        expect(more.hasMore).toBe(true);
+        expect(more.nextOffset).toBe(20);
+        expect(more.total).toBeUndefined();
+
+        // limit=100 上限：探测仍不超过 100
+        const c3: Captured[] = [];
+        installV2Mock(c3, {
+            getEntity: () => ({ code: 0, data: { found: true, revision: { revisionID: "rev-1" } } }),
+            getSourceHistory: () => ({ code: 0, data: { versions: makeVersions(100) } }),
+        });
+        await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1", limit: 100, offset: 0 });
+        expect(c3.find(c => c.url === "/api/flashcard/getSourceHistory")?.payload.limit).toBe(100);
+    });
+
+    it("上游 code:-1 业务错误分类：flashcard entity was not found → not-found（非 unsupported）；真实冲突文案 → conflict", async () => {
+        // 读取历史遇到实体不存在（业务错误 code=-1）
+        const c1: Captured[] = [];
+        installV2Mock(c1, {
+            getEntity: () => ({ code: 0, data: { found: true, revision: { revisionID: "rev-current" } } }),
+            getSourceHistory: () => ({ code: -1, msg: "flashcard entity was not found" }),
+        });
+        const fetchRes = await fetchSourceHistoryDualTrack({ v2State: "Active", sourceID: "src-1" });
+        expect(fetchRes.supported).toBe(false);
+        expect(fetchRes.degraded).toBe(true);
+        expect(fetchRes.reason).toBe("not-found");
+        expect(fetchRes.message).toContain("不存在");
     });
 });
 
@@ -297,5 +407,30 @@ describe("12.41 Phase 3 · restoreSourceHistoryDualTrack", () => {
         expect(noRev.ok).toBe(false);
         expect(noRev.code).toBe("conflict");
         expect(c3.some(c => c.url === "/api/flashcard/restoreSourceHistory")).toBe(false);
+    });
+
+    it("上游 code:-1：flashcard entity was not found → not-found（不被误报 unsupported）；两条真实冲突文案均 → conflict", async () => {
+        const c1: Captured[] = [];
+        installV2Mock(c1, {
+            restoreSourceHistory: () => ({ code: -1, msg: "flashcard entity was not found" }),
+        });
+        const notFound = await restoreSourceHistoryDualTrack({
+            v2State: "Active", sourceID: "src-1", revisionID: "rev-tombstone", expectedRevisionID: "rev-current", operationID: "op-nf",
+        });
+        expect(notFound.ok).toBe(false);
+        expect(notFound.code).toBe("not-found");
+        expect(notFound.message).not.toContain("不支持");
+        expect(notFound.message).toContain("不存在");
+
+        for (const msg of ["flashcard entity revision conflict", "flashcard operation ID has conflicting content"]) {
+            const c: Captured[] = [];
+            installV2Mock(c, { restoreSourceHistory: () => ({ code: -1, msg }) });
+            const res = await restoreSourceHistoryDualTrack({
+                v2State: "Active", sourceID: "src-1", revisionID: "rev-old", expectedRevisionID: "rev-current", operationID: "op-c",
+            });
+            expect(res.ok, msg).toBe(false);
+            expect(res.code, msg).toBe("conflict");
+            expect(c.filter(x => x.url === "/api/flashcard/restoreSourceHistory"), msg).toHaveLength(1);
+        }
     });
 });

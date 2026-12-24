@@ -1964,6 +1964,8 @@ export interface SourceHistoryRevision {
     primaryRefID?: string;
     title?: string;
     preview?: string;
+    /** 上游 3.9 列表包含保留墓碑：归一化保留标记，fetchSourceHistoryDualTrack 列表会过滤 deleted===true。 */
+    deleted?: boolean;
     raw?: Record<string, unknown>;
 }
 
@@ -1975,7 +1977,8 @@ export interface SourceHistoryResult {
     sourceID: string;
     currentRevisionID: string;
     revisions: SourceHistoryRevision[];
-    total: number;
+    /** 仅当上游显式返回 total/count 时携带；上游 3.9 versions 列表无总数字段，不伪造。 */
+    total?: number;
     hasMore: boolean;
     nextOffset?: number;
 }
@@ -2001,7 +2004,7 @@ export interface RestoreSourceHistoryOptions {
 
 export interface RestoreSourceHistoryResult {
     ok: boolean;
-    code?: "invalid" | "not-supported" | "unsupported" | "conflict" | "error";
+    code?: "invalid" | "not-supported" | "unsupported" | "not-found" | "conflict" | "error";
     message?: string;
     sourceID: string;
     revisionID?: string;
@@ -2014,7 +2017,7 @@ function kernelErrorCodeValue(err: unknown): number | null {
     const direct = Number((err as any)?.code);
     if (Number.isFinite(direct) && direct > 0) return direct;
     const msg = err instanceof Error ? err.message : String(err ?? "");
-    const match = /code=(\d{3})/.exec(msg);
+    const match = /code=(-?\d+)/.exec(msg);
     return match ? Number(match[1]) : null;
 }
 
@@ -2023,11 +2026,19 @@ function kernelErrorMessage(err: unknown): string {
     return String(err ?? "未知错误");
 }
 
+/** 上游业务失败是 HTTP 200 + code:-1；`flashcard entity was not found`（墓碑/不存在目标）单独归类 not-found。 */
+function isEntityNotFoundHistoryError(err: unknown): boolean {
+    const msg = kernelErrorMessage(err).toLowerCase();
+    return /flashcard entity was not found|source entity was not found|flashcard source was not found/.test(msg);
+}
+
 function isUnsupportedHistoryError(err: unknown): boolean {
+    if (isEntityNotFoundHistoryError(err)) return false;
     const code = kernelErrorCodeValue(err);
     if (code === 404 || code === 405 || code === 501) return true;
     const msg = kernelErrorMessage(err).toLowerCase();
-    return /not found|not supported|unsupported|unknown (endpoint|api|method|route)|404|不存在|不支持/.test(msg);
+    // 注意：不能使用裸 /not found/——上游 `flashcard entity was not found` 是业务性不存在，不是端点不支持。
+    return /not supported|unsupported|unknown (endpoint|api|method|route)|(?:endpoint|route|api|method|handler)[^\n]{0,30}not found|\b404\b|不支持/.test(msg);
 }
 
 function isConflictHistoryError(err: unknown): boolean {
@@ -2074,6 +2085,7 @@ function normalizeSourceHistoryEntry(raw: any, sourceID: string): SourceHistoryR
     const primaryRefID = pick(raw.primaryRefID, raw.primaryBlockID, raw.sourceBlockID, raw.blockID, payload.primaryRefID, payload.primaryBlockID, payload.sourceBlockID);
     const title = pick(raw.sourceTitle, raw.title, raw.name, payload.sourceTitle, payload.title, payload.name);
     const preview = pick(raw.preview, raw.previewText, raw.excerpt, raw.summary, payload.preview, payload.excerpt, payload.summary, payload.title, raw.sourceTitle, title);
+    const deleted = (raw.deleted ?? raw.revision?.deleted ?? payload.deleted) === true;
     return {
         revisionID,
         ...(Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? { updatedAt: updatedAtNum } : {}),
@@ -2083,6 +2095,7 @@ function normalizeSourceHistoryEntry(raw: any, sourceID: string): SourceHistoryR
         ...(primaryRefID ? { primaryRefID } : {}),
         ...(title ? { title } : {}),
         ...(preview ? { preview } : {}),
+        ...(deleted ? { deleted: true } : {}),
         raw: raw as Record<string, unknown>,
     };
 }
@@ -2096,7 +2109,6 @@ export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOpt
         sourceID,
         currentRevisionID: "",
         revisions: [],
-        total: 0,
         hasMore: false,
     };
     if (!sourceID) return { ...base, reason: "invalid", message: "缺少来源 ID" };
@@ -2122,6 +2134,9 @@ export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOpt
         ).trim();
     } catch (err) {
         if (isStaleRequestError(err)) throw err;
+        if (isEntityNotFoundHistoryError(err)) {
+            return { ...base, currentRevisionID, reason: "not-found", message: "来源不存在或已被删除" };
+        }
         if (isUnsupportedHistoryError(err)) {
             return { ...base, currentRevisionID, reason: "unsupported", message: "当前思源版本不支持来源历史" };
         }
@@ -2129,15 +2144,24 @@ export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOpt
     }
 
     try {
-        const payload: FlashcardV2SourceHistoryPayload = { sourceID, limit, offset };
-        const requestedRevision = String(options.revisionID ?? currentRevisionID ?? "").trim();
+        // P0（上游 3.9 契约）：列表请求必须 RevisionID == "" 才返回 { versions: [...] }；
+        // 显式 revisionID 才走单版本详情（返回 { revision, references, modes, documents }）。
+        // 绝不把 getEntity 当前 revisionID 默认塞进列表请求，否则真实 3.9 列表恒空。
+        const requestedRevision = String(options.revisionID ?? "").trim();
+        // P2：上游列表无 total/hasMore，用 limit+1 探测是否有下一页（上限 100），不伪造 total。
+        const probeLimit = Math.min(limit + 1, 100);
+        const payload: FlashcardV2SourceHistoryPayload = { sourceID, limit: probeLimit, offset };
         if (requestedRevision) payload.revisionID = requestedRevision;
         const res = await getFlashcardSourceHistory(payload);
         const source = res as any;
-        const entries = extractSourceHistoryEntries(source);
-        const revisions = entries
+        const rawEntries: any[] = requestedRevision && source?.revision && typeof source.revision === "object"
+            ? [source.revision]
+            : extractSourceHistoryEntries(source);
+        const normalized = rawEntries
             .map((raw) => normalizeSourceHistoryEntry(raw, sourceID))
             .filter((item): item is SourceHistoryRevision => Boolean(item));
+        // P1：上游列表 SQL 含保留墓碑（deleted:true），过滤掉不可恢复的墓碑版本
+        const liveRevisions = normalized.filter(item => item.deleted !== true);
         // 优先保留实体 revision（expectedRevisionID 基准）；仅实体未给出 revisionID 时才用 history 返回值兜底
         const resCurrent = String(
             source?.currentRevisionID ?? source?.currentStateRevisionID ?? source?.headRevisionID
@@ -2146,23 +2170,35 @@ export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOpt
         if (!currentRevisionID && resCurrent) currentRevisionID = resCurrent;
         const totalRaw = Number(source?.total ?? source?.count);
         const totalKnown = Number.isFinite(totalRaw) && totalRaw >= 0;
-        const total = totalKnown ? totalRaw : offset + revisions.length;
+        const rawCount = rawEntries.length;
         const hasMoreRaw = source?.hasMore ?? source?.hasNext ?? source?.has_more;
-        const hasMore = typeof hasMoreRaw === "boolean"
-            ? hasMoreRaw
-            : (totalKnown ? offset + revisions.length < total : revisions.length >= limit);
+        let hasMore = false;
+        if (requestedRevision) {
+            hasMore = false; // 单版本详情无下一页
+        } else if (typeof hasMoreRaw === "boolean") {
+            hasMore = hasMoreRaw;
+        } else if (totalKnown) {
+            hasMore = offset + Math.min(rawCount, limit) < totalRaw;
+        } else {
+            // limit+1 探测：返回超过 limit 条说明还有下一页；恰好 limit 条不算“还有更多”
+            hasMore = rawCount > limit;
+        }
+        const revisions = liveRevisions.slice(0, limit);
         return {
             supported: true,
             degraded: false,
             sourceID,
             currentRevisionID,
             revisions,
-            total,
+            ...(totalKnown ? { total: totalRaw } : {}),
             hasMore,
-            ...(hasMore ? { nextOffset: offset + revisions.length } : {}),
+            ...(hasMore ? { nextOffset: offset + limit } : {}),
         };
     } catch (err) {
         if (isStaleRequestError(err)) throw err;
+        if (isEntityNotFoundHistoryError(err)) {
+            return { ...base, currentRevisionID, reason: "not-found", message: "来源不存在或已被删除" };
+        }
         if (isUnsupportedHistoryError(err)) {
             return { ...base, currentRevisionID, reason: "unsupported", message: "当前思源版本不支持来源历史" };
         }
@@ -2194,6 +2230,9 @@ export async function restoreSourceHistoryDualTrack(options: RestoreSourceHistor
             expectedRevisionID = String(entity?.revision?.revisionID ?? entity?.revision?.payload?.revisionID ?? "").trim();
         } catch (err) {
             if (isStaleRequestError(err)) throw err;
+            if (isEntityNotFoundHistoryError(err)) {
+                return { ok: false, code: "not-found", message: "来源不存在或已被删除", sourceID, revisionID, operationID };
+            }
             if (isUnsupportedHistoryError(err)) {
                 return { ok: false, code: "unsupported", message: "当前思源版本不支持来源历史恢复", sourceID, revisionID, operationID };
             }
@@ -2227,6 +2266,9 @@ export async function restoreSourceHistoryDualTrack(options: RestoreSourceHistor
         };
     } catch (err) {
         if (isStaleRequestError(err)) throw err;
+        if (isEntityNotFoundHistoryError(err)) {
+            return { ok: false, code: "not-found", message: "来源不存在或已被删除", sourceID, revisionID, operationID };
+        }
         if (isUnsupportedHistoryError(err)) {
             return { ok: false, code: "unsupported", message: "当前思源版本不支持来源历史恢复", sourceID, revisionID, operationID };
         }
