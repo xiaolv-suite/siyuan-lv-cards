@@ -87,6 +87,7 @@
   "legacyManualRollbackDone": "Undid last manual repair: restored ${restored}, conflicts ${conflicts}, failed ${failed}",
   "legacyManualRollbackPartial": "Restored ${restored}, conflicts ${conflicts}, failed ${failed}; backup kept for review and retry",
   "legacyManualRollbackFailed": "Undo failed",
+  "legacyManualRollbackCleanupFailed": "Card restored, but failed to clean up the manual backup record; backup kept — retry undo later to clear it.",
   "legacyManualBatchRepair": "Repair repairable",
   "legacyManualBatchRepairDone": "Batch repair finished: applied ${applied} card(s) (uses existing backup and undo entry)",
   "legacyManualBatchRollbackDone": "Undid last batch legacy repair (default backup rotation)",

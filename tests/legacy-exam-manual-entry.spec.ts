@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
     attrWrites: [] as Array<{ id: string; patch: Record<string, string | null> }>,
     updateCalls: [] as Array<{ id: string; markdown: string }>,
     failAttrsOnce: false,
+    failManualBackupWriteOnce: false,
 }));
 
 vi.mock("@/api/siyuan", () => ({
@@ -67,9 +68,12 @@ import {
 import {
     buildLegacyManualExamPlan,
     extractLegacyManualOptions,
+    isValidLegacyManualExpectedBefore,
     matchesLegacyManualBefore,
     validateLegacyManualSourceFields,
+    type LegacyManualExpectedBefore,
     type LegacyManualRepairInput,
+    type LegacyManualRepairRequest,
 } from "@/core/legacy-exam-manual";
 import type { ExamQuestionSource } from "@/core/legacy-exam-repair";
 
@@ -96,6 +100,7 @@ function resetState(): void {
     state.attrWrites = [];
     state.updateCalls = [];
     state.failAttrsOnce = false;
+    state.failManualBackupWriteOnce = false;
 }
 
 function stubPluginJsonFetch(): void {
@@ -107,6 +112,10 @@ function stubPluginJsonFetch(): void {
         }
         if (route.endsWith("putFile")) {
             const path = options.body.get("path") as string;
+            if (state.failManualBackupWriteOnce && path.endsWith(LEGACY_EXAM_MANUAL_BACKUP_KEY)) {
+                state.failManualBackupWriteOnce = false;
+                return new Response('{"code":1,"msg":"simulated cleanup write failure"}', { status: 200 });
+            }
             state.disk.set(path, JSON.parse(await options.body.get("file").text()));
             return new Response('{"code":0,"data":null}');
         }
@@ -150,13 +159,16 @@ function addUnmatchedCard(blockId: string, qid = "q-deleted-old") {
     return { markdown, attrs };
 }
 
-function manualInput(blockId: string, fields: Record<string, unknown>, expected?: { markdown: string; attrs: Record<string, string> }): LegacyManualRepairInput {
-    return {
-        blockId,
-        mode: "manual",
-        manual: fields as any,
-        ...(expected ? { expectedBefore: expected } : {}),
-    };
+function manualRequest(blockId: string, fields: Record<string, unknown>): LegacyManualRepairRequest {
+    return { blockId, mode: "manual", manual: fields as any };
+}
+
+function manualInput(
+    blockId: string,
+    fields: Record<string, unknown>,
+    expected: LegacyManualExpectedBefore,
+): LegacyManualRepairInput {
+    return { ...manualRequest(blockId, fields), expectedBefore: expected };
 }
 
 beforeEach(() => {
@@ -247,6 +259,24 @@ describe("12.41 未匹配旧卡人工入口：答案/题源严格校验（复用
             { markdown: legacyMarkdown, attrs: { ...attrs, memo: "改了" } },
             { markdown: legacyMarkdown, attrs },
         )).toBe(false);
+    });
+
+    it("预检快照结构校验：缺失/非字符串 markdown/非法 attrs 均拒绝，完整字符串快照通过", () => {
+        const valid = { markdown: "旧题干 ==见题目解析==", attrs: { id: "blk-1", memo: "原备注", "custom-riff-decks": "deck-1" } };
+        expect(isValidLegacyManualExpectedBefore(valid)).toBe(true);
+        expect(isValidLegacyManualExpectedBefore({ markdown: "", attrs: {} })).toBe(true);
+        for (const bad of [
+            null, undefined, {}, [], "text",
+            { markdown: 123, attrs: {} },
+            { markdown: "x", attrs: null },
+            { markdown: "x", attrs: [] },
+            { markdown: "x", attrs: "bad" },
+            { markdown: "x", attrs: { memo: 5 } },
+            { markdown: "x", attrs: { memo: undefined } },
+            { markdown: "x", attrs: { "": "v" } },
+        ]) {
+            expect(isValidLegacyManualExpectedBefore(bad), JSON.stringify(bad)).toBe(false);
+        }
     });
 });
 
@@ -418,17 +448,16 @@ describe("12.41 未匹配旧卡人工入口：预检/单卡应用/独立备份/�
         expect(state.disk.has(`${PATH_PREFIX}${LEGACY_EXAM_REPAIR_BACKUP_KEY}`)).toBe(false);
         expect((await readPluginJsonFile(PLUGIN, LEGACY_EXAM_UNMATCHED_KEEP_KEY) as any).items).toEqual([]);
 
-        // 已修卡再预检/应用不重复写
+        // 已修卡再预检/应用不重复写（应用提交当前完整快照，仍被 not-legacy 拦截）
         const beforeRetryWrites = state.attrWrites.length;
         const beforeRetryUpdates = state.updateCalls.length;
-        const retryPreview = await previewLegacyExamManualRepair(plugin, {
-            blockId: "blk-apply", mode: "manual",
-            manual: { examType: "fill", stem: "不应覆盖", answer: "x" },
-        });
+        const retryPreview = await previewLegacyExamManualRepair(plugin, manualRequest("blk-apply", {
+            examType: "fill", stem: "不应覆盖", answer: "x",
+        }));
         expect(retryPreview).toEqual({ ok: false, error: "not-legacy-exam-card" });
         const retryApply = await applyLegacyExamManualRepair(plugin, manualInput("blk-apply", {
             examType: "fill", stem: "不应覆盖", answer: "x",
-        }));
+        }, { markdown: after.markdown, attrs: { ...after.attrs } }));
         expect(retryApply).toMatchObject({ ok: false, applied: false, error: "not-legacy-exam-card" });
         expect(state.attrWrites.length).toBe(beforeRetryWrites);
         expect(state.updateCalls.length).toBe(beforeRetryUpdates);
@@ -466,7 +495,7 @@ describe("12.41 未匹配旧卡人工入口：预检/单卡应用/独立备份/�
     it("未确认/预检后卡片被改：写前快照校验阻断，不覆盖新编辑且不产生备份", async () => {
         const { markdown: beforeMarkdown } = addUnmatchedCard("blk-conflict");
         const plugin = { name: PLUGIN };
-        const preview = await previewLegacyExamManualRepair(plugin, manualInput("blk-conflict", {
+        const preview = await previewLegacyExamManualRepair(plugin, manualRequest("blk-conflict", {
             examType: "judge", stem: "人工修正的题干", answer: "对", analysis: "人工解析",
         }));
         expect(preview.ok).toBe(true);
@@ -488,7 +517,7 @@ describe("12.41 未匹配旧卡人工入口：预检/单卡应用/独立备份/�
         expect(state.disk.has(`${PATH_PREFIX}${LEGACY_EXAM_MANUAL_BACKUP_KEY}`)).toBe(false);
         expect(state.blocks.get("blk-conflict")!.markdown).toContain("用户新增备注");
         // 属性变化同样会阻断
-        const preview2 = await previewLegacyExamManualRepair(plugin, manualInput("blk-conflict", {
+        const preview2 = await previewLegacyExamManualRepair(plugin, manualRequest("blk-conflict", {
             examType: "judge", stem: "人工修正的题干", answer: "对",
         }));
         expect(preview2.ok).toBe(true);
@@ -502,13 +531,50 @@ describe("12.41 未匹配旧卡人工入口：预检/单卡应用/独立备份/�
         expect(state.blocks.get("blk-conflict")!.attrs.memo).toBe("预检后改的属性");
     });
 
+    it("缺少或伪造预检快照：拒写且零属性/正文/备份写入", async () => {
+        const { markdown, attrs } = addUnmatchedCard("blk-snapshot-guard");
+        const plugin = { name: PLUGIN };
+        const fields = { examType: "judge", stem: "待人工确认的题干", answer: "对" };
+
+        // 1) 省略 expectedBefore（直接经 hub/API 调用可绕过 UI）：snapshot-required
+        const omitted = await applyLegacyExamManualRepair(plugin, manualRequest("blk-snapshot-guard", fields) as any);
+        expect(omitted).toMatchObject({ ok: false, applied: false, error: "snapshot-required" });
+
+        // 2) 结构非法快照（缺失 markdown/attrs、数组、非字符串属性值）全部拒写
+        for (const expectedBefore of [
+            null, undefined, {}, { markdown: 123, attrs: {} }, { markdown: "x", attrs: null },
+            { markdown: "x", attrs: [] }, { markdown: "x", attrs: { memo: 5 } }, { markdown: "x", attrs: { memo: null } },
+        ]) {
+            const result = await applyLegacyExamManualRepair(plugin, {
+                ...manualRequest("blk-snapshot-guard", fields),
+                expectedBefore,
+            } as any);
+            expect(result).toMatchObject({ ok: false, applied: false, error: "snapshot-required" });
+        }
+
+        // 3) 结构合法但伪造/过期的快照：与当前卡不匹配 → conflict 拒写
+        const forgedMarkdown = await applyLegacyExamManualRepair(plugin, manualInput("blk-snapshot-guard", fields, {
+            markdown: `${markdown}\n伪造正文`, attrs: { ...attrs },
+        }));
+        expect(forgedMarkdown).toMatchObject({ ok: false, applied: false, error: "conflict" });
+        const forgedAttrs = await applyLegacyExamManualRepair(plugin, manualInput("blk-snapshot-guard", fields, {
+            markdown, attrs: { ...attrs, memo: "伪造原备注" },
+        }));
+        expect(forgedAttrs).toMatchObject({ ok: false, applied: false, error: "conflict" });
+
+        expect(state.updateCalls).toEqual([]);
+        expect(state.attrWrites).toEqual([]);
+        expect(state.disk.size).toBe(0);
+        expect(state.blocks.get("blk-snapshot-guard")).toMatchObject({ markdown, attrs });
+    });
+
     it("半写入失败自动恢复完整 before 正文与属性；手动备份独立保留，不触碰旧批量备份", async () => {
         const { markdown: beforeMarkdown, attrs: beforeAttrs } = addUnmatchedCard("blk-half-fail");
         const plugin = { name: PLUGIN };
         state.failAttrsOnce = true;
         const result = await applyLegacyExamManualRepair(plugin, manualInput("blk-half-fail", {
             examType: "multiple", stem: "人工多选", options: "选项甲\n选项乙\n选项丙", answer: "C,A", analysis: "解析",
-        }));
+        }, { markdown: beforeMarkdown, attrs: { ...beforeAttrs } }));
         expect(result.ok).toBe(false);
         expect(result.applied).toBe(false);
         expect(result.error).toBe("apply-failed");
@@ -534,12 +600,12 @@ describe("12.41 未匹配旧卡人工入口：预检/单卡应用/独立备份/�
     });
 
     it("回滚遇修复后后续编辑：保护新内容并保留手动备份记录；旧批量备份计数可独立展示", async () => {
-        addUnmatchedCard("blk-rollback-conflict");
+        const beforeRollbackConflict = addUnmatchedCard("blk-rollback-conflict");
         addUnmatchedCard("blk-kept-list");
         const plugin = { name: PLUGIN };
         const applied = await applyLegacyExamManualRepair(plugin, manualInput("blk-rollback-conflict", {
             examType: "judge", stem: "人工判断题干", answer: "错", analysis: "解析",
-        }));
+        }, { markdown: beforeRollbackConflict.markdown, attrs: { ...beforeRollbackConflict.attrs } }));
         expect(applied.applied).toBe(true);
         // 修复后再编辑卡片
         state.blocks.get("blk-rollback-conflict")!.markdown += "\n修复后用户补充的新内容";
@@ -559,5 +625,34 @@ describe("12.41 未匹配旧卡人工入口：预检/单卡应用/独立备份/�
         expect(snapshot.lastManualBackup?.blockIds).toEqual(["blk-rollback-conflict"]);
         expect(state.disk.has(`${PATH_PREFIX}${LEGACY_EXAM_MANUAL_BACKUP_KEY}`)).toBe(true);
         expect(state.disk.has(`${PATH_PREFIX}${LEGACY_EXAM_REPAIR_BACKUP_KEY}`)).toBe(false);
+    });
+
+    it("回滚后备份记录清理失败不吞：返回明确错误且 removed=false，重试可清理", async () => {
+        const before = addUnmatchedCard("blk-cleanup-fail");
+        const plugin = { name: PLUGIN };
+        const applied = await applyLegacyExamManualRepair(plugin, manualInput("blk-cleanup-fail", {
+            examType: "judge", stem: "人工判断题干", answer: "对", analysis: "解析",
+        }, { markdown: before.markdown, attrs: { ...before.attrs } }));
+        expect(applied).toMatchObject({ ok: true, applied: true });
+
+        state.failManualBackupWriteOnce = true;
+        const failed = await rollbackLegacyExamManualRepair(plugin);
+        expect(failed).toMatchObject({
+            ok: false,
+            removed: false,
+            remaining: 1,
+            error: "rollback-backup-cleanup-failed",
+        });
+        expect(failed.result?.restoredBlockIds).toEqual(["blk-cleanup-fail"]);
+        expect(failed.result?.failed).toEqual([]);
+        expect(failed.result?.conflicts).toEqual([]);
+        expect(state.blocks.get("blk-cleanup-fail")!.markdown).toBe(before.markdown);
+        expect((await readPluginJsonFile(PLUGIN, LEGACY_EXAM_MANUAL_BACKUP_KEY) as any).items).toHaveLength(1);
+
+        // 清理失败后明确冒泡错误；再次回滚同一备份幂等恢复并成功清理
+        const retried = await rollbackLegacyExamManualRepair(plugin);
+        expect(retried).toMatchObject({ ok: true, removed: true, remaining: 0 });
+        expect((await readPluginJsonFile(PLUGIN, LEGACY_EXAM_MANUAL_BACKUP_KEY) as any).items).toEqual([]);
+        expect(state.blocks.get("blk-cleanup-fail")!.markdown).toBe(before.markdown);
     });
 });

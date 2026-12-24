@@ -32,14 +32,30 @@ export interface LegacyManualExamFields {
     analysis?: string;
 }
 
-interface LegacyManualExpectedBefore {
-    expectedBefore?: { markdown: string; attrs: Record<string, string> };
+export interface LegacyManualExpectedBefore {
+    markdown: string;
+    attrs: Record<string, string>;
 }
 
-export type LegacyManualRepairInput = (
+export type LegacyManualRepairRequest =
     | { blockId: string; mode: "source"; sourceBlockId: string }
-    | { blockId: string; mode: "manual"; manual: LegacyManualExamFields }
-) & LegacyManualExpectedBefore;
+    | { blockId: string; mode: "manual"; manual: LegacyManualExamFields };
+
+/** 写入必须同时提交预检时看到的正文与完整属性快照；缺失或结构非法时 host 拒写。 */
+export type LegacyManualRepairInput = LegacyManualRepairRequest & {
+    expectedBefore: LegacyManualExpectedBefore;
+};
+
+export function isValidLegacyManualExpectedBefore(raw: unknown): raw is LegacyManualExpectedBefore {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+    const value = raw as { markdown?: unknown; attrs?: unknown };
+    if (typeof value.markdown !== "string") return false;
+    if (!value.attrs || typeof value.attrs !== "object" || Array.isArray(value.attrs)) return false;
+    for (const [key, val] of Object.entries(value.attrs as Record<string, unknown>)) {
+        if (!key || typeof val !== "string") return false;
+    }
+    return true;
+}
 
 export interface LegacyManualSourceSummary {
     blockId: string;
@@ -128,7 +144,7 @@ export interface LegacyManualPortalActions {
     scan(): Promise<LegacyManualPortalSnapshot>;
     toggleKeep(blockId: string, kept: boolean): Promise<LegacyManualKeepResult>;
     searchSources(query: string): Promise<LegacyManualSourceSearchResult>;
-    preview(input: LegacyManualRepairInput): Promise<LegacyManualPreviewResult>;
+    preview(input: LegacyManualRepairRequest): Promise<LegacyManualPreviewResult>;
     apply(input: LegacyManualRepairInput): Promise<LegacyManualApplyResult>;
     rollbackManual(): Promise<LegacyManualRollbackOutcome>;
     rollbackBatch(): Promise<LegacyManualRollbackOutcome>;

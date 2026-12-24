@@ -6,6 +6,7 @@
         LegacyManualPortalSnapshot,
         LegacyManualPreviewResult,
         LegacyManualRepairInput,
+        LegacyManualRepairRequest,
         LegacyManualSourceSummary,
         LegacyManualUnmatchedItem,
     } from "@/core/legacy-exam-manual";
@@ -38,9 +39,11 @@
         "missing-answer": "请填写答案",
         "already-repaired": "该卡片已是修复后状态",
         "invalid-source": "题源或字段校验未通过",
+        "snapshot-required": "缺少预检快照；请先点击预检修复前后再确认写入",
         "preview-failed": "预检失败，请检查字段后重试",
         "apply-failed": "写入失败，已自动尝试恢复原状；请查看详情",
         "conflict": "卡片在预检后已被修改，未覆盖；请重新扫描",
+        "rollback-backup-cleanup-failed": "卡片已恢复，但手动备份记录清理失败；备份已保留，可稍后重试撤销以清理",
         "save-failed": "保留标记保存失败",
         "no-manual-backup": "没有可撤销的手动修正备份",
         "source-search-failed": "题源搜索失败，请稍后重试",
@@ -193,7 +196,7 @@
         banner = null;
     }
 
-    function buildInput(): LegacyManualRepairInput {
+    function buildInput(): LegacyManualRepairRequest {
         if (mode === "source") {
             return { blockId: selectedId, mode: "source", sourceBlockId: selectedSourceId };
         }
@@ -231,14 +234,12 @@
     }
 
     async function doApply(): Promise<void> {
-        if (!preview?.ok || busy) return;
-        const input = buildInput();
-        if (preview.item) {
-            input.expectedBefore = {
-                markdown: preview.item.beforeMarkdown,
-                attrs: { ...(preview.item.beforeAttrs ?? {}) },
-            };
-        }
+        if (!preview?.ok || !preview.item || busy) return;
+        const expectedBefore = {
+            markdown: preview.item.beforeMarkdown,
+            attrs: { ...(preview.item.beforeAttrs ?? {}) },
+        };
+        const input = { ...buildInput(), expectedBefore } as LegacyManualRepairInput;
         busy = "apply";
         try {
             const result = await actions.apply(input);
@@ -268,9 +269,11 @@
                 const restored = result.result?.restoredBlockIds.length ?? 0;
                 const failed = result.result?.failed.length ?? 0;
                 const conflicts = result.result?.conflicts.length ?? 0;
-                const detail = result.result
-                    ? tx("legacyManualRollbackPartial", "已恢复 ${restored} 张，冲突 ${conflicts}，失败 ${failed}；备份已保留，可排查后重试", { restored, conflicts, failed })
-                    : errText(result.error) || tx("legacyManualRollbackFailed", "撤销失败");
+                const detail = result.error === "rollback-backup-cleanup-failed"
+                    ? tx("legacyManualRollbackCleanupFailed", "卡片已恢复，但手动备份记录清理失败；备份已保留，可稍后重试撤销以清理。")
+                    : result.result
+                        ? tx("legacyManualRollbackPartial", "已恢复 ${restored} 张，冲突 ${conflicts}，失败 ${failed}；备份已保留，可排查后重试", { restored, conflicts, failed })
+                        : errText(result.error) || tx("legacyManualRollbackFailed", "撤销失败");
                 setBanner("error", detail);
                 return;
             }

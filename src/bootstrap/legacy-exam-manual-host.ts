@@ -27,6 +27,7 @@ import {
     extractLegacyManualOptions,
     legacyManualOldTypeHint,
     legacyManualSourceSummary,
+    isValidLegacyManualExpectedBefore,
     matchesLegacyManualBefore,
     normalizeLegacyManualSource,
     summarizeLegacyManualStem,
@@ -38,6 +39,7 @@ import {
     type LegacyManualPortalSnapshot,
     type LegacyManualPreviewResult,
     type LegacyManualRepairInput,
+    type LegacyManualRepairRequest,
     type LegacyManualRollbackOutcome,
     type LegacyManualSourceSearchResult,
     type LegacyManualUnmatchedItem,
@@ -223,7 +225,7 @@ export async function searchLegacyExamManualSources(_plugin: any, query = ""): P
 }
 
 async function buildManualPreviewForCurrent(
-    input: LegacyManualRepairInput,
+    input: LegacyManualRepairRequest,
     blockId: string,
     current: { markdown: string; attrs: Record<string, string> },
 ): Promise<LegacyManualPreviewResult> {
@@ -253,7 +255,7 @@ async function buildManualPreviewForCurrent(
 }
 
 /** 单卡预检（只读）：校验卡仍为旧卡、题源/手工字段合法、生成 before/after。 */
-export async function previewLegacyExamManualRepair(_plugin: any, input: LegacyManualRepairInput): Promise<LegacyManualPreviewResult> {
+export async function previewLegacyExamManualRepair(_plugin: any, input: LegacyManualRepairRequest): Promise<LegacyManualPreviewResult> {
     const blockId = normalizeBlockId(input?.blockId);
     if (!blockId) return { ok: false, error: "missing-block-id" };
     const current = await readCurrentBlock(blockId);
@@ -261,13 +263,16 @@ export async function previewLegacyExamManualRepair(_plugin: any, input: LegacyM
     return await buildManualPreviewForCurrent(input, blockId, current);
 }
 
-/** 单卡应用：先比对用户预检快照→独立备份→Phase 0 apply（完整 merged attrs + 写后回读）→清保留标记。 */
+/** 单卡应用：必须提交有效预检快照→写前比对→独立备份→Phase 0 apply（完整 merged attrs + 写后回读）→清保留标记。 */
 export async function applyLegacyExamManualRepair(plugin: any, input: LegacyManualRepairInput): Promise<LegacyManualApplyResult> {
     const blockId = normalizeBlockId(input?.blockId);
     if (!blockId) return { ok: false, applied: false, error: "missing-block-id" };
+    if (!isValidLegacyManualExpectedBefore(input?.expectedBefore)) {
+        return { ok: false, applied: false, error: "snapshot-required" };
+    }
     const current = await readCurrentBlock(blockId);
     if (!current) return { ok: false, applied: false, error: "missing-block" };
-    if (input.expectedBefore && !matchesLegacyManualBefore(current, input.expectedBefore)) {
+    if (!matchesLegacyManualBefore(current, input.expectedBefore)) {
         return {
             ok: false,
             applied: false,
@@ -315,8 +320,18 @@ export async function rollbackLegacyExamManualRepair(plugin: any, recordId?: str
         let remaining = records.length;
         if (clean) {
             const next = records.filter((_, i) => i !== index);
-            await writeManualBackupRecords(plugin, next).catch(() => {});
-            remaining = next.length;
+            try {
+                await writeManualBackupRecords(plugin, next);
+                remaining = next.length;
+            } catch {
+                return {
+                    ok: false,
+                    error: "rollback-backup-cleanup-failed",
+                    result,
+                    remaining: records.length,
+                    removed: false,
+                };
+            }
         }
         return clean
             ? { ok: true, result, remaining, removed: true }
