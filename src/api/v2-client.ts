@@ -305,6 +305,51 @@ export const setFlashcardTagAssignments = (payload: Record<string, unknown>) =>
 export const getFlashcardStudyPolicy = (payload: { scopeType: string; scopeID: string }) =>
     v2Post<Record<string, unknown>>("getStudyPolicy", payload);
 
+// ---- 来源历史 / 恢复（12.41 Phase 3；3.9+ V2 专属，3.8.x 由 adapter 降级不发请求） ----
+
+export interface FlashcardV2SourceHistoryPayload {
+    sourceID: string;
+    revisionID?: string;
+    limit?: number;
+    offset?: number;
+}
+
+export const getFlashcardSourceHistory = (
+    payload: FlashcardV2SourceHistoryPayload,
+    options: RequestOptions = {},
+) => v2Post<Record<string, unknown>>("getSourceHistory", payload as unknown as Record<string, unknown>, options);
+
+export interface FlashcardV2RestoreSourceHistoryPayload {
+    operationID: string;
+    sourceID: string;
+    revisionID: string;
+    expectedRevisionID: string;
+    updatedAt: number;
+}
+
+export const restoreFlashcardSourceHistory = (
+    payload: FlashcardV2RestoreSourceHistoryPayload,
+    options: RequestOptions = {},
+) => v2Post<Record<string, unknown>>("restoreSourceHistory", payload as unknown as Record<string, unknown>, options);
+
+export const getFlashcardCardHistory = (
+    payload: { cardID: string; limit?: number; offset?: number },
+    options: RequestOptions = {},
+) => v2Post<Record<string, unknown>>("getCardHistory", payload as unknown as Record<string, unknown>, options);
+
+export const listFlashcardConflicts = (
+    payload: { limit?: number; reviewSetID?: string; offset?: number } = {},
+    options: RequestOptions = {},
+) => v2Post<Record<string, unknown>>("listConflicts", payload as unknown as Record<string, unknown>, options);
+
+export const resolveFlashcardConflict = (payload: {
+    operationID: string;
+    entityType: string;
+    entityID: string;
+    selectedRevisionID: string;
+    resolvedAt: number;
+}) => v2Post<Record<string, unknown>>("resolveConflict", payload as unknown as Record<string, unknown>);
+
 export const saveFlashcardStudyPolicy = (payload: Record<string, unknown>) =>
     v2Post<Record<string, unknown>>("saveStudyPolicy", payload);
 

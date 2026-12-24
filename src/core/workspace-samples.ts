@@ -6,6 +6,12 @@
 
 import { createRiffDeck, getRiffCards, getRiffDecks, removeRiffDeck } from "../api/riff";
 import { addRiffCards } from "../api/due-shared";
+import {
+    createReviewSetOrRiffDeck,
+    hasV2TransportAvailable,
+    isV2Active,
+    listDecksDualTrack,
+} from "../api/v2-adapter";
 import * as dueSharedApi from "../api/due-shared";
 import type { FlashcardV2State } from "../api/v2-contract";
 import { appendBlock, createDocWithMd, flushTransaction, setBlockAttrs, sqlQuery } from "../api/siyuan";
@@ -45,7 +51,23 @@ function resolveSampleV2State(explicit?: FlashcardV2State | null): FlashcardV2St
 /**
  * 按名称查找或创建 Riff 卡组（重试不重复建组，自动合并清理同名空白重复卡组）
  */
-export async function findOrCreateRiffDeck(deckName: string): Promise<{ id: string; name: string }> {
+export async function findOrCreateRiffDeck(
+    deckName: string,
+    v2State?: FlashcardV2State | null,
+): Promise<{ id: string; name: string }> {
+    const resolvedV2State = resolveSampleV2State(v2State);
+    if (isV2Active(resolvedV2State) && hasV2TransportAvailable()) {
+        // V2-first：原生 reviewSet 列表/创建；不改动已有重复 reviewSet（避免误删用户卡组）
+        const decks = await listDecksDualTrack(resolvedV2State);
+        const matches = (Array.isArray(decks) ? decks : []).filter(d => d.name === deckName);
+        if (matches.length > 0) {
+            const chosen = matches.find(d => (Number(d.size) || 0) > 0) ?? matches[0];
+            return { id: String(chosen.id), name: chosen.name || deckName };
+        }
+        const created = await createReviewSetOrRiffDeck(resolvedV2State, deckName);
+        if (!created?.id) throw new Error("创建 V2 卡组失败");
+        return { id: String(created.id), name: created.name || deckName };
+    }
     const decks = await getRiffDecks();
     const matches = decks.filter(d => d.name === deckName);
     if (matches.length > 0) {
@@ -215,7 +237,7 @@ export async function createOnboardingSampleCards(
 ): Promise<string> {
     const resolvedV2State = resolveSampleV2State(v2State);
     const deckName = String(i18n.onboardingDeckName ?? "示例卡组");
-    const deck = await findOrCreateRiffDeck(deckName);
+    const deck = await findOrCreateRiffDeck(deckName, resolvedV2State);
 
     const docID = await createDocWithMd(nbId, "小驴闪卡/示例卡", "");
     if (!docID) {
@@ -250,7 +272,7 @@ export async function createFullSampleWorkspace(
     v2State?: FlashcardV2State | null,
 ): Promise<SampleDocResult> {
     const resolvedV2State = resolveSampleV2State(v2State);
-    const deck = await findOrCreateRiffDeck("示例卡组");
+    const deck = await findOrCreateRiffDeck("示例卡组", resolvedV2State);
 
     const docID = await createDocWithMd(nbId, "小驴闪卡/示例卡片", "");
     if (!docID) {

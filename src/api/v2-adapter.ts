@@ -32,6 +32,9 @@ import {
     setFlashcardTagAssignments,
     getFlashcardStudyPolicy,
     saveFlashcardStudyPolicy,
+    getFlashcardSourceHistory,
+    restoreFlashcardSourceHistory,
+    type FlashcardV2SourceHistoryPayload,
     type FlashcardV2RenderModel,
 } from "./v2-client";
 import { resolveV2BlockID } from "../core/v2-face-renderer";
@@ -1948,6 +1951,287 @@ export async function summarizeReviewSetsAggregate(
         totalDue += s.due;
     }
     return { perSet, totalCards, totalDue, degraded };
+}
+
+// ---- 12.41 Phase 3：来源历史 / 恢复（3.9+ V2 专属；3.8.x/Legacy 0 请求优雅降级） ----
+
+export interface SourceHistoryRevision {
+    revisionID: string;
+    updatedAt?: number;
+    operationID?: string;
+    sourceID?: string;
+    sourceType?: string;
+    primaryRefID?: string;
+    title?: string;
+    preview?: string;
+    raw?: Record<string, unknown>;
+}
+
+export interface SourceHistoryResult {
+    supported: boolean;
+    degraded: boolean;
+    reason?: "invalid" | "v2-inactive" | "no-transport" | "unsupported" | "error";
+    message?: string;
+    sourceID: string;
+    currentRevisionID: string;
+    revisions: SourceHistoryRevision[];
+    total: number;
+    hasMore: boolean;
+    nextOffset?: number;
+}
+
+export interface SourceHistoryQueryOptions {
+    v2State?: FlashcardV2State | null;
+    sourceID: string;
+    revisionID?: string;
+    limit?: number;
+    offset?: number;
+}
+
+export interface RestoreSourceHistoryOptions {
+    v2State?: FlashcardV2State | null;
+    sourceID: string;
+    revisionID: string;
+    /** 当前来源 revisionID（乐观锁）；缺省时先 getEntity(cardSource) 读取，读不到即中止，绝不裸写 */
+    expectedRevisionID?: string;
+    /** 幂等 operationID：同一确认动作重试必须复用同一值 */
+    operationID?: string;
+    updatedAt?: number;
+}
+
+export interface RestoreSourceHistoryResult {
+    ok: boolean;
+    code?: "invalid" | "not-supported" | "unsupported" | "conflict" | "error";
+    message?: string;
+    sourceID: string;
+    revisionID?: string;
+    operationID?: string;
+    currentRevisionID?: string;
+    raw?: Record<string, unknown>;
+}
+
+function kernelErrorCodeValue(err: unknown): number | null {
+    const direct = Number((err as any)?.code);
+    if (Number.isFinite(direct) && direct > 0) return direct;
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    const match = /code=(\d{3})/.exec(msg);
+    return match ? Number(match[1]) : null;
+}
+
+function kernelErrorMessage(err: unknown): string {
+    if (err instanceof Error) return err.message;
+    return String(err ?? "未知错误");
+}
+
+function isUnsupportedHistoryError(err: unknown): boolean {
+    const code = kernelErrorCodeValue(err);
+    if (code === 404 || code === 405 || code === 501) return true;
+    const msg = kernelErrorMessage(err).toLowerCase();
+    return /not found|not supported|unsupported|unknown (endpoint|api|method|route)|404|不存在|不支持/.test(msg);
+}
+
+function isConflictHistoryError(err: unknown): boolean {
+    const code = kernelErrorCodeValue(err);
+    if (code === 409) return true;
+    const msg = kernelErrorMessage(err).toLowerCase();
+    return /conflict|stale|expectedrevision|revision.*(mismatch|changed|conflict)|version mismatch|版本冲突|已被修改|冲突/.test(msg);
+}
+
+function extractSourceHistoryEntries(res: any): any[] {
+    if (Array.isArray(res)) return res;
+    for (const key of ["revisions", "history", "items", "entries", "records", "versions"]) {
+        if (Array.isArray(res?.[key])) return res[key];
+    }
+    if (Array.isArray(res?.history?.revisions)) return res.history.revisions;
+    if (Array.isArray(res?.history?.items)) return res.history.items;
+    if (Array.isArray(res?.source?.revisions)) return res.source.revisions;
+    if (Array.isArray(res?.data?.revisions)) return res.data.revisions;
+    return [];
+}
+
+function normalizeSourceHistoryEntry(raw: any, sourceID: string): SourceHistoryRevision | null {
+    if (!raw || typeof raw !== "object") return null;
+    const payload = (raw.payload && typeof raw.payload === "object"
+        ? raw.payload
+        : raw.revision?.payload && typeof raw.revision.payload === "object"
+            ? raw.revision.payload
+            : raw.snapshot && typeof raw.snapshot === "object"
+                ? raw.snapshot
+                : {}) as Record<string, any>;
+    const revisionID = String(
+        raw.revisionID ?? raw.revisionId ?? raw.revision?.revisionID ?? raw.id ?? raw.entityRevisionID ?? raw.stateRevisionID ?? "",
+    ).trim();
+    if (!revisionID) return null;
+    const pick = (...values: unknown[]): string => {
+        for (const value of values) {
+            if (typeof value === "string" && value.trim()) return value.trim();
+        }
+        return "";
+    };
+    const updatedAtNum = Number(raw.updatedAt ?? raw.changedAt ?? raw.createdAt ?? raw.timestamp ?? raw.revision?.updatedAt ?? payload.updatedAt);
+    const operationID = pick(raw.operationID, raw.operationId, raw.opID, raw.revision?.operationID, payload.operationID);
+    const sourceType = pick(raw.sourceType, payload.sourceType, raw.source?.sourceType);
+    const primaryRefID = pick(raw.primaryRefID, raw.primaryBlockID, raw.sourceBlockID, raw.blockID, payload.primaryRefID, payload.primaryBlockID, payload.sourceBlockID);
+    const title = pick(raw.sourceTitle, raw.title, raw.name, payload.sourceTitle, payload.title, payload.name);
+    const preview = pick(raw.preview, raw.previewText, raw.excerpt, raw.summary, payload.preview, payload.excerpt, payload.summary, payload.title, raw.sourceTitle, title);
+    return {
+        revisionID,
+        ...(Number.isFinite(updatedAtNum) && updatedAtNum > 0 ? { updatedAt: updatedAtNum } : {}),
+        ...(operationID ? { operationID } : {}),
+        ...(sourceID ? { sourceID } : {}),
+        ...(sourceType ? { sourceType } : {}),
+        ...(primaryRefID ? { primaryRefID } : {}),
+        ...(title ? { title } : {}),
+        ...(preview ? { preview } : {}),
+        raw: raw as Record<string, unknown>,
+    };
+}
+
+/** 读取 V2 来源历史（双轨降级；非 Active / 无 transport 时 0 次网络请求）。 */
+export async function fetchSourceHistoryDualTrack(options: SourceHistoryQueryOptions): Promise<SourceHistoryResult> {
+    const sourceID = String(options?.sourceID ?? "").trim();
+    const base: SourceHistoryResult = {
+        supported: false,
+        degraded: true,
+        sourceID,
+        currentRevisionID: "",
+        revisions: [],
+        total: 0,
+        hasMore: false,
+    };
+    if (!sourceID) return { ...base, reason: "invalid", message: "缺少来源 ID" };
+    if (!isV2Active(options.v2State)) {
+        return { ...base, reason: "v2-inactive", message: "仅思源 3.9+ 闪卡 V2 支持来源历史" };
+    }
+    if (!hasV2TransportAvailable()) {
+        return { ...base, reason: "no-transport", message: "当前环境无法连接思源 V2 接口" };
+    }
+    const limit = Math.max(1, Math.min(100, Number(options.limit ?? 20) || 20));
+    const offset = Math.max(0, Number(options.offset ?? 0) || 0);
+    let currentRevisionID = "";
+
+    // 先取 cardSource 当前 revisionID（页面展示“当前版本”+ 恢复时作为 expectedRevisionID 基准）
+    try {
+        const entity = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
+        if (entity?.found !== false) {
+            currentRevisionID = String(
+                entity?.revision?.revisionID ?? entity?.revision?.payload?.revisionID ?? "",
+            ).trim();
+        }
+    } catch (err) {
+        if (isStaleRequestError(err)) throw err;
+        if (isUnsupportedHistoryError(err)) {
+            return { ...base, currentRevisionID, reason: "unsupported", message: "当前思源版本不支持来源历史" };
+        }
+        // getEntity 其他失败：继续尝试 getSourceHistory（它可能仍可用），失败时在下方统一报错
+    }
+
+    try {
+        const payload: FlashcardV2SourceHistoryPayload = { sourceID, limit, offset };
+        const requestedRevision = String(options.revisionID ?? currentRevisionID ?? "").trim();
+        if (requestedRevision) payload.revisionID = requestedRevision;
+        const res = await getFlashcardSourceHistory(payload);
+        const source = res as any;
+        const entries = extractSourceHistoryEntries(source);
+        const revisions = entries
+            .map((raw) => normalizeSourceHistoryEntry(raw, sourceID))
+            .filter((item): item is SourceHistoryRevision => Boolean(item));
+        const resCurrent = String(
+            source?.currentRevisionID ?? source?.currentStateRevisionID ?? source?.headRevisionID
+            ?? source?.revision?.revisionID ?? source?.entity?.revisionID ?? source?.revisionID ?? "",
+        ).trim();
+        if (resCurrent) currentRevisionID = resCurrent;
+        const totalRaw = Number(source?.total ?? source?.count);
+        const totalKnown = Number.isFinite(totalRaw) && totalRaw >= 0;
+        const total = totalKnown ? totalRaw : offset + revisions.length;
+        const hasMoreRaw = source?.hasMore ?? source?.hasNext ?? source?.has_more;
+        const hasMore = typeof hasMoreRaw === "boolean"
+            ? hasMoreRaw
+            : (totalKnown ? offset + revisions.length < total : revisions.length >= limit);
+        return {
+            supported: true,
+            degraded: false,
+            sourceID,
+            currentRevisionID,
+            revisions,
+            total,
+            hasMore,
+            ...(hasMore ? { nextOffset: offset + revisions.length } : {}),
+        };
+    } catch (err) {
+        if (isStaleRequestError(err)) throw err;
+        if (isUnsupportedHistoryError(err)) {
+            return { ...base, currentRevisionID, reason: "unsupported", message: "当前思源版本不支持来源历史" };
+        }
+        return { ...base, currentRevisionID, supported: true, reason: "error", message: kernelErrorMessage(err) };
+    }
+}
+
+/** 恢复 V2 来源到指定历史版本：显式 expectedRevisionID 乐观锁 + 幂等 operationID；冲突/不支持均返回结构化结果不静默。 */
+export async function restoreSourceHistoryDualTrack(options: RestoreSourceHistoryOptions): Promise<RestoreSourceHistoryResult> {
+    const sourceID = String(options?.sourceID ?? "").trim();
+    const revisionID = String(options?.revisionID ?? "").trim();
+    if (!sourceID || !revisionID) {
+        return { ok: false, code: "invalid", message: "缺少来源或版本 ID", sourceID, revisionID };
+    }
+    if (!isV2Active(options.v2State)) {
+        return { ok: false, code: "not-supported", message: "仅思源 3.9+ 闪卡 V2 支持来源历史恢复", sourceID, revisionID };
+    }
+    if (!hasV2TransportAvailable()) {
+        return { ok: false, code: "not-supported", message: "当前环境无法连接思源 V2 接口", sourceID, revisionID };
+    }
+    const operationID = String(options.operationID ?? "").trim() || makeOpId();
+    let expectedRevisionID = String(options.expectedRevisionID ?? "").trim();
+    if (!expectedRevisionID) {
+        try {
+            const entity = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
+            if (entity?.found === false) {
+                return { ok: false, code: "conflict", message: "来源不存在或已被修改，请刷新来源历史后重试", sourceID, revisionID, operationID };
+            }
+            expectedRevisionID = String(entity?.revision?.revisionID ?? entity?.revision?.payload?.revisionID ?? "").trim();
+        } catch (err) {
+            if (isStaleRequestError(err)) throw err;
+            if (isUnsupportedHistoryError(err)) {
+                return { ok: false, code: "unsupported", message: "当前思源版本不支持来源历史恢复", sourceID, revisionID, operationID };
+            }
+            return { ok: false, code: "error", message: `读取来源当前版本失败：${kernelErrorMessage(err)}`, sourceID, revisionID, operationID };
+        }
+    }
+    if (!expectedRevisionID) {
+        return { ok: false, code: "conflict", message: "无法确认来源当前版本，已中止恢复；请刷新历史后重试", sourceID, revisionID, operationID };
+    }
+    const updatedAt = Number.isFinite(Number(options.updatedAt)) ? Number(options.updatedAt) : Date.now();
+    try {
+        const res = await restoreFlashcardSourceHistory({
+            operationID,
+            sourceID,
+            revisionID,
+            expectedRevisionID,
+            updatedAt,
+        });
+        const source = res as any;
+        const nextRevisionID = String(
+            source?.revision?.revisionID ?? source?.revisionID ?? source?.newRevisionID
+            ?? source?.currentRevisionID ?? source?.stateRevisionID ?? "",
+        ).trim();
+        return {
+            ok: true,
+            sourceID,
+            revisionID,
+            operationID,
+            currentRevisionID: nextRevisionID || expectedRevisionID,
+            raw: source && typeof source === "object" ? source : {},
+        };
+    } catch (err) {
+        if (isStaleRequestError(err)) throw err;
+        if (isUnsupportedHistoryError(err)) {
+            return { ok: false, code: "unsupported", message: "当前思源版本不支持来源历史恢复", sourceID, revisionID, operationID };
+        }
+        if (isConflictHistoryError(err)) {
+            return { ok: false, code: "conflict", message: "来源已被其他操作更新（版本冲突），已中止恢复；请刷新来源历史后重试", sourceID, revisionID, operationID };
+        }
+        return { ok: false, code: "error", message: `恢复失败：${kernelErrorMessage(err)}`, sourceID, revisionID, operationID };
+    }
 }
 
 /** 统一卡源探测：V2 Active 下用 queryCards 的 blockID → primaryBlockID 精确判断。 */

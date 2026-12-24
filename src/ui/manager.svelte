@@ -3582,6 +3582,28 @@
         historyEntries={ctx.getBlockHistory?.(detail!.id) ?? []}
         issues={ctx.getBlockIssues?.(detail!.id) ?? []}
         versions={detailVersions}
+        sourceHistoryCtx={{
+            v2State: ctx.getV2State?.() ?? null,
+            onRestored: async (blockID: string) => {
+                if (detail?.id === blockID && ctx.blockContent) {
+                    try {
+                        const latestMd = await ctx.blockContent(blockID);
+                        if (latestMd !== null && detail?.id === blockID) {
+                            detail = { ...detail, content: latestMd };
+                            const idx = blocks.findIndex(b => b.id === blockID);
+                            if (idx >= 0) blocks[idx] = { ...blocks[idx], content: latestMd };
+                            detailVersions = ctx.contentVersionsOf?.(blockID) ?? [];
+                        }
+                    } catch { /* 恢复已成功；本地详情刷新失败不报错 */ }
+                }
+                await ctx.onCardContentSaved?.(blockID);
+                if (detail?.id === blockID) {
+                    detailRelations = ctx.relationsOfBlock?.(blockID) ?? detailRelations;
+                    detailKo = ctx.ko ? ctx.ko.snapshot(blockID) : detailKo;
+                    detailLc = ctx.lc ? ctx.lc.snapshot(blockID) : detailLc;
+                }
+            },
+        }}
         acceptVersion={ctx.acceptContentAt ? async (at) => {
             const blockID = detail?.id;
             if (!blockID) return;

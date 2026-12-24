@@ -14,12 +14,13 @@
     import RelationsPanel from "./relations-panel.svelte";
     import KoPanel from "./ko-panel.svelte";
     import LifecyclePanel from "./lifecycle-panel.svelte";
+    import SourceHistoryPanel from "./source-history-panel.svelte";
     import CardEditor from "./card-editor.svelte";
     import type { LcSnapshot } from "./lifecycle-panel.svelte";
     import type { ContentState } from "@/core/content-lifecycle";
     import type { NextAction } from "@/core/next-action";
 
-    let { block, t, onOpenDoc, onClose, relationsCtx, koCtx, lcCtx, editorCtx, onSaved, historyEntries = [], issues = [], versions = [], acceptVersion }: {
+    let { block, t, onOpenDoc, onClose, relationsCtx, koCtx, lcCtx, editorCtx, onSaved, sourceHistoryCtx, historyEntries = [], issues = [], versions = [], acceptVersion }: {
         block: SearchBlock;
         t: any;
         onOpenDoc: () => void;
@@ -60,6 +61,11 @@
         };
         /** 保存成功且预览回读完成后的导航钩子（例如维护页重扫）。 */
         onSaved?: (blockID: string) => void | Promise<void>;
+        /** 12.41 Phase 3：V2 来源历史/恢复入口（宿主注入 v2State 与恢复后的刷新回调；缺省显示降级说明） */
+        sourceHistoryCtx?: {
+            v2State?: any;
+            onRestored?: (blockID: string) => void | Promise<void>;
+        };
     } = $props();
 
     let html = $state("");
@@ -636,6 +642,12 @@
                 onclick={openNativeDocMenu}
             >{t.manager?.docTreeMenu ?? "文档菜单"}</button>
         </div>
+        <SourceHistoryPanel
+            blockID={block.id}
+            v2State={sourceHistoryCtx?.v2State ?? null}
+            {t}
+            onRestored={sourceHistoryCtx?.onRestored}
+        />
     {:else if facet === "history"}
         {#if historyEntries.length === 0}
             <div class="lv-hint">{t.detail.histEmpty}</div>
