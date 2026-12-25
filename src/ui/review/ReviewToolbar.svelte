@@ -49,6 +49,7 @@
         nativeFlagActive = false,
         onMarkEditLater,
         nativeFlagBusy = false,
+        onMoveToDeck,
     }: {
         scopeKey?: string;
         purpose?: SessionPurpose;
@@ -102,9 +103,13 @@
         nativeFlagBusy?: boolean;
         /** 原生日程「稍后编辑」（setCardEditLater）：标记本卡稍后回原文修订 */
         onMarkEditLater?: () => void;
+        /** V2 复习中调整当前卡片所属卡组（目标卡组 include + 来源移出）；返回 false 表示失败保持菜单 */
+        onMoveToDeck?: (deckID: string) => Promise<boolean | void> | boolean | void;
     } = $props();
 
     let moreMenuEl = $state<HTMLDivElement | null>(null);
+    let adjustDeckOpen = $state(false);
+    let deckMoveBusy = $state(false);
 
     $effect(() => {
         if (!showMoreToolbar) return;
@@ -167,6 +172,30 @@
         if (hasSvgCanvas && onOpenCanvasInEditor) onOpenCanvasInEditor();
         else onOpenInEditor();
     }
+
+    const currentDeckID = $derived.by(() => {
+        const deckID = String((current as any)?.deckID ?? "").trim();
+        if (deckID) return deckID;
+        return scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
+    });
+
+    async function pickTargetDeck(deckID: string) {
+        if (!onMoveToDeck || deckMoveBusy || !current) return;
+        deckMoveBusy = true;
+        try {
+            const res = await onMoveToDeck(deckID);
+            if (res !== false) {
+                adjustDeckOpen = false;
+                showMoreToolbar = false;
+            }
+        } finally {
+            deckMoveBusy = false;
+        }
+    }
+
+    $effect(() => {
+        if (!showMoreToolbar) adjustDeckOpen = false;
+    });
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
@@ -261,15 +290,15 @@
         type="button"
         class="b3-button b3-button--small lv-btn-ghost lv-tool-btn lv-tool-btn--pinned"
         class:lv-btn-starred={isStarred}
-        title="星标重点卡片 (*)"
-        aria-label="星标重点卡片"
+        title={`${t.review?.tbStarTitle ?? "星标重点卡片"} (*)`}
+        aria-label={t.review?.tbStarTitle ?? "星标重点卡片"}
         aria-keyshortcuts="*"
         aria-pressed={isStarred}
         disabled={!current || actionBusy}
         onclick={onToggleStar}
     >
         <LvIcon name="star" size={14} />
-        <span class="lv-tool-btn-label">{isStarred ? "已星标" : "星标"}</span>
+        <span class="lv-tool-btn-label">{isStarred ? (t.review?.tbStarred ?? "已星标") : (t.review?.tbStar ?? "星标")}</span>
     </button>
 
     <div class="lv-toolbar-more-wrap">
@@ -307,20 +336,59 @@
                     <span>{t.review?.tbPrefs ?? "本场偏好"}{hasOverrides ? " ●" : ""}</span>
                 </button>
 
+                {#if onMoveToDeck}
+                    <button
+                        type="button"
+                        class="lv-toolbar-menu-item"
+                        class:lv-active={adjustDeckOpen}
+                        disabled={!current || actionBusy || deckMoveBusy || decks.length === 0}
+                        title={t.review?.tbAdjustDeckDesc ?? "把当前卡片移入其他卡组（保留其他所属卡组）"}
+                        aria-expanded={adjustDeckOpen}
+                        onclick={() => { adjustDeckOpen = !adjustDeckOpen; }}
+                        data-testid="review-menu-adjust-deck-btn"
+                    >
+                        <span class="lv-menu-icon"><LvIcon name="cards" size={16} /></span>
+                        <span>{t.review?.tbAdjustDeck ?? "调整所属卡组…"}</span>
+                        <span class="lv-menu-scope">{adjustDeckOpen ? "▾" : "▸"}</span>
+                    </button>
+                    {#if adjustDeckOpen}
+                        <div class="lv-toolbar-deck-picker" role="group" aria-label={t.review?.tbAdjustDeckPick ?? "选择目标卡组"} data-testid="review-deck-picker">
+                            {#if decks.length === 0}
+                                <span class="lv-toolbar-deck-empty">{t.review?.tbAdjustDeckEmpty ?? "暂无其他卡组"}</span>
+                            {:else}
+                                {#each decks as deck (deck.id)}
+                                    {@const isCurrent = currentDeckID === deck.id}
+                                    <button
+                                        type="button"
+                                        class="lv-toolbar-deck-option"
+                                        class:lv-active={isCurrent}
+                                        disabled={deckMoveBusy || isCurrent}
+                                        onclick={() => void pickTargetDeck(deck.id)}
+                                        data-testid={`review-deck-option-${deck.id}`}
+                                    >
+                                        <span class="lv-toolbar-deck-name">{deck.name}</span>
+                                        {#if isCurrent}<span class="lv-menu-scope">{t.review?.tbAdjustDeckCurrent ?? "当前"}</span>{/if}
+                                    </button>
+                                {/each}
+                            {/if}
+                        </div>
+                    {/if}
+                {/if}
+
                 {#if onToggleNativeFlag}
                     <button
                         type="button"
                         class="lv-toolbar-menu-item"
                         class:lv-active={nativeFlagActive}
                         disabled={!current || actionBusy || nativeFlagBusy}
-                        title={nativeFlagActive ? "清除思源原生旗标（3.9 manageCards setFlag=0）" : "给当前卡打思源原生旗标 1（与原生复习界面互通）"}
+                        title={nativeFlagActive ? (t.review?.tbNativeFlagClear ?? "清除思源原生旗标（3.9 manageCards setFlag=0）") : (t.review?.tbNativeFlagSet ?? "给当前卡打思源原生旗标 1（与原生复习界面互通）")}
                         aria-pressed={nativeFlagActive}
                         onclick={() => { onToggleNativeFlag?.(); showMoreToolbar = false; }}
                         data-testid="review-menu-native-flag-btn"
                     >
                         <span class="lv-menu-icon"><LvIcon name="flag" size={16} /></span>
-                        <span>{nativeFlagActive ? "已打原生旗标" : "打原生旗标"}</span>
-                        <span class="lv-menu-scope">原生同步</span>
+                        <span>{nativeFlagActive ? (t.review?.tbNativeFlagOn ?? "已打原生旗标") : (t.review?.tbNativeFlagOff ?? "打原生旗标")}</span>
+                        <span class="lv-menu-scope">{t.review?.tbNativeFlagScope ?? "原生同步"}</span>
                     </button>
                 {/if}
 
@@ -329,12 +397,12 @@
                         type="button"
                         class="lv-toolbar-menu-item"
                         disabled={!current || actionBusy}
-                        title="标记「稍后编辑」：原生 3.9 会把这张卡放进稍后修订清单，不影响排期"
+                        title={t.review?.tbEditLaterDesc ?? "标记「稍后编辑」：原生 3.9 会把这张卡放进稍后修订清单，不影响排期"}
                         onclick={() => { onMarkEditLater?.(); showMoreToolbar = false; }}
                         data-testid="review-menu-edit-later-btn"
                     >
                         <span class="lv-menu-icon"><LvIcon name="edit" size={16} /></span>
-                        <span>标记稍后编辑</span>
+                        <span>{t.review?.tbEditLater ?? "标记稍后编辑"}</span>
                     </button>
                 {/if}
 
@@ -343,12 +411,12 @@
                     class="lv-toolbar-menu-item"
                     class:lv-active={isCramMode}
                     disabled={actionBusy}
-                    title="⚡ 考前突击快刷"
+                    title={t.review?.tbCramTitle ?? "考前突击快刷"}
                     onclick={() => { onOpenCramModal(); showMoreToolbar = false; }}
                     data-testid="review-menu-cram-btn"
                 >
                     <span class="lv-menu-icon"><LvIcon name="zap" size={16} /></span>
-                    <span>{isCramMode ? "突击快刷中（排期保护）" : "考前突击快刷…"}</span>
+                    <span>{isCramMode ? (t.review?.tbCramActive ?? "突击快刷中（排期保护）") : (t.review?.tbCram ?? "考前突击快刷…")}</span>
                 </button>
 
                 <button
@@ -742,6 +810,66 @@
             margin: calc(var(--lv-space-unit) * 1) 0;
         }
 
+        .lv-toolbar-deck-picker {
+            display: flex;
+            flex-direction: column;
+            gap: calc(var(--lv-space-unit) * 0.5);
+            margin: 0 0 calc(var(--lv-space-unit) * 1);
+            padding: calc(var(--lv-space-unit) * 1);
+            border-radius: var(--lv-r-s);
+            background: color-mix(in srgb, var(--lv-color-text) 3%, transparent);
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .lv-toolbar-deck-option {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: var(--lv-sp-2);
+            width: 100%;
+            min-height: 36px;
+            padding: calc(var(--lv-space-unit) * 1.5) calc(var(--lv-space-unit) * 2);
+            border: none;
+            border-radius: var(--lv-r-s);
+            background: transparent;
+            color: var(--lv-color-text);
+            font-size: var(--lv-type-control-size);
+            text-align: left;
+            cursor: pointer;
+            transition: background var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease);
+
+            &:hover:not(:disabled) {
+                background: var(--lv-surface-hover);
+                color: var(--lv-color-brand);
+            }
+            &:focus-visible {
+                outline: none;
+                box-shadow: var(--lv-focus-ring);
+            }
+            &:disabled {
+                opacity: 0.55;
+                cursor: not-allowed;
+            }
+            &.lv-active {
+                color: var(--lv-color-brand);
+                font-weight: var(--lv-fw-semibold);
+            }
+        }
+
+        .lv-toolbar-deck-name {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .lv-toolbar-deck-empty {
+            padding: calc(var(--lv-space-unit) * 2) calc(var(--lv-space-unit) * 3);
+            font-size: var(--lv-type-meta-size);
+            color: var(--lv-color-text-muted);
+        }
+
         .lv-menu-icon {
             display: inline-flex;
             align-items: center;
@@ -787,6 +915,7 @@
                 gap: calc(var(--lv-space-unit) * 1);
             }
             .lv-toolbar-menu-item { min-height: 44px; }
+            .lv-toolbar-deck-option { min-height: 44px; }
         }
     }
     @container (max-width: 680px) {
@@ -816,6 +945,7 @@
                 gap: calc(var(--lv-space-unit) * 1);
             }
             .lv-toolbar-menu-item { min-height: 44px; }
+            .lv-toolbar-deck-option { min-height: 44px; }
         }
     }
 </style>

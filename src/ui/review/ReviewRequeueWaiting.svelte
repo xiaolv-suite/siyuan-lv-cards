@@ -15,6 +15,9 @@
         t: any;
         onRefresh?: () => void;
         onUndo?: () => void;
+        /** 消费内核 repeatDue：等候期间可提前作答最早到期的学习/重学卡（reviewCard 带 learnAhead） */
+        onLearnAhead?: () => void;
+        canLearnAhead?: boolean;
     }
 
     let {
@@ -31,6 +34,8 @@
         t,
         onRefresh = () => {},
         onUndo = () => {},
+        onLearnAhead = undefined,
+        canLearnAhead = false,
     }: Props = $props();
 
     const ratedCount = $derived(newCount + reviewCount + forgetCount);
@@ -65,9 +70,21 @@
             </div>
         </div>
         <div class="fn__flex lv-done-actions" style="justify-content: center; margin-top: var(--lv-sp-4)">
+            {#if canLearnAhead && onLearnAhead}
+                <button
+                    type="button"
+                    class="b3-button lv-btn-primary lv-btn-tool lv-requeue-action"
+                    disabled={actionBusy}
+                    onclick={onLearnAhead}
+                    data-testid="review-requeue-learn-ahead-btn"
+                >
+                    <LvIcon name="learn" size={13} />
+                    <span>{t?.review?.learnAheadBtn ?? "提前作答"}</span>
+                </button>
+            {/if}
             <button
                 type="button"
-                class="b3-button b3-button--outline lv-btn-tool"
+                class="b3-button b3-button--outline lv-btn-tool lv-requeue-action"
                 onclick={onRefresh}
                 data-testid="review-requeue-refresh-btn"
             >
@@ -76,7 +93,7 @@
             </button>
             <button
                 type="button"
-                class="b3-button b3-button--outline lv-btn-tool"
+                class="b3-button b3-button--outline lv-btn-tool lv-requeue-action"
                 disabled={historyLength === 0 || actionBusy}
                 onclick={onUndo}
                 data-testid="review-requeue-undo-btn"
@@ -89,6 +106,15 @@
 </div>
 
 <style lang="scss">
+    .lv-requeue-action {
+        min-height: 36px;
+    }
+    @media (max-width: 680px) {
+        .lv-requeue-action {
+            min-height: 44px;
+        }
+    }
+
     .lv-empty-queue {
         text-align: center;
         .lv-empty-queue-title {

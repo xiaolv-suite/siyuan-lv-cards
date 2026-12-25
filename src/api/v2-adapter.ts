@@ -159,6 +159,12 @@ export interface DualTrackDueCard extends RiffDueCard {
     v2OptionOrder?: string[];
     v2DynamicOptions?: Array<{ id: string; entityID: string; entityType: string }>;
     v2TagIDs?: string[];
+    /** getSessionQueue.repeatDue（毫秒时间戳）：内核在当前会话安排的短期重学时间。 */
+    v2RepeatDue?: number;
+    /** getSessionQueue.undoBlocked：已评分卡本轮被移出卡包，保留评分但不可从当前会话撤销。 */
+    v2UndoBlocked?: boolean;
+    /** 用户从等候页提前作答（reviewCard 需带 learnAhead:true）。 */
+    v2LearnAhead?: boolean;
 }
 
 function extractV2FrontBackText(item: any, card: any): { v2Front?: string; v2Back?: string } {
@@ -325,6 +331,10 @@ export interface DualTrackDueResult {
     unreviewedNewCardCount: number;
     unreviewedOldCardCount: number;
     v2SessionID?: string;
+    /** 已评分但内核仍在当前会话安排短期重学的卡片（repeatDue）；不计入当前待学队列。 */
+    repeatDueCards?: DualTrackDueCard[];
+    /** 内核标记 undoBlocked 的已评分卡 ID（本轮移出卡包/不可从当前会话撤销）。 */
+    undoBlockedCardIDs?: string[];
 }
 
 export async function loadDueQueueDualTrack(params: {
@@ -440,17 +450,30 @@ export async function loadDueQueueDualTrack(params: {
     const reviewedSet = new Set(reviewedIDs);
     const rawCards = Array.isArray(queueRes?.cards) ? queueRes.cards : [];
     const pendingItems: Array<{ item: any; card: any; rs: any; sc: any; cardID: string }> = [];
+    const repeatDueItems: Array<{ item: any; card: any; rs: any; sc: any; cardID: string; repeatDue: number }> = [];
+    const undoBlockedCardIDs: string[] = [];
     for (const item of rawCards) {
         const card = item?.card;
         const rs = item?.reviewState;
         const sc = item?.sessionCard;
         const cardID = String(card?.id ?? sc?.cardID ?? "");
-        if (!cardID || reviewedSet.has(cardID)) continue;
-        if (sc?.status === "reviewed" || sc?.status === "skipped") continue;
+        if (!cardID) continue;
+        const repeatDue = Number(item?.repeatDue ?? 0);
+        const undoBlocked = item?.undoBlocked === true || (sc as any)?.undoBlocked === true;
+        if (undoBlocked) undoBlockedCardIDs.push(cardID);
+        if (sc?.status === "reviewed") {
+            // 已评分卡片：内核仅通过 repeatDue 告知同会话短期重学时间；不作为当前待学队列返回。
+            if (Number.isFinite(repeatDue) && repeatDue > 0) {
+                repeatDueItems.push({ item, card, rs, sc, cardID, repeatDue });
+            }
+            continue;
+        }
+        if (reviewedSet.has(cardID)) continue;
+        if (sc?.status === "skipped") continue;
         pendingItems.push({ item, card, rs, sc, cardID });
     }
 
-    const missingDetailCardIDs = pendingItems
+    const missingDetailCardIDs = [...pendingItems, ...repeatDueItems]
         .filter(({ item }) => !resolveV2BlockID(item))
         .map(({ cardID }) => cardID);
     const detailByCardID = missingDetailCardIDs.length > 0
@@ -459,8 +482,9 @@ export async function loadDueQueueDualTrack(params: {
         })
         : new Map<string, any>();
 
-    const cards: DualTrackDueCard[] = [];
-    for (const { item, card, rs, sc, cardID } of pendingItems) {
+    const toDualTrackCard = (
+        item: any, card: any, rs: any, sc: any, cardID: string, repeatDue = 0,
+    ): DualTrackDueCard => {
         const detail = detailByCardID.get(cardID);
         if (detail) {
             mergeV2DetailFields(item, detail);
@@ -474,7 +498,7 @@ export async function loadDueQueueDualTrack(params: {
         const v2SourceType = String((item as any)?.sourceType ?? (item as any)?.source?.sourceType ?? (card as any)?.sourceType ?? "").trim() || undefined;
         const v2SourceTitle = String((item as any)?.sourceTitle ?? "").trim() || undefined;
         const faceTexts = extractV2FrontBackText(item, card);
-        cards.push({
+        return {
             cardID,
             // 多组混刷/父组子树时 scopeKey 可能是父组 ID 或空串，卡片所属关系以内核 memberships 为准
             deckID: String(
@@ -505,15 +529,23 @@ export async function loadDueQueueDualTrack(params: {
             v2VariantData: (card?.variantData && typeof card.variantData === "object") ? card.variantData : undefined,
             v2OptionOrder: Array.isArray(sc?.optionOrder) ? sc.optionOrder : undefined,
             v2DynamicOptions: Array.isArray(sc?.dynamicOptions) ? sc.dynamicOptions : undefined,
-        });
-    }
+            ...(repeatDue > 0 ? { v2RepeatDue: repeatDue } : {}),
+            ...(item?.undoBlocked === true || (sc as any)?.undoBlocked === true ? { v2UndoBlocked: true } : {}),
+        };
+    };
+
+    const cards: DualTrackDueCard[] = pendingItems.map(({ item, card, rs, sc, cardID }) => toDualTrackCard(item, card, rs, sc, cardID));
+    const repeatDueCards: DualTrackDueCard[] = repeatDueItems.map(({ item, card, rs, sc, cardID, repeatDue }) => toDualTrackCard(item, card, rs, sc, cardID, repeatDue));
     const newCount = cards.filter(c => c.state === 0).length;
+    const blockedIDs = [...new Set(undoBlockedCardIDs)];
     return {
         cards,
         unreviewedCount: cards.length,
         unreviewedNewCardCount: newCount,
         unreviewedOldCardCount: cards.length - newCount,
         v2SessionID: sessionID,
+        ...(repeatDueCards.length > 0 ? { repeatDueCards } : {}),
+        ...(blockedIDs.length > 0 ? { undoBlockedCardIDs: blockedIDs } : {}),
     };
 }
 
@@ -541,6 +573,8 @@ export async function reviewCardDualTrack(params: {
     isCram?: boolean;
     durationMs?: number;
     operationID?: string;
+    /** 提前作答本会话产生的当日学习/重学卡（内核要求同时传 stateRevisionID）。 */
+    learnAhead?: boolean;
 }): Promise<{ buriedSiblingIDs: string[]; leechTagged: boolean; operationID?: string; eventID?: string; nextStateRevisionID?: string }> {
     const { v2State, card, rating, reviewedIDs = [], isCram = false, durationMs = 0 } = params;
     if (!isV2Active(v2State) || !card?.isV2Card || !hasV2TransportAvailable()) {
@@ -566,6 +600,7 @@ export async function reviewCardDualTrack(params: {
         sessionID: card.v2SessionID || "",
         reviewSetID: card.deckID || undefined,
         reviewMode: isCram ? "reinforcement" : "normal",
+        ...(params.learnAhead ? { learnAhead: true } : {}),
     });
     const buriedSiblingIDs = Array.isArray((res as any)?.buriedSiblingIDs) ? (res as any).buriedSiblingIDs : [];
     const leechTagged = Boolean((res as any)?.leechTagged);
@@ -586,12 +621,13 @@ export async function undoReviewDualTrack(params: {
     reviewEventID?: string;
 }): Promise<boolean> {
     if (!isV2Active(params.v2State) || !params.reviewEventID || !hasV2TransportAvailable()) return false;
-    await undoFlashcardReview({
+    const res = await undoFlashcardReview({
         operationID: makeOpId(),
         reviewEventID: params.reviewEventID,
         cardID: params.cardID,
         undoneAt: Date.now(),
     });
+    if ((res as any)?.undoBlocked === true) return false;
     return true;
 }
 

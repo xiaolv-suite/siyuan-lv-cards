@@ -101,6 +101,8 @@ export interface FlashcardV2SessionQueueCard {
         stepResults?: unknown;
     };
     repeatDue?: number;
+    /** 已评分卡片在本轮被明确移出卡包：保留评分与完成计数，但无法从当前会话撤销。 */
+    undoBlocked?: boolean;
 }
 
 export interface FlashcardV2RenderModel {

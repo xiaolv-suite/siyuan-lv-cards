@@ -24,6 +24,7 @@
         hasV2TransportAvailable,
         setV2CardFlag,
         manageV2CardsSafe,
+        setV2ReviewSetMembershipsSafe,
         type DualTrackDueCard,
     } from "@/api/v2-adapter";
     import { getFlashcardEntity, mutateFlashcardEntities, reconcileFlashcardSource, setFlashcardEditLater } from "@/api/v2-client";
@@ -257,10 +258,12 @@
     let entryCtx = $state(initialEntry);
 
     /** 会话内重现标记：lvRequeue>0 表示本卡由遗忘卡短期循环追加 */
-    type QueueCard = RiffDueCard & { lvRequeue?: number };
+    type QueueCard = RiffDueCard & { lvRequeue?: number; v2RepeatDue?: number; v2UndoBlocked?: boolean; v2LearnAhead?: boolean };
     let queue: QueueCard[] = $state([]);
-    /** 评分 Again 后的本地延迟队列；不写入会话快照，也不参与内核调度。 */
+    /** 评分 Again 后的本地延迟队列；V2 Active 时会被内核 repeatDue 校准（不写入会话快照，不参与内核调度）。 */
     let pendingRequeues: DelayedRequeue<QueueCard>[] = $state([]);
+    /** 内核 getSessionQueue 标记 undoBlocked 的本轮已评分卡（移出卡包，评分保留但不可从当前会话撤销）。 */
+    let v2UndoBlockedCardIDs = new Set<string>();
     let requeueNow = $state(Date.now());
     let reviewedIDs: string[] = $state([]);
     let current: QueueCard | null = $state(null);
@@ -929,6 +932,59 @@
     function clearPendingRequeues() {
         pendingRequeues = [];
         requeueScheduler.stop();
+    }
+
+    /** 等候页「提前作答」：取最早到期的内核 repeatDue 卡提前出题，评分时携带 learnAhead。 */
+    function learnAheadNext() {
+        if (submitting || rescheduleBusy || dismissBusy || pendingRequeues.length === 0) return;
+        const sorted = [...pendingRequeues].sort((a, b) => a.dueAt - b.dueAt);
+        const next = sorted[0];
+        pendingRequeues = pendingRequeues.filter(item => item !== next);
+        const card: QueueCard = { ...next.card, v2LearnAhead: true };
+        if (pendingRequeues.length > 0) requeueScheduler.schedule();
+        else requeueScheduler.stop();
+        sessionDone = false;
+        queue = [...queue, card];
+        void setCurrent(card);
+        showMessage(t.review?.learnAheadToast ?? "提前作答：本题将按当前时间记录排期", 2400, "info");
+    }
+
+    /** 复习中调整当前卡片所属卡组：V2 走 setReviewSetMemberships（目标 include + 来源移出），不打断当前卡。 */
+    async function moveCurrentToDeck(targetDeckID: string): Promise<boolean> {
+        const card = current;
+        const cleanTarget = String(targetDeckID || "").trim();
+        if (!card?.cardID || !cleanTarget) return false;
+        const v2State = ctx.getV2State?.() ?? null;
+        if (v2State !== "Active" || !(card as any).isV2Card || !hasV2TransportAvailable()) {
+            showMessage(t.review?.moveDeckV2Only ?? "仅思源 3.9+ 原生闪卡 V2 支持在复习中调整所属卡组", 3000, "info");
+            return false;
+        }
+        const sourceDeckID = String(card.deckID || (scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "")).trim();
+        if (sourceDeckID === cleanTarget) return true;
+        const targetDeck = presentedDecks.find(d => d.id === cleanTarget) as any;
+        const sourceDeck = presentedDecks.find(d => d.id === sourceDeckID) as any;
+        try {
+            await setV2ReviewSetMembershipsSafe(cleanTarget, [card.cardID], "include");
+            if (sourceDeckID) {
+                await setV2ReviewSetMembershipsSafe(
+                    sourceDeckID,
+                    [card.cardID],
+                    sourceDeck?.isDynamic ? "exclude" : "automatic",
+                );
+            }
+            if (current && current.cardID === card.cardID) {
+                (current as any).deckID = cleanTarget;
+            }
+            card.deckID = cleanTarget;
+            sessionCardMap.set(card.cardID, card);
+            invalidateDueCache();
+            const deckName = targetDeck?.name ?? cleanTarget;
+            showMessage((t.review?.moveDeckDone ?? "已调整所属卡组为「${deck}」").replace("${deck}", deckName), 2400, "info");
+            return true;
+        } catch (e: any) {
+            showMessage(friendlyError(e, t), 3600, "error");
+            return false;
+        }
     }
 
     function changeScope() {
@@ -2015,6 +2071,29 @@
                     activeV2SessionID = String((data as any).v2SessionID);
                 }
                 cards = data.cards ?? [];
+                if (v2State === "Active") {
+                    const v2Data = data as any;
+                    const blockedIDs = Array.isArray(v2Data?.undoBlockedCardIDs) ? (v2Data.undoBlockedCardIDs as string[]) : [];
+                    v2UndoBlockedCardIDs = new Set(blockedIDs.map(id => String(id || "").trim()).filter(Boolean));
+                    const kernelRepeatCards = Array.isArray(v2Data?.repeatDueCards) ? (v2Data.repeatDueCards as QueueCard[]) : [];
+                    const validRepeat = kernelRepeatCards.filter(c => c && c.cardID && Number(c.v2RepeatDue) > 0);
+                    const kernelIDs = new Set(validRepeat.map(c => c.cardID));
+                    const mergedPending: DelayedRequeue<QueueCard>[] = validRepeat.map(c => ({
+                        card: c,
+                        dueAt: Number(c.v2RepeatDue),
+                    }));
+                    for (const item of pendingRequeues) {
+                        // 内核 repeatDue 来源以本次队列为准；本地 fallback 项仅在内核尚未报告该卡时保留。
+                        if ((item.card as any)?.v2RepeatDue) continue;
+                        if (!kernelIDs.has(item.card.cardID)) mergedPending.push(item);
+                    }
+                    pendingRequeues = mergedPending;
+                    for (const c of kernelRepeatCards) {
+                        if (c?.cardID) sessionCardMap.set(c.cardID, c);
+                    }
+                    if (pendingRequeues.length > 0) requeueScheduler.schedule();
+                    else requeueScheduler.stop();
+                }
                 if ((cramActive || isCramMode) && v2State === "Active" && cards.length === 0 && hasV2TransportAvailable()) {
                     try {
                         // Cram 突击快刷过去只取第 1 页 100 张（>100 张的库直接截断），这里翻完所有页。
@@ -2859,12 +2938,37 @@
     }
 
     async function undoHistoryInner() {
-        const snap = popReviewHistory(history);
+        const snap = history[history.length - 1] ?? null;
         if (!snap) {
             showMessage(t.review.undoNone, 1800, "info");
             return;
         }
         const isV2Undo = Boolean(snap.v2EventID && (ctx.getV2State?.() ?? null) === "Active" && snap.current?.cardID);
+        // 内核 undoBlocked：已评分卡本轮被移出卡包，保留评分但不可从当前会话撤销。
+        // 诚实提示并保持历史栈/队列现场，不调用 undoReview，也不做本地假撤销。
+        if (isV2Undo && snap.current?.cardID && (v2UndoBlockedCardIDs.has(snap.current.cardID) || (snap.current as any).v2UndoBlocked)) {
+            showMessage(t.review?.undoBlocked ?? "这张卡已在本轮移出卡组，评分保留，但无法从当前会话撤销", 3600, "error");
+            return;
+        }
+        if (isV2Undo && snap.v2EventID && snap.current?.cardID) {
+            // 先标记该 v2EventID 已被本次插件端撤销消费，杜绝 onV2ReviewUndone 收到广播后二次 rollbackRevlog
+            ctx.markNativeEventHandled?.([`undo:${snap.v2EventID}`], snap.current.cardID);
+            try {
+                const undone = await undoReviewDualTrack({
+                    v2State: "Active",
+                    cardID: snap.current.cardID,
+                    reviewEventID: snap.v2EventID,
+                });
+                if (!undone) {
+                    throw new Error(t.review?.undoFailed ?? "撤销未获内核回执，请刷新队列后重试");
+                }
+            } catch (e: any) {
+                // 必须等内核回执：失败/拒绝时保留历史栈与当前队列现场，不 rollbackRevlog、不恢复旧卡、不报成功
+                showMessage(friendlyError(e, t), 3600, "error");
+                return;
+            }
+        }
+        popReviewHistory(history);
         if (snap.rateOpId && snap.current?.cardID) {
             appendRateUndoOp(ratingOpStream, {
                 opId: `undo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -2872,19 +2976,6 @@
                 cardID: snap.current.cardID,
                 blockID: snap.current.blockID,
                 track: isV2Undo ? "track-c" : "track-a",
-            });
-        }
-        let v2UndoPromise: Promise<boolean> | null = null;
-        if (isV2Undo && snap.v2EventID && snap.current?.cardID) {
-            // 先标记该 v2EventID 已被本次插件端撤销消费，杜绝 onV2ReviewUndone 收到广播后二次 rollbackRevlog
-            ctx.markNativeEventHandled?.([`undo:${snap.v2EventID}`], snap.current.cardID);
-            v2UndoPromise = undoReviewDualTrack({
-                v2State: "Active",
-                cardID: snap.current.cardID,
-                reviewEventID: snap.v2EventID,
-            }).catch((e: any) => {
-                showMessage(friendlyError(e, t), 3000, "error");
-                return false;
             });
         }
         if (snap.revlogAppended) {
@@ -2904,9 +2995,6 @@
             } else {
                 showMessage("本地记录已回退；旧版内核不支持撤销排期，这张卡的 FSRS 排期仍是评分后的结果", 4000, "info");
             }
-        }
-        if (v2UndoPromise) {
-            await v2UndoPromise;
         }
         if (snap.dismissedBlockID && siyuanApi.setBlockAttrs) {
             void siyuanApi.setBlockAttrs(snap.dismissedBlockID, { [ATTR_LV_DISMISSED]: null }).catch(() => {});
@@ -2977,7 +3065,7 @@
         if (unknownReceiptLocked) return;
         // SK3：写回执已落定的卡只允许经撤销后再评；若上一笔本地记账失败而卡面未及切走，
         // 这里必须拦住第二次内核评分，防止同卡双计。强化重现卡（lvRequeue）只本地推进，不受此限。
-        if (shouldBlockRepeatRate(card.cardID, reviewedIDs, Boolean(card.lvRequeue))) {
+        if (shouldBlockRepeatRate(card.cardID, reviewedIDs, Boolean(card.lvRequeue || card.v2RepeatDue || card.v2LearnAhead))) {
             showMessage("本卡已记分，请刷新队列继续", 2200, "info");
             return;
         }
@@ -3066,6 +3154,7 @@
                     isCram: cramActive,
                     durationMs: ratedAt - cardShownAt,
                     operationID: v2OperationID,
+                    learnAhead: Boolean((card as any).v2LearnAhead),
                 });
                 v2EventID = v2Res.eventID;
                 if (v2EventID) {
@@ -4736,6 +4825,8 @@
                 {t}
                 onRefresh={loadQueue}
                 onUndo={undoHistory}
+                onLearnAhead={learnAheadNext}
+                canLearnAhead={pendingRequeues.length > 0 && !actionBusy}
             />
         </div>
     {:else if cramEmpty}
@@ -4879,6 +4970,7 @@
                         onOpenSessionOptions={openSessionOptions}
                         onOpenCanvasInEditor={openCanvasInEditor}
                         onToggleStar={toggleStarCurrent}
+                        onMoveToDeck={moveCurrentToDeck}
                         onToggleNativeFlag={toggleNativeFlagCurrent}
                         nativeFlagActive={Boolean(current && nativeFlaggedByPlugin.has(String(current.cardID)))}
                         nativeFlagBusy={nativeFlagBusy}

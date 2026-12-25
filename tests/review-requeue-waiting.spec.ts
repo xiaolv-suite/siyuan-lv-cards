@@ -64,6 +64,26 @@ describe("ReviewRequeueWaiting 短暂重考倒计时等待面板", () => {
         expect(onUndo).toHaveBeenCalledTimes(1);
     });
 
+    it("支持消费 repeatDue 等候页提前作答按钮（canLearnAhead + onLearnAhead）", async () => {
+        const onLearnAhead = vi.fn();
+        const { getByTestId, queryByTestId, rerender } = render(ReviewRequeueWaiting, {
+            props: {
+                requeueWaitSeconds: 30,
+                historyLength: 1,
+                t: mockT,
+                canLearnAhead: true,
+                onLearnAhead,
+            },
+        });
+
+        const earlyBtn = getByTestId("review-requeue-learn-ahead-btn");
+        await fireEvent.click(earlyBtn);
+        expect(onLearnAhead).toHaveBeenCalledTimes(1);
+
+        rerender({ canLearnAhead: false, onLearnAhead });
+        expect(queryByTestId("review-requeue-learn-ahead-btn")).toBeNull();
+    });
+
     it("无历史或处于繁忙状态时撤销按钮禁用", async () => {
         const onUndo = vi.fn();
         const { getByTestId, rerender } = render(ReviewRequeueWaiting, {

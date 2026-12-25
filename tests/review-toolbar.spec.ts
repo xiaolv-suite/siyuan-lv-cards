@@ -183,6 +183,48 @@ describe("ReviewToolbar 复习顶栏与更多命令气泡组件", () => {
         expect(cramBtn.textContent).toContain("突击中");
     });
 
+    it("更多菜单「调整所属卡组」展开卡组列表：当前卡组禁用并标注当前，选择目标卡组触发 onMoveToDeck", async () => {
+        const onMoveToDeck = vi.fn();
+        const { getByTestId, getByText } = render(ReviewToolbar, {
+            props: {
+                scopeKey: "all",
+                purpose: "review" as any,
+                decks: [
+                    { id: "deck-1", name: "默认牌组" },
+                    { id: "deck-2", name: "目标牌组" },
+                ],
+                current: { cardID: "c1", deckID: "deck-1" },
+                t: mockT,
+                onMoveToDeck,
+                onAdjustFontScale: vi.fn(),
+                onToggleStar: vi.fn(),
+                onToggleMarkIssue: vi.fn(),
+                onPause: vi.fn(),
+                onUndo: vi.fn(),
+                onSkip: vi.fn(),
+                onToggleContext: vi.fn(),
+                onTogglePrefs: vi.fn(),
+                onTogglePeek: vi.fn(),
+                onOpenInEditor: vi.fn(),
+                onRefreshCard: vi.fn(),
+                onOpenMemoEditor: vi.fn(),
+                onOpenRetireModal: vi.fn(),
+                onOpenHelp: vi.fn(),
+            },
+        });
+
+        await fireEvent.click(getByText(/更多/));
+        await fireEvent.click(getByTestId("review-menu-adjust-deck-btn"));
+        const currentOpt = getByTestId("review-deck-option-deck-1") as HTMLButtonElement;
+        expect(currentOpt.disabled).toBe(true);
+        expect(currentOpt.textContent).toContain("当前");
+
+        const targetOpt = getByTestId("review-deck-option-deck-2") as HTMLButtonElement;
+        expect(targetOpt.disabled).toBe(false);
+        await fireEvent.click(targetOpt);
+        expect(onMoveToDeck).toHaveBeenCalledWith("deck-2");
+    });
+
     it("canReverseRecall 为 false 时，更多菜单隐藏「翻转问答自测 (R)」入口", async () => {
         const { getByText, queryByTitle } = render(ReviewToolbar, {
             props: {

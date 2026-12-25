@@ -835,7 +835,7 @@ describe("review async action guards", () => {
         await screen.findByText("block-a body");
 
         // 星标卡片 A（验证持久化调用 toggleStarCard("block-a")）并评为遗忘(1)
-        await fireEvent.click(screen.getByRole("button", { name: "星标重点卡片" }));
+        await fireEvent.click(screen.getByRole("button", { name: "t.review.tbStarTitle" }));
         expect(toggleStarCard).toHaveBeenCalledWith("block-a");
         await fireEvent.click(screen.getByRole("button", { name: "t.review.showAnswer" }));
         const rateBtns = view.container.querySelectorAll(".lv-btn-rate");

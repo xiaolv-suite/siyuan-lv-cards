@@ -217,7 +217,7 @@ describe("V3 Wave 1 · review.svelte V2 RenderModel + 间隔预报 + 真撤销 +
             expect(undoCall!.data.reviewEventID).toBe("v2-evt-555");
             expect(undoCall!.data.cardID).toBe("card-v2-1");
         });
-        expect(rollbackRevlog).toHaveBeenCalledWith("card-v2-1");
+        await waitFor(() => expect(rollbackRevlog).toHaveBeenCalledWith("card-v2-1"));
     });
 
     it("3.9 原生 image-occlusion 卡（块上无 custom-lv-occlusion 属性）：正面盖上遮罩，显示答案后才揭示", async () => {
