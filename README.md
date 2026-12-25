@@ -33,6 +33,7 @@
 - **维护性版本同步**：`package.json` / `plugin.json` / `src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` / `src/bootstrap/dialog-actions.ts` 版本兜底统一到 `2026.12.42`；README 双语当前版本/更新要点同步，v2026.12.41 摘要归档到历史清单；`docs/17,21,30,43,PRIVACY,集市PR材料` 当前基线同步到 v2026.12.42。
 - **门禁与构建**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 全绿；主包 gzip 维持约 297 KB 安全余量（≤ 314,206 B）；未改预算 JSON、棘轮、门禁或测试基线。
 - **验证口径**：上述门禁结果见 `docs/CURRENT-STATUS.md`；本地构建实测值在 build commit 回填。
+- **发布**：v2026.12.42 已发布 GitHub Release（release id 496753539，published 2026-12-25T00:18:41Z，tag CI Linux 实测 `package.zip` 2422678 B / SHA-256 `cbc32623cb548d37ea4258f83aef89aab93799686067a88b9895e29d4c76c2e6`；本地 Windows 构建 2422680 B / SHA-256 `e2ac8cc8df6939cea1b0aba45221895514a5f1da8531bf5adb197e51af055e59` 字节数差 2 B、散列不同）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>

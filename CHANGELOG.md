@@ -7,7 +7,8 @@
 
 - **维护性版本同步**：`package.json` / `plugin.json` / `src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` / `src/bootstrap/dialog-actions.ts` 版本兜底 → `2026.12.42`；README 双语当前版本/更新要点同步并把 v2026.12.41 归档到历史摘要；`docs/17,21,30,43,PRIVACY,集市PR材料` 当前基线同步到 v2026.12.42。
 - **门禁与验证**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值已回填）。
-- **本地构建（2026-12-25）**：`dist/index.js` 942790 B（gzip 297319 B，棘轮 314,206 B 余 16,887 B，hard 340,000 B）、`dist/index.css` 146031 B、`dist/plugin.json` 2717 B（version 2026.12.42）、`package.zip` 2422680 B / SHA-256 `e2ac8cc8df6939cea1b0aba45221895514a5f1da8531bf5adb197e51af055e59`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` PASS 297319 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
+- **本地构建（2026-12-25）**：`dist/index.js` 942790 B（gzip 297319 B，棘轮 314,206 B 余 16,887 B，hard 340,000 B）、`dist/index.css` 146031 B、`dist/plugin.json` 2717 B（version 2026.12.42）、`package.zip` 2422680 B / SHA-256 `e2ac8cc8df6939cea1b0aba45221895514a5f1da8531bf5adb197e51af055e59`（本地 Windows 构建快照留档）；`check:bundle` PASS 297319 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
+- **发布回执**：v2026.12.42 已由 tag CI 发布 GitHub Release（release id 496753539，published 2026-12-25T00:18:41Z）；Linux CI 构建 `package.zip` 2422678 B / SHA-256 `cbc32623cb548d37ea4258f83aef89aab93799686067a88b9895e29d4c76c2e6`（本地 Windows 构建 2422680 B / SHA-256 `e2ac8cc8df6939cea1b0aba45221895514a5f1da8531bf5adb197e51af055e59` 字节数差 2 B、散列不同，以 Release 实际资产为准）；`package.zip.sha256` 已按 Release 实际资产回写（78 B asset digest `4aac4b22ea712d6b47c9e609ef6d8a74abfc96ad1fb241b26732dc869d54c244`）。
 
 ## v2026.12.41 - 2026-12-25
 

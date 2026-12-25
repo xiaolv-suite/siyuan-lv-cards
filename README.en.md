@@ -45,6 +45,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **Maintenance version sync**: `package.json` / `plugin.json` / `PLUGIN_VERSION` in `src/core/lvcards-package.ts` / version fallback in `src/bootstrap/dialog-actions.ts` move to `2026.12.42`; both READMEs update current version and highlights, with the v2026.12.41 summary archived under historical notes; current docs baselines (`docs/17,21,30,43,PRIVACY,集市PR材料`) move to v2026.12.42.
 - **Gates and build**: `pnpm check` (including `check:versions`), `check:docs-facts`, `check-i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist` and `check:bundle` all pass; main gzip keeps ~297 KB headroom (≤ 314,206 B); budget JSON, ratchet, gates and test baselines are unchanged.
 - **Verification**: results per `docs/CURRENT-STATUS.md`; local build numbers are backfilled in the build commit.
+- **Release**: v2026.12.42 published as GitHub Release (release id 496753539, published 2026-12-25T00:18:41Z; tag CI Linux `package.zip` 2422678 B / SHA-256 `cbc32623cb548d37ea4258f83aef89aab93799686067a88b9895e29d4c76c2e6`; local Windows build 2422680 B / SHA-256 `e2ac8cc8df6939cea1b0aba45221895514a5f1da8531bf5adb197e51af055e59`, 2 B larger, different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
