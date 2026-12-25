@@ -7,10 +7,10 @@ import {
 
 describe("kernel plugin lifecycle & exam plans RPC contract", () => {
     let mockApi: any;
-    let rpcHandlers: Map<string, Function>;
+    let rpcHandlers: Map<string, (...args: any[]) => any>;
     let broadcastCalls: Array<{ event: string; data: unknown }>;
     let unbindCalls: string[];
-    let registeredCapabilities: Array<{ name: string; config: Record<string, any>; handler: Function }>;
+    let registeredCapabilities: Array<{ name: string; config: Record<string, any>; handler: (...args: any[]) => any }>;
     let unregisteredCapabilities: string[];
 
     beforeEach(async () => {
@@ -34,7 +34,7 @@ describe("kernel plugin lifecycle & exam plans RPC contract", () => {
                 warn: vi.fn().mockResolvedValue(undefined),
             },
             rpc: {
-                bind: vi.fn().mockImplementation(async (name: string, handler: Function) => {
+                bind: vi.fn().mockImplementation(async (name: string, handler: (...args: any[]) => any) => {
                     rpcHandlers.set(name, handler);
                 }),
                 broadcast: vi.fn().mockImplementation(async (event: string, data: unknown) => {
@@ -46,7 +46,7 @@ describe("kernel plugin lifecycle & exam plans RPC contract", () => {
                 }),
             },
             agent: {
-                registerCapability: vi.fn().mockImplementation(async (name: string, config: Record<string, any>, handler: Function) => {
+                registerCapability: vi.fn().mockImplementation(async (name: string, config: Record<string, any>, handler: (...args: any[]) => any) => {
                     registeredCapabilities.push({ name, config, handler });
                     return {
                         id: `plugin/backend/siyuan-lv-cards/${name}`,

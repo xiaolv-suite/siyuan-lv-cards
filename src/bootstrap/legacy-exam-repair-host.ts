@@ -35,53 +35,8 @@ const CANDIDATE_LIMIT = 500;
 const BACKUP_HISTORY_LIMIT = 10;
 
 import { normalizeStructuredExamAnswer } from "@/core/exam-answer";
-export { normalizeStructuredExamAnswer };
-
-const STRUCTURED_EXAM_TYPES = new Set(["single", "multiple", "judge", "fill"]);
-
-/**
- * 结构化考试卡载荷准备（external-bridge 通过 hub chunk 服务调用，避免把这段逻辑打进主包）：
- * 保留选项换行与题干，写全 custom-exam-type/answer/analysis；缺答案/脏答案明确返回 structured:false + error。
- */
-export function prepareStructuredExamCard(input: {
-    front?: string;
-    examType?: string;
-    options?: string[];
-    answerKeys?: string;
-    judgeAnswer?: string | boolean;
-    analysis?: string;
-}): { structured: boolean; content: string; extraAttrs: Record<string, string>; error?: string } {
-    const examType = String(input?.examType ?? "").trim().toLowerCase();
-    const front = String(input?.front ?? "").trim();
-    if (!STRUCTURED_EXAM_TYPES.has(examType)) {
-        return { structured: false, content: front, extraAttrs: {} };
-    }
-    const options = Array.isArray(input?.options)
-        ? input.options.map((item) => String(item ?? "").trim()).filter(Boolean)
-        : [];
-    const answerResult = normalizeStructuredExamAnswer(examType, input?.answerKeys, input?.judgeAnswer, options);
-    if (!answerResult.answer) {
-        return { structured: false, content: front, extraAttrs: {}, error: answerResult.error || "missing-answer" };
-    }
-    const content = front
-        .replace(/\r\n?/g, "\n")
-        .replace(/[ \t]+\n/g, "\n")
-        .replace(/\n{2,}/g, "\n")
-        .trim();
-    let finalContent = content;
-    if ((examType === "single" || examType === "multiple") && options.length > 0) {
-        const optionLines = options.map((text, index) => `${String.fromCharCode(65 + index)}. ${text}`);
-        const hasAll = optionLines.every((line) => new RegExp(`(?:^|\\s)${line.slice(0, 1)}\\s*[\\.、:：\\)）]\\s+`).test(content));
-        if (!hasAll) finalContent = `${content}\n${optionLines.join("\n")}`.trim();
-    }
-    const extraAttrs: Record<string, string> = {
-        "custom-exam-type": examType,
-        "custom-exam-answer": answerResult.answer,
-    };
-    const analysis = String(input?.analysis ?? "").replace(/[\r\n]+/g, " ").trim();
-    if (analysis) extraAttrs["custom-exam-analysis"] = analysis;
-    return { structured: true, content: finalContent, extraAttrs };
-}
+import { isStructuredExamType, prepareStructuredExamCard } from "@/core/structured-exam-card";
+export { normalizeStructuredExamAnswer, prepareStructuredExamCard };
 
 /** 外部桥 createCard 载荷整理（从主包 external-bridge 移入 hub chunk）：结构化/普通问答/挖空/摘录反思兼容。 */
 export function prepareExternalCardPayload(options: any): { content: string; extraAttrs: Record<string, string>; error?: string } {
@@ -126,7 +81,7 @@ export function prepareExternalCardPayload(options: any): { content: string; ext
 /** 错题自动联动卡面 + 结构化属性（含答案归一化校验；缺答案/脏答案明确失败返回 null）。 */
 export function buildWrongQuestionFallbackCard(payload: any): { markdown: string; examAttrs: Record<string, string> } | null {
     const examType = String(payload?.examType || payload?.type || "").trim().toLowerCase();
-    if (STRUCTURED_EXAM_TYPES.has(examType)) {
+    if (isStructuredExamType(examType)) {
         const options = Array.isArray(payload?.options)
             ? payload.options.map((option: any) => String(option ?? "").trim()).filter(Boolean)
             : [];
@@ -154,7 +109,7 @@ export function prepareAtomicCardInput(input: any): { content: string; cardAttrs
     const raw = String(input?.content ?? "").trim();
     const attrs: Record<string, string> = { ...(input?.cardAttrs ?? {}) };
     const qid = String(input?.qid || attrs["custom-exam-qid"] || attrs["custom-exam-card-qid"] || "").trim();
-    const structured = STRUCTURED_EXAM_TYPES.has(String(attrs["custom-exam-type"] ?? "").trim().toLowerCase());
+    const structured = isStructuredExamType(attrs["custom-exam-type"]);
     if (qid) {
         attrs["custom-exam-qid"] = qid;
         attrs["custom-exam-card-qid"] = qid;

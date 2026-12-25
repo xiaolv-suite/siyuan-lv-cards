@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { MCP_CARDS_CHANGED_EVENT } from "../src/core/mcp-card-sync";
 import {
     LV_CARDS_BACKUP_FILE,
     LV_CARDS_CAPABILITY_CONFIG,
@@ -55,8 +56,11 @@ function createMockKernel(options: MockOptions = {}) {
         cards.set(String(card.card?.id ?? card.id), card);
     }
     const memberships = new Map<string, Set<string>>();
+    const docs = new Map<string, string[]>();
+    const broadcastCalls: Array<{ event: string; notice: any }> = [];
     const calls: Array<{ path: string; payload: any }> = [];
     let seq = 0;
+    let blockSeq = 0;
     let cardSeq = 0;
 
     const okResponse = (data: any) => ({
@@ -72,6 +76,11 @@ function createMockKernel(options: MockOptions = {}) {
 
     const api: LvCardsKernelApi = {
         plugin: { name: "siyuan-lv-cards" },
+        rpc: {
+            broadcast: async (event: string, notice: any) => {
+                broadcastCalls.push({ event, notice });
+            },
+        },
         storage: {
             get: async (path: string) => {
                 if (!files.has(path)) throw new Error(`ENOENT ${path}`);
@@ -212,24 +221,30 @@ function createMockKernel(options: MockOptions = {}) {
                     case "/api/filetree/createDocWithMd": {
                         seq += 1;
                         const docID = `doc-${seq}`;
-                        const blockID = `blk-${seq}`;
-                        blocks.set(blockID, { kramdown: String(payload.markdown ?? ""), attrs: { id: blockID, updated: "1" } });
-                        blocks.set(docID, { kramdown: "", attrs: { id: docID }, ...({} as any) });
+                        const chunks = String(payload.markdown ?? "").split(/\r?\n\s*\r?\n+/).map((part) => part.trim()).filter(Boolean);
+                        const children: string[] = [];
+                        for (const chunk of chunks.length > 0 ? chunks : [""]) {
+                            blockSeq += 1;
+                            const blockID = `blk-${blockSeq}`;
+                            blocks.set(blockID, { kramdown: chunk, attrs: { id: blockID, updated: "1" } });
+                            children.push(blockID);
+                        }
+                        docs.set(docID, children);
+                        blocks.set(docID, { kramdown: "", attrs: { id: docID } });
                         return okResponse(docID);
                     }
                     case "/api/block/getChildBlocks": {
                         const id = String(payload.id ?? "");
                         if (!blocks.has(id)) return okResponse([]);
-                        const child = [...blocks.keys()].find((key) => key.startsWith("blk-") && blocks.get(key)?.attrs?.id === key && id === `doc-${key.slice(4)}`);
-                        return okResponse(child ? [{ id: child, type: "p" }] : []);
+                        const children = docs.get(id) ?? [];
+                        return okResponse(children.filter((child) => blocks.has(child)).map((child) => ({ id: child, type: "p" })));
                     }
                     case "/api/filetree/removeDocByID": {
                         const id = String(payload.id ?? "");
                         if (!blocks.has(id)) return errResponse("doc not found");
                         blocks.delete(id);
-                        for (const key of [...blocks.keys()]) {
-                            if (key.startsWith("blk-") && id === `doc-${key.slice(4)}`) blocks.delete(key);
-                        }
+                        for (const child of docs.get(id) ?? []) blocks.delete(child);
+                        docs.delete(id);
                         return okResponse(null);
                     }
                     case "/api/block/deleteBlock": {
@@ -247,8 +262,10 @@ function createMockKernel(options: MockOptions = {}) {
         api,
         files,
         blocks,
+        docs,
         cards,
         memberships,
+        broadcastCalls,
         calls,
         setStats(next: Record<string, any>) {
             stats = next;
@@ -289,7 +306,7 @@ function statsWithDue(due: number, totalCards = due) {
 
 describe("kernel MCP capability lv_cards", () => {
     it("registers exactly one action-routed capability with safe schema and effects", async () => {
-        const registered: Array<{ name: string; config: Record<string, any>; handler: Function }> = [];
+        const registered: Array<{ name: string; config: Record<string, any>; handler: (...args: any[]) => any }> = [];
         const unregistered: string[] = [];
         const mock = createMockKernel();
         mock.api.agent = {
@@ -320,9 +337,20 @@ describe("kernel MCP capability lv_cards", () => {
         expect(registered[0].config.effects).toEqual({ localRead: true, localWrite: true });
         expect(registered[0].config.actionEffects.stats).toEqual({ localRead: true });
         expect(registered[0].config.actionEffects.create_card).toEqual({ localRead: true, localWrite: true });
+        expect(schema.properties.template.enum).toEqual([
+            "auto", "qa", "cloze", "choice", "superblock", "formula", "sequence", "attr-qa", "dual",
+        ]);
+        expect(schema.properties.notebookId.type).toBe("string");
+        expect(schema.properties.examType.enum).toEqual(["single", "multiple", "judge", "fill"]);
+        expect(schema.properties.judgeAnswer.type).toEqual(["boolean", "string"]);
+        expect(schema.properties.attrSubtype.enum).toEqual(["direct", "recite", "dual"]);
+        expect(schema.properties.options.items.type).toBe("string");
         expect(registered[0].config.description).toContain("[read]");
         expect(registered[0].config.description).toContain("[write]");
         expect(registered[0].config.description).toContain("dryRun:true");
+        expect(registered[0].config.description).toContain("targetNotebookId");
+        expect(registered[0].config.description).toContain("validateCardEntry");
+        expect(registered[0].config.description).toContain("广播前端刷新");
         expect(registered[0].config.description).toContain("不执行任意 SQL");
         await mock.api.agent.unregisterCapability?.(LV_CARDS_CAPABILITY_NAME);
         expect(unregistered).toEqual([LV_CARDS_CAPABILITY_NAME]);
@@ -547,7 +575,7 @@ describe("kernel MCP capability lv_cards", () => {
 
     it("create_card from content creates a dedicated card document and rollback deletes it", async () => {
         const mock = createMockKernel({
-            settings: { mcpWritesEnabled: true },
+            settings: { mcpWritesEnabled: true, targetNotebookId: "nb-1" },
             decks: [{ id: "deck-1", name: "默认卡组" }],
             notebooks: [{ id: "nb-1", name: "测试本", closed: false, encrypted: false }],
         });
@@ -626,5 +654,364 @@ describe("kernel MCP capability lv_cards", () => {
         const noDeck = await handler({ action: "create_card", sourceBlockId: "block-2", deckName: "不存在的卡组" });
         expect(noDeck).toMatchObject({ ok: false, code: "deck_not_found" });
         expect(mock.mutationCalls()).toEqual([]);
+    });
+
+    it("enforces strict target notebook policy for content creation (no implicit first notebook)", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true },
+            notebooks: [
+                { id: "nb-1", name: "目标本", closed: false, encrypted: false },
+                { id: "nb-2", name: "另一本", closed: false, encrypted: false },
+                { id: "nb-closed", name: "已关闭", closed: true, encrypted: false },
+                { id: "nb-encrypted", name: "加密本", closed: false, encrypted: true },
+            ],
+        });
+        const handler = createLvCardsHandler(mock.api);
+        const missing = await handler({ action: "create_card", content: "题目甲:: 答案甲" });
+        expect(missing).toMatchObject({ ok: false, code: "notebook_required" });
+
+        const explicit = await handler({ action: "create_card", content: "题目甲:: 答案甲", notebookId: "nb-2" });
+        expect(explicit.ok).toBe(true);
+        expect(explicit.data.plan).toMatchObject({
+            sourceType: "content",
+            notebookId: "nb-2",
+            notebookName: "另一本",
+            notebookSource: "explicit",
+        });
+
+        const badExplicit = await handler({ action: "create_card", content: "题目甲:: 答案甲", notebookId: "nb-closed" });
+        expect(badExplicit).toMatchObject({ ok: false, code: "notebook_not_allowed" });
+
+        mock.files.set(LV_CARDS_SETTINGS_FILE, JSON.stringify({ mcpWritesEnabled: true, targetNotebookId: "nb-1" }));
+        const configured = await handler({ action: "create_card", content: "题目甲:: 答案甲" });
+        expect(configured.ok).toBe(true);
+        expect(configured.data.plan).toMatchObject({ notebookId: "nb-1", notebookSource: "configured-target" });
+
+        const mismatched = await handler({ action: "create_card", content: "题目甲:: 答案甲", notebookId: "nb-2" });
+        expect(mismatched).toMatchObject({ ok: false, code: "notebook_not_allowed" });
+        const sameExplicit = await handler({ action: "create_card", content: "题目甲:: 答案甲", notebookId: "nb-1" });
+        expect(sameExplicit.ok).toBe(true);
+        expect(sameExplicit.data.plan.notebookSource).toBe("configured-target");
+
+        mock.files.set(LV_CARDS_SETTINGS_FILE, JSON.stringify({ mcpWritesEnabled: true, targetNotebookId: "nb-encrypted" }));
+        const unavailable = await handler({ action: "create_card", content: "题目甲:: 答案甲" });
+        expect(unavailable).toMatchObject({ ok: false, code: "target_notebook_unavailable" });
+        expect(mock.mutationCalls()).toEqual([]);
+        expect(mock.broadcastCalls).toEqual([]);
+    });
+
+    it("validates source blocks through the flashcard entry gate before preview", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true },
+            blocks: {
+                "block-plain": { kramdown: "只有问题没有答案" },
+                "block-excluded": { kramdown: "问题甲:: 答案甲", attrs: { "data-flashcard-source": "false" } },
+                "block-exam-ok": {
+                    kramdown: "单选题目？\nA. 甲\nB. 乙",
+                    attrs: { "custom-exam-type": "single", "custom-exam-answer": "B" },
+                },
+                "block-exam-bad": {
+                    kramdown: "单选题目？\nA. 甲\nB. 乙",
+                    attrs: { "custom-exam-type": "single" },
+                },
+            },
+        });
+        const handler = createLvCardsHandler(mock.api);
+        const plain = await handler({ action: "create_card", sourceBlockId: "block-plain" });
+        expect(plain).toMatchObject({ ok: false, code: "invalid_card", details: { issue: "missing-answer", blockID: "block-plain" } });
+        const excluded = await handler({ action: "create_card", sourceBlockId: "block-excluded" });
+        expect(excluded).toMatchObject({ ok: false, code: "invalid_card", details: { issue: "excluded-source" } });
+        const examBad = await handler({ action: "create_card", sourceBlockId: "block-exam-bad" });
+        expect(examBad).toMatchObject({ ok: false, code: "invalid_card", details: { issue: "missing-answer" } });
+        const examOk = await handler({ action: "create_card", sourceBlockId: "block-exam-ok" });
+        expect(examOk.ok).toBe(true);
+        expect(examOk.data.plan).toMatchObject({ sourceType: "block", template: "source_block", sourceBlockId: "block-exam-ok" });
+        expect(examOk.data.plan.validation.entryGate).toBe("passed");
+        const templateWithBlock = await handler({ action: "create_card", sourceBlockId: "block-exam-ok", template: "qa" });
+        expect(templateWithBlock).toMatchObject({ ok: false, code: "invalid_arguments" });
+        expect(mock.mutationCalls()).toEqual([]);
+    });
+
+    it("rejects exact/near-duplicate candidates before preview (content and block paths)", async () => {
+        const question = "弗洛伊德提出的精神分析学派核心观点是什么？";
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true, targetNotebookId: "nb-1" },
+            blocks: {
+                "block-dup": { kramdown: `${question}:: 潜意识、人格结构理论` },
+                "block-near": { kramdown: `${question}:: 潜意识与人格结构学说` },
+                "block-unique": { kramdown: "牛顿第一定律的内容是什么？:: 惯性定律" },
+            },
+            cards: [{
+                card: { id: "card-existing", sourceID: "src-existing" },
+                sourceType: "block",
+                sourceBlockID: "block-existing",
+                sourceTitle: `${question}:: 潜意识、人格结构理论`,
+                reviewState: { state: "new", due: 1, reps: 0, lapses: 0, suspended: false },
+            }],
+        });
+        const handler = createLvCardsHandler(mock.api);
+        const exact = await handler({ action: "create_card", content: `${question} :: 潜意识、人格结构理论！` });
+        expect(exact).toMatchObject({ ok: false, code: "duplicate_card" });
+        expect(exact.details.duplicates[0]).toMatchObject({ cardID: "card-existing", method: "exact", similarity: 1 });
+        const near = await handler({ action: "create_card", content: `${question}:: 潜意识与人格结构学说` });
+        expect(near).toMatchObject({ ok: false, code: "near_duplicate" });
+        expect(near.details.duplicates[0]).toMatchObject({ cardID: "card-existing" });
+        expect(["containment", "ngram"]).toContain(near.details.duplicates[0].method);
+        const unique = await handler({ action: "create_card", content: "牛顿第一定律的内容是什么？:: 惯性定律" });
+        expect(unique.ok).toBe(true);
+        expect(unique.data.plan.validation.duplicateCheck).toMatchObject({ scanned: 1, exactDuplicates: 0, nearDuplicates: 0, truncated: false });
+
+        const blockExact = await handler({ action: "create_card", sourceBlockId: "block-dup" });
+        expect(blockExact).toMatchObject({ ok: false, code: "duplicate_card" });
+        const blockNear = await handler({ action: "create_card", sourceBlockId: "block-near" });
+        expect(blockNear).toMatchObject({ ok: false, code: "near_duplicate" });
+        const blockUnique = await handler({ action: "create_card", sourceBlockId: "block-unique" });
+        expect(blockUnique.ok).toBe(true);
+        expect(mock.mutationCalls()).toEqual([]);
+        expect(mock.broadcastCalls).toEqual([]);
+    });
+
+    it("structured choice create_card normalizes answer, writes attrs before source, broadcasts create/rollback and deletes doc", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true, targetNotebookId: "nb-1" },
+            decks: [{ id: "deck-1", name: "默认卡组" }],
+        });
+        const handler = createLvCardsHandler(mock.api);
+        const args = {
+            action: "create_card",
+            template: "choice",
+            examType: "single",
+            content: "地球绕太阳公转一周大约需要多长时间？",
+            options: ["A. 1 天", "B. 365 天", "C. 10 年"],
+            answerKeys: "答案：b",
+            analysis: "公转周期约一年",
+            dryRun: true,
+        };
+        const preview = await handler(args);
+        expect(preview.ok).toBe(true);
+        expect(preview.data.plan).toMatchObject({
+            sourceType: "content",
+            template: "choice",
+            examType: "single",
+            cardKind: "single",
+            cardCount: 1,
+            notebookId: "nb-1",
+            deck: { id: "deck-1", name: "默认卡组" },
+            normalized: { examType: "single", options: ["1 天", "365 天", "10 年"], answer: "B", analysis: "公转周期约一年" },
+            validation: { entryGate: "passed", duplicateCheck: { scanned: 0, exactDuplicates: 0, nearDuplicates: 0 } },
+        });
+        expect(preview.data.plan.blocks[0].attrs).toEqual({
+            "custom-exam-type": "single",
+            "custom-exam-answer": "B",
+            "custom-exam-analysis": "公转周期约一年",
+        });
+        expect(mock.mutationCalls()).toEqual([]);
+        expect(mock.broadcastCalls).toEqual([]);
+
+        const { dryRun: _dryRun, ...confirmArgs } = args;
+        const confirm = await handler({ ...confirmArgs, dryRun: false, confirmToken: preview.data.confirmToken });
+        expect(confirm.ok).toBe(true);
+        expect(confirm.data.created).toMatchObject({ docID: "doc-1", blockID: "blk-1", cardIDs: ["card-1"], sourceIDs: ["src-1"] });
+        expect(confirm.data.readback.blocks).toEqual([{
+            blockID: "blk-1",
+            attrs: { "custom-exam-type": "single", "custom-exam-answer": "B", "custom-exam-analysis": "公转周期约一年" },
+        }]);
+        expect(mock.blocks.get("blk-1")?.attrs).toMatchObject({ "custom-exam-type": "single", "custom-exam-answer": "B" });
+        expect(mock.memberships.get("deck-1")?.has("card-1")).toBe(true);
+        const callPaths = mock.calls.map((call) => call.path);
+        const setAttrsAt = callPaths.indexOf("/api/attr/setBlockAttrs");
+        const quickSourceAt = callPaths.indexOf("/api/flashcard/createQuickSources");
+        expect(setAttrsAt).toBeGreaterThan(-1);
+        expect(quickSourceAt).toBeGreaterThan(setAttrsAt);
+        expect(confirm.data.broadcast).toEqual({ event: MCP_CARDS_CHANGED_EVENT, sent: true });
+        expect(mock.broadcastCalls).toHaveLength(1);
+        expect(mock.broadcastCalls[0]).toMatchObject({
+            event: MCP_CARDS_CHANGED_EVENT,
+            notice: { schema: 1, source: "mcp", action: "create_card", cardIDs: ["card-1"], sourceIDs: ["src-1"], deckID: "deck-1", blockIDs: ["blk-1"], docID: "doc-1" },
+        });
+
+        const rollback = await handler({ action: "rollback_create_card", rollbackToken: confirm.data.rollbackToken });
+        expect(rollback.ok).toBe(true);
+        expect(rollback.data).toMatchObject({ rolledBack: true, deletedDocID: "doc-1", removedCardIDs: ["card-1"], removedSourceIDs: ["src-1"] });
+        expect(rollback.data.broadcast).toEqual({ event: MCP_CARDS_CHANGED_EVENT, sent: true });
+        expect(mock.broadcastCalls).toHaveLength(2);
+        expect(mock.broadcastCalls[1].notice).toMatchObject({ action: "rollback_create_card", cardIDs: ["card-1"], deckID: "deck-1", docID: "doc-1" });
+        expect(mock.blocks.has("doc-1")).toBe(false);
+        expect(mock.blocks.has("blk-1")).toBe(false);
+    });
+
+    it("rejects invalid structured card args with precise codes before any write or broadcast", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true, targetNotebookId: "nb-1" },
+        });
+        const handler = createLvCardsHandler(mock.api);
+        const cases: Array<[Record<string, any>, string]> = [
+            [{ examType: "single", content: "题干", options: ["仅一个"], answerKeys: "A" }, "choice_options_required"],
+            [{ examType: "single", content: "题干", options: Array.from({ length: 11 }, (_, i) => `选项${i}`), answerKeys: "A" }, "choice_options_too_many"],
+            [{ examType: "single", content: "题干", options: ["甲", "乙"], answerKeys: "AB" }, "single_choice_needs_one_key"],
+            [{ examType: "single", content: "题干", options: ["甲", "乙"], answerKeys: "C" }, "answer_key_out_of_range"],
+            [{ examType: "multiple", content: "题干", options: ["甲", "乙", "丙"], answerKeys: "A" }, "multiple_choice_needs_two_keys"],
+            [{ examType: "judge", content: "判断题", judgeAnswer: "不确定" }, "invalid_judge_answer"],
+            [{ examType: "judge", content: "判断题", judgeAnswer: true, options: ["甲"] }, "options_not_allowed"],
+            [{ examType: "fill", content: "填空题", answerKeys: "   " }, "missing_answer"],
+            [{ examType: "essay", content: "题干", answerKeys: "A" }, "invalid_arguments"],
+            [{ template: "choice", content: "题干" }, "exam_type_required"],
+            [{ template: "qa", content: "题干", back: "答案", examType: "single" }, "exam_type_template_mismatch"],
+        ];
+        for (const [extra, code] of cases) {
+            const res = await handler({ action: "create_card", ...extra });
+            expect(res, JSON.stringify(extra)).toMatchObject({ ok: false, code });
+        }
+        expect(mock.mutationCalls()).toEqual([]);
+        expect(mock.broadcastCalls).toEqual([]);
+    });
+
+    it("template qa/cloze previews mirror frontend serializers and set attrs on confirm", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true, targetNotebookId: "nb-1" },
+        });
+        const handler = createLvCardsHandler(mock.api);
+        const qaPreview = await handler({ action: "create_card", template: "qa", content: "什么是哈希表？", back: "通过散列函数把键映射到值的数据结构。" });
+        expect(qaPreview.ok).toBe(true);
+        expect(qaPreview.data.plan).toMatchObject({
+            template: "qa",
+            blocks: [{
+                index: 0,
+                attrs: { "custom-riff-title": "什么是哈希表？", "custom-lv-card-type": "qa" },
+            }],
+        });
+        const qaConfirm = await handler({
+            action: "create_card",
+            template: "qa",
+            content: "什么是哈希表？",
+            back: "通过散列函数把键映射到值的数据结构。",
+            dryRun: false,
+            confirmToken: qaPreview.data.confirmToken,
+        });
+        expect(qaConfirm.ok).toBe(true);
+        expect(mock.blocks.get("blk-1")?.kramdown).toBe("通过散列函数把键映射到值的数据结构。");
+        expect(mock.blocks.get("blk-1")?.attrs).toMatchObject({ "custom-riff-title": "什么是哈希表？", "custom-lv-card-type": "qa" });
+
+        const clozePreview = await handler({ action: "create_card", template: "cloze", content: "细胞有氧呼吸的主要场所是____。", back: "线粒体" });
+        expect(clozePreview.ok).toBe(true);
+        expect(clozePreview.data.plan.blocks[0].preview).toBe("细胞有氧呼吸的主要场所是==线粒体==。");
+        const clozeConfirm = await handler({
+            action: "create_card",
+            template: "cloze",
+            content: "细胞有氧呼吸的主要场所是____。",
+            back: "线粒体",
+            dryRun: false,
+            confirmToken: clozePreview.data.confirmToken,
+        });
+        expect(clozeConfirm.ok).toBe(true);
+        expect(mock.blocks.get("blk-2")?.kramdown).toBe("细胞有氧呼吸的主要场所是==线粒体==。");
+        expect(mock.broadcastCalls).toHaveLength(2);
+        expect(mock.broadcastCalls.every((item) => item.notice.action === "create_card")).toBe(true);
+
+        const seqPreview = await handler({ action: "create_card", template: "sequence", content: "敏捷价值观", back: "个体和互动\n工作的软件\n响应变化" });
+        expect(seqPreview.ok).toBe(true);
+        expect(seqPreview.data.plan.blocks[0].attrs).toEqual({ "custom-lv-card-type": "sequence", "custom-riff-title": "敏捷价值观" });
+    });
+
+    it("template dual creates two cards in one document, broadcasts both IDs, and rollback removes document/cards", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true, targetNotebookId: "nb-1" },
+            decks: [{ id: "deck-1", name: "默认卡组" }],
+        });
+        const handler = createLvCardsHandler(mock.api);
+        const preview = await handler({ action: "create_card", template: "dual", content: "HTTP ::: 超文本传输协议" });
+        expect(preview.ok).toBe(true);
+        expect(preview.data.plan).toMatchObject({ template: "dual", cardKind: "dual", cardCount: 2, sourceType: "content" });
+        expect(preview.data.plan.blocks).toHaveLength(2);
+        expect(preview.data.plan.blocks[0].attrs).toMatchObject({ "custom-lv-dual-direction": "forward", "custom-lv-dual-variant": "lv-dual:forward" });
+        expect(preview.data.plan.blocks[1].attrs).toMatchObject({ "custom-lv-dual-direction": "reverse", "custom-lv-dual-variant": "lv-dual:reverse" });
+        expect(mock.mutationCalls()).toEqual([]);
+
+        const confirm = await handler({
+            action: "create_card",
+            template: "dual",
+            content: "HTTP ::: 超文本传输协议",
+            dryRun: false,
+            confirmToken: preview.data.confirmToken,
+        });
+        expect(confirm.ok).toBe(true);
+        expect(confirm.data.created).toMatchObject({
+            docID: "doc-1",
+            blockID: "blk-1",
+            blockIDs: ["blk-1", "blk-2"],
+            cardIDs: ["card-1", "card-2"],
+            sourceIDs: ["src-1", "src-2"],
+        });
+        expect(confirm.data.readback.cards).toEqual([
+            { cardID: "card-1", found: true },
+            { cardID: "card-2", found: true },
+        ]);
+        expect(mock.blocks.get("blk-1")?.attrs).toMatchObject({ "custom-lv-dual-card": "true", "custom-lv-dual-direction": "forward" });
+        expect(mock.blocks.get("blk-2")?.attrs).toMatchObject({ "custom-lv-dual-card": "true", "custom-lv-dual-direction": "reverse" });
+        expect([...(mock.memberships.get("deck-1") ?? [])].sort()).toEqual(["card-1", "card-2"]);
+        const quickSourceCall = mock.calls.find((call) => call.path === "/api/flashcard/createQuickSources");
+        expect(quickSourceCall?.payload.blockIDs).toEqual(["blk-1", "blk-2"]);
+        expect(mock.broadcastCalls).toHaveLength(1);
+        expect(mock.broadcastCalls[0].notice).toMatchObject({ action: "create_card", cardIDs: ["card-1", "card-2"], blockIDs: ["blk-1", "blk-2"], deckID: "deck-1" });
+
+        const rollback = await handler({ action: "rollback_create_card", rollbackToken: confirm.data.rollbackToken });
+        expect(rollback.ok).toBe(true);
+        expect(rollback.data).toMatchObject({ rolledBack: true, deletedDocID: "doc-1", removedCardIDs: ["card-1", "card-2"], removedSourceIDs: ["src-1", "src-2"] });
+        expect(mock.cards.size).toBe(0);
+        expect(mock.blocks.has("blk-2")).toBe(false);
+        expect(mock.broadcastCalls).toHaveLength(2);
+        expect(mock.broadcastCalls[1].notice).toMatchObject({ action: "rollback_create_card", cardIDs: ["card-1", "card-2"] });
+    });
+
+    it("write succeeds with broadcast.sent=false when rpc.broadcast throws, and confirm token expires after TTL", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true },
+            blocks: { "block-1": { kramdown: "问题一:: 答案一" } },
+        });
+        mock.api.rpc = {
+            broadcast: async () => { throw new Error("broadcast unavailable"); },
+        };
+        const handler = createLvCardsHandler(mock.api);
+        const preview = await handler({ action: "create_card", sourceBlockId: "block-1" });
+        expect(preview.ok).toBe(true);
+        const confirm = await handler({
+            action: "create_card",
+            sourceBlockId: "block-1",
+            dryRun: false,
+            confirmToken: preview.data.confirmToken,
+        });
+        expect(confirm.ok).toBe(true);
+        expect(confirm.data.broadcast).toEqual({ event: MCP_CARDS_CHANGED_EVENT, sent: false });
+        expect(mock.cards.size).toBe(1);
+        const rollback = await handler({ action: "rollback_create_card", rollbackToken: confirm.data.rollbackToken });
+        expect(rollback.ok).toBe(true);
+        expect(rollback.data.broadcast).toEqual({ event: MCP_CARDS_CHANGED_EVENT, sent: false });
+        expect(mock.cards.size).toBe(0);
+
+        const mock2 = createMockKernel({
+            settings: { mcpWritesEnabled: true },
+            blocks: { "block-1": { kramdown: "问题二:: 答案二" } },
+        });
+        const handler2 = createLvCardsHandler(mock2.api);
+        const nowSpy = vi.spyOn(Date, "now");
+        try {
+            nowSpy.mockReturnValue(1_800_000_000_000);
+            const preview2 = await handler2({ action: "create_card", sourceBlockId: "block-1" });
+            expect(preview2.ok).toBe(true);
+            const expiresAt = Date.parse(preview2.data.expiresAt);
+            expect(expiresAt - 1_800_000_000_000).toBe(5 * 60 * 1000);
+            nowSpy.mockReturnValue(1_800_000_000_000 + 5 * 60 * 1000 + 1);
+            const expired = await handler2({
+                action: "create_card",
+                sourceBlockId: "block-1",
+                dryRun: false,
+                confirmToken: preview2.data.confirmToken,
+            });
+            expect(expired).toMatchObject({ ok: false, code: "confirm_token_expired" });
+            expect(mock2.cards.size).toBe(0);
+            expect(mock2.broadcastCalls).toEqual([]);
+        } finally {
+            nowSpy.mockRestore();
+        }
     });
 });

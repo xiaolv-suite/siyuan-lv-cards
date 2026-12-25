@@ -41,7 +41,7 @@ import { setupStorageInfrastructure, AiJobsPersistenceCoordinator } from "@/boot
 import { createHostBridge, type HostBridge } from "@/api/host-bridge";
 import { createPluginContext, type IPluginContext } from "@/core/plugin-context"; import { createAICardService, type AICardService } from "@/core/ai-card-service";
 import { createMaintenanceService, type MaintenanceService } from "@/core/maintenance-service"; import { createReviewCoordinator, type ReviewCoordinator } from "@/core/review-coordinator";
-import { createDeckExamSyncService, type DeckExamSyncService } from "@/core/deck-exam-sync-service"; import { createMobileDialogController, type MobileDialogController } from "@/bootstrap/mobile-dialog-controller";
+import { createDeckExamSyncService, type DeckExamSyncService } from "@/core/deck-exam-sync-service"; import { createMcpCardsSyncService, type McpCardsSyncService } from "@/core/mcp-card-sync"; import { createMobileDialogController, type MobileDialogController } from "@/bootstrap/mobile-dialog-controller";
 import { presentationPrivacy } from "@/core/presentation-privacy"; import { createSnapshotMutationQueue } from "@/core/snapshot-mutation-queue";
 import { maybeWriteWeeklyReport } from "@/features/weekly-report-service";
 import { createSuspendTodayMutations } from "@/core/suspend-today-persistence"; import { lvLog } from "@/libs/log"; import { lvLaunchpad, lvNotify, lvSnapshotVault } from "@/libs/notice";
@@ -138,6 +138,17 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public readonly deckExamSyncService: DeckExamSyncService = createDeckExamSyncService({
         getKernel: () => (this as any).kernel, getEventBus: () => this.eventBus, getSourceID: () => this.examPlansSourceID,
         reloadExamPlans: (f) => this.reloadLocalStoresBounded(f),
+    });
+
+    /** MCP 写后广播监听：收到内核通知即失效到期缓存、刷新顶栏/索引并让页面重读卡组与队列。 */
+    public readonly mcpCardSyncService: McpCardsSyncService = createMcpCardsSyncService({
+        getKernel: () => (this as any).kernel,
+        invalidateDueCache,
+        refreshDueBadge: () => this.refreshDueBadge(),
+        refreshV2SourceIndexSoon: () => this.refreshV2SourceIndexSoon(),
+        emitStoresChanged: () => {
+            try { (this.eventBus as any).emit(LV_EVENTS.storesChanged, storesChangedEvent()); } catch { /* ignore */ }
+        },
     });
 
     public readonly mobileDialogController: MobileDialogController = createMobileDialogController({
@@ -414,6 +425,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             this.nativeTypesRegistered = false;
         }
         this.bindExamPlansSync();
+        this.bindMcpCardsSync();
 
         if (typeof window !== "undefined") (window as any).__lvCardsPlugin = this;
         this.eventBus.on("ws-main", this.sessionService.onWsMain);
@@ -608,6 +620,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 lvLog("warn", `[unload] revlog shard flush failed (pending queue retained): ${err instanceof Error ? err.message : String(err)}`);
             }
         }
+        this.unbindMcpCardsSync();
         this.disposerRegistry.dispose();
         this.v2SourceIndex.clear();
         setDueV2StateProvider(null);
@@ -803,7 +816,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             this.nativeGlobalBroken = true;
             this.closeBlankNativeReviewTab();
         }
-        let setIDs: string[] = [];
+        let setIDs: string[];
         try {
             const decks = await listDecksDualTrack(this.flashcardV2?.state ?? null);
             setIDs = [...new Set((decks || []).map((deck) => String(deck?.id || "").trim()).filter(Boolean))];
@@ -968,7 +981,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         const notebookIDs: string[] = [];
         const names: string[] = [];
         for (const blockID of blockIDs) {
-            let el: Element | null = null;
+            let el: Element | null;
             try {
                 el = typeof document !== "undefined" ? document.querySelector(`.protyle-wysiwyg [data-node-id="${CSS.escape(String(blockID))}"]`) : null;
             } catch {
@@ -1282,6 +1295,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public showStorageFail() { this.showNotice(String(this.i18n.storageWriteFail), 3500, "error"); }
     public reloadLocalStoresBounded(files: string[] = [], options?: { discardPending?: boolean }) { return this.sessionService.reloadLocalStoresBounded(files, options); }
     public bindExamPlansSync() { this.deckExamSyncService.bind(); } public unbindExamPlansSync() { this.deckExamSyncService.unbind(); }
+    public bindMcpCardsSync() { this.mcpCardSyncService.bind(); } public unbindMcpCardsSync() { this.mcpCardSyncService.unbind(); }
     public initEditorQaService(): void {
         if (this.isEditorQaServiceStarted) return;
         this.isEditorQaServiceStarted = true;

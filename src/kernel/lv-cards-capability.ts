@@ -4,13 +4,30 @@
  * 运行在思源 3.9+ 内核 goja 沙箱（无 DOM / localStorage / Node 内置模块）：
  * - 只读 actions：stats / due_summary / list_decks / search_cards / daily_task_markdown
  * - 写 actions：create_card / rollback_create_card（默认关闭，需用户在闪卡设置中显式开启）
- * - 统一信封：{ ok, action, data?, error?, code?, dryRun? }
+ * - 统一信封：{ ok, action, data?, error?, code?, details?, dryRun? }
  * - create_card 必须 dryRun:true 预览拿 confirmToken，再 dryRun:false + confirmToken 才落盘；
  *   写前将快照写入 petal storage `mcp-write-backups.json` 并验证，写后回读，可用 rollbackToken 回滚。
+ * - 写安全 v2：复用前端纯 core 校验（入组答案门禁、结构化题型/选项 2–10 归一化、重复/近似重复检查、
+ *   模板/双向多卡序列化），content 路径严格限制目标笔记本；写/回滚成功后经 siyuan.rpc.broadcast 通知前端刷新。
  * - 不执行任意 SQL / 文件 / 脚本；所有思源 API 均为固定只读或受控白名单端点。
  *
  * 本文件零 DOM 依赖，便于单测直接注入 mock KernelApi，也便于随 `kernel.js` 打包。
  */
+
+import { validateCardEntry } from "../core/card-entry-gate";
+import { findCandidateDuplicates, type DuplicateExistingCard, type DuplicateMatch } from "../core/card-duplicate-check";
+import {
+    ATTR_QA_SUBTYPES,
+    CARD_TEMPLATES,
+    buildCardTemplateDraft,
+    type CardTemplateDraft,
+} from "../core/card-template";
+import {
+    buildMcpCardsChangedNotice,
+    MCP_CARDS_CHANGED_EVENT,
+    type McpCardsChangedNotice,
+} from "../core/mcp-card-sync";
+import type { StructuredExamType } from "../core/structured-exam-card";
 
 export interface LvKernelStorageData {
     text(): Promise<string>;
@@ -89,10 +106,35 @@ const ALLOWED_ARGS = new Set([
     "customPrefix",
     "sourceBlockId",
     "content",
+    "back",
+    "template",
+    "notebookId",
+    "examType",
+    "options",
+    "answerKeys",
+    "judgeAnswer",
+    "analysis",
+    "attrSubtype",
+    "hint",
     "dryRun",
     "confirmToken",
     "rollbackToken",
 ]);
+
+const WRITE_TEMPLATE_ARGS = [
+    "template",
+    "notebookId",
+    "back",
+    "examType",
+    "options",
+    "answerKeys",
+    "judgeAnswer",
+    "analysis",
+    "attrSubtype",
+    "hint",
+] as const;
+
+const MAX_DUPLICATE_SCAN_CARDS = 500;
 
 export const LV_CARDS_ACTION_EFFECTS: Record<string, { localRead?: boolean; localWrite?: boolean }> = {
     stats: { localRead: true },
@@ -122,12 +164,61 @@ export const LV_CARDS_INPUT_SCHEMA: Record<string, unknown> = {
         sourceBlockId: {
             type: "string",
             maxLength: 128,
-            description: "[create_card] Existing SiYuan block id to create the card from. Provide exactly one of sourceBlockId or content.",
+            description: "[create_card] Existing SiYuan block id to create the card from (validated by the flashcard entry gate; blocks that already have a card are rejected). Provide exactly one of sourceBlockId or content.",
         },
         content: {
             type: "string",
             maxLength: 8000,
-            description: "[create_card] Markdown card content (question/answer, e.g. 题干:: 答案) to create a new card block in the target notebook. Provide exactly one of sourceBlockId or content.",
+            description: "[create_card] Card content. With template=auto (default): Markdown card content (e.g. 题干:: 答案, ==cloze==, superblock). With other templates: question/stem/front text; for template=dual may contain A ::: B or A\\n??\\nB when back is omitted. Provide exactly one of sourceBlockId or content.",
+        },
+        back: {
+            type: "string",
+            maxLength: 8000,
+            description: "[create_card] Answer/back text for templates (qa, cloze, formula, superblock, sequence, attr-qa, dual).",
+        },
+        template: {
+            type: "string",
+            enum: [...CARD_TEMPLATES],
+            description: "[create_card] Card template (default auto). qa/cloze/choice/superblock/formula/sequence/attr-qa/dual mirror the frontend quick-card templates; choice requires examType.",
+        },
+        notebookId: {
+            type: "string",
+            maxLength: 128,
+            description: "[create_card] Target notebook for content creation. Required unless settings.json targetNotebookId is configured; if configured, an explicit notebookId must match it.",
+        },
+        examType: {
+            type: "string",
+            enum: ["single", "multiple", "judge", "fill"],
+            description: "[create_card] Structured exam card type (implies template=choice). single/multiple require 2–10 options and answerKeys (e.g. B or A,C); judge takes judgeAnswer (true/false/对/错/√/×); fill takes answerKeys.",
+        },
+        options: {
+            type: "array",
+            items: { type: "string", maxLength: 500 },
+            description: "[create_card] Choice option texts for single/multiple (2–10 non-empty; leading A./B. labels are stripped). Not allowed for judge/fill.",
+        },
+        answerKeys: {
+            type: "string",
+            maxLength: 1000,
+            description: "[create_card] Structured exam answer: choice keys for single/multiple (normalized to sorted deduped A–J; single exactly 1, multiple ≥2), judge fallback (对/错/true/false), or fill answer text.",
+        },
+        judgeAnswer: {
+            type: ["boolean", "string"],
+            description: "[create_card] Judge answer (true/false or 对/错/√/×/T/F/yes/no), normalized to 对/错.",
+        },
+        analysis: {
+            type: "string",
+            maxLength: 2000,
+            description: "[create_card] Optional structured exam analysis written to custom-exam-analysis.",
+        },
+        attrSubtype: {
+            type: "string",
+            enum: [...ATTR_QA_SUBTYPES],
+            description: "[create_card] Attribute Q&A subtype for template=attr-qa (default recite): direct / recite / dual.",
+        },
+        hint: {
+            type: "string",
+            maxLength: 500,
+            description: "[create_card] Optional hint for template=attr-qa (subtype recite), written to custom-lv-hint.",
         },
         dryRun: {
             type: "boolean",
@@ -153,7 +244,9 @@ export const LV_CARDS_CAPABILITY_CONFIG: Record<string, unknown> = {
     description:
         "小驴闪卡领域能力（1 个 action 路由工具）。[read] stats / due_summary / list_decks / search_cards / daily_task_markdown 只读；" +
         "[write] create_card / rollback_create_card 默认关闭，需用户在闪卡设置中显式开启 MCP 写入（mcpWritesEnabled=true）。" +
-        "create_card 必须先用 dryRun:true 获取 confirmToken 预览（不写入），再以 dryRun:false + confirmToken 确认写入；写前备份到插件 storage，写后回读，可用返回的 rollbackToken 调用 rollback_create_card 回滚。" +
+        "create_card 必须先用 dryRun:true 获取 confirmToken 预览（不写入），再以 dryRun:false + confirmToken 确认写入；写前备份到插件 storage，写后回读，并广播前端刷新，可用返回的 rollbackToken 调用 rollback_create_card 回滚。" +
+        "写入前统一过闪卡入组答案门禁（validateCardEntry），支持 content 模板（auto/qa/cloze/choice/superblock/formula/sequence/attr-qa/dual）与结构化题型 single/multiple/judge/fill（选项 2–10，答案归一化），并检查已有卡/重复/近似重复；" +
+        "content 路径必须显式指定 notebookId 或在闪卡设置 targetNotebookId 中配置目标笔记本（两者冲突时拒绝）。" +
         "不执行任意 SQL、文件读写或脚本操作；不修改既有原文 Markdown 内容。",
     inputSchema: LV_CARDS_INPUT_SCHEMA,
     effects: { localRead: true, localWrite: true },
@@ -162,11 +255,13 @@ export const LV_CARDS_CAPABILITY_CONFIG: Record<string, unknown> = {
 
 export class LvKernelError extends Error {
     public readonly code: string;
+    public readonly details?: Record<string, unknown>;
 
-    constructor(code: string, message: string) {
+    constructor(code: string, message: string, details?: Record<string, unknown>) {
         super(message);
         this.name = "LvKernelError";
         this.code = code;
+        this.details = details;
     }
 }
 
@@ -184,9 +279,12 @@ interface WriteBackupEntry {
     completedAt?: number;
     rolledBackAt?: number;
     status: "pending" | "done" | "failed" | "rolledBack";
+    template?: string;
     sourceBlockId?: string;
     createdDocID?: string;
     createdBlockID?: string;
+    createdBlockIDs?: string[];
+    notebookID?: string;
     deckID: string;
     deckName: string;
     beforeAttrs: Record<string, string | null>;
@@ -250,7 +348,7 @@ async function kernelPost(api: LvCardsKernelApi, path: string, payload: Record<s
         body: JSON.stringify(payload ?? {}),
     });
     const status = Number(res?.status ?? 0);
-    let text = "";
+    let text: string;
     try {
         text = await res.text();
     } catch {
@@ -553,13 +651,16 @@ function normalizeCardRow(item: any): Record<string, any> | null {
     };
 }
 
-function stripIalAndTrim(kramdown: string): string {
+function stripIalLines(kramdown: string): string {
     return String(kramdown ?? "")
         .split(/\r?\n/)
         .filter((line) => !/^\{:\s/.test(line.trim()))
         .join("\n")
-        .replace(/\s+/g, " ")
         .trim();
+}
+
+function stripIalAndTrim(kramdown: string): string {
+    return stripIalLines(kramdown).replace(/\s+/g, " ").trim();
 }
 
 async function enrichBlockText(api: LvCardsKernelApi, rows: Array<Record<string, any>>, limit = 40): Promise<void> {
@@ -605,7 +706,7 @@ async function loadCandidateCards(api: LvCardsKernelApi, args: Record<string, an
             limit: pageLimit,
             offset,
         };
-        let batch: any[] = [];
+        let batch: any[];
         let total: number | undefined;
         if (deckId) {
             const res = await kernelPost(api, "/api/flashcard/previewReviewSet", {
@@ -662,40 +763,200 @@ function makeToken(prefix: string): string {
 }
 
 function writeArgsHash(args: Record<string, any>): string {
-    const sourceBlockId = cleanString(args.sourceBlockId, 128);
-    const content = typeof args.content === "string" ? args.content.trim() : "";
-    const deckId = cleanString(args.deckId, 128);
-    const deckName = cleanString(args.deckName, 128);
-    return JSON.stringify([sourceBlockId, content, deckId, deckName]);
+    return JSON.stringify([
+        cleanString(args.sourceBlockId, 128),
+        typeof args.content === "string" ? args.content.trim() : "",
+        typeof args.back === "string" ? args.back.trim() : "",
+        cleanString(args.template, 32).toLowerCase(),
+        cleanString(args.notebookId, 128),
+        cleanString(args.deckId, 128),
+        cleanString(args.deckName, 128),
+        cleanString(args.examType, 32).toLowerCase(),
+        Array.isArray(args.options) ? args.options.map((item: unknown) => String(item ?? "")) : null,
+        typeof args.answerKeys === "string" ? args.answerKeys : null,
+        typeof args.judgeAnswer === "boolean" ? args.judgeAnswer : (typeof args.judgeAnswer === "string" ? args.judgeAnswer : null),
+        typeof args.analysis === "string" ? args.analysis : null,
+        cleanString(args.attrSubtype, 32).toLowerCase(),
+        typeof args.hint === "string" ? args.hint : null,
+    ]);
 }
 
 interface WritePlan {
     kind: "block" | "content";
+    template: string;
     sourceBlockId?: string;
-    content?: string;
     blockID?: string;
     notebookId?: string;
     notebookName?: string;
+    notebookSource?: "configured-target" | "explicit";
     deck: DeckInfo;
     preview: string;
     beforeAttrs: Record<string, string | null>;
+    blocks: Array<{ markdown: string; attrs: Record<string, string>; preview: string; front?: string; back?: string }>;
+    cardKind: "single" | "dual";
+    examType?: StructuredExamType;
+    normalized?: Record<string, unknown>;
+    warnings?: string[];
+    duplicateCheck: { scanned: number; truncated: boolean; exactDuplicates: number; nearDuplicates: number };
 }
 
-async function resolveTargetNotebook(api: LvCardsKernelApi): Promise<{ id: string; name: string }> {
+interface ResolvedNotebook {
+    id: string;
+    name: string;
+    source: "configured-target" | "explicit";
+}
+
+/**
+ * 严格目标笔记本策略（fail-closed）：
+ * - 显式 notebookId 或设置页 targetNotebookId 必须至少有一个；不再静默取“第一个可写笔记本”；
+ * - 两者同时存在时必须一致，否则拒绝（notebook_not_allowed）；
+ * - 目标必须是存在、未关闭、未加密（eligible）的笔记本。
+ */
+async function resolveTargetNotebook(api: LvCardsKernelApi, requestedNotebookIdRaw: unknown): Promise<ResolvedNotebook> {
     const settings = await readSettings(api);
-    const targetID = cleanString(settings.targetNotebookId, 128);
+    const configured = cleanString(settings.targetNotebookId, 128);
+    const requested = cleanString(requestedNotebookIdRaw, 128);
+    if (requested && !/^[A-Za-z0-9_-]{1,128}$/.test(requested)) {
+        throw new LvKernelError("invalid_arguments", "Invalid notebookId format");
+    }
+    if (!configured && !requested) {
+        throw new LvKernelError(
+            "notebook_required",
+            "create_card content requires an explicit notebookId or a configured targetNotebookId in flashcard settings; implicit first-notebook fallback is disabled",
+        );
+    }
+    if (configured && requested && configured !== requested) {
+        throw new LvKernelError(
+            "notebook_not_allowed",
+            `notebookId is not allowed: MCP writes are restricted to the configured target notebook (${configured})`,
+            { configuredTargetNotebookId: configured },
+        );
+    }
+    const wanted = configured || requested;
     const res = await kernelPost(api, "/api/notebook/lsNotebooks", {});
     const list = Array.isArray(res?.notebooks) ? res.notebooks : [];
     const eligible = list.filter((nb: any) => isRecord(nb) && nb.id && !nb.closed && !nb.encrypted);
-    if (targetID) {
-        const matched = eligible.find((nb: any) => String(nb.id) === targetID);
-        if (matched) return { id: String(matched.id), name: String(matched.name ?? "") };
-        throw new LvKernelError("target_notebook_unavailable", "Configured targetNotebookId is unavailable or encrypted");
+    const matched = eligible.find((nb: any) => String(nb.id) === wanted);
+    if (!matched) {
+        if (configured) {
+            throw new LvKernelError(
+                "target_notebook_unavailable",
+                "Configured targetNotebookId is unavailable, closed, missing, or encrypted",
+                { configuredTargetNotebookId: configured },
+            );
+        }
+        throw new LvKernelError(
+            "notebook_not_allowed",
+            "Requested notebookId is unavailable, closed, missing, or encrypted",
+        );
     }
-    if (eligible.length === 0) {
-        throw new LvKernelError("no_target_notebook", "No writable notebook is available for creating card content");
+    return {
+        id: String(matched.id),
+        name: String(matched.name ?? ""),
+        source: configured ? "configured-target" : "explicit",
+    };
+}
+
+function rawRowCardMarkdown(item: any): string {
+    const card = isRecord(item?.card) ? item.card : item;
+    const variant = isRecord(card?.variantData) ? card.variantData : {};
+    const direct = pickText(
+        item?.sourceTitle,
+        item?.title,
+        item?.preview,
+        card?.sourceTitle,
+        card?.preview,
+    );
+    if (direct) return direct;
+    const front = pickText(variant.front, variant.question, variant.stem, item?.front, item?.question);
+    const back = pickText(variant.back, variant.answer, variant.explanation, item?.back, item?.answer);
+    if (front && back) return `${front} ==${back}==`;
+    return front || back;
+}
+
+async function loadDuplicateCards(api: LvCardsKernelApi, now: number): Promise<{ cards: DuplicateExistingCard[]; truncated: boolean }> {
+    const pageLimit = 200;
+    const rows: any[] = [];
+    let total: number | undefined;
+    for (let offset = 0; offset < MAX_DUPLICATE_SCAN_CARDS; offset += pageLimit) {
+        let page: { cards: any[]; total?: number };
+        try {
+            page = await queryCardsPage(api, { version: 1, root: { operator: "matchAll" } }, {
+                now,
+                includeInactive: false,
+                includeSuspended: true,
+                includeBuried: true,
+                includePaused: true,
+                includeConflicts: true,
+                groupBySource: false,
+                limit: pageLimit,
+                offset,
+            });
+        } catch (error) {
+            throw new LvKernelError("duplicate_check_unavailable", `Duplicate check could not load existing cards: ${safeErrorMessage(error)}`);
+        }
+        total = page.total;
+        rows.push(...page.cards);
+        if (page.cards.length === 0) break;
+        if (typeof total === "number" && total >= 0 && rows.length >= total) break;
+        if (page.cards.length < pageLimit) break;
     }
-    return { id: String(eligible[0].id), name: String(eligible[0].name ?? "") };
+    const cards: DuplicateExistingCard[] = [];
+    let enriched = 0;
+    for (const item of rows) {
+        const card = isRecord(item?.card) ? item.card : item;
+        const cardID = cleanString(card?.id ?? item?.cardID ?? item?.id, 128);
+        let blockID = cleanString(item?.sourceBlockID ?? item?.blockID ?? card?.blockID, 128);
+        const sourceType = cleanString(item?.sourceType ?? card?.sourceType, 64);
+        if (!blockID && sourceType === "block") {
+            const sourceID = cleanString(card?.sourceID ?? item?.sourceID, 128);
+            if (/^\d{14}-[0-9a-z]{7}$/i.test(sourceID)) blockID = sourceID;
+        }
+        let markdown = rawRowCardMarkdown(item);
+        if (!markdown && blockID && enriched < 80) {
+            enriched += 1;
+            try {
+                const data = await kernelPost(api, "/api/block/getBlockKramdown", { id: blockID });
+                markdown = stripIalLines(String(data?.kramdown ?? ""));
+            } catch {
+                markdown = "";
+            }
+        }
+        const identity = blockID || cardID;
+        if (!identity || !markdown.trim()) continue;
+        cards.push({ ...(cardID ? { cardID } : {}), blockID: identity, markdown });
+    }
+    const truncated = typeof total === "number" ? total > rows.length : rows.length >= MAX_DUPLICATE_SCAN_CARDS;
+    return { cards, truncated };
+}
+
+function checkDuplicateBlocks(
+    blocks: Array<{ markdown: string }>,
+    duplicateCards: DuplicateExistingCard[],
+    truncated: boolean,
+): { scanned: number; truncated: boolean; exactDuplicates: number; nearDuplicates: number } {
+    const exactMatches: Array<DuplicateMatch & { blockIndex: number }> = [];
+    const nearMatches: Array<DuplicateMatch & { blockIndex: number }> = [];
+    let scanned = duplicateCards.length;
+    for (let index = 0; index < blocks.length; index++) {
+        const result = findCandidateDuplicates(blocks[index].markdown, duplicateCards);
+        scanned = result.scanned;
+        for (const match of result.exact) exactMatches.push({ ...match, blockIndex: index });
+        for (const match of result.near) nearMatches.push({ ...match, blockIndex: index });
+    }
+    if (exactMatches.length > 0 || nearMatches.length > 0) {
+        const exact = exactMatches.length > 0;
+        const duplicates = [...exactMatches, ...nearMatches].slice(0, 8);
+        const labels = duplicates
+            .map((item) => `${item.cardID || item.blockID}${item.method === "exact" ? "" : `(${item.method} ${Math.round(item.similarity * 100)}%)`}`)
+            .join(", ");
+        throw new LvKernelError(
+            exact ? "duplicate_card" : "near_duplicate",
+            `${exact ? "Duplicate" : "Near-duplicate"} card detected against existing cards: ${labels}`,
+            { duplicates, scanned, truncated },
+        );
+    }
+    return { scanned, truncated, exactDuplicates: 0, nearDuplicates: 0 };
 }
 
 async function resolveWritePlan(api: LvCardsKernelApi, args: Record<string, any>, now: number): Promise<WritePlan> {
@@ -712,6 +973,16 @@ async function resolveWritePlan(api: LvCardsKernelApi, args: Record<string, any>
     }
     if (content.length > 8000) {
         throw new LvKernelError("invalid_arguments", "content exceeds 8000 characters");
+    }
+    if (typeof args.back === "string" && args.back.length > 8000) {
+        throw new LvKernelError("invalid_arguments", "back exceeds 8000 characters");
+    }
+    if (sourceBlockId) {
+        for (const key of WRITE_TEMPLATE_ARGS) {
+            if (args[key] !== undefined) {
+                throw new LvKernelError("invalid_arguments", `${key} is only supported when content is provided, not with sourceBlockId`);
+            }
+        }
     }
 
     const decks = await listDecks(api, now);
@@ -732,14 +1003,15 @@ async function resolveWritePlan(api: LvCardsKernelApi, args: Record<string, any>
     }
 
     if (sourceBlockId) {
-        let kramdown = "";
+        let kramdown: string;
         try {
             const block = await kernelPost(api, "/api/block/getBlockKramdown", { id: sourceBlockId });
             kramdown = String(block?.kramdown ?? "");
         } catch (error) {
             throw new LvKernelError("source_block_unavailable", `Source block cannot be read: ${safeErrorMessage(error)}`);
         }
-        if (!kramdown.trim()) {
+        const blockMarkdown = stripIalLines(kramdown);
+        if (!blockMarkdown.trim()) {
             throw new LvKernelError("source_block_unavailable", "Source block is empty or does not exist");
         }
         const existing = await queryBlockCards(api, sourceBlockId, now);
@@ -752,31 +1024,79 @@ async function resolveWritePlan(api: LvCardsKernelApi, args: Record<string, any>
                 `Source block already has existing card(s): ${existingCardIDs.slice(0, 5).join(", ") || "unknown"}`,
             );
         }
-        let attrs: Record<string, any> = {};
+        let attrs: Record<string, any>;
         try {
             attrs = await kernelPost(api, "/api/attr/getBlockAttrs", { id: sourceBlockId });
         } catch {
             attrs = {};
         }
+        const gateAttrs: Record<string, string> = {};
+        if (isRecord(attrs)) {
+            for (const key of Object.keys(attrs)) {
+                if (attrs[key] !== undefined && attrs[key] !== null) gateAttrs[key] = String(attrs[key]);
+            }
+        }
+        const decision = validateCardEntry({ blockID: sourceBlockId, markdown: blockMarkdown, attrs: gateAttrs, exists: true });
+        if (!decision.ok) {
+            throw new LvKernelError(
+                "invalid_card",
+                `Source block failed the flashcard entry gate (${decision.issue || "invalid"})`,
+                { issue: decision.issue || "invalid", blockID: sourceBlockId, kind: decision.kind },
+            );
+        }
+        const duplicateCards = await loadDuplicateCards(api, now);
+        const duplicateCheck = checkDuplicateBlocks([{ markdown: blockMarkdown }], duplicateCards.cards, duplicateCards.truncated);
+        const preview = stripIalAndTrim(kramdown).slice(0, 160);
         return {
             kind: "block",
+            template: "source_block",
             sourceBlockId,
             blockID: sourceBlockId,
             deck,
-            preview: stripIalAndTrim(kramdown).slice(0, 160),
+            preview,
             beforeAttrs: customAttrsOf(attrs),
+            blocks: [{ markdown: blockMarkdown, attrs: {}, preview }],
+            cardKind: "single",
+            duplicateCheck: { ...duplicateCheck, scanned: duplicateCards.cards.length },
         };
     }
 
-    const notebook = await resolveTargetNotebook(api);
+    const draft: CardTemplateDraft = (() => {
+        const built = buildCardTemplateDraft({
+            template: args.template,
+            content: args.content,
+            back: args.back,
+            examType: args.examType,
+            options: args.options,
+            answerKeys: args.answerKeys,
+            judgeAnswer: args.judgeAnswer,
+            analysis: args.analysis,
+            attrSubtype: args.attrSubtype,
+            hint: args.hint,
+        });
+        if (!built.ok || !built.draft) {
+            throw new LvKernelError(built.code || "invalid_card", built.message || "Invalid card draft", built.details);
+        }
+        return built.draft;
+    })();
+    const notebook = await resolveTargetNotebook(api, args.notebookId);
+    const duplicateCards = await loadDuplicateCards(api, now);
+    const duplicateCheck = checkDuplicateBlocks(draft.blocks, duplicateCards.cards, duplicateCards.truncated);
     return {
         kind: "content",
-        content,
+        template: draft.template,
         notebookId: notebook.id,
         notebookName: notebook.name,
+        notebookSource: notebook.source,
         deck,
-        preview: content.replace(/\s+/g, " ").trim().slice(0, 160),
+        preview: draft.preview,
         beforeAttrs: {},
+        blocks: draft.blocks,
+        cardKind: draft.kind,
+        ...(draft.examType ? { examType: draft.examType } : {}),
+        ...(draft.normalized ? { normalized: { ...draft.normalized } } : {}),
+        ...(draft.warnings ? { warnings: draft.warnings } : {}),
+        duplicateCheck: { ...duplicateCheck, scanned: duplicateCards.cards.length },
     };
 }
 
@@ -907,10 +1227,13 @@ async function rollbackEntry(api: LvCardsKernelApi, entry: WriteBackupEntry): Pr
                 await kernelPost(api, "/api/block/deleteBlock", { id: entry.createdDocID });
                 deletedDocID = entry.createdDocID;
             } catch {
-                if (entry.createdBlockID) {
+                const fallbackBlocks = Array.isArray(entry.createdBlockIDs) && entry.createdBlockIDs.length > 0
+                    ? entry.createdBlockIDs
+                    : (entry.createdBlockID ? [entry.createdBlockID] : []);
+                for (const blockID of fallbackBlocks) {
                     try {
-                        await kernelPost(api, "/api/block/deleteBlock", { id: entry.createdBlockID });
-                        deletedBlockID = entry.createdBlockID;
+                        await kernelPost(api, "/api/block/deleteBlock", { id: blockID });
+                        if (!deletedBlockID) deletedBlockID = blockID;
                     } catch {
                         // reported via deleted* fields
                     }
@@ -951,6 +1274,25 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
             "mcp_writes_disabled",
             `${action} 被拒绝：MCP 写入默认关闭。请在「思源设置 → 小驴闪卡 → 数据 → 允许外部 MCP 写入（实验）」开启并保存（settings.json 中 mcpWritesEnabled=true）后重试。`,
         );
+    };
+
+    const broadcastCardsChanged = async (notice: McpCardsChangedNotice): Promise<boolean> => {
+        try {
+            const rpc = api.rpc;
+            if (!rpc || typeof rpc.broadcast !== "function") return false;
+            await rpc.broadcast(MCP_CARDS_CHANGED_EVENT, notice);
+            return true;
+        } catch {
+            // 前端刷新是写成功后的旁路通知，广播失败不回滚已持久化的写入。
+            return false;
+        }
+    };
+
+    const noticeBlockIDsOf = (entry: WriteBackupEntry): string[] => {
+        if (Array.isArray(entry.createdBlockIDs) && entry.createdBlockIDs.length > 0) return [...entry.createdBlockIDs];
+        if (entry.createdBlockID) return [entry.createdBlockID];
+        if (entry.sourceBlockId) return [entry.sourceBlockId];
+        return [];
     };
 
     async function handleStats(action: string): Promise<Record<string, any>> {
@@ -1074,10 +1416,29 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
                 dryRun: true,
                 plan: {
                     sourceType: plan.kind,
+                    template: plan.template,
                     ...(plan.sourceBlockId ? { sourceBlockId: plan.sourceBlockId } : {}),
-                    ...(plan.kind === "content" ? { notebookId: plan.notebookId, notebookName: plan.notebookName } : {}),
-                    preview: plan.preview,
+                    ...(plan.kind === "content" ? {
+                        notebookId: plan.notebookId,
+                        notebookName: plan.notebookName,
+                        notebookSource: plan.notebookSource,
+                    } : {}),
                     deck: { id: plan.deck.id, name: plan.deck.name },
+                    cardKind: plan.cardKind,
+                    cardCount: plan.blocks.length,
+                    preview: plan.preview,
+                    ...(plan.examType ? { examType: plan.examType } : {}),
+                    ...(plan.normalized ? { normalized: plan.normalized } : {}),
+                    ...(plan.warnings ? { warnings: plan.warnings } : {}),
+                    blocks: plan.blocks.map((block, index) => ({
+                        index,
+                        preview: block.preview,
+                        ...(Object.keys(block.attrs).length > 0 ? { attrs: block.attrs } : {}),
+                    })),
+                    validation: {
+                        entryGate: "passed",
+                        duplicateCheck: plan.duplicateCheck,
+                    },
                     backupFile: LV_CARDS_BACKUP_FILE,
                     writeRequired: true,
                 },
@@ -1110,7 +1471,9 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
             action: "create_card",
             createdAt: now,
             status: "pending",
+            template: plan.template,
             ...(plan.sourceBlockId ? { sourceBlockId: plan.sourceBlockId } : {}),
+            ...(plan.notebookId ? { notebookID: plan.notebookId } : {}),
             deckID: plan.deck.id,
             deckName: plan.deck.name,
             beforeAttrs: plan.beforeAttrs,
@@ -1123,13 +1486,21 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
 
         let mutationStarted = false;
         try {
-            let blockID = plan.blockID || "";
-            if (plan.kind === "content") {
+            let blockIDs: string[] = [];
+            if (plan.kind === "block") {
+                blockIDs = [plan.blockID || ""].filter(Boolean);
+                if (blockIDs.length !== 1) {
+                    throw new LvKernelError("create_card_failed", "No source block available for card creation");
+                }
+            } else {
                 mutationStarted = true;
+                const markdown = plan.cardKind === "dual"
+                    ? plan.blocks.map((block) => block.markdown).join("\n\n")
+                    : plan.blocks[0].markdown;
                 const docID = await kernelPost(api, "/api/filetree/createDocWithMd", {
                     notebook: plan.notebookId,
                     path: `/小驴闪卡/MCP卡片/${entry.id}`,
-                    markdown: plan.content,
+                    markdown,
                 });
                 const docIdStr = cleanString(typeof docID === "string" ? docID : "", 128);
                 if (!docIdStr) {
@@ -1139,53 +1510,73 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
                 await saveJournalEntryBestEffort(api, entry);
                 const children = await kernelPost(api, "/api/block/getChildBlocks", { id: docIdStr });
                 const list = Array.isArray(children) ? children : [];
-                const first = list.find((child: any) => child && (child.type === "p" || child.type === "l" || child.type === "h")) || list[0];
-                blockID = cleanString(first?.id, 128);
-                if (!blockID) {
-                    throw new LvKernelError("create_block_failed", "Created card document has no content block");
+                const contentBlocks = list.filter((child: any) => child && (child.type === "p" || child.type === "l" || child.type === "h" || child.type === "s"));
+                const needed = plan.blocks.length;
+                if (plan.cardKind === "dual") {
+                    blockIDs = contentBlocks.slice(0, needed).map((child: any) => cleanString(child?.id, 128)).filter(Boolean);
+                    if (blockIDs.length !== needed) {
+                        throw new LvKernelError("create_block_failed", `Created dual-card document yielded ${blockIDs.length} content block(s); expected ${needed}`);
+                    }
+                } else {
+                    const first = contentBlocks[0] || list[0];
+                    blockIDs = [cleanString(first?.id, 128)].filter(Boolean);
+                    if (blockIDs.length !== 1) {
+                        throw new LvKernelError("create_block_failed", "Created card document has no content block");
+                    }
                 }
-                entry.createdBlockID = blockID;
+                for (let index = 0; index < blockIDs.length; index++) {
+                    const attrs = plan.blocks[index]?.attrs || {};
+                    if (Object.keys(attrs).length > 0) {
+                        await kernelPost(api, "/api/attr/setBlockAttrs", { id: blockIDs[index], attrs });
+                    }
+                }
+                entry.createdBlockIDs = [...blockIDs];
+                entry.createdBlockID = blockIDs[0];
                 await saveJournalEntryBestEffort(api, entry);
             }
 
-            if (!blockID) {
-                throw new LvKernelError("create_card_failed", "No source block available for card creation");
-            }
-            if (plan.kind === "block") {
-                const existing = await queryBlockCards(api, blockID, now);
-                if (existing.length > 0) {
-                    throw new LvKernelError("already_has_card", "Source block gained a card after preview; run dryRun:true again");
-                }
-            }
             mutationStarted = true;
             const createData = await kernelPost(api, "/api/flashcard/createQuickSources", {
                 operationID: makeOpId(),
-                blockIDs: [blockID],
+                blockIDs,
                 createdAt: Date.now(),
             });
             const created = extractCreatedIds(createData);
             let sourceIDs = created.sourceIDs;
             let cardIDs = created.cardIDs;
-            let rows: any[] = [];
-            if (cardIDs.length === 0 || sourceIDs.length === 0) {
-                rows = await queryBlockCards(api, blockID, Date.now());
+            if (cardIDs.length === 0 || sourceIDs.length === 0 || (plan.cardKind === "dual" && cardIDs.length < blockIDs.length)) {
+                const rows: any[] = [];
+                for (const id of blockIDs) {
+                    try {
+                        rows.push(...(await queryBlockCards(api, id, Date.now())));
+                    } catch {
+                        // reconciled below
+                    }
+                }
                 if (cardIDs.length === 0) {
-                    cardIDs = rows
-                        .map((item: any) => cleanString(item?.card?.id ?? item?.id, 128))
-                        .filter(Boolean);
+                    cardIDs = rows.map((item: any) => cleanString(item?.card?.id ?? item?.id, 128)).filter(Boolean);
+                } else if (plan.cardKind === "dual") {
+                    for (const row of rows) {
+                        const cid = cleanString(row?.card?.id ?? row?.id, 128);
+                        if (cid && !cardIDs.includes(cid)) cardIDs.push(cid);
+                    }
                 }
                 if (sourceIDs.length === 0) {
-                    sourceIDs = rows
-                        .map((item: any) => cleanString(item?.card?.sourceID ?? item?.sourceID, 128))
-                        .filter(Boolean);
+                    sourceIDs = rows.map((item: any) => cleanString(item?.card?.sourceID ?? item?.sourceID, 128)).filter(Boolean);
                 }
             }
+            cardIDs = [...new Set(cardIDs)];
+            sourceIDs = [...new Set(sourceIDs)];
             if (cardIDs.length === 0) {
                 throw new LvKernelError("create_card_failed", "Kernel did not return any created card id");
             }
+            if (plan.cardKind === "dual" && cardIDs.length < blockIDs.length) {
+                throw new LvKernelError("create_card_failed", `Dual card creation returned ${cardIDs.length} card(s); expected ${blockIDs.length}`);
+            }
             entry.sourceIDs = sourceIDs;
             entry.cardIDs = cardIDs;
-            entry.createdBlockID = blockID;
+            entry.createdBlockIDs = [...blockIDs];
+            entry.createdBlockID = blockIDs[0];
             await saveJournalEntryBestEffort(api, entry);
 
             await kernelPost(api, "/api/flashcard/setReviewSetMemberships", {
@@ -1203,6 +1594,26 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
             if (readbackCards.some((item) => !item.found)) {
                 throw new LvKernelError("readback_failed", "Created card could not be verified by readback");
             }
+            const readbackBlocks: Array<{ blockID: string; attrs: Record<string, string> }> = [];
+            for (let index = 0; index < blockIDs.length; index++) {
+                const expected = plan.blocks[index]?.attrs || {};
+                const expectedKeys = Object.keys(expected);
+                if (expectedKeys.length === 0) continue;
+                let got: any = {};
+                try {
+                    got = await kernelPost(api, "/api/attr/getBlockAttrs", { id: blockIDs[index] });
+                } catch {
+                    throw new LvKernelError("readback_failed", `Block attributes could not be read back for block ${blockIDs[index]}`);
+                }
+                const persisted: Record<string, string> = {};
+                for (const key of expectedKeys) {
+                    persisted[key] = isRecord(got) && got[key] !== undefined && got[key] !== null ? String(got[key]) : "";
+                }
+                readbackBlocks.push({ blockID: blockIDs[index], attrs: persisted });
+                if (expectedKeys.some((key) => persisted[key] !== expected[key])) {
+                    throw new LvKernelError("readback_failed", `Block attributes did not persist for block ${blockIDs[index]}`);
+                }
+            }
             let deckSummary: any = null;
             try {
                 const sums = await kernelPost(api, "/api/flashcard/summarizeReviewSets", {
@@ -1215,27 +1626,47 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
             }
             entry.status = "done";
             entry.completedAt = Date.now();
-            entry.readback = { cards: readbackCards, deckSummary };
+            entry.readback = {
+                cards: readbackCards,
+                ...(readbackBlocks.length > 0 ? { blocks: readbackBlocks } : {}),
+                deckSummary,
+            };
             backupsById.set(entry.id, entry);
             backupsByToken.set(entry.rollbackToken, entry);
             await saveJournalEntryBestEffort(api, entry);
+            const broadcastSent = await broadcastCardsChanged(buildMcpCardsChangedNotice({
+                action: "create_card",
+                cardIDs,
+                sourceIDs,
+                deckID: plan.deck.id,
+                blockIDs,
+                ...(entry.createdDocID ? { docID: entry.createdDocID } : {}),
+                changedAt: Date.now(),
+            }));
             return ok(action, {
                 created: {
                     sourceIDs,
                     cardIDs,
-                    blockID,
+                    blockID: blockIDs[0],
+                    ...(plan.cardKind === "dual" ? { blockIDs } : {}),
                     ...(entry.createdDocID ? { docID: entry.createdDocID } : {}),
                 },
+                template: plan.template,
+                ...(plan.examType ? { examType: plan.examType } : {}),
+                ...(plan.normalized ? { normalized: plan.normalized } : {}),
                 deck: { id: plan.deck.id, name: plan.deck.name },
                 readback: entry.readback,
                 backupId: entry.id,
                 rollbackToken: entry.rollbackToken,
                 writesEnabled: true,
+                broadcast: { event: MCP_CARDS_CHANGED_EVENT, sent: broadcastSent },
             }, { dryRun: false });
         } catch (error) {
+            let cleanupHappened = false;
             if (mutationStarted || entry.createdDocID || entry.cardIDs.length > 0 || entry.sourceIDs.length > 0) {
                 try {
                     entry.rollbackResult = { ...(await rollbackEntry(api, entry)) };
+                    cleanupHappened = true;
                 } catch {
                     // keep the original error
                 }
@@ -1243,6 +1674,17 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
             entry.status = "failed";
             entry.error = safeErrorMessage(error);
             await saveJournalEntryBestEffort(api, entry);
+            if (cleanupHappened) {
+                await broadcastCardsChanged(buildMcpCardsChangedNotice({
+                    action: "rollback_create_card",
+                    cardIDs: entry.cardIDs ?? [],
+                    sourceIDs: entry.sourceIDs ?? [],
+                    deckID: entry.deckID,
+                    blockIDs: noticeBlockIDsOf(entry),
+                    ...(entry.createdDocID ? { docID: entry.createdDocID } : {}),
+                    changedAt: Date.now(),
+                }));
+            }
             throw error;
         }
     }
@@ -1285,6 +1727,15 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
         backupsByToken.set(entry.rollbackToken, entry);
         backupsById.set(entry.id, entry);
         await saveJournalEntryBestEffort(api, entry);
+        const broadcastSent = await broadcastCardsChanged(buildMcpCardsChangedNotice({
+            action: "rollback_create_card",
+            cardIDs: entry.cardIDs ?? [],
+            sourceIDs: entry.sourceIDs ?? [],
+            deckID: entry.deckID,
+            blockIDs: noticeBlockIDsOf(entry),
+            ...(entry.createdDocID ? { docID: entry.createdDocID } : {}),
+            changedAt: Date.now(),
+        }));
         return ok(action, {
             rolledBack: true,
             backupId: entry.id,
@@ -1294,6 +1745,7 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
             deletedBlockID: outcome.deletedBlockID || undefined,
             attrsRestored: outcome.attrsRestored,
             readback: { cardsGone: outcome.cardsGone },
+            broadcast: { event: MCP_CARDS_CHANGED_EVENT, sent: broadcastSent },
         });
     }
 
@@ -1330,7 +1782,8 @@ export function createLvCardsHandler(api: LvCardsKernelApi): (args: Record<strin
             }
         } catch (error) {
             const code = error instanceof LvKernelError ? error.code : "capability_failed";
-            return fail(action, code, safeErrorMessage(error));
+            const details = error instanceof LvKernelError ? error.details : undefined;
+            return fail(action, code, safeErrorMessage(error), details);
         }
     };
 }
