@@ -1305,6 +1305,8 @@
     "obImportNbName": "Obsidian SR Import",
     "weeklyReportEnabled": "Weekly report",
     "weeklyReportHint": "When enabled, last week's review is written to a Lv Cards / Weekly report document on first launch each week (read-only stats, never reschedules)",
+    "mcpWritesLabel": "Allow external MCP writes (experimental)",
+    "mcpWritesHint": "Off by default. When enabled and saved, external MCP clients may use lv_cards create_card to create flashcards; writes still require dryRun preview + confirmToken, are backed up first, read back, and can be rolled back. Also set SiYuan MCP exposurePolicy to deny + allowlist.",
     "personaNoChange": "This preset matches current settings; nothing to change."
   },
   "hubTabOverview": "Overview",

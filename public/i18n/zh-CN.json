@@ -1305,6 +1305,8 @@
     "obImportNbName": "Obsidian 导入",
     "weeklyReportEnabled": "每周学习报告",
     "weeklyReportHint": "开启后，每周首次打开思源时自动把上周复盘写入「小驴闪卡/学习周报」文档（只读统计，不改调度）",
+    "mcpWritesLabel": "允许外部 MCP 写入（实验）",
+    "mcpWritesHint": "默认关闭。开启并保存后，外部 MCP 客户端可通过 lv_cards 的 create_card 写入闪卡；写操作仍需 dryRun 预览 + confirmToken 确认，并会先写备份、写后回读、支持回滚。请同时将思源 MCP exposurePolicy 设为 deny + 白名单。",
     "personaNoChange": "该画像与当前设置一致，无需改动。"
   },
   "hubTabOverview": "总览",

@@ -10,11 +10,15 @@ describe("kernel plugin lifecycle & exam plans RPC contract", () => {
     let rpcHandlers: Map<string, Function>;
     let broadcastCalls: Array<{ event: string; data: unknown }>;
     let unbindCalls: string[];
+    let registeredCapabilities: Array<{ name: string; config: Record<string, any>; handler: Function }>;
+    let unregisteredCapabilities: string[];
 
     beforeEach(async () => {
         rpcHandlers = new Map();
         broadcastCalls = [];
         unbindCalls = [];
+        registeredCapabilities = [];
+        unregisteredCapabilities = [];
 
         mockApi = {
             plugin: {
@@ -27,6 +31,7 @@ describe("kernel plugin lifecycle & exam plans RPC contract", () => {
             },
             logger: {
                 info: vi.fn().mockResolvedValue(undefined),
+                warn: vi.fn().mockResolvedValue(undefined),
             },
             rpc: {
                 bind: vi.fn().mockImplementation(async (name: string, handler: Function) => {
@@ -38,6 +43,18 @@ describe("kernel plugin lifecycle & exam plans RPC contract", () => {
                 unbind: vi.fn().mockImplementation(async (name: string) => {
                     unbindCalls.push(name);
                     rpcHandlers.delete(name);
+                }),
+            },
+            agent: {
+                registerCapability: vi.fn().mockImplementation(async (name: string, config: Record<string, any>, handler: Function) => {
+                    registeredCapabilities.push({ name, config, handler });
+                    return {
+                        id: `plugin/backend/siyuan-lv-cards/${name}`,
+                        name: `plugin__siyuan_lv_cards__${name}__0123456789ab`,
+                    };
+                }),
+                unregisterCapability: vi.fn().mockImplementation(async (name: string) => {
+                    unregisteredCapabilities.push(name);
                 }),
             },
         };
@@ -60,6 +77,14 @@ describe("kernel plugin lifecycle & exam plans RPC contract", () => {
         expect(mockApi.rpc.bind).toHaveBeenCalledTimes(2);
         expect(rpcHandlers.has("echo")).toBe(true);
         expect(rpcHandlers.has(EXAM_PLANS_PUBLISH_RPC)).toBe(true);
+        expect(registeredCapabilities).toHaveLength(1);
+        expect(registeredCapabilities[0].name).toBe("lv_cards");
+        expect(registeredCapabilities[0].config.inputSchema).toMatchObject({ type: "object", required: ["action"] });
+        expect(registeredCapabilities[0].config.description).toContain("[read]");
+        expect(registeredCapabilities[0].config.description).toContain("[write]");
+        expect(mockApi.logger.info).toHaveBeenCalledWith(
+            "[siyuan-lv-cards] MCP capability registered: plugin__siyuan_lv_cards__lv_cards__0123456789ab",
+        );
     });
 
     it("echo RPC returns plugin name, platform, and received arguments", async () => {
@@ -114,6 +139,7 @@ describe("kernel plugin lifecycle & exam plans RPC contract", () => {
 
         await mockApi.plugin.lifecycle.onunload();
 
+        expect(unregisteredCapabilities).toEqual(["lv_cards"]);
         expect(unbindCalls).toEqual(["echo", EXAM_PLANS_PUBLISH_RPC]);
         expect(rpcHandlers.size).toBe(0);
     });
