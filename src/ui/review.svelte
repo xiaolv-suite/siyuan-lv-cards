@@ -946,7 +946,7 @@
         sessionDone = false;
         queue = [...queue, card];
         void setCurrent(card);
-        showMessage(t.review?.learnAheadToast ?? "提前作答：本题将按当前时间记录排期", 2400, "info");
+        showMessage(t.review.learnAheadToast, 2400, "info");
     }
 
     /** 复习中调整当前卡片所属卡组：V2 走 setReviewSetMemberships（目标 include + 来源移出），不打断当前卡。 */
@@ -956,7 +956,7 @@
         if (!card?.cardID || !cleanTarget) return false;
         const v2State = ctx.getV2State?.() ?? null;
         if (v2State !== "Active" || !(card as any).isV2Card || !hasV2TransportAvailable()) {
-            showMessage(t.review?.moveDeckV2Only ?? "仅思源 3.9+ 原生闪卡 V2 支持在复习中调整所属卡组", 3000, "info");
+            showMessage(t.review.moveDeckV2Only, 3000, "info");
             return false;
         }
         const sourceDeckID = String(card.deckID || (scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "")).trim();
@@ -979,7 +979,7 @@
             sessionCardMap.set(card.cardID, card);
             invalidateDueCache();
             const deckName = targetDeck?.name ?? cleanTarget;
-            showMessage((t.review?.moveDeckDone ?? "已调整所属卡组为「${deck}」").replace("${deck}", deckName), 2400, "info");
+            showMessage(t.review.moveDeckDone.replace("${deck}", deckName), 2400, "info");
             return true;
         } catch (e: any) {
             showMessage(friendlyError(e, t), 3600, "error");
@@ -2947,7 +2947,7 @@
         // 内核 undoBlocked：已评分卡本轮被移出卡包，保留评分但不可从当前会话撤销。
         // 诚实提示并保持历史栈/队列现场，不调用 undoReview，也不做本地假撤销。
         if (isV2Undo && snap.current?.cardID && (v2UndoBlockedCardIDs.has(snap.current.cardID) || (snap.current as any).v2UndoBlocked)) {
-            showMessage(t.review?.undoBlocked ?? "这张卡已在本轮移出卡组，评分保留，但无法从当前会话撤销", 3600, "error");
+            showMessage(t.review.undoBlocked, 3600, "error");
             return;
         }
         if (isV2Undo && snap.v2EventID && snap.current?.cardID) {
@@ -2960,7 +2960,7 @@
                     reviewEventID: snap.v2EventID,
                 });
                 if (!undone) {
-                    throw new Error(t.review?.undoFailed ?? "撤销未获内核回执，请刷新队列后重试");
+                    throw new Error(t.review.undoFailed);
                 }
             } catch (e: any) {
                 // 必须等内核回执：失败/拒绝时保留历史栈与当前队列现场，不 rollbackRevlog、不恢复旧卡、不报成功
