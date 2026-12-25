@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.41** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.42** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.41-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.42-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,21 +38,18 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.41 (Budget Slimming, Unified V2 Read Probe, Source History/Restore & Legacy-Card Repair/Manual Entry)
+## 🚀 What's New in v2026.12.42 (Maintenance Patch: Unified 8-Repo Version Sync, No Functional Changes)
 
-> Follows the previous release. This 2026.12.41 release first slims the main bundle to restore iteration headroom, then delivers the V2-first read path, source history/restore data layer and source-history panel UI, legacy riff migrations for sample workspace and maintenance scan, and integrates Phase 0 legacy-card repair (full attribute preservation/byQid preference) plus the unmatched legacy-card manual confirmation/re-sync entry; card schema, review scheduling, user Markdown, budget JSON and root artifact baselines are unchanged.
+> Follows the previous release. This 2026.12.42 maintenance patch is a unified 8-repo release: maintenance version sync, post-release CI compatibility/document gate fixes, and no functional changes. The Lv Cards repo only syncs version numbers, README/CHANGELOG, current docs baselines and build/gate records; card schema, review scheduling, user Markdown, data model and budget JSON remain unchanged.
 
-- **Budget slimming (main gzip 314,191 → ~297,076 B, ~17 KB headroom)**: low-frequency export/import actions (Anki .apkg export, print sheet, template editor, external import) move into the existing dialogs lazy chunk; the dialogs chunk injects TemplateEditor statically and installs the same mounter on __lvLibs.dialog so the chunk never self-loads/redownloads, with existing failure notices and retry.
-- **Unified V2 read probe**: new probeV2CardsByBlocks / probeCardsByBlocks (queryCards paged by blockID/primaryBlockID predicates, includeConflicts by default, returning cardID/sourceID/sourceType/reviewSetIDs/stateRevisionID; partial field failures and maxPages truncation keep partial hits merged with riff) and summarizeReviewSetsAggregate (dedupe/chunking, conflict-card included-excluded fallback, totals); replaces getRiffCardsByBlockIDs across card operations, maintenance, editor QA and manager, with zero V2 requests on Legacy/Unknown/404/3.8.x and riff fallback.
-- **Source history/restore**: v2-client/v2-adapter wrap getSourceHistory / restoreSourceHistory (plus getCardHistory/listConflicts/resolveConflict); fetchSourceHistoryDualTrack prefers the cardSource entity revisionID, normalizes multiple response shapes and degrades gracefully; restoreSourceHistoryDualTrack sends operationID + expectedRevisionID + updatedAt with idempotent retries and no silent retry on 409 conflicts; the manager card-detail Source facet gains a source-history panel (view/select/inline second confirmation/Esc and cancel/focus handoff and return/conflict and failure notices/refresh on success; zero requests on Legacy).
-- **Legacy riff migration**: workspace-samples sample-deck creation is V2-first (Active uses listDecksDualTrack/createReviewSetOrRiffDeck, otherwise riff); maintenance scan uses queryCardsDualTrack pagination (no legacy riff dependency when Active, automatic riff fallback on Legacy).
-- **Legacy-card repair and manual entry**: apply/rollback preserve full original attributes (memo/custom-riff-decks/custom-lv-error-reason etc.), read-back verification, half-failure/residual-state rollback, byQid preference filtering empty HTML shells; adds the unmatched legacy-card manual confirmation/re-sync entry (lists unmatched only, keep-as-is writes local marker only, qid/stem search or manual validated input, mandatory expectedBefore snapshot rejection, independent single-card backup apply/rollback with explicit backup-cleanup failure, read-only rescan).
-- **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` results per `docs/CURRENT-STATUS.md`.
-- **Release**: v2026.12.41 published as GitHub Release (release id 496459366, published 2026-12-24T18:12:10Z; tag CI Linux `package.zip` 2423987 B / SHA-256 `f959021a79ae0ccda0a665da368cecd7e33aa7e9f6fd442fe5b32e5c7cb9799c`; local Windows build 2423988 B / SHA-256 `f4221ba6403cbd0c676dfe6d1c559d2c679aeedbcdb06cbc9b764ec2cefacce2`, 1 B larger, different digest).
+- **Maintenance version sync**: `package.json` / `plugin.json` / `PLUGIN_VERSION` in `src/core/lvcards-package.ts` / version fallback in `src/bootstrap/dialog-actions.ts` move to `2026.12.42`; both READMEs update current version and highlights, with the v2026.12.41 summary archived under historical notes; current docs baselines (`docs/17,21,30,43,PRIVACY,集市PR材料`) move to v2026.12.42.
+- **Gates and build**: `pnpm check` (including `check:versions`), `check:docs-facts`, `check-i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist` and `check:bundle` all pass; main gzip keeps ~297 KB headroom (≤ 314,206 B); budget JSON, ratchet, gates and test baselines are unchanged.
+- **Verification**: results per `docs/CURRENT-STATUS.md`; local build numbers are backfilled in the build commit.
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.41**: budget slimming (low-frequency export/import moved into the dialogs lazy chunk, main gzip 314,191→297,318), unified V2 read probe (V2-first + 3.8.x fallback), source history/restore data layer and panel UI, legacy riff migration (sample decks/maintenance scan), Phase 0 legacy-card repair with full attribute preservation/rollback/byQid preference, unmatched legacy-card manual confirmation/re-sync entry.
 - **v2026.12.40**: UI detail polish release: legacy exam-card repair (preview → backup → confirm → rollback) and structured bridge anti-regeneration, strict answer normalizer and fail-closed entry gate, interactive quiz roving focus/aria-live/44px hit areas, stats heatmap and data tables, mobile reschedule/settings touch targets, and 84 bilingual i18n keys.
 - **v2026.12.39**: experience batch 2: the four AI coach `AbortController` signals now reach the AI service (switching/unmounting aborts stale requests, old responses never write back); Enter/Space native activation, recovery `r` shortcut guard, document review key-repeat guard + 8-second undo; quick-card dirty-draft close triage; deck tree More menu portaled to body with 44px coarse-pointer targets.
 - **v2026.12.38**: experience first batch: per-request sequence and `AbortController` isolation for the four AI coach requests, target-card validation on repair confirm/undo; corrected hidden-archive recovery hint, V2 resume clears dismissed, and one-click restore for "Postponed today" in the recovery center.
