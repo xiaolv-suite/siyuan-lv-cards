@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.42** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.43** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.42-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.43-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,18 +38,20 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.42 (Maintenance Patch: Unified 8-Repo Version Sync, No Functional Changes)
+## 🚀 What's New in v2026.12.43 (Wave 1 Core Flow Polish: Kernel-Receipt Undo, In-Review Deck Change, repeatDue Waiting & learnAhead)
 
-> Follows the previous release. This 2026.12.42 maintenance patch is a unified 8-repo release: maintenance version sync, post-release CI compatibility/document gate fixes, and no functional changes. The Lv Cards repo only syncs version numbers, README/CHANGELOG, current docs baselines and build/gate records; card schema, review scheduling, user Markdown, data model and budget JSON remain unchanged.
+> Follows v2026.12.42. This 2026.12.43 Wave 1 core-flow release for Lv Cards makes undo wait for the kernel receipt and handle `undoBlocked` honestly; adds an in-toolbar "Change deck" picker during review; drives the short-term relearning waiting screen from kernel `repeatDue` and supports `learnAhead` early answering; syncs the lv-kit 2026.12.43 shared base. Card schema, scheduling rules, user Markdown, data model and budget JSON remain unchanged.
 
-- **Maintenance version sync**: `package.json` / `plugin.json` / `PLUGIN_VERSION` in `src/core/lvcards-package.ts` / version fallback in `src/bootstrap/dialog-actions.ts` move to `2026.12.42`; both READMEs update current version and highlights, with the v2026.12.41 summary archived under historical notes; current docs baselines (`docs/17,21,30,43,PRIVACY,集市PR材料`) move to v2026.12.42.
-- **Gates and build**: `pnpm check` (including `check:versions`), `check:docs-facts`, `check-i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist` and `check:bundle` all pass; main gzip keeps ~297 KB headroom (≤ 314,206 B); budget JSON, ratchet, gates and test baselines are unchanged.
-- **Verification**: results per `docs/CURRENT-STATUS.md`; local build numbers are backfilled in the build commit.
-- **Release**: v2026.12.42 published as GitHub Release (release id 496753539, published 2026-12-25T00:18:41Z; tag CI Linux `package.zip` 2422678 B / SHA-256 `cbc32623cb548d37ea4258f83aef89aab93799686067a88b9895e29d4c76c2e6`; local Windows build 2422680 B / SHA-256 `e2ac8cc8df6939cea1b0aba45221895514a5f1da8531bf5adb197e51af055e59`, 2 B larger, different digest).
+- **Undo waits for kernel receipt + undoBlocked**: `undoReview` now awaits the kernel receipt before `rollbackRevlog` and restoring the history snapshot; failures/rejections keep the history stack and queue intact and report an honest error instead of faking success. Cards flagged `undoBlocked` in the session queue (rated card removed from the deck this round) are not undoable: the UI explains this clearly and never calls undoReview.
+- **Change deck during review**: the Review toolbar More menu gains a "Change deck…" inline picker (current deck disabled/labelled, 44px touch targets on mobile); it reuses `setV2ReviewSetMembershipsSafe` (target include + source automatic/exclude for dynamic decks) without leaving the current card; 24 adjacent zh/en i18n keys are synced.
+- **repeatDue waiting countdown + learnAhead early answer**: reviewed short-term relearning cards returned by `getSessionQueue` with `repeatDue` become the authoritative waiting countdown (local fallback kept); the waiting screen adds "Answer early", calling `reviewCard` with `learnAhead:true` and `stateRevisionID` to answer today's learning/relearning cards ahead of schedule.
+- **Shared base sync**: syncs lv-kit 2026.12.43 (block-assistant fallback menus with explicit errors, batch check-in, undoable list moves, built-in Mermaid zoom, stricter encrypted-notebook admission, etc.).
+- **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist` and `check:bundle` results are in `docs/CURRENT-STATUS.md`; local build numbers are backfilled in the build commit.
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.42**: unified 8-repo maintenance patch: maintenance version sync, no functional changes; post-release CI compatibility/document gate fixes.
 - **v2026.12.41**: budget slimming (low-frequency export/import moved into the dialogs lazy chunk, main gzip 314,191→297,318), unified V2 read probe (V2-first + 3.8.x fallback), source history/restore data layer and panel UI, legacy riff migration (sample decks/maintenance scan), Phase 0 legacy-card repair with full attribute preservation/rollback/byQid preference, unmatched legacy-card manual confirmation/re-sync entry.
 - **v2026.12.40**: UI detail polish release: legacy exam-card repair (preview → backup → confirm → rollback) and structured bridge anti-regeneration, strict answer normalizer and fail-closed entry gate, interactive quiz roving focus/aria-live/44px hit areas, stats heatmap and data tables, mobile reschedule/settings touch targets, and 84 bilingual i18n keys.
 - **v2026.12.39**: experience batch 2: the four AI coach `AbortController` signals now reach the AI service (switching/unmounting aborts stale requests, old responses never write back); Enter/Space native activation, recovery `r` shortcut guard, document review key-repeat guard + 8-second undo; quick-card dirty-draft close triage; deck tree More menu portaled to body with 44px coarse-pointer targets.

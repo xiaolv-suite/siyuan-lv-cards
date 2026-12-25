@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.42** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.43** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.42-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.43-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,18 +26,20 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.42 · 维护补丁：8 仓统一版本同步，无功能改动）
+## 🚀 本次更新要点（v2026.12.43 · 第一波核心流程打磨：撤销内核回执、复习中调整卡组、repeatDue 等候与 learnAhead）
 
-> 承接上一版。本版为 2026.12.42 维护补丁（8 仓统一，维护性版本同步，无功能改动；修正发版后 CI 兼容/文档门禁）。闪卡仓仅同步版本号、README/CHANGELOG 与 docs 当前基线及构建/门禁记录，不改变任何产品行为；不改卡片 schema、复习排期、用户 Markdown、数据模型与预算 JSON（`bundle-budget.json` 未改）。
+> 承接 v2026.12.42。本版为 2026.12.43 第一波核心流程打磨（闪卡仓）：撤销必须等待内核回执并诚实处理 `undoBlocked`；复习工具栏可就地「调整所属卡组」；短期重学等候页消费内核 `repeatDue` 倒计时并支持 `learnAhead` 提前作答；同步 lv-kit 2026.12.43 共享底座。不改卡片 schema、复习排期规则、用户 Markdown、数据模型与预算 JSON（`bundle-budget.json` 未改）。
 
-- **维护性版本同步**：`package.json` / `plugin.json` / `src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` / `src/bootstrap/dialog-actions.ts` 版本兜底统一到 `2026.12.42`；README 双语当前版本/更新要点同步，v2026.12.41 摘要归档到历史清单；`docs/17,21,30,43,PRIVACY,集市PR材料` 当前基线同步到 v2026.12.42。
-- **门禁与构建**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 全绿；主包 gzip 维持约 297 KB 安全余量（≤ 314,206 B）；未改预算 JSON、棘轮、门禁或测试基线。
-- **验证口径**：上述门禁结果见 `docs/CURRENT-STATUS.md`；本地构建实测值在 build commit 回填。
-- **发布**：v2026.12.42 已发布 GitHub Release（release id 496753539，published 2026-12-25T00:18:41Z，tag CI Linux 实测 `package.zip` 2422678 B / SHA-256 `cbc32623cb548d37ea4258f83aef89aab93799686067a88b9895e29d4c76c2e6`；本地 Windows 构建 2422680 B / SHA-256 `e2ac8cc8df6939cea1b0aba45221895514a5f1da8531bf5adb197e51af055e59` 字节数差 2 B、散列不同）。
+- **撤销必等内核回执 + undoBlocked**：`undoReview` 先等待内核回执成功后才 `rollbackRevlog` 与恢复历史快照；失败/拒绝保留历史栈与队列现场并显式报错，不再本地假撤销。会话队列 `undoBlocked`（本轮已评分卡被移出卡包）标记的评分不可撤销，界面诚实提示「已移出卡组/无法从当前会话撤销」，不调用 undoReview、不改队列。
+- **复习中调整所属卡组**：复习工具栏「更多」菜单新增「调整所属卡组…」内联卡组选择器（当前卡组禁用标注、移动端 44px 热区）；复用 `setV2ReviewSetMembershipsSafe`（目标卡组 include + 来源卡组 automatic/动态组 exclude），不退出当前卡即可挪走放错组的卡；相邻 24 个中英 i18n 键同步补齐。
+- **repeatDue 等候倒计时 + learnAhead 提前作答**：`getSessionQueue` 返回的已评分短期重学卡（`repeatDue`）作为等候页倒计时权威（兼容本地 fallback），不再只能傻等刷新；等候页新增「提前作答」，以 `learnAhead:true` + `stateRevisionID` 调 `reviewCard` 提前复习本会话产生的学习/重学卡。
+- **共享底座同步**：同步 lv-kit 2026.12.43（块助手回退菜单显式报错/批量打卡/列表项可撤销移动/内置 Mermaid 放大/加密本准入收紧等）。
+- **验证口径**：`pnpm check`、`check:versions`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值在 build commit 回填）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.42**：8 仓统一维护补丁：维护性版本同步，无功能改动；修正发版后 CI 兼容/文档门禁。
 - **v2026.12.41**：预算瘦身（低频导出/导入迁 dialogs 懒加载，主包 gzip 314,191→297,318）、V2 读路径统一探针（V2-first + 3.8.x fallback）、来源历史/恢复数据层与面板 UI、legacy riff 迁移（示例卡组/维护扫描）、Phase0 旧卡修复完整属性保留/回滚/byQid 择优、未匹配旧卡人工确认/重同步入口。
 - **v2026.12.40**：全插件 UI 细节优化专项：旧版考试联动卡「预览→备份→确认→回滚」修复链路与结构化桥接防再生、严格答案归一化与门禁 fail-closed、交互题型 roving 焦点/aria-live/44px、统计热力图与数据表、移动改期与设置触控、84 个中英 i18n 新键。
 - **v2026.12.39**：体验二包：AI 教练四路 `AbortController` `signal` 真正透传到 AI service（切卡/卸载中止旧请求，旧响应不写回）、键盘 Enter/Space 放行与恢复页 `r` 守卫/文档温故防连发+8 秒撤销、快速制卡脏稿关闭三选一、卡组树「更多」菜单 body portal + 粗指针 44px 热区。

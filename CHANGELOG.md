@@ -1,5 +1,16 @@
 # Changelog
 
+## v2026.12.43 - 2026-12-25
+
+### 2026.12.43 · 第一波核心流程打磨：撤销内核回执/undoBlocked、复习中调整所属卡组、repeatDue 等候与 learnAhead（闪卡）
+> 承接 v2026.12.42。本版为 2026.12.43 第一波核心流程打磨（闪卡仓）：修复撤销不等回执导致的本地/内核漂移，诚实处理 `undoBlocked`；复习工具栏新增「调整所属卡组」；等候页消费内核 `repeatDue` 并支持 `learnAhead` 提前作答；同步 lv-kit 2026.12.43 共享底座。不改卡片 schema、复习排期规则、用户 Markdown、数据模型与预算 JSON（`bundle-budget.json` 未改）。
+
+- **撤销必等内核回执 + undoBlocked**：`src/api/v2-client.ts` 会话队列项补 `undoBlocked`；`src/api/v2-adapter.ts` `loadDueQueueDualTrack` 收集 `undoBlockedCardIDs`/`v2UndoBlocked`，`undoReviewDualTrack` 响应 `undoBlocked` 返回 false；`src/ui/review.svelte` `undoHistoryInner` 先等待 `undoReview` 回执成功再 `pop`/`rollbackRevlog`/恢复快照；`undoBlocked` 卡直接提示「已移出卡组/无法从当前会话撤销」且不调用 undoReview；失败保留历史栈与队列现场，不报成功。
+- **复习中调整所属卡组**：`ReviewToolbar.svelte` 更多菜单新增「调整所属卡组…」内联选择器（当前卡组禁用标注、移动端 44px 热区）；`review.svelte` `moveCurrentToDeck` 复用 `setV2ReviewSetMembershipsSafe`（目标 include + 来源 automatic/动态组 exclude），不中断当前卡；同步清理相邻中文硬编码并补齐 24 个中英 i18n 键。
+- **repeatDue 等候倒计时 + learnAhead**：`getSessionQueue` 已评分且带 `repeatDue` 的短期重学卡进入 `repeatDueCards`（带 `v2RepeatDue`/`v2StateRevisionID`）并同步为等候页倒计时（本地 fallback 保留）；`ReviewRequeueWaiting.svelte` 新增「提前作答」按钮，提前作答最早到期卡并以 `learnAhead:true` + `stateRevisionID` 调 `reviewCard`。
+- **共享底座同步**：同步 lv-kit 2026.12.43（块助手 11 项静默回退菜单显式报错/批量打卡/列表项可撤销移动/Mermaid 内置弹层/加密本准入收紧/检索 TTL 等）。
+- **测试与验证**：新增 `tests/topic180-w1-cards.spec.ts`、`tests/topic180-w1-cards-review.spec.ts` 及 toolbar/requeue 回归；`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值在 build commit 回填）。
+
 ## v2026.12.42 - 2026-12-25
 
 ### 2026.12.42 · 维护补丁（8 仓统一版本同步，无功能改动）（闪卡）
