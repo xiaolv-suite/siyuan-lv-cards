@@ -6,7 +6,8 @@
 > 承接 12.41。本版为 8 仓统一发布的 2026.12.42 维护补丁：修正发版后 CI 兼容/文档门禁并做维护性版本同步；闪卡仓无功能改动，仅同步版本号、README/CHANGELOG 与 docs 当前基线及构建/门禁记录；不改卡片 schema、复习排期、用户 Markdown、数据模型与预算 JSON（`bundle-budget.json` 未改）。
 
 - **维护性版本同步**：`package.json` / `plugin.json` / `src/core/lvcards-package.ts` 的 `PLUGIN_VERSION` / `src/bootstrap/dialog-actions.ts` 版本兜底 → `2026.12.42`；README 双语当前版本/更新要点同步并把 v2026.12.41 归档到历史摘要；`docs/17,21,30,43,PRIVACY,集市PR材料` 当前基线同步到 v2026.12.42。
-- **门禁与验证**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值在 build commit 回填）。
+- **门禁与验证**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值已回填）。
+- **本地构建（2026-12-25）**：`dist/index.js` 942790 B（gzip 297319 B，棘轮 314,206 B 余 16,887 B，hard 340,000 B）、`dist/index.css` 146031 B、`dist/plugin.json` 2717 B（version 2026.12.42）、`package.zip` 2422680 B / SHA-256 `e2ac8cc8df6939cea1b0aba45221895514a5f1da8531bf5adb197e51af055e59`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` PASS 297319 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
 
 ## v2026.12.41 - 2026-12-25
 
