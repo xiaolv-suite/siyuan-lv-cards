@@ -11,7 +11,8 @@
 - **共享底座同步**：同步 lv-kit 2026.12.43（块助手 11 项静默回退菜单显式报错/批量打卡/列表项可撤销移动/Mermaid 内置弹层/加密本准入收紧/检索 TTL 等）。
 - **测试与验证**：新增 `tests/topic180-w1-cards.spec.ts`、`tests/topic180-w1-cards-review.spec.ts` 及 toolbar/requeue 回归；`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值已回填）。
 - **i18n 清零**：根门禁 `check-i18n-stop-gain` 计数的 4 处新增提示（提前作答、调整卡组、撤销 blocked）改为直接使用 `public/i18n` 既有 `review.*` 键，不再保留内联中文兜底；i18n 3298 键对齐、0 新增。
-- **本地构建（2026-12-25）**：`dist/index.js` 943658 B（gzip 297586 B，棘轮 314,206 B 余 16,620 B，hard 340,000 B）、`dist/index.css` 146031 B、`dist/plugin.json` 2717 B（version 2026.12.43）、`package.zip` 2432527 B / SHA-256 `ea52e7044a6dd381a089921c277c7253398c39940303b40cf3fd751c4dc6b6f1`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` PASS 297586 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
+- **本地构建（2026-12-25）**：`dist/index.js` 943658 B（gzip 297586 B，棘轮 314,206 B 余 16,620 B，hard 340,000 B）、`dist/index.css` 146031 B、`dist/plugin.json` 2717 B（version 2026.12.43）、`package.zip` 2432527 B / SHA-256 `ea52e7044a6dd381a089921c277c7253398c39940303b40cf3fd751c4dc6b6f1`（本地 Windows 构建快照留档）；`check:bundle` PASS 297586 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
+- **发布回执**：v2026.12.43 已由 tag CI 发布 GitHub Release（release id 496884766，published 2026-12-25T03:24:16Z）；Linux CI 构建 `package.zip` 2432527 B / SHA-256 `cf95c45576068bb2f90c9c0e6ca95b4e3fd8055fc4554ace7ec89054d2aa5ebe`（本地 Windows 构建 2432527 B / SHA-256 `ea52e7044a6dd381a089921c277c7253398c39940303b40cf3fd751c4dc6b6f1` 字节数相同、散列不同，以 Release 实际资产为准）；`package.zip.sha256` 已按 Release 实际资产回写（78 B asset digest `cb29fcdce139dcff3ce1c669ea6d8ee3ba9f5bd03a85751ef898e96f6f392f87`）。
 
 ## v2026.12.42 - 2026-12-25
 

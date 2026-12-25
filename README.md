@@ -35,6 +35,7 @@
 - **repeatDue 等候倒计时 + learnAhead 提前作答**：`getSessionQueue` 返回的已评分短期重学卡（`repeatDue`）作为等候页倒计时权威（兼容本地 fallback），不再只能傻等刷新；等候页新增「提前作答」，以 `learnAhead:true` + `stateRevisionID` 调 `reviewCard` 提前复习本会话产生的学习/重学卡。
 - **共享底座同步**：同步 lv-kit 2026.12.43（块助手回退菜单显式报错/批量打卡/列表项可撤销移动/内置 Mermaid 放大/加密本准入收紧等）。
 - **验证口径**：`pnpm check`、`check:versions`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值在 build commit 回填）。
+- **发布**：v2026.12.43 已发布 GitHub Release（release id 496884766，published 2026-12-25T03:24:16Z，tag CI Linux 实测 `package.zip` 2432527 B / SHA-256 `cf95c45576068bb2f90c9c0e6ca95b4e3fd8055fc4554ace7ec89054d2aa5ebe`；本地 Windows 构建 2432527 B / SHA-256 `ea52e7044a6dd381a089921c277c7253398c39940303b40cf3fd751c4dc6b6f1` 字节数相同、散列不同）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>

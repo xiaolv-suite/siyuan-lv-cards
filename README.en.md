@@ -47,6 +47,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **repeatDue waiting countdown + learnAhead early answer**: reviewed short-term relearning cards returned by `getSessionQueue` with `repeatDue` become the authoritative waiting countdown (local fallback kept); the waiting screen adds "Answer early", calling `reviewCard` with `learnAhead:true` and `stateRevisionID` to answer today's learning/relearning cards ahead of schedule.
 - **Shared base sync**: syncs lv-kit 2026.12.43 (block-assistant fallback menus with explicit errors, batch check-in, undoable list moves, built-in Mermaid zoom, stricter encrypted-notebook admission, etc.).
 - **Verification**: `pnpm check`, `check:versions`, `check:docs-facts`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist` and `check:bundle` results are in `docs/CURRENT-STATUS.md`; local build numbers are backfilled in the build commit.
+- **Release**: v2026.12.43 published as GitHub Release (release id 496884766, published 2026-12-25T03:24:16Z; tag CI Linux `package.zip` 2432527 B / SHA-256 `cf95c45576068bb2f90c9c0e6ca95b4e3fd8055fc4554ace7ec89054d2aa5ebe`; local Windows build 2432527 B / SHA-256 `ea52e7044a6dd381a089921c277c7253398c39940303b40cf3fd751c4dc6b6f1`, same size, different digest).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
