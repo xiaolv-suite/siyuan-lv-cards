@@ -5371,7 +5371,7 @@
             .lv-card {
                 margin: clamp(6px, 1.2vh, 12px) auto clamp(8px, 1.5vh, 16px) auto !important;
                 padding: clamp(12px, 1.6vh, 18px) clamp(12px, 2.5vw, 18px) !important;
-                border-radius: var(--lv-r-m, 12px) !important;
+                border-radius: var(--lv-r-m) !important;
             }
 
             :global(.lv-hub) & {

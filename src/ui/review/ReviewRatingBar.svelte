@@ -438,7 +438,7 @@
             align-items: stretch;
             gap: 2px;
             text-align: left;
-            border-radius: var(--lv-r-m, 10px);
+            border-radius: var(--lv-r-m);
             border: 1px solid color-mix(in srgb, var(--lv-border) 80%, transparent);
             padding: 6px 12px;
             min-height: 48px;
