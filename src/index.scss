@@ -992,6 +992,14 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
         .lv-deck-tree-row {
             min-height: 44px !important;
         }
+        .lv-actions-dock-band :is(.lv-btn-rate, .lv-btn-wide) {
+            position: relative;
+            &::before {
+                content: "";
+                position: absolute;
+                inset: -2px 0;
+            }
+        }
         :is(.lv-actions-dock-band, .lv-done-actions, .lv-cram-actions, .lv-sequence-actions-bar, .lv-drawer-actions, .lv-palette-foot)
             :is(.b3-button, .lv-btn-primary, .lv-btn-ghost) {
             min-height: 44px;
@@ -1600,67 +1608,6 @@ pre,
         max-width: 100%;
     }
 
-    // R54 矢量工坊艺术图元：半透明交叠纸质闪卡与金色点缀（轻量紧凑）
-    .lv-hero-art {
-        position: absolute;
-        right: 12px;
-        bottom: 4px;
-        width: 110px;
-        height: 110px;
-        pointer-events: none;
-        color: var(--lv-color-brand);
-        opacity: 0.4;
-        z-index: var(--lv-z-base);
-
-        svg {
-            width: 100%;
-            height: 100%;
-        }
-    }
-
-    // R53 目标环（今日目标完成度；无目标不渲染）
-    .lv-hero-ring {
-        position: relative;
-        z-index: var(--lv-z-card-control);
-        width: 72px;
-        height: 72px;
-        flex: none;
-
-        svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-
-        circle {
-            fill: none;
-            stroke-width: 6;
-            &.lv-hero-ring-track { stroke: color-mix(in srgb, var(--lv-color-text) 8%, transparent); }
-            &.lv-hero-ring-fill {
-                stroke: var(--lv-color-brand);
-                stroke-linecap: round;
-                transition: stroke-dasharray var(--lv-dur-3) var(--lv-ease);
-            }
-        }
-
-        b {
-            position: absolute;
-            inset: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            font-size: var(--lv-type-section-size);
-            font-weight: var(--lv-fw-heading);
-            font-variant-numeric: tabular-nums;
-            letter-spacing: -0.02em;
-
-            i {
-                font-style: normal;
-                font-size: var(--lv-type-caption-size);
-                color: var(--lv-color-text-muted);
-                font-weight: var(--lv-fw-emphasis);
-                margin-top: var(--lv-space-hairline);
-            }
-        }
-    }
-
     .lv-hero-badge-row {
         display: flex;
         align-items: center;
@@ -1684,13 +1631,25 @@ pre,
         text-wrap: pretty;
         line-height: var(--lv-lh-body);
     }
+    .lv-hero-meta {
+        display: flex;
+        align-items: center;
+        gap: var(--lv-sp-2);
+        flex-wrap: wrap;
+        margin: 0 0 calc(var(--lv-space-unit) * 5);
+        min-width: 0;
+    }
+    .lv-hero-kicker {
+        font-size: var(--lv-type-caption-size);
+        color: var(--lv-color-text-muted);
+        white-space: nowrap;
+    }
     .lv-hero-cta {
         display: flex;
         align-items: center;
         justify-content: flex-start;
         gap: var(--lv-sp-3);
         flex-wrap: wrap;
-        .lv-hero-remaining { font-size: var(--lv-type-control-size); color: var(--lv-color-text-muted); }
         .lv-btn-primary { min-height: 38px; padding: 0 18px; }
     }
 
@@ -1700,11 +1659,7 @@ pre,
         padding: 12px 14px;
         gap: var(--lv-sp-2);
         .lv-hero-text { max-width: 100%; }
-        .lv-hero-art {
-            display: none !important;
-        }
         .lv-hero-title { font-size: 16px; }
-        .lv-hero-ring { align-self: flex-start; }
     }
 }
 
@@ -3671,85 +3626,6 @@ pre,
     flex-shrink: 0;
 }
 
-// 会话恢复横幅与今日待刷横幅：高级玻璃拟态与细腻渐变彩条
-#{$lv-cards-ui-scope} {
-.lv-session-resume-banner,
-.lv-session-due-banner {
-    margin-bottom: var(--lv-sp-4);
-    padding: 14px 18px;
-    border-radius: var(--lv-r-l);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 14px;
-    box-shadow: var(--lv-shadow-card, 0 1px 3px rgba(0, 0, 0, 0.05)), var(--lv-inset-shine, inset 0 1px 0 rgba(255, 255, 255, 0.1));
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    transition: transform var(--lv-dur-2) var(--lv-ease), box-shadow var(--lv-dur-2) var(--lv-ease);
-
-    &:hover {
-        transform: translateY(-1px);
-        box-shadow: var(--lv-shadow-card-hover, 0 4px 12px rgba(0, 0, 0, 0.08));
-    }
-
-    .banner-info {
-        min-width: 220px;
-        flex: 1;
-    }
-
-    .banner-title-row {
-        font-size: 14px;
-        font-weight: var(--lv-fw-bold, 600);
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        color: var(--lv-color-text, var(--b3-theme-on-background));
-    }
-
-    .banner-desc {
-        margin-top: 4px;
-        font-size: 12px;
-        color: var(--lv-color-text-muted, var(--b3-theme-on-surface));
-        line-height: 1.5;
-    }
-
-    .banner-actions {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-
-        button {
-            min-height: 36px;
-            padding: 0 14px;
-            border-radius: var(--lv-r-m);
-            font-weight: 500;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            transition: transform var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease);
-
-            &:active {
-                transform: scale(0.96);
-            }
-        }
-    }
-}
-
-.lv-session-resume-banner {
-    background: color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary)) 7%, var(--lv-color-surface, var(--b3-theme-surface)));
-    border: 1px solid color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary)) 22%, transparent);
-    border-left: 4px solid var(--lv-color-brand, var(--b3-theme-primary));
-}
-
-.lv-session-due-banner {
-    background: color-mix(in srgb, var(--lv-color-warning, #f59e0b) 8%, var(--lv-color-surface, var(--b3-theme-surface)));
-    border: 1px solid color-mix(in srgb, var(--lv-color-warning, #f59e0b) 22%, transparent);
-    border-left: 4px solid var(--lv-color-warning, #f59e0b);
-}
-}
-
 @media print {
     .lv-cards-tooltip {
         display: none !important;
@@ -3822,33 +3698,11 @@ pre,
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .lv-cards-root .lv-hero .lv-hero-cta { gap: 8px; }
-    .lv-cards-root .lv-hero .lv-hero-badge-row { flex-wrap: nowrap; align-items: flex-start; }
-    .lv-cards-root .lv-hero .lv-hero-tags-group {
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr);
-        align-items: center;
-        gap: 4px 6px;
-        width: 100%;
-    }
-    .lv-cards-root .lv-hero .lv-hero-tags-group > .lv-tag {
-        grid-column: 1;
-        grid-row: 1;
-        height: 22px;
-        padding: 0 6px;
-        font-size: 12px;
-        display: inline-flex;
-        align-items: center;
-        white-space: nowrap;
-    }
-    .lv-cards-root .lv-hero .lv-hero-tags-group > .lv-hero-budget-pill {
-        grid-column: 2;
-        grid-row: 1;
-        justify-self: start;
-    }
-    .lv-cards-root .lv-hero .lv-hero-tags-group > .lv-hero-engine-pill {
-        grid-column: 1 / -1;
-        grid-row: 2;
+    .lv-cards-root .lv-hero .lv-hero-cta { gap: var(--lv-sp-2); }
+    .lv-cards-root .lv-hero .lv-hero-meta { gap: 4px 6px; margin-bottom: 6px; }
+    .lv-cards-root .lv-hero .lv-hero-meta > .lv-hero-budget-pill { flex: 0 0 auto; }
+    .lv-cards-root .lv-hero .lv-hero-meta > .lv-hero-engine-pill {
+        flex: 1 1 100%;
         justify-self: stretch;
         width: 100%;
     }
@@ -3900,14 +3754,14 @@ pre,
     .lv-cards-root .lv-today-decks-list { gap: 8px; }
     .lv-cards-root .lv-today-decks-list .lv-today-deck {
         padding: 6px 10px;
-        gap: 4px;
+        gap: var(--lv-sp-1) var(--lv-sp-2);
         border-radius: 12px;
         min-height: 0;
     }
     .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-today-deck-main-btn {
         gap: 8px;
         min-width: 0;
-        flex: 1 1 130px;
+        flex: 0 1 auto;
     }
     .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-deck-icon-badge {
         width: 28px;
@@ -3947,10 +3801,72 @@ pre,
 }
 @media (max-width: 560px) {
     .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-today-deck-actions {
-        width: 100%;
-        margin-left: 0;
-        justify-content: flex-start;
+        width: auto;
+        margin-left: auto;
+        justify-content: flex-end;
         flex-wrap: nowrap;
         gap: 4px;
     }
+    .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-eco {
+        margin-left: 0;
+        max-width: 100%;
+    }
+}
+
+// 今日卡组行三层降噪：主行（徽标+名称+计数）/ 弱色生态 chip / 右侧主复习+更多菜单
+.lv-cards-root .lv-today-deck {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: calc(var(--lv-space-unit) * 5);
+    row-gap: var(--lv-sp-1);
+}
+.lv-cards-root .lv-today-deck:hover,
+.lv-cards-root .lv-today-deck:focus-within { z-index: var(--lv-z-popover); }
+.lv-cards-root .lv-today-deck .lv-today-deck-main-btn { grid-column: 1; grid-row: 1; min-width: 0; max-width: 100%; overflow: hidden; }
+.lv-cards-root .lv-today-deck .lv-today-deck-count { grid-column: 2; grid-row: 1; justify-self: start; }
+.lv-cards-root .lv-today-deck .lv-eco {
+    grid-column: 1 / 4;
+    grid-row: 2;
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--lv-space-unit) + var(--lv-space-hairline));
+    margin-left: calc(var(--lv-space-unit) * 20);
+    max-width: calc(100% - var(--lv-space-unit) * 20);
+    padding: 1px 6px;
+    border-radius: var(--lv-r-tag);
+    background: color-mix(in srgb, var(--lv-color-text) 5%, transparent);
+    color: var(--lv-color-text-muted);
+    font-size: var(--lv-type-caption-size);
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.lv-cards-root .lv-today-deck .lv-today-deck-actions { grid-column: 4; grid-row: 1 / 3; align-self: center; margin-left: 0; }
+.lv-cards-root .lv-today-deck details { position: relative; flex-shrink: 0; }
+.lv-cards-root .lv-more-btn { padding: 0 8px; color: var(--lv-color-text-muted); border-color: transparent; background: transparent; list-style: none; cursor: pointer; }
+.lv-cards-root .lv-more-btn::-webkit-details-marker { display: none; }
+.lv-cards-root .lv-today-deck details:not([open]) > .lv-more-menu { display: none; }
+.lv-cards-root .lv-more-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: var(--lv-z-popover);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 116px;
+    padding: 4px;
+    border: 1px solid var(--lv-border);
+    border-radius: var(--lv-r-m);
+    background: var(--lv-color-surface);
+    box-shadow: var(--lv-shadow-2);
+}
+.lv-cards-root .lv-more-menu .lv-deck-quick-btn { justify-content: flex-start; width: 100%; }
+
+@media (max-width: 740px) {
+    .lv-cards-root .lv-today-deck .lv-more-menu { top: auto; bottom: calc(100% + 4px); }
 }

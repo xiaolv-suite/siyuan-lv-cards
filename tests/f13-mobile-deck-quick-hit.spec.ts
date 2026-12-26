@@ -33,7 +33,9 @@ describe("F-13 我的卡组快捷按钮 44px 热区", () => {
         expect(rule).not.toContain(":global(");
         expect(dash).not.toMatch(/:global\(\.lv-deck-quick-btn/);
         expect(dash).not.toContain(":has(");
-        // 模板块：三枚快捷按钮（突击/复习/管理）均带 lv-deck-quick-btn
-        expect((dash.match(/b3-button--small b3-button--outline lv-deck-quick-btn/g) || []).length).toBeGreaterThanOrEqual(3);
+        // 模板块：主「复习」、ghost「更多」及菜单内突击/管理均带 lv-deck-quick-btn
+        expect(dash).toContain("b3-button b3-button--small lv-btn-primary lv-deck-quick-btn");
+        expect(dash).toContain("b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn lv-more-btn");
+        expect((dash.match(/b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn/g) || []).length).toBeGreaterThanOrEqual(3);
     });
 });

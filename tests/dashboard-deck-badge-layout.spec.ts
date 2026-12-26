@@ -107,7 +107,7 @@ describe("首页卡组行生态徽章窄屏不竖向挤压（T-2054）", () => {
 
     afterEach(cleanup);
 
-    it("生态徽章作为整体渲染在同一行，标题与徽章是并列子节点", async () => {
+    it("生态徽章降为独立弱色小 chip，名称与计数同排且不挤压标题", async () => {
         const { container } = render(Dashboard, { ctx: makeDashboardCtx() });
         await screen.findByText("【示例】职业资格与中级考试全面题库");
 
@@ -115,30 +115,34 @@ describe("首页卡组行生态徽章窄屏不竖向挤压（T-2054）", () => {
         expect(row).toBeTruthy();
         const mainBtn = row.querySelector(".lv-today-deck-main-btn") as HTMLElement;
         const name = mainBtn.querySelector(".lv-today-deck-name") as HTMLElement;
-        const badge = mainBtn.querySelector(".lv-tag") as HTMLElement;
+        const count = row.querySelector(".lv-today-deck-count") as HTMLElement;
+        const badge = row.querySelector(".lv-eco") as HTMLElement;
 
         expect(name).toBeTruthy();
         expect(badge).toBeTruthy();
+        expect(count).toBeTruthy();
         // 徽章文字保持完整中文（不是逐字拆开的多行节点）
         expect(badge.textContent?.replace(/\s+/g, "")).toBe("小驴考试");
-        // 标题与徽章同级，徽章在标题之后、行操作区之前
-        expect(name.nextElementSibling).toBe(badge);
-        expect(badge.parentElement).toBe(mainBtn);
-        // 徽章内只有一个承接文案的 span，逐字竖排只可能来自窄宽收缩
-        expect(badge.querySelectorAll("span").length).toBe(1);
+        // 名称与计数同排，徽章降到下一层弱色 chip，不再塞进主按钮
+        expect(mainBtn.parentElement).toBe(row);
+        expect(count.parentElement).toBe(row);
+        expect(mainBtn.nextElementSibling).toBe(count);
+        expect(mainBtn.querySelector(".lv-eco")).toBeNull();
+        expect(badge.parentElement).toBe(row);
+        // 徽章为单一 chip（图标 + 完整文案），无嵌套竖排 span
+        expect(badge.querySelectorAll("span").length).toBe(0);
     });
 
-    it("样式锁定：徽章 flex-shrink 为 0 且 nowrap，标题保留省略号收缩", () => {
+    it("样式锁定：徽章弱色 nowrap 省略，标题保留省略号收缩", () => {
         const dashSrc = fs.readFileSync(
             path.resolve(import.meta.dirname, "../src/ui/dashboard.svelte"),
             "utf8",
         );
 
-        // 徽章所在主按钮作用域内：禁止收缩 + 不换行
-        expect(dashSrc).toMatch(
-            /\.lv-today-deck-main-btn\s*\{[\s\S]*?\.lv-tag\s*\{[^}]*flex:\s*0\s+0\s+auto;[^}]*white-space:\s*nowrap;/,
+        const scss = fs.readFileSync(path.resolve(import.meta.dirname, "../src/index.scss"), "utf8");
+        expect(scss).toMatch(
+            /\.lv-eco\s*\{[^}]*white-space:\s*nowrap;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/,
         );
-        // 标题仍走单行省略，允许被压缩腾出徽章空间
         expect(dashSrc).toMatch(
             /\.lv-today-deck-name\s*\{[^}]*min-width:\s*0;[^}]*white-space:\s*nowrap;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/,
         );

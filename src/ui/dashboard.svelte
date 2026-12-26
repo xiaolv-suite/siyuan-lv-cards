@@ -784,32 +784,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         <div class="lv-hero">
             <div class="lv-hero-text">
                 <div class="lv-hero-badge-row">
-                    <div class="lv-hero-tags-group">
-                        <span class="lv-tag lv-tag--brand">{todayDecision.tag}</span>
-                        <div class="lv-hero-budget-pill">
-                            <span class="lv-hero-budget-label"><LvIcon name="timer" size={13} /> {t.dashboard.heroTimeBudget}</span>
-                            <select
-                                class="b3-select lv-hero-budget-select"
-                                aria-label={t.dashboard.heroTimeBudget}
-                                value={String(sessionBudget)}
-                                onchange={(e) => ctx.setSessionBudget?.(Number((e.currentTarget as HTMLSelectElement).value))}
-                            >
-                                {#each BUDGET_CHOICES as m (m)}
-                                    <option value={String(m)}>{m === 0 ? t.dashboard.heroTimeOff : t.dashboard.heroTimeMin.replace("${n}", String(m))}</option>
-                                {/each}
-                            </select>
-                        </div>
-                        <!-- WO-11：复习引擎双形态开关（切换即时落盘、即时生效；桌面与 390 都可操作） -->
-                        <div class="lv-hero-engine-pill" title="选择复习引擎：小驴沉浸工作台 或 思源 3.9 原生复习（伴侣模式）">
-                            <span class="lv-hero-budget-label"><LvIcon name="cards" size={13} /> 复习引擎</span>
-                            <LvSegmented
-                                ariaLabel="复习引擎"
-                                options={REVIEW_ENGINE_OPTIONS}
-                                value={reviewEngine}
-                                onchange={switchReviewEngine}
-                            />
-                        </div>
-                    </div>
+                    <span class="lv-tag lv-tag--brand">{todayDecision.tag}</span>
                 </div>
                 <div class="lv-hero-title">
                     {totalCards === 0 ? (t.dashboard.emptyHeroTitle ?? t.dashboard.heroStartTitle) : todayDecision.title}
@@ -817,6 +792,32 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 <p class="lv-hero-desc">
                     {todayDecision.summary}
                 </p>
+                <div class="lv-hero-meta">
+                    <span class="lv-hero-kicker">本次节奏</span>
+                    <div class="lv-hero-budget-pill">
+                        <span class="lv-hero-budget-label"><LvIcon name="timer" size={13} /> {t.dashboard.heroTimeBudget}</span>
+                        <select
+                            class="b3-select lv-hero-budget-select"
+                            aria-label={t.dashboard.heroTimeBudget}
+                            value={String(sessionBudget)}
+                            onchange={(e) => ctx.setSessionBudget?.(Number((e.currentTarget as HTMLSelectElement).value))}
+                        >
+                            {#each BUDGET_CHOICES as m (m)}
+                                <option value={String(m)}>{m === 0 ? t.dashboard.heroTimeOff : t.dashboard.heroTimeMin.replace("${n}", String(m))}</option>
+                            {/each}
+                        </select>
+                    </div>
+                    <!-- WO-11：复习引擎双形态开关（切换即时落盘、即时生效；桌面与 390 都可操作） -->
+                    <div class="lv-hero-engine-pill" title="选择复习引擎：小驴沉浸工作台 或 思源 3.9 原生复习（伴侣模式）">
+                        <span class="lv-hero-budget-label"><LvIcon name="cards" size={13} /> 复习引擎</span>
+                        <LvSegmented
+                            ariaLabel="复习引擎"
+                            options={REVIEW_ENGINE_OPTIONS}
+                            value={reviewEngine}
+                            onchange={switchReviewEngine}
+                        />
+                    </div>
+                </div>
                 <div class="lv-hero-cta">
                     <button
                         class="b3-button lv-btn-primary"
@@ -832,7 +833,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         {#if sessLive && sessReps > 0 && ctx.clearSessionState}
                             <button
                                 type="button"
-                                class="b3-button b3-button--outline lv-btn-tool"
+                                class="b3-button lv-btn-ghost lv-btn-tool"
                                 onclick={discardSessionPrompt}
                                 title="重置本场未完成进度，从头开始新的复习会话"
                             >
@@ -842,7 +843,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         {#if dueCount > 0 && decks.length > 0}
                             <button
                                 type="button"
-                                class="b3-button b3-button--outline lv-btn-tool"
+                                class="b3-button lv-btn-ghost lv-btn-tool"
                                 title={t.dashboard?.pickDeckReviewTitle ?? "选择卡组开始复习"}
                                 onclick={() => {
                                     if (ctx.openDeckPicker) {
@@ -862,7 +863,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         {/if}
                         <button
                             type="button"
-                            class="b3-button b3-button--outline lv-btn-tool"
+                            class="b3-button lv-btn-ghost lv-btn-tool"
                             onclick={copyTodayTask}
                             title={t.dashboard?.copyDailyTaskTitle ?? "复制今日复习待办（支持一键挂载到日记或任务视界 Task Horizon）"}
                         >
@@ -873,7 +874,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         {#if moduleOn("review")}
                         <button
                             type="button"
-                            class="b3-button b3-button--outline lv-btn-tool"
+                            class="b3-button lv-btn-ghost lv-btn-tool"
                             onclick={() => startReview()}
                         >
                             <LvIcon name="cards" size={13} />
@@ -883,7 +884,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         {#if moduleOn("create")}
                         <button
                             type="button"
-                            class="b3-button b3-button--outline lv-btn-tool"
+                            class="b3-button lv-btn-ghost lv-btn-tool"
                             onclick={() => ctx.openQuickCard ? ctx.openQuickCard() : ctx.openHubTab?.("authoring")}
                         >
                             <LvIcon name="plus" size={13} />
@@ -973,6 +974,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         {#snippet deckItem(deck: RiffDeck, nested: boolean)}
             {@const eco = getDeckEcosystemBadge(deck.name)}
             {@const shownDeckName = presentDeckName(nested ? deck.name.replace(/^[^/]+\//, "") : deck.name)}
+            {@const canReview = moduleOn("review")}
             <div class="lv-today-deck" class:lv-today-deck--nested={nested} class:lv-today-deck--has-cards={(deck.size ?? 0) > 0} class:lv-today-deck--pinned={pinnedDeckIds.includes(deck.id)}>
                 <button
                     type="button"
@@ -984,28 +986,15 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         <LvIcon name={pinnedDeckIds.includes(deck.id) ? "star" : "book"} size={15} />
                     </span>
                     <span class="lv-today-deck-name">{shownDeckName}</span>
-                    {#if eco}
-                        <span class="lv-tag lv-tag--{eco.colorTone}" style="font-size: var(--lv-type-caption-size); padding: 1px 5px; margin-left: 6px; border-radius: 4px;">
-                            <LvIcon name={eco.icon} size={10} /> <span>{eco.label}</span>
-                        </span>
-                    {/if}
                 </button>
+                <span class="lv-today-deck-count">{t.dashboard.deckCardCount.replace("${n}", String(deck.size ?? 0))}</span>
+                {#if eco}
+                    <span class="lv-eco"><LvIcon name={eco.icon} size={10} /> {eco.label}</span>
+                {/if}
                 <div class="lv-today-deck-actions">
-                    <span class="lv-today-deck-count">{t.dashboard.deckCardCount.replace("${n}", String(deck.size ?? 0))}</span>
-                    {#if moduleOn("review")}
+                    {#if canReview}
                     <button
-                        type="button"
-                        class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
-                        disabled={(deck.size ?? 0) === 0}
-                        title={t.dashboard.cramDeckTip ?? `突击快刷此卡组（不改排期）`}
-                        onclick={() => startCramDeck(deck.id)}
-                        data-testid={`dashboard-cram-deck-${deck.id}`}
-                    >
-                        <LvIcon name="zap" size={13} /> {t.dashboard.cramDeck ?? "突击"}
-                    </button>
-                    <button
-                        type="button"
-                        class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
+                        class="b3-button b3-button--small lv-btn-primary lv-deck-quick-btn"
                         disabled={(deck.size ?? 0) === 0}
                         title={(deck.size ?? 0) === 0 ? "卡组暂无可复习卡片" : `开始复习卡组「${shownDeckName}」`}
                         onclick={() => startReviewDeck(deck.id)}
@@ -1013,14 +1002,29 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         <LvIcon name="cards" size={13} /> {(deck.size ?? 0) === 0 ? "暂无卡片" : (t.dashboard.openReview ?? "复习")}
                     </button>
                     {/if}
-                    <button
-                        type="button"
-                        class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn"
-                        title={t.dashboard.manageDeckTip ?? `进入卡组「${shownDeckName}」管理与卡片明细`}
-                        onclick={() => ctx.openManagerDeck ? ctx.openManagerDeck(deck.id, deck.name) : ctx.openHubTab?.("decks")}
-                    >
-                        <LvIcon name="edit" size={13} /> {t.dashboard.manageDeck ?? "管理"}
-                    </button>
+                    <details>
+                        <summary class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn lv-more-btn" aria-label="更多操作">
+                            <LvIcon name="list" size={14} />
+                        </summary>
+                        <div class="lv-more-menu">
+                            {#if canReview}
+                            <button
+                                class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn"
+                                disabled={(deck.size ?? 0) === 0}
+                                onclick={() => startCramDeck(deck.id)}
+                                data-testid={`dashboard-cram-deck-${deck.id}`}
+                            >
+                                <LvIcon name="zap" size={13} /> {t.dashboard.cramDeck ?? "突击"}
+                            </button>
+                            {/if}
+                            <button
+                                class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn"
+                                onclick={() => ctx.openManagerDeck ? ctx.openManagerDeck(deck.id, deck.name) : ctx.openHubTab?.("decks")}
+                            >
+                                <LvIcon name="edit" size={13} /> {t.dashboard.manageDeck ?? "管理"}
+                            </button>
+                        </div>
+                    </details>
                 </div>
             </div>
         {/snippet}
@@ -1266,8 +1270,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         box-sizing: border-box;
         padding: 12px 14px;
         border-radius: var(--lv-r-m);
-        background: color-mix(in srgb, var(--lv-color-surface) 90%, transparent);
-        border: 1px solid color-mix(in srgb, var(--lv-color-brand) 14%, var(--lv-border));
+        background: color-mix(in srgb, var(--lv-color-surface) 70%, transparent);
+        border: 1px solid var(--lv-border);
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -1464,12 +1468,6 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         border: 1px solid var(--lv-primary-border);
         box-shadow: var(--lv-shadow-1);
     }
-    .lv-hero-tags-group {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--lv-sp-2);
-        flex-wrap: wrap;
-    }
     .lv-dashboard-action-group {
         display: inline-flex;
         align-items: center;
@@ -1643,13 +1641,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     }
 
     .lv-today-deck {
-        display: flex;
-        flex-wrap: wrap;
         min-width: 0;
         min-height: 56px;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--lv-sp-3);
         padding: calc(var(--lv-space-unit) * 4) calc(var(--lv-space-unit) * 6);
         border: 1px solid var(--lv-border);
         border-radius: var(--lv-r-l);
@@ -1657,14 +1650,12 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         box-shadow: var(--lv-shadow-1), var(--lv-inset-shine);
         text-align: left;
         cursor: default;
-        content-visibility: auto;
         &--pinned {
             border-color: color-mix(in srgb, var(--lv-color-warning) 40%, var(--lv-border));
             .lv-deck-icon-badge {
                 color: var(--lv-color-warning);
             }
         }
-        contain-intrinsic-size: 0 56px;
         transition: transform var(--lv-dur-2) var(--lv-ease),
             box-shadow var(--lv-dur-2) var(--lv-ease),
             border-color var(--lv-dur-1) var(--lv-ease);
@@ -1687,8 +1678,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             display: flex;
             align-items: center;
             gap: calc(var(--lv-space-unit) * 3);
-            min-width: 150px;
-            flex: 1 1 180px;
+            min-width: 0;
+            flex: 0 1 auto;
             background: transparent;
             border: none;
             padding: 0;
@@ -1707,11 +1698,6 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 box-shadow: var(--lv-focus-ring);
                 border-radius: var(--lv-r-m);
             }
-            // T-2054：生态徽章固定完整展示，窄屏只让标题省略，避免徽章被压成逐字竖排
-            .lv-tag {
-                flex: 0 0 auto;
-                white-space: nowrap;
-            }
         }
         .lv-today-deck-name {
             min-width: 0;
@@ -1723,13 +1709,13 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         }
         .lv-today-deck-actions {
             display: flex;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
             align-items: center;
             gap: var(--lv-sp-2);
             margin-left: auto;
             min-width: 0;
             max-width: 100%;
-            flex-shrink: 1;
+            flex-shrink: 0;
         }
         .lv-deck-quick-btn {
             border-radius: var(--lv-r-pill);
@@ -2029,7 +2015,6 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         .lv-first-use-steps { grid-template-columns: 1fr; }
         .lv-today-deck {
             padding: var(--lv-sp-2) var(--lv-sp-3);
-            gap: var(--lv-sp-2);
 
             .lv-today-deck-main-btn {
                 min-width: 0;
@@ -2037,9 +2022,9 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             }
             .lv-today-deck-actions {
                 gap: var(--lv-sp-1);
-                margin-left: 0;
-                width: 100%;
-                justify-content: flex-start;
+                margin-left: auto;
+                width: auto;
+                justify-content: flex-end;
             }
         }
     }
