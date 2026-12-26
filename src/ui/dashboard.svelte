@@ -315,7 +315,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         try {
             if (ctx.enrollDormantBlocks) {
                 const count = await ctx.enrollDormantBlocks(dormantCandidates.map(c => c.blockID));
-                showMessage((t.dashboard?.dormantEnrolled ?? "已将 ${n} 处沉睡知识收纳至材料收件箱").replace("${n}", String(count)), 2500, "info");
+                showMessage(t.dashboard.dormantEnrolled.replace("${n}", String(count)), 2500, "info");
                 dormantCount = 0;
                 dormantCandidates = [];
                 ctx.openHubTab?.("inbox");
@@ -453,7 +453,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             : `- [ ] ${prefix}：今日待复习 ${dueCount} 张闪卡`;
         try {
             await navigator.clipboard.writeText(taskText);
-            showMessage(t.dashboard?.dailyTaskCopied ?? "已复制今日复习待办，可直接粘贴到日记或任务视界", 2500, "info");
+            showMessage(t.dashboard.dailyTaskCopied, 2500, "info");
         } catch {
             showMessage(taskText, 4000, "info");
         }
@@ -642,8 +642,32 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         };
     });
 
+    function onDeckMenuToggle(e: Event) {
+        const el = e.currentTarget as HTMLDetailsElement;
+        el.querySelector("summary")?.setAttribute("aria-expanded", String(el.open));
+        if (!el.open) return;
+        pageRootEl?.querySelectorAll<HTMLDetailsElement>(".lv-today-deck details[open]").forEach((other) => {
+            if (other !== el) other.open = false;
+        });
+    }
+
+    function onWindowClick(e: MouseEvent) {
+        const target = e.target as Element | null;
+        if (!target?.closest || target.closest(".lv-more-btn")) return;
+        pageRootEl?.querySelector<HTMLDetailsElement>(".lv-today-deck details[open]")?.removeAttribute("open");
+    }
+
     function onWindowKeydown(e: KeyboardEvent) {
         if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
+        if (e.key === "Escape") {
+            const openMenu = pageRootEl?.querySelector<HTMLDetailsElement>(".lv-today-deck details[open]");
+            if (openMenu) {
+                e.preventDefault();
+                openMenu.open = false;
+                openMenu.querySelector<HTMLElement>("summary")?.focus();
+                return;
+            }
+        }
         if ((e.key === " " || e.key === "Enter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
             if (!todayDecision.actionDisabled && (!loading || hasLoadedSnapshot)) {
                 e.preventDefault();
@@ -666,7 +690,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={onWindowKeydown} onclick={onWindowClick} />
 
 <LvPage bind:rootEl={pageRootEl} eyebrow={`今日概览 · ${heroDateText()}`} title={t.dashboard.title}>
     {#snippet actions()}
@@ -726,13 +750,13 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         {#if loading}<div class="lv-refresh-status" role="status" aria-live="polite">{syncWaitingMsg || t.dashboard.refreshing || t.dashboard.loading}</div>{/if}
         <section class="lv-first-use" aria-labelledby="lv-first-use-title">
             <div class="lv-eyebrow">{t.hubPrimaryToday ?? "今日"}</div>
-            <h2 id="lv-first-use-title">{t.dashboard.emptyStateTitle ?? "让第一张卡，简单一点"}</h2>
+            <h2 id="lv-first-use-title">{t.dashboard.emptyStateTitle}</h2>
             <p class="lv-first-use-lead">{t.dashboard.emptyStateDesc ?? t.dashboard.onboardingHint}</p>
             <div class="lv-empty-note-card">
                 <div class="lv-empty-note-icon"><LvIcon name="lightbulb" size={20} /></div>
                 <div class="lv-empty-note-content">
-                    <strong>{t.dashboard.emptyGuideTitle ?? "思源笔记即是闪卡"}</strong>
-                    <p>{t.dashboard.emptyGuideDesc ?? "无需单独录入卡片。在文档中选中文本打上 ==挖空==，或点击段落块图标「制作闪卡」，即可自动生成复习卡片。"}</p>
+                    <strong>{t.dashboard.emptyGuideTitle}</strong>
+                    <p>{t.dashboard.emptyGuideDesc}</p>
                 </div>
             </div>
             <div class="lv-first-use-actions">
@@ -747,9 +771,9 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 <button class="b3-button b3-button--outline lv-first-use-tour-btn" onclick={ctx.openOnboarding}>{t.dashboard.emptyGuideTour ?? t.dashboard.emptyStateTry ?? t.dashboard.onboardingStart}</button>
             </div>
             <div class="lv-first-use-steps">
-                <div><span>1</span><p>{t.dashboard.emptyStepSource ?? "选一段值得记住的内容"}</p></div>
-                <div><span>2</span><p>{t.dashboard.emptyStepQuestion ?? "写一个清楚的问题"}</p></div>
-                <div><span>3</span><p>{t.dashboard.emptyStepRecall ?? "先回忆，再对照答案"}</p></div>
+                <div><span>1</span><p>{t.dashboard.emptyStepSource}</p></div>
+                <div><span>2</span><p>{t.dashboard.emptyStepQuestion}</p></div>
+                <div><span>3</span><p>{t.dashboard.emptyStepRecall}</p></div>
             </div>
         </section>
     {:else}
@@ -865,7 +889,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                             type="button"
                             class="b3-button lv-btn-ghost lv-btn-tool"
                             onclick={copyTodayTask}
-                            title={t.dashboard?.copyDailyTaskTitle ?? "复制今日复习待办（支持一键挂载到日记或任务视界 Task Horizon）"}
+                            title={t.dashboard.copyDailyTaskTitle}
                         >
                             <LvIcon name="check" size={13} />
                             <span>{t.dashboard?.copyDailyTask ?? "复制待办"}</span>
@@ -994,34 +1018,39 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 <div class="lv-today-deck-actions">
                     {#if canReview}
                     <button
+                        type="button"
                         class="b3-button b3-button--small lv-btn-primary lv-deck-quick-btn"
                         disabled={(deck.size ?? 0) === 0}
                         title={(deck.size ?? 0) === 0 ? "卡组暂无可复习卡片" : `开始复习卡组「${shownDeckName}」`}
                         onclick={() => startReviewDeck(deck.id)}
                     >
-                        <LvIcon name="cards" size={13} /> {(deck.size ?? 0) === 0 ? "暂无卡片" : (t.dashboard.openReview ?? "复习")}
+                        <LvIcon name="cards" size={13} /> {(deck.size ?? 0) === 0 ? "暂无卡片" : t.dashboard.openReview}
                     </button>
                     {/if}
-                    <details>
-                        <summary class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn lv-more-btn" aria-label="更多操作">
+                    <details ontoggle={onDeckMenuToggle}>
+                        <summary class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn lv-more-btn" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">
                             <LvIcon name="list" size={14} />
                         </summary>
                         <div class="lv-more-menu">
                             {#if canReview}
                             <button
+                                type="button"
                                 class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn"
                                 disabled={(deck.size ?? 0) === 0}
+                                title={t.dashboard.cramDeckTip}
                                 onclick={() => startCramDeck(deck.id)}
                                 data-testid={`dashboard-cram-deck-${deck.id}`}
                             >
-                                <LvIcon name="zap" size={13} /> {t.dashboard.cramDeck ?? "突击"}
+                                <LvIcon name="zap" size={13} /> {t.dashboard.cramDeck}
                             </button>
                             {/if}
                             <button
+                                type="button"
                                 class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn"
+                                title={t.dashboard.manageDeckTip}
                                 onclick={() => ctx.openManagerDeck ? ctx.openManagerDeck(deck.id, deck.name) : ctx.openHubTab?.("decks")}
                             >
-                                <LvIcon name="edit" size={13} /> {t.dashboard.manageDeck ?? "管理"}
+                                <LvIcon name="edit" size={13} /> {t.dashboard.manageDeck}
                             </button>
                         </div>
                     </details>
@@ -1030,17 +1059,17 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         {/snippet}
 
         {#if ctx.openManagerDeck && decks.length > 0}
-            <LvSection id="sec-today-decks" title={t.dashboard.decksToday ?? "我的卡组"}>
+            <LvSection id="sec-today-decks" title={t.dashboard.decksToday}>
                 {#snippet actions()}
                     <div class="lv-today-decks-head-actions">
                         <button
                             type="button"
                             class="b3-button b3-button--small b3-button--outline lv-btn-tool"
-                            title={t.dashboard.cramAll ?? "考前突击快刷（不改排期）"}
+                            title={t.dashboard.cramAll}
                             onclick={startGlobalCram}
                             data-testid="dashboard-start-cram-btn"
                         >
-                            <LvIcon name="zap" size={13} /> <span>{t.dashboard.cramAll ?? "考前突击快刷"}</span>
+                            <LvIcon name="zap" size={13} /> <span>{t.dashboard.cramAll}</span>
                         </button>
                         <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => ctx.openHubTab?.("decks")}>
                             <LvIcon name="cards" size={13} /> <span>{t.hubTabDecks ?? "卡组管理"}</span>
@@ -1198,7 +1227,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                     <span class="lv-today-stats-entry-icon" aria-hidden="true"><LvIcon name="chart" size={16} /></span>
                     <div class="lv-today-stats-entry-text">
                         <strong>{t.hubPrimaryStats ?? "统计"}</strong>
-                        <small>{t.dashboard.viewStatsHint ?? "复习热力图、学习日历、到期负载与记忆曲线"}</small>
+                        <small>{t.dashboard.viewStatsHint}</small>
                     </div>
                 </div>
                 <button
@@ -1796,21 +1825,6 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
 
     @container lv-hub (max-width: 560px) {
         .lv-first-use-steps { grid-template-columns: 1fr; }
-        .lv-today-deck {
-            padding: var(--lv-sp-2) var(--lv-sp-3);
-            gap: var(--lv-sp-2);
-
-            .lv-today-deck-main-btn {
-                min-width: 0;
-                flex: 1 1 130px;
-            }
-            .lv-today-deck-actions {
-                gap: var(--lv-sp-1);
-                margin-left: 0;
-                width: 100%;
-                justify-content: flex-start;
-            }
-        }
     }
 
     .lv-todo-quiet {
@@ -2013,19 +2027,5 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     }
     @media (max-width: 560px) {
         .lv-first-use-steps { grid-template-columns: 1fr; }
-        .lv-today-deck {
-            padding: var(--lv-sp-2) var(--lv-sp-3);
-
-            .lv-today-deck-main-btn {
-                min-width: 0;
-                flex: 1 1 130px;
-            }
-            .lv-today-deck-actions {
-                gap: var(--lv-sp-1);
-                margin-left: auto;
-                width: auto;
-                justify-content: flex-end;
-            }
-        }
     }
 </style>

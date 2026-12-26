@@ -129,7 +129,7 @@ describe("doc#33 小驴闪卡去冗余与局部 UI 优化专项回归", () => {
 
     afterEach(cleanup);
 
-    it("清理 1 & 2 & 收口 1 & 2：首页移除 V2 状态条、底部生态胶囊与重复横幅，行动主卡就地提供重置与选卡组，卡组行精简为突击/复习/管理", async () => {
+    it("清理 1 & 2 & 收口 1 & 2：首页移除 V2 状态条、底部生态胶囊与重复横幅，行动主卡就地提供重置与选卡组，卡组行三层降噪（复习 + 更多菜单收纳突击/管理）", async () => {
         const ctx = makeDashboardCtx();
         const { container } = render(Dashboard, { ctx });
 
@@ -152,27 +152,65 @@ describe("doc#33 小驴闪卡去冗余与局部 UI 优化专项回归", () => {
         const firstDeckRow = container.querySelector(".lv-today-deck") as HTMLElement;
         const deckActions = firstDeckRow.querySelector(".lv-today-deck-actions") as HTMLElement;
         const reviewBtn = within(deckActions).getByRole("button", { name: /开始复习/ });
+        const details = deckActions.querySelector("details") as HTMLDetailsElement;
         const moreSummary = deckActions.querySelector("details > summary.lv-more-btn") as HTMLElement;
         expect(deckActions.querySelectorAll(":scope > button")).toHaveLength(1);
+        expect(reviewBtn.getAttribute("type")).toBe("button");
         expect(reviewBtn.classList.contains("lv-btn-primary")).toBe(true);
         expect(reviewBtn.classList.contains("lv-deck-quick-btn")).toBe(true);
         expect(moreSummary).toBeTruthy();
         expect(moreSummary.classList.contains("lv-deck-quick-btn")).toBe(true);
+        expect(moreSummary.getAttribute("aria-haspopup")).toBe("menu");
+        expect(moreSummary.getAttribute("aria-expanded")).toBe("false");
         await fireEvent.click(reviewBtn);
         expect(ctx.openReviewScope).toHaveBeenCalledWith("deck:d1", false);
+
         await fireEvent.click(moreSummary);
+        expect(details.open).toBe(true);
+        expect(moreSummary.getAttribute("aria-expanded")).toBe("true");
         const menu = firstDeckRow.querySelector(".lv-more-menu") as HTMLElement;
         expect(menu).toBeTruthy();
+        expect(within(menu).getAllByRole("button")).toHaveLength(2);
         const cramBtn = within(menu).getByRole("button", { name: /突击/ });
         const manageBtn = within(menu).getByRole("button", { name: /管理/ });
+        expect(cramBtn.getAttribute("type")).toBe("button");
+        expect(cramBtn.getAttribute("title")).toBe(zh.dashboard.cramDeckTip);
+        expect(manageBtn.getAttribute("type")).toBe("button");
+        expect(manageBtn.getAttribute("title")).toBe(zh.dashboard.manageDeckTip);
         expect(cramBtn.getAttribute("data-testid")).toBe("dashboard-cram-deck-d1");
         expect(cramBtn.classList.contains("lv-deck-quick-btn")).toBe(true);
         expect(manageBtn.classList.contains("lv-deck-quick-btn")).toBe(true);
+
         await fireEvent.click(cramBtn);
         expect(ctx.openReviewScope).toHaveBeenCalledWith("deck:d1", true);
+        expect(details.open).toBe(false);
+        expect(moreSummary.getAttribute("aria-expanded")).toBe("false");
+
         await fireEvent.click(moreSummary);
+        expect(details.open).toBe(true);
         await fireEvent.click(within(menu).getByRole("button", { name: /管理/ }));
         expect(ctx.openManagerDeck).toHaveBeenCalledWith("d1", "法考民法");
+        expect(details.open).toBe(false);
+
+        await fireEvent.click(moreSummary);
+        expect(details.open).toBe(true);
+        await fireEvent.keyDown(window, { key: "Escape" });
+        expect(details.open).toBe(false);
+        expect(document.activeElement).toBe(moreSummary);
+
+        await fireEvent.click(moreSummary);
+        expect(details.open).toBe(true);
+        await fireEvent.click(document.body);
+        expect(details.open).toBe(false);
+
+        const secondDetails = container.querySelectorAll<HTMLDetailsElement>(".lv-today-deck details")[1];
+        await fireEvent.click(moreSummary);
+        expect(details.open).toBe(true);
+        await fireEvent.click(secondDetails.querySelector("summary") as HTMLElement);
+        expect(details.open).toBe(false);
+        expect(secondDetails.open).toBe(true);
+        await fireEvent.click(document.body);
+        expect(secondDetails.open).toBe(false);
     });
 
     it("清理 3：易混淆卡不再显示 ID xxxxxxxx…，改为展示正文前 30 字摘要且点击可定位", async () => {

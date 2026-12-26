@@ -3768,10 +3768,13 @@ pre,
         height: 28px;
     }
     .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-deck-quick-btn {
-        padding: 0 8px;
+        padding: 0 14px;
+        gap: 6px;
+        min-height: 44px;
         font-size: 12px;
         white-space: nowrap;
     }
+    .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-more-btn { padding: 0 8px; }
     .lv-cards-root .lv-today-decks-list .lv-today-deck .lv-today-deck-count { font-size: 12px; }
 }
 @media (max-width: 780px) {
@@ -3868,5 +3871,27 @@ pre,
 .lv-cards-root .lv-more-menu .lv-deck-quick-btn { justify-content: flex-start; width: 100%; }
 
 @media (max-width: 740px) {
+    .lv-cards-root .lv-today-deck {
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: var(--lv-sp-2);
+        row-gap: var(--lv-sp-1);
+    }
+    .lv-cards-root .lv-today-deck .lv-today-deck-main-btn { grid-column: 1; grid-row: 1; width: 100%; }
+    .lv-cards-root .lv-today-deck .lv-today-deck-count { grid-column: 2; grid-row: 1; justify-self: end; flex-shrink: 0; }
+    .lv-cards-root .lv-today-deck .lv-eco { grid-column: 1; grid-row: 2; margin-left: 0; max-width: 100%; }
+    .lv-cards-root .lv-today-deck .lv-today-deck-actions { grid-column: 2; grid-row: 2; align-self: center; }
+    .lv-cards-root .lv-today-deck .lv-more-menu { top: auto; bottom: calc(100% + 4px); }
+}
+@container lv-hub (max-width: 560px) {
+    .lv-cards-root .lv-today-deck {
+        padding: var(--lv-sp-2) var(--lv-sp-3);
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: var(--lv-sp-2);
+        row-gap: var(--lv-sp-1);
+    }
+    .lv-cards-root .lv-today-deck .lv-today-deck-main-btn { grid-column: 1; grid-row: 1; width: 100%; }
+    .lv-cards-root .lv-today-deck .lv-today-deck-count { grid-column: 2; grid-row: 1; justify-self: end; flex-shrink: 0; }
+    .lv-cards-root .lv-today-deck .lv-eco { grid-column: 1; grid-row: 2; margin-left: 0; max-width: 100%; }
+    .lv-cards-root .lv-today-deck .lv-today-deck-actions { grid-column: 2; grid-row: 2; align-self: center; }
     .lv-cards-root .lv-today-deck .lv-more-menu { top: auto; bottom: calc(100% + 4px); }
 }
