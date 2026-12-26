@@ -523,7 +523,7 @@
         margin-bottom: var(--lv-sp-2);
         padding: 8px 12px;
         border: 1px solid color-mix(in srgb, var(--lv-color-warning, #b45309) 40%, var(--lv-border));
-        border-radius: var(--lv-r-m, 10px);
+        border-radius: var(--lv-r-m);
         background: color-mix(in srgb, var(--lv-color-warning, #b45309) 8%, var(--lv-color-surface));
         color: var(--lv-color-text);
         font-size: var(--lv-type-meta-size);
@@ -621,7 +621,7 @@
             :global(span[data-type="mark"]) {
                 background: color-mix(in srgb, var(--lv-color-success, #10B981) 16%, transparent) !important;
                 color: var(--lv-color-text) !important;
-                border-radius: var(--lv-r-s, 4px);
+                border-radius: var(--lv-r-s);
                 padding: 1px 6px;
                 font-weight: 600;
                 border-bottom: 2px solid var(--lv-color-success, #10B981);

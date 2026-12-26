@@ -320,7 +320,7 @@
         position: absolute;
         z-index: var(--lv-z-card-control);
         overflow: hidden;
-        border-radius: var(--lv-r-s, 4px);
+        border-radius: var(--lv-r-s);
 
         rect,
         ellipse,

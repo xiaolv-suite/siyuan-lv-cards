@@ -345,7 +345,7 @@
         color: var(--lv-color-on-warning-soft);
         font-weight: var(--lv-fw-semibold, 600);
         padding: 2px 8px;
-        border-radius: var(--lv-r-tag, 999px);
+        border-radius: var(--lv-r-tag);
         box-shadow: 0 0 8px color-mix(in srgb, var(--lv-color-warning) 25%, transparent);
 
         :global(svg) {

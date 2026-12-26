@@ -413,23 +413,23 @@
         min-height: 500px;
         box-sizing: border-box;
         overflow: hidden;
-        background: var(--b3-theme-background, var(--lv-color-canvas, #ffffff));
+        background: var(--b3-theme-background, var(--lv-color-canvas));
     }
 
     .lv-doc-floating-bar {
         position: sticky;
         top: 0;
-        z-index: 50;
+        z-index: var(--lv-z-sticky, 100);
         display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
         padding: 10px 20px;
         backdrop-filter: blur(12px);
         -webkit-backdrop-filter: blur(12px);
-        background: color-mix(in srgb, var(--b3-theme-background, #fff) 88%, transparent);
-        border-bottom: 1px solid var(--lv-border, rgba(0, 0, 0, 0.08));
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+        background: color-mix(in srgb, var(--b3-theme-background, var(--lv-color-surface)) 88%, transparent);
+        border-bottom: 1px solid var(--lv-border);
+        box-shadow: var(--lv-shadow-1);
         box-sizing: border-box;
     }
 
@@ -438,7 +438,9 @@
         align-items: center;
         gap: 10px;
         min-width: 0;
-        flex: 1;
+        width: 100%;
+        flex: none;
+        overflow: hidden;
     }
 
     .lv-doc-tag {
@@ -447,18 +449,20 @@
         gap: 5px;
         font-size: 12px;
         font-weight: 600;
-        color: var(--lv-color-brand, var(--b3-theme-primary, #0284c7));
-        background: color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary, #0284c7)) 12%, transparent);
-        border: 1px solid color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary, #0284c7)) 25%, transparent);
+        color: var(--lv-color-brand);
+        background: color-mix(in srgb, var(--lv-color-brand) 12%, transparent);
+        border: 1px solid color-mix(in srgb, var(--lv-color-brand) 25%, transparent);
         padding: 3px 10px;
-        border-radius: 999px;
+        border-radius: var(--lv-r-tag);
         flex-shrink: 0;
     }
 
     .lv-doc-title-text {
         font-size: 14px;
         font-weight: 600;
-        color: var(--lv-color-text, currentColor);
+        color: var(--lv-color-text);
+        min-width: 0;
+        flex: 0 1 auto;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -467,8 +471,9 @@
 
     .lv-doc-interval-badge {
         font-size: 12px;
-        color: var(--lv-color-text-muted, #777);
+        color: var(--lv-color-text-muted);
         flex-shrink: 0;
+        white-space: nowrap;
     }
 
     /* WO-09 阅读断点徽标：只提示「从哪继续」，不暴露存储键等内部信息 */
@@ -479,9 +484,9 @@
         flex-shrink: 0;
         padding: 2px 8px;
         border-radius: 999px;
-        border: 1px solid var(--lv-border, rgba(0, 0, 0, 0.1));
-        background: color-mix(in srgb, var(--lv-color-text-muted, #777) 8%, transparent);
-        color: var(--lv-color-text-muted, #777);
+        border: 1px solid var(--lv-border);
+        background: color-mix(in srgb, var(--lv-color-text-muted) 8%, transparent);
+        color: var(--lv-color-text-muted);
         font-size: var(--lv-type-meta-size);
         font-variant-numeric: tabular-nums;
     }
@@ -490,9 +495,9 @@
     .lv-doc-extract-note {
         margin: 0;
         padding: 6px 20px;
-        border-bottom: 1px solid var(--lv-border, rgba(0, 0, 0, 0.08));
-        background: var(--lv-primary-soft, color-mix(in srgb, var(--lv-color-brand, #0284c7) 8%, transparent));
-        color: var(--lv-color-brand, var(--b3-theme-primary, #0284c7));
+        border-bottom: 1px solid var(--lv-border);
+        background: var(--lv-primary-soft);
+        color: var(--lv-color-brand);
         font-size: 12px;
         line-height: 1.5;
         text-wrap: pretty;
@@ -501,13 +506,17 @@
     .lv-doc-actions-cluster {
         display: flex;
         align-items: center;
-        gap: 12px;
-        flex-shrink: 0;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        width: 100%;
+        flex-shrink: 1;
     }
 
     .lv-doc-rate-buttons {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
     }
 
@@ -517,9 +526,9 @@
         gap: 6px;
         padding: 6px 14px;
         border-radius: 6px;
-        border: 1px solid var(--lv-border, rgba(0, 0, 0, 0.1));
-        background: color-mix(in srgb, var(--lv-color-canvas, #fff) 90%, transparent);
-        color: var(--lv-color-text, currentColor);
+        border: 1px solid var(--lv-border);
+        background: color-mix(in srgb, var(--lv-color-canvas) 90%, transparent);
+        color: var(--lv-color-text);
         font-size: 13px;
         font-weight: 500;
         cursor: pointer;
@@ -604,6 +613,7 @@
     .lv-doc-aux-buttons {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
         border-left: 1px solid var(--lv-border, rgba(0, 0, 0, 0.1));
         padding-left: 10px;
@@ -663,16 +673,20 @@
             padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
             flex-direction: column;
             gap: 8px;
-            box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.08);
+            box-shadow: 0 -4px 16px color-mix(in srgb, var(--lv-color-text) 8%, transparent);
         }
 
         .lv-doc-meta-info {
             width: 100%;
-            justify-content: space-between;
+            justify-content: flex-start;
+            flex-wrap: wrap;
+            row-gap: 4px;
         }
 
         .lv-doc-title-text {
-            max-width: 160px;
+            flex: 1 1 90px;
+            min-width: 90px;
+            max-width: 100%;
         }
 
         .lv-doc-actions-cluster {

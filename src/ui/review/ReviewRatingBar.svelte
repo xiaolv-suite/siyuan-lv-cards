@@ -332,13 +332,6 @@
             }
         }
 
-        :global(.lv-btn-pressed) {
-            transform: scale(0.94) !important;
-            border-color: var(--lv-color-brand) !important;
-            box-shadow: 0 0 0 3px color-mix(in srgb, var(--lv-color-brand) 35%, transparent) !important;
-            transition: transform 0.1s var(--lv-ease), background 0.1s var(--lv-ease), border-color 0.1s var(--lv-ease), box-shadow 0.1s var(--lv-ease), color 0.1s var(--lv-ease), opacity 0.1s var(--lv-ease) !important;
-        }
-
         &.lv-actions-compact {
             gap: var(--lv-sp-2);
             .lv-btn-rate {
@@ -438,7 +431,7 @@
             align-items: stretch;
             gap: 2px;
             text-align: left;
-            border-radius: var(--lv-r-m, 10px);
+            border-radius: var(--lv-r-m);
             border: 1px solid color-mix(in srgb, var(--lv-border) 80%, transparent);
             padding: 6px 12px;
             min-height: 48px;
@@ -499,9 +492,15 @@
         .lv-b3 small { color: color-mix(in srgb, var(--lv-color-brand) 85%, var(--lv-color-text)); }
         .lv-b4 small { color: color-mix(in srgb, var(--lv-color-success, #10B981) 85%, var(--lv-color-text)); }
 
+        :global(.lv-btn-pressed:not(:disabled)) {
+            transform: scale(0.94);
+            border-color: var(--lv-color-brand);
+            box-shadow: var(--lv-focus-ring), var(--lv-shadow-2);
+            transition: transform 0.1s var(--lv-ease), background-color 0.1s var(--lv-ease), border-color 0.1s var(--lv-ease), box-shadow 0.1s var(--lv-ease), color 0.1s var(--lv-ease), opacity 0.1s var(--lv-ease);
+        }
         .lv-btn-suggested {
-            border-color: var(--lv-color-brand) !important;
-            box-shadow: 0 0 0 2px color-mix(in srgb, var(--lv-color-brand) 28%, transparent), var(--lv-shadow-2) !important;
+            border-color: var(--lv-color-brand);
+            box-shadow: var(--lv-focus-ring), var(--lv-shadow-2);
         }
 
         /* Mobile Spec v2：窄屏评级栏紧凑单行布局（高度~44px），消除双重 safe-area 与穿透 */
