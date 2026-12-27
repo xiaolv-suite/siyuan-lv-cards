@@ -167,6 +167,12 @@
     }
 
     let inputFocused = $state(false);
+    function isSettingsMobileViewport(): boolean {
+        try {
+            if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+            return Boolean(window.matchMedia("(pointer: coarse)").matches || window.matchMedia("(max-width: 680px)").matches);
+        } catch { return false; }
+    }
     function syncSettingsInputFocus(e: FocusEvent) {
         const root = e.currentTarget as HTMLElement | null;
         if (e.type === "focusin") {
@@ -1023,6 +1029,15 @@
     onMount(() => {
         if (typeof queueMicrotask === "function") {
             queueMicrotask(() => {
+                if (isSettingsMobileViewport()) {
+                    if (settingsRoot && safeNodeContains(document, settingsRoot)) {
+                        const active = document.activeElement;
+                        if (!active || active === document.body || !safeNodeContains(settingsRoot, active)) {
+                            try { settingsRoot.focus({ preventScroll: true }); } catch {}
+                        }
+                    }
+                    return;
+                }
                 if (searchInput && safeNodeContains(document, searchInput)) {
                     const active = document.activeElement;
                     if (!active || active === document.body || !safeNodeContains(searchInput.closest?.(".lv-settings"), active)) {
@@ -1516,11 +1531,13 @@
         const el = settingsRoot;
         if (!el) return;
         const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const passiveOpen = isSettingsMobileViewport();
         const trap: FocusTrap = trapFocus(el, {
             onEscape: requestClose,
             restoreOnRelease: false,
             surfaceId: "lv-settings-panel",
             surfaceType: "dialog",
+            initialFocus: passiveOpen ? el : undefined,
         });
         return () => {
             trap.release();
@@ -1580,6 +1597,7 @@
 <div
     class="lv-settings lv-cards-settings b3-typography"
     class:lv-settings--input-focused={inputFocused}
+    tabindex="-1"
     onfocusin={syncSettingsInputFocus}
     onfocusout={syncSettingsInputFocus}
     bind:this={settingsRoot}
@@ -2741,6 +2759,11 @@
 
 <style lang="scss">
     .lv-settings.lv-cards-settings {
+        &:focus,
+        &:focus-visible {
+            outline: none;
+        }
+
         display: flex;
         flex-direction: column;
         padding: 0;
