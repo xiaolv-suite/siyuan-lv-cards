@@ -364,7 +364,7 @@
     "ddShareEmpty": "该卡组暂无卡片",
     "ddShareIncomplete": "卡片数据分页不完整，已中止导出，请重试",
     "ddShareQueryFailed": "读取卡片正文失败，已中止导出",
-    "ddShareSkipped": "； 张空源卡未导出",
+    "ddShareSkipped": "；${n} 张空源卡未导出",
     "ddShareSkippedOne": "；1 张空源卡未导出",
     "ddShare": "导出",
     "ddShareBtn": "分享包",

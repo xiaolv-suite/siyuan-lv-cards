@@ -80,6 +80,11 @@ describe("闪卡-23 · 卡组管理首屏 ≤2 排工具/横幅可关 + 桌面�
         expect(dm).not.toContain("lv-dm-notice-banner");
         expect(dm).toContain('showMessage(t.deckManagerUi?.scanAllDone ?? "", 3000, "info")');
         expect(dm).toContain('showMessage((t.deckManagerUi?.scanFound ?? "").replace("{n}", String(discoveredLegacy.length)), 3500, "info")');
+        for (const locale of ["zh-CN", "en"]) {
+            const dict = JSON.parse(read(`public/i18n/${locale}.json`));
+            expect(typeof dict.deckManagerUi?.scanFound).toBe("string");
+            expect(dict.deckManagerUi.scanFound).toContain("{n}");
+        }
         expect(read("public/i18n/zh-CN.json")).toContain("全库扫描完毕：当前所有闪卡已全部规范纳入原生卡组！");
         expect(dm).toContain("aria-label=\"关闭提示\"");
         expect(dm).toContain("treeHintDismissed = true");

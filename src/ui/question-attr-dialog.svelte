@@ -903,9 +903,9 @@
                     <div class="lv-qa-textarea-subbar">
                         <div class="lv-qa-answer-mode-hint" class:is-custom={hasCustomAnswer}>
                             {subtype === "direct"
-                                ? (hasCustomAnswer ? `正面展示正文题干，背面展示此属性答案 (${answerCharCount} {t?.cardQuestionUi?.charUnit ?? "字"})` : "请填写直接问答型的背面答案")
+                                ? (hasCustomAnswer ? `正面展示正文题干，背面展示此属性答案 (${answerCharCount} ${t?.cardQuestionUi?.charUnit ?? "字"})` : "请填写直接问答型的背面答案")
                                 : hasCustomAnswer
-                                ? `复习背面将优先展示此答案，笔记原文附后备查 (${answerCharCount} {t?.cardQuestionUi?.charUnit ?? "字"})`
+                                ? `复习背面将优先展示此答案，笔记原文附后备查 (${answerCharCount} ${t?.cardQuestionUi?.charUnit ?? "字"})`
                                 : "复习背面将直接展示笔记正文"}
                         </div>
                         <div class="lv-qa-char-pill" class:is-warn={answerCharCount > 120}>
