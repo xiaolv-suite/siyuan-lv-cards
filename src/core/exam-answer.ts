@@ -8,13 +8,14 @@ export interface ExamAnswerResult {
 const text = (value: unknown): string => String(value ?? "").trim();
 
 function stripExamText(raw: unknown): string {
+    // 选择题答案只由 A–J / 数字组成：不用 \p{L}/\p{N} 属性转义，兼容思源 3.9 goja 内核。
     return text(raw)
-        .replace(/^[^\p{L}\p{N}]*(?:(?:参考|正确)?答案|选|Answer|Key)[^\p{L}\p{N}]*/iu, "")
-        .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+        .replace(/^[^A-Za-z0-9]*(?:(?:参考|正确)?答案|选|Answer|Key)[^A-Za-z0-9]*/i, "")
+        .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
 }
 
 function parseChoice(text: string): { answer: string; duplicate: boolean } | null {
-    const tokens = text.match(/[\p{L}\p{N}]+/gu) ?? [];
+    const tokens = text.match(/[A-Za-z0-9]+/g) ?? [];
     let letters = "";
     for (const token of tokens) {
         if (!/^[A-J]+$/.test(token) && !/^[A-J]$/i.test(token)) return null;

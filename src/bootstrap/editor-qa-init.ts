@@ -54,6 +54,18 @@ import { svelteDialog, bindMobileVisualViewport } from "@/libs/dialog";
 import { buildOcclusionEditorDialogArgs } from "@/bootstrap/dialog-openers";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlot } from "@/core/secrets";
 
+function qaText(plugin: any, key: string, vars?: Record<string, string | number>): string {
+    const dict = plugin?.i18n?.editorQa ?? {};
+    let text = typeof dict[key] === "string" ? dict[key] : "";
+    if (!text && typeof plugin?.i18n?.[key] === "string") text = plugin.i18n[key];
+    if (vars) {
+        for (const name of Object.keys(vars)) {
+            text = text.split("${" + name + "}").join(String(vars[name]));
+        }
+    }
+    return text;
+}
+
 export { parseRiffBlocksResponse };
 
 /**
@@ -171,7 +183,7 @@ async function blockEncryptionBlocked(plugin: any, blockIDs: readonly string[]):
     if (!result || result.ok) return false;
     plugin.showNotice(
         plugin.encryptedNotebookBlockedText?.(result)
-        || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。",
+        || qaText(plugin, "qaEncryptedNotebookBlocked"),
         3400,
         "error",
     );
@@ -543,17 +555,17 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         ? findActiveProtyleBlockElement(targetId)
         : null;
     if (isBlockElementReadOnly(activeBlockForGuard)) {
-        plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+        plugin.showNotice(qaText(plugin, "qaReadonlyDoc"), 2400, "info");
         return;
     }
     if (isBlockFlashcardExcluded(activeBlockForGuard)) {
-        plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+        plugin.showNotice(qaText(plugin, "qaBlockExcluded"), 2600, "info");
         return;
     }
     if (plugin?.flashcardV2?.state === "LegacyDiverged" || plugin?.flashcardV2?.state === "Preparing") {
         const tip = plugin.flashcardV2.state === "LegacyDiverged"
-            ? "检测到思源闪卡 V2 存在同步分歧（LegacyDiverged），请先在思源原生闪卡面板完成迁移后再写入"
-            : "思源闪卡 V2 正在迁移准备中（Preparing），暂受写保护，请稍后再试";
+            ? qaText(plugin, "qaV2LegacyDiverged")
+            : qaText(plugin, "qaV2Preparing");
         plugin.showNotice(tip, 3600, "error");
         return;
     }
@@ -562,7 +574,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
     lvLog("info", `[attr-qa] opening question dialog for block: ${targetId}`);
 
     try {
-        plugin.showNotice(plugin.i18n.cardQuestionOpening ?? "正在打开免侵入属性问答设置…", 800, "info");
+        plugin.showNotice(plugin.i18n.cardQuestionOpening ?? qaText(plugin, "qaQuestionOpening"), 800, "info");
 
         const isTargetSuperBlock = Boolean(
             activeBlockForGuard
@@ -597,13 +609,13 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
             const paragraphId = paragraphEl?.getAttribute("data-node-id") || "";
             sbSnap = await resolveQaBlockScopeSnapshot(plugin, superBlockId, safeSuperBlockEl, true);
             if (isTargetSuperBlock && sbSnap.excluded) {
-                plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaBlockExcluded"), 2600, "info");
                 return;
             }
             if (paragraphId && paragraphId !== superBlockId) {
                 paraSnap = await resolveQaBlockScopeSnapshot(plugin, paragraphId, paragraphEl, false);
                 if (!isTargetSuperBlock && paraSnap.excluded) {
-                    plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                    plugin.showNotice(qaText(plugin, "qaBlockExcluded"), 2600, "info");
                     return;
                 }
             }
@@ -636,14 +648,14 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
         } else {
             primarySnap = await resolveQaBlockScopeSnapshot(plugin, targetId, activeBlockForGuard, false);
             if (primarySnap.excluded) {
-                plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaBlockExcluded"), 2600, "info");
                 return;
             }
         }
 
         const initialTargetId = primarySnap.blockID;
         const QuestionAttrComp = await loadQuestionAttrDialog();
-        if (!QuestionAttrComp) throw new Error("加载问答弹窗组件失败");
+        if (!QuestionAttrComp) throw new Error(qaText(plugin, "qaLoadQuestionDialogFailed"));
 
         const v2State = plugin?.flashcardV2?.state ?? null;
         let resolvedDecks: RiffDeck[] = [];
@@ -704,16 +716,16 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         ? findActiveProtyleBlockElement(saveTargetId)
                         : null;
                     if (isBlockElementReadOnly(saveEl)) {
-                        plugin.showNotice("当前目标块处于只读锁定状态，已拦截写入操作", 2400, "info");
+                        plugin.showNotice(qaText(plugin, "qaReadonlyDoc"), 2400, "info");
                         return false;
                     }
                     if (isBlockFlashcardExcluded(saveEl)) {
-                        plugin.showNotice("当前目标块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                        plugin.showNotice(qaText(plugin, "qaTargetBlockExcluded"), 2600, "info");
                         return false;
                     }
                     const scopeSnap = resolveScopeSnapshot(saveTargetId);
                     if (scopeSnap.excluded) {
-                        plugin.showNotice("当前目标块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                        plugin.showNotice(qaText(plugin, "qaTargetBlockExcluded"), 2600, "info");
                         return false;
                     }
 
@@ -722,11 +734,11 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                     const newA = (payload.answer ?? "").trim();
                     const newHint = (payload.hint ?? "").trim();
                     if (subtype === "direct" && !newA) {
-                        plugin.showNotice("直接问答型必须填写背面答案", 2000, "info");
+                        plugin.showNotice(qaText(plugin, "qaDirectAnswerRequired"), 2000, "info");
                         return false;
                     }
                     if (subtype !== "direct" && !newQ) {
-                        plugin.showNotice("提问内容不能为空", 2000, "info");
+                        plugin.showNotice(qaText(plugin, "qaQuestionRequired"), 2000, "info");
                         return false;
                     }
                     const patch = buildAttrQaSubtypeAttrs({
@@ -787,7 +799,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                     v2State,
                                 });
                                 if (!verified.ok) {
-                                    plugin.showNotice(verified.reason || "入组校验未通过，未写入目标卡组", 3500, "error");
+                                    plugin.showNotice(verified.reason || qaText(plugin, "qaEnrollVerifyFailed"), 3500, "error");
                                     return false;
                                 }
                                 scopeSnap.existingDeckIDs.add(targetDeckID);
@@ -795,7 +807,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                 plugin?.v2SourceIndex?.markBlockAdded?.(saveTargetId, "", "basic", targetDeckID);
                             } catch (deckErr: any) {
                                 lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
-                                plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
+                                plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || qaText(plugin, "qaEnrollFailed")), 3500, "error");
                                 return false;
                             }
                         }
@@ -807,7 +819,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                 enrolledDeckName = defaultDeck.name || "小驴闪卡";
                             }
                             if (!targetDeckID) {
-                                plugin.showNotice(plugin.i18n.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
+                                plugin.showNotice(plugin.i18n.deckJoinFail ?? qaText(plugin, "qaDeckJoinFail"), 3500, "error");
                                 return false;
                             }
                             const enrollResult = await enrollCardsDualTrack({
@@ -826,7 +838,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                                 v2State,
                             });
                             if (!verified.ok) {
-                                plugin.showNotice(verified.reason || "入组校验未通过，未写入目标卡组", 3500, "error");
+                                plugin.showNotice(verified.reason || qaText(plugin, "qaEnrollVerifyFailed"), 3500, "error");
                                 return false;
                             }
                             scopeSnap.existingDeckIDs.add(targetDeckID);
@@ -834,7 +846,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                             plugin?.v2SourceIndex?.markBlockAdded?.(saveTargetId, "", "basic", targetDeckID);
                         } catch (deckErr: any) {
                             lvLog("warn", `[attr-qa] addRiffCards fallback: ${deckErr?.message || String(deckErr)}`);
-                            plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || "入组失败"), 3500, "error");
+                            plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n, deckErr?.message || qaText(plugin, "qaEnrollFailed")), 3500, "error");
                             return false;
                         }
                     } else {
@@ -848,9 +860,9 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
                         document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: saveTargetId, question: newQ, answer: newA, subtype, deckID: targetDeckID } }));
                     } catch {}
                     if (skippedDuplicateEnroll) {
-                        plugin.showNotice(`该块已在卡组「${enrolledDeckName || "目标卡包"}」中，已保留现有卡片并更新问答属性`, 2200, "info");
+                        plugin.showNotice(qaText(plugin, "qaAlreadyInDeck", { deck: enrolledDeckName || qaText(plugin, "qaTargetDeck") }), 2200, "info");
                     } else {
-                        plugin.showNotice(`已保存并加入卡组「${enrolledDeckName || "小驴闪卡"}」`, 2400, "info");
+                        plugin.showNotice(qaText(plugin, "qaSavedJoinedDeck", { deck: enrolledDeckName || qaText(plugin, "qaDefaultDeckName") }), 2400, "info");
                         // Alt+Q 单块：卡片挂在用户现成块上，撤销只回滚卡片与归属，绝不删正文。
                         showCreatedCardReceipt(plugin, { blockID: saveTargetId, deckID: targetDeckID || undefined, deleteBlockOnUndo: false });
                     }
@@ -875,7 +887,7 @@ export async function openPluginCardQuestionDialog(plugin: any, blockID?: string
             },
         });
     } catch (err: any) {
-        plugin.showNotice(err?.message || "打开设置失败", 3000, "error");
+        plugin.showNotice(err?.message || qaText(plugin, "qaOpenSettingsFailed"), 3000, "error");
     }
 }
 
@@ -1090,18 +1102,18 @@ export async function makePluginClozeCard(
         const el = typeof document !== "undefined" ? findActiveProtyleBlockElement(id) : null;
         domById.set(id, el);
         if (isBlockElementReadOnly(el)) {
-            plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+            plugin.showNotice(qaText(plugin, "qaReadonlyDoc"), 2400, "info");
             return { ok: false, reason: "readonly" };
         }
         if (isBlockFlashcardExcluded(el) || el?.querySelector?.('[data-flashcard-source="false"]')) {
-            plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+            plugin.showNotice(qaText(plugin, "qaBlockExcluded"), 2600, "info");
             return { ok: false, reason: "excluded-source" };
         }
     }
     if (plugin?.flashcardV2?.state === "LegacyDiverged" || plugin?.flashcardV2?.state === "Preparing") {
         const tip = plugin.flashcardV2.state === "LegacyDiverged"
-            ? "检测到思源闪卡 V2 存在同步分歧（LegacyDiverged），请先在思源原生闪卡面板完成迁移后再写入"
-            : "思源闪卡 V2 正在迁移准备中（Preparing），暂受写保护，请稍后再试";
+            ? qaText(plugin, "qaV2LegacyDiverged")
+            : qaText(plugin, "qaV2Preparing");
         plugin.showNotice(tip, 3600, "error");
         return { ok: false, reason: "v2-protected" };
     }
@@ -1130,7 +1142,7 @@ export async function makePluginClozeCard(
         try {
             const attrs = await getBlockAttrs(id);
             if (isBlockFlashcardExcluded(attrs)) {
-                plugin.showNotice("所选块中包含非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaSelectedBlockExcluded"), 2600, "info");
                 return { ok: false, reason: "excluded-source" };
             }
         } catch {}
@@ -1189,7 +1201,7 @@ export async function makePluginClozeCard(
         if (decks.length === 0) {
             const created = await resolveOrCreateDefaultDeck(v2State, []);
             if (!created?.id) {
-                plugin.showNotice(plugin.i18n?.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
+                plugin.showNotice(plugin.i18n?.deckJoinFail ?? qaText(plugin, "qaDeckJoinFail"), 3500, "error");
                 return { ok: false, reason: "no-deck" };
             }
             return executor({ id: created.id, name: created.name || "小驴闪卡" });
@@ -1220,7 +1232,7 @@ export async function makePluginClozeCard(
                     }
                 },
             })).catch((err: any) => {
-                plugin.showNotice(err?.message || "打开卡组选择器失败", 3000, "error");
+                plugin.showNotice(err?.message || qaText(plugin, "qaOpenDeckPickerFailed"), 3000, "error");
                 finish({ ok: false, reason: err?.message || "deck-picker-error" });
             });
         });
@@ -1258,7 +1270,7 @@ export async function makePluginClozeCard(
         const plan = planClozeWrap(liveRange);
         if (!plan.ok) {
             if (plan.reason === "contains-cloze-mark") {
-                plugin.showNotice("选区里已经含有挖空标记（==），请重新选择要挖空的文字", 3000, "info");
+                plugin.showNotice(qaText(plugin, "qaSelectionHasCloze"), 3000, "info");
                 return { ok: false, reason: "contains-cloze-mark" };
             }
         }
@@ -1270,7 +1282,7 @@ export async function makePluginClozeCard(
                     ? null
                     : applyClozeWrap(freshRange, { text: plan.text });
                 if (!plan.alreadyWrapped && !handle) {
-                    plugin.showNotice(plugin.i18n?.clozeFail ?? "划词挖空写入失败，已保持原文不变", 2800, "error");
+                    plugin.showNotice(plugin.i18n?.clozeFail ?? qaText(plugin, "qaClozeFail"), 2800, "error");
                     return { ok: false, reason: "selection-wrap-failed" };
                 }
                 try {
@@ -1278,7 +1290,7 @@ export async function makePluginClozeCard(
                     const persisted = handle ? await clozeWrapPersisted(primaryId, plan.text) : null;
                     if (persisted === false) {
                         revertClozeWrap(handle);
-                        plugin.showNotice("划词挖空未能写入正文，已回滚（正文保持原样）", 3000, "error");
+                        plugin.showNotice(qaText(plugin, "qaClozeRollback"), 3000, "error");
                         return { ok: false, reason: "selection-not-persisted" };
                     }
                     await enrollClozeBlock(primaryId, deck);
@@ -1303,7 +1315,7 @@ export async function makePluginClozeCard(
             targetIDs.map(id => ({ id, el: domById.get(id) ?? null })),
         );
         if (!compat.ok) {
-            plugin.showNotice(compat.message || "所选多块暂不支持合并为挖空闪卡", 2800, "info");
+            plugin.showNotice(compat.message || qaText(plugin, "qaMultiClozeUnsupported"), 2800, "info");
             return { ok: false, reason: compat.reason || "incompatible-blocks" };
         }
         const firstId = compat.updateTargetId || targetIDs[0];
@@ -1312,7 +1324,7 @@ export async function makePluginClozeCard(
         for (const id of targetIDs) {
             const md = await readBlockSourceMarkdown(id, domById.get(id));
             if (!md) {
-                plugin.showNotice("选中的块中包含空内容块，无法合并为挖空闪卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaMergeClozeEmpty"), 2600, "info");
                 return { ok: false, reason: "empty-block" };
             }
             markdowns.push(md);
@@ -1346,17 +1358,17 @@ export async function makePluginClozeCard(
             try {
                 sbMarkdown = buildSuperblockMarkdown(finalBlocks, "row");
             } catch (e: any) {
-                const msg = e?.message || "无法构建垂直挖空超级块结构";
+                const msg = e?.message || qaText(plugin, "qaBuildVerticalClozeFailed");
                 plugin.showNotice(msg, 2800, "error");
                 return { ok: false, reason: msg };
             }
             if (!hasMarkedAnswer(sbMarkdown) || !hasQuestionContent(sbMarkdown)) {
-                plugin.showNotice("请至少标记一处有效的 ==挖空== 答案并保留可见题干", 2800, "info");
+                plugin.showNotice(qaText(plugin, "qaClozeNeedMark"), 2800, "info");
                 return { ok: false, reason: "missing-answer" };
             }
             const decision = validateCardEntry({ blockID: "superblock-cloze-draft", markdown: sbMarkdown, exists: true });
             if (!decision.ok) {
-                plugin.showNotice("合并后的挖空超级块格式无效，已取消制卡", 2800, "info");
+                plugin.showNotice(qaText(plugin, "qaClozeSuperblockInvalid"), 2800, "info");
                 return { ok: false, reason: decision.issue || "invalid-card" };
             }
 
@@ -1403,7 +1415,7 @@ export async function makePluginClozeCard(
             await cleanupOldBlocks(restIds);
             invalidateDueCache();
             plugin.refreshDueBadge?.();
-            plugin.showNotice(`已合并 ${targetIDs.length} 个块为垂直挖空超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
+            plugin.showNotice(qaText(plugin, "qaMergedCloze", { count: targetIDs.length, deck: deck.name }), 2600, "info");
             showCreatedCardReceipt(plugin, { blockID: firstId, deckID: deck.id, deleteBlockOnUndo: false });
             return { ok: true, blockID: firstId, deckID: deck.id };
         };
@@ -1415,7 +1427,7 @@ export async function makePluginClozeCard(
         // 无现有 ==挖空== 时，先弹窗标空，点取消 100% 零副作用不改原文
         const ClozeDialogComp = await loadClozeMarkDialog();
         if (!ClozeDialogComp) {
-            plugin.showNotice("加载多块挖空标记弹窗失败", 3000, "error");
+            plugin.showNotice(qaText(plugin, "qaLoadMultiClozeFailed"), 3000, "error");
             return { ok: false, reason: "dialog-load-failed" };
         }
         let resolvedDecks: RiffDeck[] = [];
@@ -1459,7 +1471,7 @@ export async function makePluginClozeCard(
                         if (!targetDeck) {
                             const created = await resolveOrCreateDefaultDeck(v2State, decks);
                             if (!created?.id) {
-                                plugin.showNotice(plugin.i18n?.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
+                                plugin.showNotice(plugin.i18n?.deckJoinFail ?? qaText(plugin, "qaDeckJoinFail"), 3500, "error");
                                 return false;
                             }
                             targetDeck = { id: created.id, name: created.name || "小驴闪卡" } as RiffDeck;
@@ -1491,7 +1503,7 @@ export async function makePluginClozeCard(
     const primaryEl = domById.get(primaryId) ?? null;
     const rawMd = await readBlockSourceMarkdown(primaryId, primaryEl);
     if (!rawMd) {
-        plugin.showNotice("当前块内容为空，无法制作挖空闪卡", 2500, "info");
+        plugin.showNotice(qaText(plugin, "qaEmptyBlockCloze"), 2500, "info");
         return { ok: false, reason: "empty-block" };
     }
     if (hasMarkedAnswer(rawMd)) {
@@ -1500,7 +1512,7 @@ export async function makePluginClozeCard(
                 await enrollClozeBlock(primaryId, deck);
                 invalidateDueCache();
                 plugin.refreshDueBadge?.();
-                plugin.showNotice(`已将挖空闪卡加入卡组「${deck.name}」`, 2400, "info");
+                plugin.showNotice(qaText(plugin, "qaClozeJoinedDeck", { deck: deck.name }), 2400, "info");
                 showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                 return { ok: true, blockID: primaryId, deckID: deck.id };
             } catch (err: any) {
@@ -1513,7 +1525,7 @@ export async function makePluginClozeCard(
 
     const ClozeDialogComp = await loadClozeMarkDialog();
     if (!ClozeDialogComp) {
-        plugin.showNotice("加载挖空标记弹窗失败", 3000, "error");
+        plugin.showNotice(qaText(plugin, "qaLoadClozeDialogFailed"), 3000, "error");
         return { ok: false, reason: "dialog-load-failed" };
     }
     let resolvedDecks: RiffDeck[] = [];
@@ -1554,7 +1566,7 @@ export async function makePluginClozeCard(
                 onConfirm: async (payload: { blocks: string[]; deckID?: string }) => {
                     const editedMd = (payload.blocks[0] ?? "").trim();
                     if (!hasMarkedAnswer(editedMd) || !hasQuestionContent(editedMd)) {
-                        plugin.showNotice("请至少标记一处有效 ==挖空== 答案并保留可见题干", 2600, "info");
+                        plugin.showNotice(qaText(plugin, "qaClozeNeedMark"), 2600, "info");
                         return false;
                     }
                     const decks = resolvedDecks.length > 0 ? resolvedDecks : await loadDecksPromise;
@@ -1562,7 +1574,7 @@ export async function makePluginClozeCard(
                     if (!targetDeck) {
                         const created = await resolveOrCreateDefaultDeck(v2State, decks);
                         if (!created?.id) {
-                            plugin.showNotice(plugin.i18n?.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
+                            plugin.showNotice(plugin.i18n?.deckJoinFail ?? qaText(plugin, "qaDeckJoinFail"), 3500, "error");
                             return false;
                         }
                         targetDeck = { id: created.id, name: created.name || "小驴闪卡" } as RiffDeck;
@@ -1578,7 +1590,7 @@ export async function makePluginClozeCard(
                         }
                         invalidateDueCache();
                         plugin.refreshDueBadge?.();
-                        plugin.showNotice(`已制作挖空闪卡并加入卡组「${targetDeck.name || "小驴闪卡"}」`, 2400, "info");
+                        plugin.showNotice(qaText(plugin, "qaClozeMadeJoinedDeck", { deck: targetDeck.name || qaText(plugin, "qaDefaultDeckName") }), 2400, "info");
                         showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: targetDeck.id, deleteBlockOnUndo: false });
                         finish({ ok: true, blockID: primaryId, deckID: targetDeck.id });
                         return true;
@@ -1607,11 +1619,11 @@ export async function makePluginClozeCard(
 export async function openPluginOcclusionEditor(plugin: any, blockID: string, deckID: string): Promise<void> {
     const targetEl = typeof document !== "undefined" ? findActiveProtyleBlockElement(blockID) : null;
     if (isBlockElementReadOnly(targetEl)) {
-        plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+        plugin.showNotice(qaText(plugin, "qaReadonlyDoc"), 2400, "info");
         return;
     }
     if (isBlockFlashcardExcluded(targetEl)) {
-        plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+        plugin.showNotice(qaText(plugin, "qaBlockExcluded"), 2600, "info");
         return;
     }
     // 3.9 加密本准入：遮挡卡要写 lv-occlusion 属性与原生高级卡源，加密本一律前置拦。
@@ -1649,7 +1661,7 @@ export async function openPluginOcclusionEditor(plugin: any, blockID: string, de
             : "";
         plugin?.v2SourceIndex?.markBlockAdded?.(blockID, firstCardID, "image-occlusion", deckID);
         lvBlockAssistant.refreshCapsule(blockID);
-        plugin.showNotice((plugin.i18n as any).occlusion?.occlusionSaved ?? "遮挡卡保存成功", 2000, "info");
+        plugin.showNotice((plugin.i18n as any).occlusion?.occlusionSaved ?? qaText(plugin, "qaOcclusionSaved"), 2000, "info");
         // 遮挡卡挂在用户图片块上：撤销只回滚卡片与归属，绝不删用户图片/正文。
         showCreatedCardReceipt(plugin, { blockID, deckID, deleteBlockOnUndo: false });
     }));
@@ -1760,7 +1772,7 @@ export async function makePluginSuperblockCard(
         if (activeId) targetIDs.push(activeId);
     }
     if (targetIDs.length === 0) {
-        plugin.showNotice("请将光标置于或选中要制作超级块闪卡的笔记块", 2500, "info");
+        plugin.showNotice(qaText(plugin, "qaSuperblockNeedSelection"), 2500, "info");
         return { ok: false, reason: "no-block" };
     }
 
@@ -1770,18 +1782,18 @@ export async function makePluginSuperblockCard(
         const el = typeof document !== "undefined" ? findActiveProtyleBlockElement(id) : null;
         domById.set(id, el);
         if (isBlockElementReadOnly(el)) {
-            plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+            plugin.showNotice(qaText(plugin, "qaReadonlyDoc"), 2400, "info");
             return { ok: false, reason: "readonly" };
         }
         if (isBlockFlashcardExcluded(el)) {
-            plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+            plugin.showNotice(qaText(plugin, "qaBlockExcluded"), 2600, "info");
             return { ok: false, reason: "excluded-source" };
         }
     }
     if (plugin?.flashcardV2?.state === "LegacyDiverged" || plugin?.flashcardV2?.state === "Preparing") {
         const tip = plugin.flashcardV2.state === "LegacyDiverged"
-            ? "检测到思源闪卡 V2 存在同步分歧（LegacyDiverged），请先在思源原生闪卡面板完成迁移后再写入"
-            : "思源闪卡 V2 正在迁移准备中（Preparing），暂受写保护，请稍后再试";
+            ? qaText(plugin, "qaV2LegacyDiverged")
+            : qaText(plugin, "qaV2Preparing");
         plugin.showNotice(tip, 3600, "error");
         return { ok: false, reason: "v2-protected" };
     }
@@ -1794,7 +1806,7 @@ export async function makePluginSuperblockCard(
         try {
             const attrs = await getBlockAttrs(id);
             if (isBlockFlashcardExcluded(attrs)) {
-                plugin.showNotice("当前块已标记为非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaBlockExcluded"), 2600, "info");
                 return { ok: false, reason: "excluded-source" };
             }
         } catch {}
@@ -1809,7 +1821,7 @@ export async function makePluginSuperblockCard(
         if (decks.length === 0) {
             const created = await resolveOrCreateDefaultDeck(v2State, []);
             if (!created?.id) {
-                plugin.showNotice(plugin.i18n?.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
+                plugin.showNotice(plugin.i18n?.deckJoinFail ?? qaText(plugin, "qaDeckJoinFail"), 3500, "error");
                 return { ok: false, reason: "no-deck" };
             }
             return executor({ id: created.id, name: created.name || "小驴闪卡" });
@@ -1842,7 +1854,7 @@ export async function makePluginSuperblockCard(
                     }
                 },
             })).catch((err: any) => {
-                plugin.showNotice(err?.message || "打开卡组选择器失败", 3000, "error");
+                plugin.showNotice(err?.message || qaText(plugin, "qaOpenDeckPickerFailed"), 3000, "error");
                 finish({ ok: false, reason: err?.message || "deck-picker-error" });
             });
         });
@@ -1922,13 +1934,13 @@ export async function makePluginSuperblockCard(
             targetIDs.map(id => ({ id, el: domById.get(id) ?? null })),
         );
         if (!compat.ok) {
-            plugin.showNotice(compat.message || "所选多块暂不支持直接合并为超级块", 2800, "info");
+            plugin.showNotice(compat.message || qaText(plugin, "qaMultiSuperblockUnsupported"), 2800, "info");
             return { ok: false, reason: compat.reason || "incompatible-blocks" };
         }
         for (const id of targetIDs) {
             const el = domById.get(id);
             if (el?.querySelector?.('[data-flashcard-source="false"]')) {
-                plugin.showNotice("所选块内包含标记为非闪卡来源的子块，已跳过制卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaSelectedChildExcluded"), 2600, "info");
                 return { ok: false, reason: "excluded-source" };
             }
         }
@@ -1939,7 +1951,7 @@ export async function makePluginSuperblockCard(
         for (const id of targetIDs) {
             const md = await readBlockSourceMarkdown(id, domById.get(id));
             if (!md) {
-                plugin.showNotice("选中的块中包含空内容块，无法合并为超级块闪卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaMergeSuperblockEmpty"), 2600, "info");
                 return { ok: false, reason: "empty-block" };
             }
             markdowns.push(md);
@@ -1958,7 +1970,7 @@ export async function makePluginSuperblockCard(
         try {
             sbMarkdown = buildSuperblockMarkdown(markdowns, "row");
         } catch (e: any) {
-            plugin.showNotice(e?.message || "无法构建超级块结构", 2800, "error");
+            plugin.showNotice(e?.message || qaText(plugin, "qaBuildSuperblockFailed"), 2800, "error");
             return { ok: false, reason: "invalid-superblock" };
         }
 
@@ -1968,7 +1980,7 @@ export async function makePluginSuperblockCard(
             exists: true,
         });
         if (!decision.ok) {
-            plugin.showNotice("合并后的超级块缺少有效题干或答案内容，已取消制卡", 2800, "info");
+            plugin.showNotice(qaText(plugin, "qaSuperblockInvalid"), 2800, "info");
             return { ok: false, reason: decision.issue || "invalid-card" };
         }
 
@@ -2024,7 +2036,7 @@ export async function makePluginSuperblockCard(
             await cleanupMergedDeletedBlocks(restIds);
             invalidateDueCache();
             plugin.refreshDueBadge?.();
-            plugin.showNotice(`已合并 ${targetIDs.length} 个块为垂直超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
+            plugin.showNotice(qaText(plugin, "qaMergedSuperblock", { count: targetIDs.length, deck: deck.name }), 2600, "info");
             showCreatedCardReceipt(plugin, { blockID: firstId, deckID: deck.id, deleteBlockOnUndo: false });
             return { ok: true, blockID: firstId, deckID: deck.id };
         });
@@ -2060,13 +2072,13 @@ export async function makePluginSuperblockCard(
             childCount = 1 + parsedSb.answers.length;
         }
         if (childCount < 2) {
-            plugin.showNotice("当前超级块不足 2 个子块，至少需要 1 个正面题干块和 1 个背面答案块才能制卡", 2800, "info");
+            plugin.showNotice(qaText(plugin, "qaSuperblockNeedTwo"), 2800, "info");
             return { ok: false, reason: "insufficient-subblocks" };
         }
         if (primaryEl) {
             const excludedChild = primaryEl.querySelector('[data-flashcard-source="false"]');
             if (excludedChild) {
-                plugin.showNotice("超级块内包含标记为非闪卡来源的子块，已跳过制卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaSuperblockChildExcluded"), 2600, "info");
                 return { ok: false, reason: "excluded-source" };
             }
         }
@@ -2077,14 +2089,14 @@ export async function makePluginSuperblockCard(
             exists: true,
         });
         if (!sbDecision.ok && !parsedSb) {
-            plugin.showNotice("当前超级块题干或答案内容为空，无法制卡", 2600, "info");
+            plugin.showNotice(qaText(plugin, "qaSuperblockEmpty"), 2600, "info");
             return { ok: false, reason: sbDecision.issue || "invalid-card" };
         }
 
         return runWithPickedDeck(async (deck) => {
             try {
                 await enrollAndVerifyBlock(primaryId, deck);
-                plugin.showNotice(`已将超级块制成闪卡并加入卡组「${deck.name}」`, 2400, "info");
+                plugin.showNotice(qaText(plugin, "qaSuperblockMade", { deck: deck.name }), 2400, "info");
                 showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                 return { ok: true, blockID: primaryId, deckID: deck.id };
             } catch (enrollErr: any) {
@@ -2097,7 +2109,7 @@ export async function makePluginSuperblockCard(
 
     // ── 场景③：选中单个普通块，弹出轻量对话框 ─────────────────────────
     if (!primaryMarkdown) {
-        plugin.showNotice("当前块内容为空，请先输入正面题干内容", 2500, "info");
+        plugin.showNotice(qaText(plugin, "qaBlockEmptyPrompt"), 2500, "info");
         return { ok: false, reason: "empty-block" };
     }
 
@@ -2122,7 +2134,7 @@ export async function makePluginSuperblockCard(
 
     const SuperblockCardComp = await loadSuperblockCardDialog();
     if (!SuperblockCardComp) {
-        plugin.showNotice("加载超级块制卡弹窗失败", 3000, "error");
+        plugin.showNotice(qaText(plugin, "qaLoadSuperblockDialogFailed"), 3000, "error");
         return { ok: false, reason: "dialog-load-failed" };
     }
 
@@ -2144,7 +2156,7 @@ export async function makePluginSuperblockCard(
         }
         const fallback = await resolveOrCreateDefaultDeck(v2State, list);
         if (!fallback?.id) {
-            throw new Error(plugin.i18n?.deckJoinFail ?? "默认卡组不可用，入组失败");
+            throw new Error(plugin.i18n?.deckJoinFail ?? qaText(plugin, "qaDeckJoinFail"));
         }
         return { id: fallback.id, name: fallback.name || "小驴闪卡" };
     };
@@ -2173,7 +2185,7 @@ export async function makePluginSuperblockCard(
                     const sbMarkdown = buildSuperblockMarkdown([payload.frontText, payload.backAnswer], "row");
                     const decision = validateCardEntry({ blockID: "superblock-draft", markdown: sbMarkdown, exists: true });
                     if (!decision.ok) {
-                        plugin.showNotice("超级块内容格式无效，请检查正面与背面内容", 2800, "info");
+                        plugin.showNotice(qaText(plugin, "qaSuperblockFormatInvalid"), 2800, "info");
                         return false;
                     }
                     const deck = await resolveTargetDeck(payload.deckID);
@@ -2184,7 +2196,7 @@ export async function makePluginSuperblockCard(
                         try { await updateBlock("markdown", primaryMarkdown, primaryId); } catch {}
                         throw enrollErr;
                     }
-                    plugin.showNotice(`已包裹为超级块闪卡并加入卡组「${deck.name}」`, 2400, "info");
+                    plugin.showNotice(qaText(plugin, "qaSavedJoinedDeck", { deck: deck.name }), 2400, "info");
                     showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                     return true;
                 } catch (err: any) {
@@ -2195,12 +2207,12 @@ export async function makePluginSuperblockCard(
             },
             onMergeNext: async (payload: { frontText: string; deckID?: string }) => {
                 if (!nextSibling?.id || nextSibling.excluded) {
-                    plugin.showNotice("下一相邻块不可用或已排除闪卡来源", 2600, "info");
+                    plugin.showNotice(qaText(plugin, "qaNextSiblingUnavailable"), 2600, "info");
                     return false;
                 }
                 const nextEl = typeof document !== "undefined" ? findActiveProtyleBlockElement(nextSibling.id) : null;
                 if (isBlockElementReadOnly(nextEl)) {
-                    plugin.showNotice("下一相邻块处于只读锁定状态，已拦截合并", 2600, "info");
+                    plugin.showNotice(qaText(plugin, "qaNextSiblingReadonly"), 2600, "info");
                     return false;
                 }
                 try {
@@ -2208,7 +2220,7 @@ export async function makePluginSuperblockCard(
                     const sbMarkdown = buildSuperblockMarkdown([payload.frontText, nextMd], "row");
                     const decision = validateCardEntry({ blockID: "superblock-draft", markdown: sbMarkdown, exists: true });
                     if (!decision.ok) {
-                        plugin.showNotice("合并后的超级块缺少有效内容，已取消", 2800, "info");
+                        plugin.showNotice(qaText(plugin, "qaMergedNextSiblingMissing"), 2800, "info");
                         return false;
                     }
                     const deck = await resolveTargetDeck(payload.deckID);
@@ -2224,7 +2236,7 @@ export async function makePluginSuperblockCard(
                     try { await removePluginCardsFromDeck(plugin, [nextSibling.id]); } catch {}
                     plugin?.v2SourceIndex?.markBlockRemoved?.(nextSibling.id);
                     await deleteBlock(nextSibling.id).catch(() => {});
-                    plugin.showNotice(`已并入下一相邻块合成超级块闪卡并加入卡组「${deck.name}」`, 2600, "info");
+                    plugin.showNotice(qaText(plugin, "qaMergedNextSibling", { deck: deck.name }), 2600, "info");
                     showCreatedCardReceipt(plugin, { blockID: primaryId, deckID: deck.id, deleteBlockOnUndo: false });
                     return true;
                 } catch (err: any) {
@@ -2275,18 +2287,18 @@ export async function makePluginMergedAttrQaCard(
         const el = typeof document !== "undefined" ? findActiveProtyleBlockElement(id) : null;
         domById.set(id, el);
         if (isBlockElementReadOnly(el)) {
-            plugin.showNotice("当前文档处于只读锁定状态，已拦截写入操作", 2400, "info");
+            plugin.showNotice(qaText(plugin, "qaReadonlyDoc"), 2400, "info");
             return { ok: false, reason: "readonly" };
         }
         if (isBlockFlashcardExcluded(el) || el?.querySelector?.('[data-flashcard-source="false"]')) {
-            plugin.showNotice("所选块中包含非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+            plugin.showNotice(qaText(plugin, "qaSelectedBlockExcluded"), 2600, "info");
             return { ok: false, reason: "excluded-source" };
         }
     }
     if (plugin?.flashcardV2?.state === "LegacyDiverged" || plugin?.flashcardV2?.state === "Preparing") {
         const tip = plugin.flashcardV2.state === "LegacyDiverged"
-            ? "检测到思源闪卡 V2 存在同步分歧（LegacyDiverged），请先在思源原生闪卡面板完成迁移后再写入"
-            : "思源闪卡 V2 正在迁移准备中（Preparing），暂受写保护，请稍后再试";
+            ? qaText(plugin, "qaV2LegacyDiverged")
+            : qaText(plugin, "qaV2Preparing");
         plugin.showNotice(tip, 3600, "error");
         return { ok: false, reason: "v2-protected" };
     }
@@ -2298,7 +2310,7 @@ export async function makePluginMergedAttrQaCard(
         targetIDs.map(id => ({ id, el: domById.get(id) ?? null })),
     );
     if (!compat.ok) {
-        plugin.showNotice(compat.message || "所选多块暂不支持合并为属性问答闪卡", 2800, "info");
+        plugin.showNotice(compat.message || qaText(plugin, "qaMergeAttrQaUnsupported"), 2800, "info");
         return { ok: false, reason: compat.reason || "incompatible-blocks" };
     }
 
@@ -2306,7 +2318,7 @@ export async function makePluginMergedAttrQaCard(
         try {
             const attrs = await getBlockAttrs(id);
             if (isBlockFlashcardExcluded(attrs)) {
-                plugin.showNotice("所选块中包含非闪卡来源（data-flashcard-source=false），已跳过制卡", 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaSelectedBlockExcluded"), 2600, "info");
                 return { ok: false, reason: "excluded-source" };
             }
         } catch {}
@@ -2316,7 +2328,7 @@ export async function makePluginMergedAttrQaCard(
     for (const id of targetIDs) {
         const md = await readBlockSourceMarkdown(id, domById.get(id));
         if (!md) {
-            plugin.showNotice("选中的块中包含空内容块，无法合并为属性问答闪卡", 2600, "info");
+            plugin.showNotice(qaText(plugin, "qaMergeAttrQaEmpty"), 2600, "info");
             return { ok: false, reason: "empty-block" };
         }
         markdowns.push(md);
@@ -2326,7 +2338,7 @@ export async function makePluginMergedAttrQaCard(
     try {
         sbMarkdown = buildSuperblockMarkdown(markdowns, "row");
     } catch (e: any) {
-        plugin.showNotice(e?.message || "无法构建垂直超级块结构", 2800, "error");
+        plugin.showNotice(e?.message || qaText(plugin, "qaBuildVerticalSuperblockFailed"), 2800, "error");
         return { ok: false, reason: "invalid-superblock" };
     }
 
@@ -2336,7 +2348,7 @@ export async function makePluginMergedAttrQaCard(
         exists: true,
     });
     if (!draftDecision.ok) {
-        plugin.showNotice("合并后的超级块缺少有效内容，已取消制卡", 2800, "info");
+        plugin.showNotice(qaText(plugin, "qaMergedInvalidCancelled"), 2800, "info");
         return { ok: false, reason: draftDecision.issue || "invalid-card" };
     }
 
@@ -2355,7 +2367,7 @@ export async function makePluginMergedAttrQaCard(
 
     const QuestionAttrComp = await loadQuestionAttrDialog();
     if (!QuestionAttrComp) {
-        plugin.showNotice("加载属性问答设置弹窗失败", 3000, "error");
+        plugin.showNotice(qaText(plugin, "qaLoadQuestionAttrFailed"), 3000, "error");
         return { ok: false, reason: "dialog-load-failed" };
     }
 
@@ -2437,11 +2449,11 @@ export async function makePluginMergedAttrQaCard(
                 const newA = (payload.answer ?? "").trim();
                 const newHint = (payload.hint ?? "").trim();
                 if (subtype === "direct" && !newA) {
-                    plugin.showNotice("直接问答型必须填写背面答案", 2000, "info");
+                    plugin.showNotice(qaText(plugin, "qaDirectAnswerRequired"), 2000, "info");
                     return false;
                 }
                 if (subtype !== "direct" && !newQ) {
-                    plugin.showNotice("提问内容不能为空", 2000, "info");
+                    plugin.showNotice(qaText(plugin, "qaQuestionRequired"), 2000, "info");
                     return false;
                 }
 
@@ -2489,7 +2501,7 @@ export async function makePluginMergedAttrQaCard(
                     await flushTransaction().catch(() => {});
                 } catch (writeErr: any) {
                     await rollbackFirst();
-                    plugin.showNotice(writeErr?.message || "合并垂直超级块并写入问答属性失败", 3500, "error");
+                    plugin.showNotice(writeErr?.message || qaText(plugin, "qaMergeAttrQaWriteFailed"), 3500, "error");
                     return false;
                 }
 
@@ -2513,7 +2525,7 @@ export async function makePluginMergedAttrQaCard(
                 }
                 if (!targetDeckID) {
                     await rollbackFirst();
-                    plugin.showNotice(plugin.i18n?.deckJoinFail ?? "默认卡组不可用，入组失败", 3500, "error");
+                    plugin.showNotice(plugin.i18n?.deckJoinFail ?? qaText(plugin, "qaDeckJoinFail"), 3500, "error");
                     return false;
                 }
 
@@ -2557,13 +2569,13 @@ export async function makePluginMergedAttrQaCard(
                     });
                     if (!verified.ok) {
                         await rollbackFirst();
-                        plugin.showNotice(verified.reason || "入组校验未通过，未写入目标卡组", 3500, "error");
+                        plugin.showNotice(verified.reason || qaText(plugin, "qaEnrollVerifyFailed"), 3500, "error");
                         return false;
                     }
                     plugin?.v2SourceIndex?.markBlockAdded?.(firstId, "", "basic", targetDeckID);
                 } catch (deckErr: any) {
                     await rollbackFirst();
-                    plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n ?? {}, deckErr?.message || "入组失败"), 3500, "error");
+                    plugin.showNotice(formatRiffCardEntryError(deckErr, plugin.i18n ?? {}, deckErr?.message || qaText(plugin, "qaEnrollFailed")), 3500, "error");
                     return false;
                 }
 
@@ -2597,7 +2609,7 @@ export async function makePluginMergedAttrQaCard(
                         detail: { blockId: firstId, question: newQ, answer: newA, subtype, deckID: targetDeckID },
                     }));
                 } catch {}
-                plugin.showNotice(`已合并 ${targetIDs.length} 个块为属性问答超级块闪卡并加入卡组「${enrolledDeckName || "小驴闪卡"}」`, 2600, "info");
+                plugin.showNotice(qaText(plugin, "qaMergedAttrQa", { count: targetIDs.length, deck: enrolledDeckName || qaText(plugin, "qaDefaultDeckName") }), 2600, "info");
                 showCreatedCardReceipt(plugin, { blockID: firstId, deckID: targetDeckID, deleteBlockOnUndo: false });
                 return true;
             },
