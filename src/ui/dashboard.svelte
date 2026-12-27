@@ -817,7 +817,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                     {todayDecision.summary}
                 </p>
                 <div class="lv-hero-meta">
-                    <span class="lv-hero-kicker">本次节奏</span>
+                    <span class="lv-hero-kicker">{t.dashboard.heroPaceLabel}</span>
                     <div class="lv-hero-budget-pill">
                         <span class="lv-hero-budget-label"><LvIcon name="timer" size={13} /> {t.dashboard.heroTimeBudget}</span>
                         <select
@@ -832,10 +832,10 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         </select>
                     </div>
                     <!-- WO-11：复习引擎双形态开关（切换即时落盘、即时生效；桌面与 390 都可操作） -->
-                    <div class="lv-hero-engine-pill" title="选择复习引擎：小驴沉浸工作台 或 思源 3.9 原生复习（伴侣模式）">
-                        <span class="lv-hero-budget-label"><LvIcon name="cards" size={13} /> 复习引擎</span>
+                    <div class="lv-hero-engine-pill" title={t.dashboard.reviewEngineTitle}>
+                        <span class="lv-hero-budget-label"><LvIcon name="cards" size={13} /> {t.dashboard.reviewEngineLabel}</span>
                         <LvSegmented
-                            ariaLabel="复习引擎"
+                            ariaLabel={t.dashboard.reviewEngineLabel}
                             options={REVIEW_ENGINE_OPTIONS}
                             value={reviewEngine}
                             onchange={switchReviewEngine}
@@ -1028,7 +1028,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                     </button>
                     {/if}
                     <details ontoggle={onDeckMenuToggle}>
-                        <summary class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn lv-more-btn" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">
+                        <summary class="b3-button b3-button--small lv-btn-ghost lv-deck-quick-btn lv-more-btn" aria-label={t.dashboard.moreActions} aria-haspopup="menu" aria-expanded="false">
                             <LvIcon name="list" size={14} />
                         </summary>
                         <div class="lv-more-menu">
