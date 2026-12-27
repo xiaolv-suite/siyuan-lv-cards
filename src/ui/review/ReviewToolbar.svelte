@@ -889,7 +889,9 @@
     @media (max-width: 680px) {
         .lv-head-tools {
             gap: var(--lv-sp-1);
-            .lv-head-tools-scroll { gap: var(--lv-sp-1); }
+            flex-wrap: wrap;
+            justify-content: end;
+            .lv-head-tools-scroll { gap: var(--lv-sp-1); flex: 1 1 100%; }
             .lv-scope-summary {
                 /* 闪卡-21：移动端范围名完整显示「阶段2 · 异常处理与调度」，不再被 112px 截成「阶段2...」 */
                 max-width: none;
@@ -921,7 +923,9 @@
     @container (max-width: 680px) {
         .lv-head-tools {
             gap: var(--lv-sp-1);
-            .lv-head-tools-scroll { gap: var(--lv-sp-1); }
+            flex-wrap: wrap;
+            justify-content: end;
+            .lv-head-tools-scroll { gap: var(--lv-sp-1); flex: 1 1 100%; }
             .lv-scope-summary {
                 max-width: none;
                 min-width: 56px;

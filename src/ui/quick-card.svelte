@@ -2125,17 +2125,14 @@
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
-        padding: var(--lv-sp-4);
+        padding: var(--lv-sp-4) var(--lv-sp-4) 0;
         container: lv-quickcard / inline-size;
         box-sizing: border-box;
     }
     :global(.lv-mobile-sheet-dialog) .lv-quickcard {
         height: 100%;
-        min-height: 0;
         display: flex;
         flex-direction: column;
-        overflow-y: auto;
-        overflow-x: hidden;
         padding: var(--lv-sp-3) var(--lv-sp-3) 0;
     }
     .lv-qc-source {
@@ -2808,7 +2805,7 @@
     }
     @media (max-width: 780px) {
         .lv-quickcard {
-            padding: 8px 10px;
+            padding: 8px 10px 0;
         }
         .lv-qc-toolbar {
             flex-direction: column;
@@ -2843,7 +2840,6 @@
             margin-bottom: 2px;
             .lv-qc-label { font-size: 12px; margin-bottom: 0; }
         }
-        .lv-qc-deck-picker { flex: 1 1 100%; }
         .lv-qc-source {
             padding: 6px 8px;
             margin-bottom: 6px;
@@ -2918,7 +2914,7 @@
     }
     @container lv-quickcard (max-width: 780px) {
         .lv-quickcard {
-            padding: 8px 10px;
+            padding: 8px 10px 0;
         }
         .lv-qc-toolbar {
             flex-direction: column;
@@ -2953,7 +2949,6 @@
             margin-bottom: 2px;
             .lv-qc-label { font-size: 12px; margin-bottom: 0; }
         }
-        .lv-qc-deck-picker { flex: 1 1 100%; }
         .lv-qc-source {
             padding: 6px 8px;
             margin-bottom: 6px;
@@ -3047,6 +3042,7 @@
     @container lv-quickcard (max-width: 480px) {
         .lv-qc-preview-heading { flex-direction: column; gap: 3px; }
         .lv-qc-preview-face { padding: 10px 12px; }
+        .lv-qc-deck-inputs .lv-qc-deck-picker { flex: 1 1 100%; }
     }
     .lv-quickcard .lv-qc-error {
         color: var(--lv-color-danger);
