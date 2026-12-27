@@ -228,7 +228,7 @@
 {/if}
 
 {#if showQuality}
-    <div class="lv-notice lv-notice--warn lv-banner-detail" class:lv-banner-detail--open={mobileOpen === "quality"} role="status" aria-live="polite" style="display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-2); flex-wrap: wrap;">
+    <div class="lv-notice lv-notice--warn lv-banner-detail lv-quality-banner" class:lv-banner-detail--open={mobileOpen === "quality"} role="status" aria-live="polite" style="display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-2); flex-wrap: wrap;">
         <span style="font-variant-numeric: tabular-nums;">{t.review.qualityExcluded.replace("${n}", String(qualityExcludedCount))}</span>
         <div style="display: flex; gap: var(--lv-sp-2); align-items: center;">
             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={onRecheckQuality}>
@@ -383,7 +383,7 @@
         display: flex !important;
     }
 
-    /* 手机端：胶囊一行横向滚动并保持 44px 触控高度 */
+    /* 手机端：胶囊收紧为 32px 紧凑单行，::after 保持 44px 触控热区 */
     @media (max-width: 680px) {
         .lv-mobile-banner-bar {
             flex-wrap: nowrap;
@@ -395,10 +395,36 @@
             &::-webkit-scrollbar { display: none; }
         }
         .lv-banner-pill {
-            min-height: 44px;
+            position: relative;
+            min-height: 32px;
+            height: 32px;
+            padding: 0 8px;
+            gap: 3px;
+            &::after {
+                content: "";
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 100%;
+                min-width: 44px;
+                height: 44px;
+                transform: translate(-50%, -50%);
+            }
         }
         .lv-banner-pill-text {
             max-width: 44vw;
+        }
+        .lv-quality-banner {
+            padding: 6px 8px;
+            gap: 4px 6px;
+            font-size: var(--lv-type-meta-size, 12px);
+            line-height: 1.45;
+            > div { gap: 4px; flex-wrap: wrap; }
+            button {
+                min-height: 32px;
+                padding: 2px 8px;
+                font-size: var(--lv-type-meta-size, 12px);
+            }
         }
         .lv-recover,
         .lv-return {
@@ -423,6 +449,49 @@
             flex: 0 0 100%;
             margin-right: 0;
             font-size: var(--lv-type-meta-size, 12px);
+        }
+    }
+    @container (max-width: 680px) {
+        .lv-mobile-banner-bar {
+            flex-wrap: nowrap;
+            margin-bottom: var(--lv-sp-1);
+            overflow-x: auto;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+
+            &::-webkit-scrollbar { display: none; }
+        }
+        .lv-banner-pill {
+            position: relative;
+            min-height: 32px;
+            height: 32px;
+            padding: 0 8px;
+            gap: 3px;
+            &::after {
+                content: "";
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 100%;
+                min-width: 44px;
+                height: 44px;
+                transform: translate(-50%, -50%);
+            }
+        }
+        .lv-banner-pill-text {
+            max-width: 44vw;
+        }
+        .lv-quality-banner {
+            padding: 6px 8px;
+            gap: 4px 6px;
+            font-size: var(--lv-type-meta-size, 12px);
+            line-height: 1.45;
+            > div { gap: 4px; flex-wrap: wrap; }
+            button {
+                min-height: 32px;
+                padding: 2px 8px;
+                font-size: var(--lv-type-meta-size, 12px);
+            }
         }
     }
 </style>

@@ -117,14 +117,21 @@ describe("手机端复习首屏：横幅折叠为紧凑可展开入口", () => {
         expect(onRecoveryAct).toHaveBeenCalledWith("resume");
     });
 
-    it("桌面与移动端 CSS 均默认隐藏详情、仅展开态显示，移动胶囊保持 44px 触控高度", () => {
+    it("桌面与移动端 CSS 均默认隐藏详情、仅展开态显示，移动胶囊收紧为 32px 视觉高度并以 ::after 保持 44px 热区", () => {
         const source = read("src/ui/review/ReviewSessionBanners.svelte");
         // 桌面 1440 同样默认折叠为状态胶囊（A-C-01），不再仅在移动端隐藏详情
         expect(source).toMatch(/\.lv-mobile-banner-bar\s*\{[\s\S]*?display:\s*flex;/);
         expect(source).toMatch(/\.lv-banner-detail\s*\{\s*display:\s*none !important;/);
         expect(source).toMatch(/\.lv-banner-detail\.lv-banner-detail--open\s*\{\s*display:\s*flex !important;/);
         expect(source).toMatch(/\.lv-banner-pill\s*\{[\s\S]*?min-height:\s*32px;/);
-        expect(source).toMatch(/@media \(max-width: 680px\)[\s\S]*?\.lv-banner-pill\s*\{\s*min-height:\s*44px;/);
+        const mediaIdx = source.indexOf("@media (max-width: 680px)");
+        const containerIdx = source.indexOf("@container (max-width: 680px)");
+        expect(mediaIdx).toBeGreaterThan(-1);
+        expect(containerIdx).toBeGreaterThan(mediaIdx);
+        for (const block of [source.slice(mediaIdx, containerIdx), source.slice(containerIdx)]) {
+            expect(block).toMatch(/\.lv-banner-pill\s*\{[\s\S]*?min-height:\s*32px;[\s\S]*?height:\s*32px;/);
+            expect(block).toMatch(/&::after\s*\{[\s\S]*?height:\s*44px;/);
+        }
     });
 });
 
@@ -135,15 +142,19 @@ describe("手机端复习布局与可读性锁", () => {
         expect(review).toContain("ResizeObserver");
         expect(review).toMatch(/padding-bottom:\s*calc\(var\(--lv-review-dock-h, 78px\) \+ var\(--lv-host-statusbar-h, 0px\) \+ 16px \+ env\(safe-area-inset-bottom, 0px\)\)/);
         expect(review).not.toContain("padding-bottom: 72px;");
-        expect(review).toMatch(/\.lv-card\s*\{\s*flex:\s*0 1 auto;\s*min-height:\s*140px;\s*\}/);
+        expect(review).toContain("flex: 0 0 auto;");
+        expect(review).toContain("min-height: max(140px, 50vh);");
     });
 
-    it("复习工具栏 6 个纯图标按钮与范围胶囊在手机端均为 ≥44px 触控目标", () => {
+    it("复习工具栏窄屏 5 个高频按钮收紧为 32px 紧凑图标并保留 44px 热区，范围胶囊省略号截断", () => {
         const toolbar = read("src/ui/review/ReviewToolbar.svelte");
-        const matches = toolbar.match(/min-width:\s*44px !important;\s*min-height:\s*44px !important;\s*height:\s*44px !important;/g) || [];
+        const matches = toolbar.match(/min-width:\s*32px !important;\s*min-height:\s*32px !important;\s*height:\s*32px !important;/g) || [];
         expect(matches.length).toBeGreaterThanOrEqual(2);
-        expect(toolbar).toContain("min-width: 56px;");
+        expect(toolbar).toContain("max-width: 132px;");
+        expect(toolbar).toContain("min-width: 44px;");
         expect(toolbar).toContain("flex: 0 1 auto;");
+        expect(toolbar).toMatch(/&::after\s*\{[\s\S]*?width:\s*44px;[\s\S]*?height:\s*44px;/);
+        expect(toolbar).toMatch(/\.lv-tool-btn:not\(\.lv-cram-btn\) \.lv-tool-btn-label\s*\{\s*display:\s*none;\s*\}/);
         // 移动端工具栏断点与手机字号 token / 横幅折叠边界一致（≤680px），避免 641–680 混搭桌面 32px 工具栏
         const mobileBlocks = toolbar.match(/@(?:media|container) \(max-width: 680px\)/g) || [];
         expect(mobileBlocks.length).toBeGreaterThanOrEqual(2);

@@ -19,11 +19,10 @@ describe("闪卡-21 · 390×844 移动复习屏 chrome 收口与工具栏文字�
         vi.restoreAllMocks();
     });
 
-    it("ReviewToolbar 的 ≤680 规则（media + container）保留工具按钮文字、范围胶囊不再 112px 省略", () => {
+    it("ReviewToolbar 的 ≤680 规则（media + container）折叠主行：5 键紧凑图标 + 44px 热区，范围胶囊省略号截断", () => {
         const toolbar = read("src/ui/review/ReviewToolbar.svelte");
         expect(toolbar).not.toContain("max-width: 112px");
-        expect(toolbar).not.toMatch(/\.lv-tool-btn-label\s*\{\s*display:\s*none/);
-        // media 与 container 两处 ≤680 都要有文字可见 + 胶囊完整显示
+        expect(toolbar).not.toContain("flex: 1 1 100%");
         const mediaIdx = toolbar.indexOf("@media (max-width: 680px)");
         const containerIdx = toolbar.indexOf("@container (max-width: 680px)");
         expect(mediaIdx).toBeGreaterThan(-1);
@@ -32,16 +31,20 @@ describe("闪卡-21 · 390×844 移动复习屏 chrome 收口与工具栏文字�
         const containerBlock = toolbar.slice(containerIdx);
         for (const block of [mediaBlock, containerBlock]) {
             expect(block).toMatch(/\.lv-tool-btn-label\s*\{\s*display:\s*inline;\s*\}/);
-            expect(block).toContain("max-width: none;");
-            expect(block).toMatch(/\.lv-scope-summary-text\s*\{\s*overflow:\s*visible;\s*text-overflow:\s*clip;\s*\}/);
-            // 44px 触控热区不缩水（现有 mobile-review-layout-fix.spec.ts 的硬约束）
-            expect(block).toMatch(/min-width:\s*44px !important;\s*min-height:\s*44px !important;\s*height:\s*44px !important;/);
+            expect(block).toMatch(/\.lv-tool-btn:not\(\.lv-cram-btn\) \.lv-tool-btn-label\s*\{\s*display:\s*none;\s*\}/);
+            expect(block).toContain("max-width: 132px;");
+            expect(block).toMatch(/\.lv-scope-summary-text\s*\{[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;/);
+            // 紧凑 32px 视觉按钮 + ::after 44px 触控热区不缩水
+            expect(block).toMatch(/min-width:\s*32px !important;\s*min-height:\s*32px !important;\s*height:\s*32px !important;/);
+            expect(block).toMatch(/&::after\s*\{[\s\S]*?width:\s*44px;[\s\S]*?height:\s*44px;/);
         }
     });
 
-    it("ReviewProgressHeader 在 ≤680 隐藏元信息标签行并收紧进度条间距，桌面规则保持 display:flex", () => {
+    it("ReviewProgressHeader 在 ≤680 隐藏元信息标签行、收紧进度条间距并折叠突击长标签，桌面规则保持 display:flex", () => {
         const header = read("src/ui/review/ReviewProgressHeader.svelte");
         expect(header).toMatch(/\.lv-card-meta-bar\s*\{[\s\S]*?display:\s*flex;/);
+        expect(header).toContain("lv-cram-chip-full");
+        expect(header).toContain("lv-cram-chip-short");
         const mediaIdx = header.indexOf("@media (max-width: 680px)");
         const containerIdx = header.indexOf("@container (max-width: 680px)");
         expect(mediaIdx).toBeGreaterThan(-1);
@@ -50,8 +53,10 @@ describe("闪卡-21 · 390×844 移动复习屏 chrome 收口与工具栏文字�
         const containerBlock = header.slice(containerIdx);
         for (const block of [mediaBlock, containerBlock]) {
             expect(block).toMatch(/\.lv-card-meta-bar\s*\{\s*display:\s*none !important;\s*\}/);
-            expect(block).toMatch(/\.lv-progress-bar\s*\{\s*height:\s*4px;\s*margin:\s*2px 0 4px;\s*\}/);
-            expect(block).toMatch(/\.lv-head-row\s*\{[\s\S]*?min-height:\s*26px;/);
+            expect(block).toMatch(/\.lv-progress-bar\s*\{\s*height:\s*3px;\s*margin:\s*1px 0 2px;\s*\}/);
+            expect(block).toMatch(/\.lv-head-row\s*\{[\s\S]*?min-height:\s*24px;/);
+            expect(block).toMatch(/\.lv-cram-chip-full\s*\{\s*display:\s*none;\s*\}/);
+            expect(block).toMatch(/\.lv-cram-chip-short\s*\{\s*display:\s*inline;\s*\}/);
         }
     });
 

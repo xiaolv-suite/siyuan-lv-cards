@@ -5365,12 +5365,21 @@
         }
 
         @media (max-width: 680px) {
-            padding: calc(4px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px))
+            padding: calc(2px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px))
                 0 calc(8px + env(safe-area-inset-left, 0px));
 
+            .lv-review-stage-top {
+                gap: 2px;
+                padding-bottom: 0;
+            }
+
+            .lv-head {
+                gap: 1px;
+            }
+
             .lv-card {
-                margin: clamp(6px, 1.2vh, 12px) auto clamp(8px, 1.5vh, 16px) auto !important;
-                padding: clamp(12px, 1.6vh, 18px) clamp(12px, 2.5vw, 18px) !important;
+                margin: 4px auto 6px auto !important;
+                padding: 10px 12px !important;
                 border-radius: var(--lv-r-m) !important;
             }
 
@@ -5435,17 +5444,29 @@
 
             @media (max-width: 680px) {
                 min-height: 32px;
+                height: 32px;
                 gap: 4px;
                 .lv-review-topbar-back-text {
                     display: none;
                 }
-                > .b3-button {
-                    width: 44px;
-                    min-width: 44px;
-                    height: 44px;
-                    min-height: 44px;
+                > .b3-button,
+                .lv-review-close-btn {
+                    position: relative;
+                    width: 36px;
+                    min-width: 36px;
+                    height: 36px;
+                    min-height: 36px;
                     padding: 0;
                     justify-content: center;
+                    &::after {
+                        content: "";
+                        position: absolute;
+                        left: 50%;
+                        top: 50%;
+                        width: 44px;
+                        height: 44px;
+                        transform: translate(-50%, -50%);
+                    }
                 }
             }
         }
@@ -5552,8 +5573,9 @@
                 /* 移动端宿主底栏（执行历史/字数状态栏）是覆盖层，评分栏必须整体上移，不能只靠 padding 内缩。 */
                 --lv-host-statusbar-h: 28px;
                 .lv-card {
-                    flex: 0 1 auto;
-                    min-height: 140px;
+                    /* 窄屏禁止卡片作为 flex 子项被压缩：卡面完整撑开、由 .lv-review-stage-center 滚动，消除中间行半裁切 */
+                    flex: 0 0 auto;
+                    min-height: max(140px, 50vh);
                 }
                 .lv-review-stage-bottom {
                     position: fixed;

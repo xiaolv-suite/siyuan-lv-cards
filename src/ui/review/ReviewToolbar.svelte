@@ -889,67 +889,142 @@
     @media (max-width: 680px) {
         .lv-head-tools {
             gap: var(--lv-sp-1);
-            flex-wrap: wrap;
-            justify-content: end;
-            .lv-head-tools-scroll { gap: var(--lv-sp-1); flex: 1 1 100%; }
+            flex-wrap: nowrap;
+            justify-content: flex-start;
+            .lv-head-tools-scroll {
+                gap: var(--lv-sp-1);
+                flex: 1 1 auto;
+                min-width: 0;
+            }
             .lv-scope-summary {
-                /* 闪卡-21：移动端范围名完整显示「阶段2 · 异常处理与调度」，不再被 112px 截成「阶段2...」 */
-                max-width: none;
-                min-width: 56px;
+                position: relative;
+                max-width: 132px;
+                min-width: 44px;
                 flex: 0 1 auto;
-                flex-shrink: 0;
-                min-height: 44px !important;
-                height: 44px !important;
+                height: 32px !important;
+                min-height: 32px !important;
                 padding: 0 var(--lv-sp-2);
+                overflow: hidden;
                 .lv-scope-summary-text {
-                    overflow: visible;
-                    text-overflow: clip;
+                    display: block;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                &::after {
+                    content: "";
+                    position: absolute;
+                    left: 50%;
+                    top: 50%;
+                    width: 100%;
+                    min-width: 44px;
+                    height: 44px;
+                    transform: translate(-50%, -50%);
                 }
             }
-            /* 闪卡-21：工具按钮保留文字（横向滚动承载，不压缩 44px 触控高度） */
+            /* 闪卡-M：窄屏 5 个高频按钮收紧为 32px 紧凑图标按钮，::after 保持 44px 热区；仅突击按钮保留短文字 */
             .lv-tool-btn-label { display: inline; }
             .lv-tool-btn {
-                min-width: 44px !important;
-                min-height: 44px !important;
-                height: 44px !important;
-                padding: 0 var(--lv-sp-2) !important;
+                position: relative;
+                min-width: 32px !important;
+                min-height: 32px !important;
+                height: 32px !important;
+                padding: 0 6px !important;
                 justify-content: center;
                 gap: calc(var(--lv-space-unit) * 1);
+                &::after {
+                    content: "";
+                    position: absolute;
+                    left: 50%;
+                    top: 50%;
+                    width: 44px;
+                    height: 44px;
+                    transform: translate(-50%, -50%);
+                }
             }
-            .lv-toolbar-menu-item { min-height: 44px; }
-            .lv-toolbar-deck-option { min-height: 44px; }
+            .lv-tool-btn:not(.lv-cram-btn) {
+                width: 32px;
+                padding: 0 !important;
+            }
+            .lv-tool-btn:not(.lv-cram-btn) .lv-tool-btn-label { display: none; }
+            .lv-cram-btn {
+                width: auto;
+                padding: 0 8px !important;
+                gap: 2px;
+            }
+            .lv-toolbar-menu-item { min-height: 40px; }
+            .lv-toolbar-deck-option { min-height: 40px; }
         }
     }
     @container (max-width: 680px) {
         .lv-head-tools {
             gap: var(--lv-sp-1);
-            flex-wrap: wrap;
-            justify-content: end;
-            .lv-head-tools-scroll { gap: var(--lv-sp-1); flex: 1 1 100%; }
+            flex-wrap: nowrap;
+            justify-content: flex-start;
+            .lv-head-tools-scroll {
+                gap: var(--lv-sp-1);
+                flex: 1 1 auto;
+                min-width: 0;
+            }
             .lv-scope-summary {
-                max-width: none;
-                min-width: 56px;
+                position: relative;
+                max-width: 132px;
+                min-width: 44px;
                 flex: 0 1 auto;
-                flex-shrink: 0;
-                min-height: 44px !important;
-                height: 44px !important;
+                height: 32px !important;
+                min-height: 32px !important;
                 padding: 0 var(--lv-sp-2);
+                overflow: hidden;
                 .lv-scope-summary-text {
-                    overflow: visible;
-                    text-overflow: clip;
+                    display: block;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                &::after {
+                    content: "";
+                    position: absolute;
+                    left: 50%;
+                    top: 50%;
+                    width: 100%;
+                    min-width: 44px;
+                    height: 44px;
+                    transform: translate(-50%, -50%);
                 }
             }
             .lv-tool-btn-label { display: inline; }
             .lv-tool-btn {
-                min-width: 44px !important;
-                min-height: 44px !important;
-                height: 44px !important;
-                padding: 0 var(--lv-sp-2) !important;
+                position: relative;
+                min-width: 32px !important;
+                min-height: 32px !important;
+                height: 32px !important;
+                padding: 0 6px !important;
                 justify-content: center;
                 gap: calc(var(--lv-space-unit) * 1);
+                &::after {
+                    content: "";
+                    position: absolute;
+                    left: 50%;
+                    top: 50%;
+                    width: 44px;
+                    height: 44px;
+                    transform: translate(-50%, -50%);
+                }
             }
-            .lv-toolbar-menu-item { min-height: 44px; }
-            .lv-toolbar-deck-option { min-height: 44px; }
+            .lv-tool-btn:not(.lv-cram-btn) {
+                width: 32px;
+                padding: 0 !important;
+            }
+            .lv-tool-btn:not(.lv-cram-btn) .lv-tool-btn-label { display: none; }
+            .lv-cram-btn {
+                width: auto;
+                padding: 0 8px !important;
+                gap: 2px;
+            }
+            .lv-toolbar-menu-item { min-height: 40px; }
+            .lv-toolbar-deck-option { min-height: 40px; }
         }
     }
 </style>
