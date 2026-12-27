@@ -2,7 +2,7 @@
     import { onMount } from "svelte";
     import type { App } from "siyuan";
     import { getRiffDecks, getRiffCards, type RiffDeck } from "@/api/riff";
-    import { listDecksDualTrack, summarizeV2OverviewDualTrack, getV2MigrationNotice, hasV2TransportAvailable, fetchV2CardBlockIDs } from "@/api/v2-adapter";
+    import { listDecksDualTrack, summarizeV2OverviewDualTrack, getV2MigrationNotice, hasV2TransportAvailable, fetchV2CardBlockIDs, fetchV2StatisticsSafe, queryCardsDualTrack } from "@/api/v2-adapter";
     import { normalizeReviewEngine, type ReviewEngineMode } from "@/core/settings";
     import { type FlashcardV2State } from "@/api/v2-contract";
     import { dueCache } from "@/api/due-shared";
@@ -30,6 +30,9 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     import LvSegmented from "./kit/LvSegmented.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+    import TodayLoadPlan from "./today-load-plan.svelte";
+    import { buildTodayLoadSummary, buildWeekLoadPlan, countOverdueCards, type WeekLoadPlan } from "@/core/weekly-load-plan";
+    import type { ForecastCardInput } from "@/core/forecast";
 
     let pageRootEl = $state<HTMLElement | null>(null);
 
@@ -350,6 +353,9 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     let lastSuccessfulAt = $state(0);
     let examChip = $state<{ name: string; days: number } | null>(null);
     let targets = $state({ new: 0, review: 0 });
+    let overdueCount = $state(0);
+    let weekLoad = $state<WeekLoadPlan | null>(null);
+    let weekLoadLoading = $state(false);
 
     /** 数字滚动统一由 LvStat 的 animate 承担（reduced-motion 直落） */
     function targetPct(): number {
@@ -379,6 +385,15 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             suspendedCount: suspended,
         }, t);
     });
+
+    const todayLoadSummary = $derived(buildTodayLoadSummary({
+        dueCount,
+        newCount,
+        reviewCount: oldCount,
+        overdueCount,
+        dailyNewTarget: targets.new,
+    }));
+    const canReviewToday = $derived(moduleOn("review") && todayLoadSummary.dueCount > 0 && !errorMsg);
 
     function heroActionLabel(): string {
         if (totalCards === 0 && ctx.openQuickCard) return t.cmdQuickCard ?? "快速制卡";
@@ -471,6 +486,60 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             .replace("${start}", format(currentWeek.start))
             .replace("${end}", format(currentWeek.end));
     });
+
+    async function loadWeekLoad(seq: number, v2State: FlashcardV2State | null): Promise<void> {
+        weekLoadLoading = true;
+        try {
+            const today = new Date();
+            const cards: ForecastCardInput[] = [];
+            let overdueOverride: number | undefined;
+            const useV2 = v2State === "Active" && hasV2TransportAvailable();
+            if (useV2) {
+                const stats = await fetchV2StatisticsSafe().catch(() => null);
+                if (stats) {
+                    const pastDue = Number((stats as any).dashboard?.pastDue);
+                    if (Number.isFinite(pastDue) && pastDue >= 0) overdueOverride = pastDue;
+                    if (Array.isArray((stats as any).futureDue) && (stats as any).futureDue.length > 0) {
+                        for (const pt of (stats as any).futureDue) {
+                            const cnt = Math.max(0, Number(pt?.cards ?? 0));
+                            const dueTs = Number(pt?.start ?? 0);
+                            if (cnt > 0 && Number.isFinite(dueTs) && dueTs > 0) {
+                                const d = new Date(dueTs);
+                                const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}000000`;
+                                for (let k = 0; k < Math.min(cnt, 500); k++) cards.push({ due: ymd, state: 2 });
+                            }
+                        }
+                    }
+                }
+            }
+            if (cards.length === 0) {
+                let page = 1;
+                let pageCount = 1;
+                do {
+                    const r = useV2
+                        ? await queryCardsDualTrack({ v2State, page, pageSize: 100 })
+                        : await getRiffCards("", page, 100);
+                    if (!r || typeof r !== "object") break;
+                    pageCount = Math.max(1, Number((r as any).pageCount ?? 1));
+                    for (const b of ((r as any).blocks ?? [])) {
+                        const blockRec = b as unknown as { riffCard?: { due?: unknown; state?: unknown }; RiffCard?: { due?: unknown; state?: unknown } };
+                        const rc = blockRec.riffCard ?? blockRec.RiffCard;
+                        if (rc) cards.push({ due: String(rc.due ?? ""), state: Number(rc.state ?? 0) });
+                    }
+                    page += 1;
+                } while (page <= pageCount && page <= 10);
+            }
+            if (seq !== refreshSeq) return;
+            overdueCount = overdueOverride ?? countOverdueCards(cards, today);
+            weekLoad = buildWeekLoadPlan(cards, { today, dailyNewTarget: targets.new });
+        } catch {
+            if (seq !== refreshSeq) return;
+            overdueCount = 0;
+            weekLoad = null;
+        } finally {
+            if (seq === refreshSeq) weekLoadLoading = false;
+        }
+    }
 
     /** AR-6：刷新 generation——手动刷新/session-finished/reviewed 并发时旧响应不覆盖新状态 */
     let refreshSeq = 0;
@@ -578,6 +647,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             oldCount = due.unreviewedOldCardCount;
             examChip = ctx.getExamCountdown();
             targets = ctx.getDailyTargets();
+            await loadWeekLoad(seq, v2State);
+            if (seq !== refreshSeq) return;
             hasLoadedSnapshot = true;
             lastSuccessfulAt = Date.now();
             loading = false;
@@ -994,6 +1065,17 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 />
             </div>
         </div>
+
+        <TodayLoadPlan
+            i18n={t}
+            summary={todayLoadSummary}
+            forecast={weekLoad}
+            loading={loading && !hasLoadedSnapshot}
+            forecastLoading={weekLoadLoading}
+            weekdays={t.dashboard.weekdays}
+            canReview={canReviewToday}
+            onStartReview={() => startReview()}
+        />
 
         {#snippet deckItem(deck: RiffDeck, nested: boolean)}
             {@const eco = getDeckEcosystemBadge(deck.name)}
