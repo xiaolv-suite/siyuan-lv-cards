@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import zh from "../public/i18n/zh-CN.json";
 
 const mocks = vi.hoisted(() => ({
     sqlQuery: vi.fn(),
@@ -205,7 +206,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
 
             const showNotice = vi.fn();
             const plugin: any = {
-                i18n: { cardQuestionTitle: "属性问答" },
+                i18n: { ...zh, cardQuestionTitle: "属性问答" },
                 settings: {},
                 showNotice,
                 v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
@@ -249,7 +250,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             const markBlockAdded = vi.fn();
             const showNotice = vi.fn();
             const plugin: any = {
-                i18n: { cardQuestionTitle: "属性问答" },
+                i18n: { ...zh, cardQuestionTitle: "属性问答" },
                 settings: {},
                 showNotice,
                 v2SourceIndex: { markBlockAdded, hasBlock: vi.fn(() => false) },
@@ -286,7 +287,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
 
             const showNotice = vi.fn();
             const plugin: any = {
-                i18n: {},
+                i18n: zh,
                 settings: {},
                 showNotice,
                 v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
@@ -378,7 +379,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             const menuConfig: BlockMenuConfig = {
                 blockIDs: ["b1", "b2"],
                 modules: {},
-                i18n: {},
+                i18n: zh,
                 actions: {
                     addToDeck: vi.fn(),
                     removeFromDeck: vi.fn(),
@@ -409,7 +410,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             document.body.appendChild(wysiwyg);
 
             const showNotice = vi.fn();
-            const plugin: any = { i18n: {}, settings: {}, showNotice };
+            const plugin: any = { i18n: zh, settings: {}, showNotice };
 
             const r1 = await makePluginSuperblockCard(plugin, "b-ro-1");
             expect(r1.ok).toBe(false);
@@ -444,7 +445,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
 
             const showNotice = vi.fn();
             const plugin: any = {
-                i18n: {},
+                i18n: zh,
                 settings: {},
                 showNotice,
                 v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
@@ -482,7 +483,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             mocks.addRiffCards.mockRejectedValue(new Error("内核写入失败"));
 
             const showNotice = vi.fn();
-            const plugin: any = { i18n: {}, settings: {}, showNotice };
+            const plugin: any = { i18n: zh, settings: {}, showNotice };
 
             const res = await makePluginSuperblockCard(plugin, "rb-1", ["rb-1", "rb-2"]);
             expect(res.ok).toBe(false);
@@ -509,7 +510,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             mocks.getBlockMarkdown.mockResolvedValueOnce("{{{col\n仅有1个子块\n}}}");
 
             const showNotice = vi.fn();
-            const plugin: any = { i18n: {}, settings: {}, showNotice };
+            const plugin: any = { i18n: zh, settings: {}, showNotice };
 
             const badRes = await makePluginSuperblockCard(plugin, "sb-bad");
             expect(badRes.ok).toBe(false);
@@ -560,7 +561,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
 
             const showNotice = vi.fn();
             const plugin: any = {
-                i18n: {},
+                i18n: zh,
                 settings: {},
                 showNotice,
                 v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
@@ -627,7 +628,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
                 await opts.onPicked("deck-b", "卡组 B");
             });
             const plugin: any = {
-                i18n: {},
+                i18n: zh,
                 settings: {},
                 showNotice: vi.fn(),
                 openDeckPicker,
@@ -768,7 +769,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
 
             const showNotice = vi.fn();
             const plugin: any = {
-                i18n: {},
+                i18n: zh,
                 settings: {},
                 showNotice,
                 v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
@@ -846,7 +847,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
             mocks.getBlockAttrs.mockResolvedValue({ "custom-riff-decks": "d-5" });
 
             const plugin: any = {
-                i18n: {},
+                i18n: zh,
                 settings: {},
                 showNotice: vi.fn(),
                 v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },
@@ -1020,7 +1021,7 @@ describe("v4.0.1 专项回归（属性问答卡假入组根治 + 一键超级块
 
             const showNotice = vi.fn();
             const plugin: any = {
-                i18n: {},
+                i18n: zh,
                 settings: {},
                 showNotice,
                 v2SourceIndex: { markBlockAdded: vi.fn(), hasBlock: vi.fn(() => false) },

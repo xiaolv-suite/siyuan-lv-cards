@@ -211,7 +211,7 @@
             ks = await ctx.killswitch[action]();
             showMessage(t.settings.aiKillApplied, 2000, "info");
         } catch (e: any) {
-            showMessage(e?.message || t.storageWriteFail || "操作失败，请重试", 3500, "error");
+            showMessage(e?.message || t.storageWriteFail || t.settings.actionFailed, 3500, "error");
         } finally {
             ksBusy = false;
         }
@@ -893,7 +893,7 @@
             draft.backlogDays = defaults.backlogDays;
             draft.examEnabled = defaults.examEnabled;
             draft.examDate = defaults.examDate;
-            showMessage("已恢复「学习节奏」默认设置", 1500, "info");
+            showMessage(t.settings.resetStudyRhythmDone, 1500, "info");
         } else if (sectionId === "studyAnswer") {
             draft.ratingStyle = defaults.ratingStyle;
             draft.ratingKeyScheme = defaults.ratingKeyScheme;
@@ -908,21 +908,21 @@
             draft.mixedRotation = defaults.mixedRotation;
             draft.requeueAgain = defaults.requeueAgain;
             draft.answerTimeCapSec = defaults.answerTimeCapSec;
-            showMessage("已恢复「作答偏好」默认设置", 1500, "info");
+            showMessage(t.settings.resetStudyAnswerDone, 1500, "info");
         } else if (sectionId === "studyVoice") {
             draft.ttsEnabled = defaults.ttsEnabled;
             draft.ttsRate = defaults.ttsRate;
             draft.ttsVoice = defaults.ttsVoice;
             draft.sfxEnabled = defaults.sfxEnabled;
             draft.sfxStyle = defaults.sfxStyle;
-            showMessage("已恢复「语音与音效」默认设置", 1500, "info");
+            showMessage(t.settings.resetStudyVoiceDone, 1500, "info");
         } else if (sectionId === "studyNotify") {
             draft.quietStart = defaults.quietStart;
             draft.quietEnd = defaults.quietEnd;
             draft.reminderEnabled = defaults.reminderEnabled;
             draft.reminderTime = defaults.reminderTime;
             draft.dailyTipEnabled = defaults.dailyTipEnabled;
-            showMessage("已恢复「提醒与免打扰」默认设置", 1500, "info");
+            showMessage(t.settings.resetStudyNotifyDone, 1500, "info");
         } else if (sectionId === "appearance") {
             draft.cardFontScale = defaults.cardFontScale;
             draft.customCardCss = defaults.customCardCss;
@@ -931,7 +931,7 @@
             draft.hideMetaUntilAnswer = defaults.hideMetaUntilAnswer;
             draft.heatmapWeeks = defaults.heatmapWeeks;
             draft.uiMode = defaults.uiMode;
-            showMessage("已恢复「外观与卡面」默认设置", 1500, "info");
+            showMessage(t.settings.resetAppearanceDone, 1500, "info");
         } else if (sectionId === "aiSection") {
             draft.aiMode = defaults.aiMode;
             draft.aiEndpoint = defaults.aiEndpoint;
@@ -945,7 +945,7 @@
             draft.aiCostBudgetEnabled = defaults.aiCostBudgetEnabled;
             draft.aiCostMonthlyCap = defaults.aiCostMonthlyCap;
             draft.aiPromptTemplate = defaults.aiPromptTemplate;
-            showMessage("已恢复「AI 配置」默认设置", 1500, "info");
+            showMessage(t.settings.resetAiDone, 1500, "info");
         }
     }
 
@@ -1373,7 +1373,7 @@
         restoreSuspendedError = "";
         try {
             await ctx.restoreAllSuspended();
-            showMessage(t.settings.suspendedRestored ?? "已恢复今日暂缓卡", 2000, "info");
+            showMessage(t.settings.suspendedRestored, 2000, "info");
         } catch (e: any) {
             restoreSuspendedError = `${t.settings.suspendedRestoreFail ?? "恢复失败，请重试"}${e?.message ? `：${e.message}` : ""}`;
             showMessage(restoreSuspendedError, 3000, "error");
@@ -1612,7 +1612,7 @@
         </div>
         {#if searchQuery.trim() && matchedSectionCount > 0}
             <div class="lv-search-summary">
-                <span class="ft__smaller ft__on-surface">找到 {matchedSectionCount} 个匹配的设置分组 (按 Esc 清空)</span>
+                <span class="ft__smaller ft__on-surface">{t.settings.searchMatched.replace("${n}", String(matchedSectionCount))}</span>
             </div>
         {/if}
         {#if !searchQuery.trim() && sectionScope !== "imports"}
@@ -1735,7 +1735,7 @@
                 onclick={() => resetSectionDefaults("studyRhythm")}
             >
                 <LvIcon name="refresh" size={12} />
-                <span>恢复本组默认</span>
+                <span>{t.settings.resetSectionCta}</span>
             </button>
         {/snippet}
         <LvRow
@@ -1808,7 +1808,7 @@
                 onclick={() => resetSectionDefaults("studyAnswer")}
             >
                 <LvIcon name="refresh" size={12} />
-                <span>恢复本组默认</span>
+                <span>{t.settings.resetSectionCta}</span>
             </button>
         {/snippet}
         <LvRow label={t.settings.ratingStyle}>
@@ -1888,7 +1888,7 @@
                 onclick={() => resetSectionDefaults("studyVoice")}
             >
                 <LvIcon name="refresh" size={12} />
-                <span>恢复本组默认</span>
+                <span>{t.settings.resetSectionCta}</span>
             </button>
         {/snippet}
         <LvRow label={t.settings.ttsEnabled}>
@@ -1936,7 +1936,7 @@
                 onclick={() => resetSectionDefaults("studyNotify")}
             >
                 <LvIcon name="refresh" size={12} />
-                <span>恢复本组默认</span>
+                <span>{t.settings.resetSectionCta}</span>
             </button>
         {/snippet}
         <LvRow label={t.settings.quietStart} hint={t.settings.quietHint}>
@@ -1975,7 +1975,7 @@
                 onclick={() => resetSectionDefaults("aiSection")}
             >
                 <LvIcon name="refresh" size={12} />
-                <span>恢复本组默认</span>
+                <span>{t.settings.resetSectionCta}</span>
             </button>
         {/snippet}
         <LvRow label={t.settings.targetNotebook} hint={t.settings.targetNotebookHint}>
@@ -2116,12 +2116,12 @@
                             oninput={(v) => markSecretTyped("aiKey", v)}
                         />
                         {#if draft.aiKeyConfigured && !clearSecrets.aiKey && !draft.aiKey}
-                            <LvChip tone="primary">已绑定安全槽位</LvChip>
+                            <LvChip tone="primary">{t.settings.secretBoundChip}</LvChip>
                             <button
                                 type="button"
                                 class="b3-button b3-button--small b3-button--outline"
                                 onclick={() => markSecretCleared("aiKey")}
-                            >清除密钥</button>
+                            >{t.settings.clearSecret}</button>
                         {/if}
                     </div>
                 {/snippet}
@@ -2151,10 +2151,10 @@
                                     <span class="lv-ai-thinking__icon">{aiTestProgress.stageIcon}</span>
                                 </div>
                                 <div class="lv-ai-thinking__stage">{aiTestProgress.stageText}</div>
-                                <div class="lv-ai-thinking__timer">已思考 <b>{aiTestProgress.elapsedSec}</b> 秒</div>
+                                <div class="lv-ai-thinking__timer">{t.settings.aiTestThinkingPrefix}<b>{aiTestProgress.elapsedSec}</b>{t.settings.aiTestThinkingSuffix}</div>
                                 <div class="lv-ai-thinking__progress"><div class="lv-ai-thinking__bar"></div></div>
                                 <button type="button" class="b3-button b3-button--cancel lv-ai-thinking__cancel" onclick={cancelCustomAiTest}>
-                                    取消测试
+                                    {t.settings.aiTestCancel}
                                 </button>
                             </div>
                         {/if}
@@ -2179,12 +2179,12 @@
                                 oninput={(v) => markSecretTyped("aiFallbackKey", v)}
                             />
                             {#if draft.aiFallbackKeyConfigured && !clearSecrets.aiFallbackKey && !draft.aiFallbackKey}
-                                <LvChip tone="primary">已绑定安全槽位</LvChip>
+                                <LvChip tone="primary">{t.settings.secretBoundChip}</LvChip>
                                 <button
                                     type="button"
                                     class="b3-button b3-button--small b3-button--outline"
                                     onclick={() => markSecretCleared("aiFallbackKey")}
-                                >清除密钥</button>
+                                >{t.settings.clearSecret}</button>
                             {/if}
                         </div>
                     {/snippet}
@@ -2288,12 +2288,12 @@
                         oninput={(e) => markSecretTyped("ankiClientKey", (e.target as HTMLInputElement).value)}
                     />
                     {#if draft.ankiClientKeyConfigured && !clearSecrets.ankiClientKey && !draft.ankiClientKey}
-                        <LvChip tone="primary">已绑定安全槽位</LvChip>
+                        <LvChip tone="primary">{t.settings.secretBoundChip}</LvChip>
                         <button
                             type="button"
                             class="b3-button b3-button--small b3-button--outline"
                             onclick={() => markSecretCleared("ankiClientKey")}
-                        >清除密钥</button>
+                        >{t.settings.clearSecret}</button>
                     {/if}
                 </div>
             {/snippet}
@@ -2405,7 +2405,7 @@
                 onclick={() => resetSectionDefaults("appearance")}
             >
                 <LvIcon name="refresh" size={12} />
-                <span>恢复本组默认</span>
+                <span>{t.settings.resetSectionCta}</span>
             </button>
         {/snippet}
         <div class="lv-notice" style="display: flex; gap: var(--lv-sp-4); align-items: center; flex-wrap: wrap; margin-bottom: var(--lv-sp-3)">
@@ -2515,7 +2515,7 @@
                     onclick={() => lvBlockAssistant.openStoreDialog()}
                 >
                     <LvIcon name="settings" size={12} />
-                    <span>打开块助手功能库</span>
+                    <span>{t.settings.openBlockAssistantStore}</span>
                 </button>
             {/snippet}
         </LvRow>
@@ -2640,7 +2640,7 @@
                         onclick={() => void lvSnapshotVault.openRestoreWizardDialog()}
                     >
                         <LvIcon name="refresh" size={12} />
-                        <span>跨机恢复向导</span>
+                        <span>{t.settings.restoreWizardCta}</span>
                     </button>
                     {#if vaultStatus}
                         <span class="ft__smaller ft__on-surface">{vaultStatus}</span>
