@@ -269,7 +269,7 @@
 
     <button
         type="button"
-        class="b3-button b3-button--small lv-btn-ghost lv-tool-btn"
+        class="b3-button b3-button--small lv-btn-ghost lv-tool-btn lv-edit-btn"
         title={hasSvgCanvas && onOpenCanvasInEditor
             ? (t.review?.canvasDoubleClickTip ?? "编辑画布 (E)")
             : `${t.review?.openInEditor ?? "在编辑器中打开"} (E)`}
@@ -334,6 +334,20 @@
                 >
                     <span class="lv-menu-icon"><LvIcon name="settings" size={16} /></span>
                     <span>{t.review?.tbPrefs ?? "本场偏好"}{hasOverrides ? " ●" : ""}</span>
+                </button>
+
+                <button
+                    type="button"
+                    class="lv-toolbar-menu-item"
+                    disabled={!current || actionBusy}
+                    title={`${hasSvgCanvas && onOpenCanvasInEditor ? (t.review?.tbEditCanvas ?? "画布") : (t.review?.openInEditor ?? "在编辑器中打开")} (E)`}
+                    aria-keyshortcuts="e"
+                    data-testid="review-menu-edit-card-btn"
+                    onclick={() => { handleEditClick(); showMoreToolbar = false; }}
+                >
+                    <span class="lv-menu-icon"><LvIcon name="edit" size={16} /></span>
+                    <span>{t.review?.tbEditCard ?? "编辑卡片"}</span>
+                    <span class="lv-menu-scope">{hasSvgCanvas && onOpenCanvasInEditor ? (t.review?.tbEditCanvas ?? "画布") : (t.review?.tbEdit ?? "编辑")}</span>
                 </button>
 
                 {#if onMoveToDeck}
@@ -888,68 +902,180 @@
 
     @media (max-width: 680px) {
         .lv-head-tools {
-            gap: var(--lv-sp-1);
-            flex-wrap: wrap;
-            justify-content: end;
-            .lv-head-tools-scroll { gap: var(--lv-sp-1); flex: 1 1 100%; }
+            position: relative;
+            z-index: 2;
+            gap: 8px;
+            flex-wrap: nowrap;
+            justify-content: flex-start;
+            .lv-head-tools-scroll {
+                gap: 8px;
+                flex: 1 1 auto;
+                min-width: 0;
+                overflow: visible;
+            }
             .lv-scope-summary {
-                /* 闪卡-21：移动端范围名完整显示「阶段2 · 异常处理与调度」，不再被 112px 截成「阶段2...」 */
-                max-width: none;
-                min-width: 56px;
+                position: relative;
+                max-width: 132px;
+                min-width: 0;
                 flex: 0 1 auto;
-                flex-shrink: 0;
-                min-height: 44px !important;
-                height: 44px !important;
-                padding: 0 var(--lv-sp-2);
+                height: 36px !important;
+                min-height: 36px !important;
+                padding: 0 6px;
+                overflow: visible;
                 .lv-scope-summary-text {
-                    overflow: visible;
-                    text-overflow: clip;
+                    display: block;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                &::after {
+                    content: "";
+                    position: absolute;
+                    left: 0;
+                    top: 50%;
+                    width: 100%;
+                    height: 44px;
+                    transform: translateY(-50%);
                 }
             }
-            /* 闪卡-21：工具按钮保留文字（横向滚动承载，不压缩 44px 触控高度） */
+            /* 闪卡-M 返修：36px 视觉 + 8px 间距 = 44px 节距（热区边界零重叠），overflow 放开避免 ::after 被裁 */
             .lv-tool-btn-label { display: inline; }
             .lv-tool-btn {
-                min-width: 44px !important;
-                min-height: 44px !important;
-                height: 44px !important;
-                padding: 0 var(--lv-sp-2) !important;
+                position: relative;
+                overflow: visible !important;
+                box-sizing: border-box;
+                min-width: 36px !important;
+                min-height: 36px !important;
+                height: 36px !important;
+                padding: 0 6px !important;
                 justify-content: center;
                 gap: calc(var(--lv-space-unit) * 1);
+                flex-shrink: 0;
+                &::after {
+                    content: "";
+                    position: absolute;
+                    left: 50%;
+                    top: 50%;
+                    width: 44px;
+                    height: 44px;
+                    transform: translate(-50%, -50%);
+                }
             }
+            .lv-tool-btn:not(.lv-cram-btn) {
+                width: 36px;
+                padding: 0 !important;
+            }
+            .lv-tool-btn:not(.lv-cram-btn) .lv-tool-btn-label { display: none; }
+            .lv-cram-btn {
+                width: auto;
+                padding: 0 6px !important;
+                gap: 2px;
+            }
+            /* 窄屏把低频「编辑」收进更多菜单（review-menu-edit-card-btn 常驻可达） */
+            .lv-edit-btn { display: none !important; }
             .lv-toolbar-menu-item { min-height: 44px; }
             .lv-toolbar-deck-option { min-height: 44px; }
         }
     }
     @container (max-width: 680px) {
         .lv-head-tools {
-            gap: var(--lv-sp-1);
-            flex-wrap: wrap;
-            justify-content: end;
-            .lv-head-tools-scroll { gap: var(--lv-sp-1); flex: 1 1 100%; }
+            position: relative;
+            z-index: 2;
+            gap: 8px;
+            flex-wrap: nowrap;
+            justify-content: flex-start;
+            .lv-head-tools-scroll {
+                gap: 8px;
+                flex: 1 1 auto;
+                min-width: 0;
+                overflow: visible;
+            }
             .lv-scope-summary {
-                max-width: none;
-                min-width: 56px;
+                position: relative;
+                max-width: 132px;
+                min-width: 0;
                 flex: 0 1 auto;
-                flex-shrink: 0;
-                min-height: 44px !important;
-                height: 44px !important;
-                padding: 0 var(--lv-sp-2);
+                height: 36px !important;
+                min-height: 36px !important;
+                padding: 0 6px;
+                overflow: visible;
                 .lv-scope-summary-text {
-                    overflow: visible;
-                    text-overflow: clip;
+                    display: block;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                &::after {
+                    content: "";
+                    position: absolute;
+                    left: 0;
+                    top: 50%;
+                    width: 100%;
+                    height: 44px;
+                    transform: translateY(-50%);
                 }
             }
+            /* 闪卡-M 返修：36px 视觉 + 8px 间距 = 44px 节距（热区边界零重叠），overflow 放开避免 ::after 被裁 */
             .lv-tool-btn-label { display: inline; }
             .lv-tool-btn {
-                min-width: 44px !important;
-                min-height: 44px !important;
-                height: 44px !important;
-                padding: 0 var(--lv-sp-2) !important;
+                position: relative;
+                overflow: visible !important;
+                box-sizing: border-box;
+                min-width: 36px !important;
+                min-height: 36px !important;
+                height: 36px !important;
+                padding: 0 6px !important;
                 justify-content: center;
                 gap: calc(var(--lv-space-unit) * 1);
+                flex-shrink: 0;
+                &::after {
+                    content: "";
+                    position: absolute;
+                    left: 50%;
+                    top: 50%;
+                    width: 44px;
+                    height: 44px;
+                    transform: translate(-50%, -50%);
+                }
             }
+            .lv-tool-btn:not(.lv-cram-btn) {
+                width: 36px;
+                padding: 0 !important;
+            }
+            .lv-tool-btn:not(.lv-cram-btn) .lv-tool-btn-label { display: none; }
+            .lv-cram-btn {
+                width: auto;
+                padding: 0 6px !important;
+                gap: 2px;
+            }
+            /* 窄屏把低频「编辑」收进更多菜单（review-menu-edit-card-btn 常驻可达） */
+            .lv-edit-btn { display: none !important; }
             .lv-toolbar-menu-item { min-height: 44px; }
             .lv-toolbar-deck-option { min-height: 44px; }
+        }
+    }
+    @media (max-width: 340px) {
+        .lv-head-tools {
+            gap: 8px;
+            .lv-cram-btn {
+                min-width: 36px !important;
+                width: 36px;
+                padding: 0 !important;
+                .lv-tool-btn-label { display: none; }
+            }
+        }
+    }
+    @container (max-width: 340px) {
+        .lv-head-tools {
+            gap: 8px;
+            .lv-cram-btn {
+                min-width: 36px !important;
+                width: 36px;
+                padding: 0 !important;
+                .lv-tool-btn-label { display: none; }
+            }
         }
     }
 </style>

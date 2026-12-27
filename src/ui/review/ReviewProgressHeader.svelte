@@ -128,7 +128,8 @@
         {#if cramActive}
             <span class="lv-chip2 lv-cram-golden-chip" data-testid="review-cram-chip" data-test-badge="cram-golden" title="突击快刷模式：不改动复习排期与正式学习记录">
                 <LvIcon name="zap" size={12} />
-                <span>突击快刷模式</span>
+                <span class="lv-cram-chip-full">突击快刷模式</span>
+                <span class="lv-cram-chip-short">突击</span>
             </span>
         {/if}
         {#if budgetMin > 0}
@@ -351,14 +352,29 @@
         :global(svg) {
             color: var(--lv-color-warning);
         }
+
+        .lv-cram-chip-short {
+            display: none;
+        }
     }
     @media (max-width: 680px) {
         .lv-head-row {
-            min-height: 26px;
+            min-height: 24px;
             gap: var(--lv-sp-1);
             overflow-x: auto;
             scrollbar-width: none;
             &::-webkit-scrollbar { display: none; }
+            :global(.lv-chip2) {
+                padding: 1px 6px;
+                line-height: 1.35;
+            }
+            .lv-cram-golden-chip {
+                padding: 1px 6px;
+                gap: 2px;
+                box-shadow: none;
+                .lv-cram-chip-full { display: none; }
+                .lv-cram-chip-short { display: inline; }
+            }
         }
         .lv-card-meta-bar {
             display: none !important;
@@ -366,27 +382,38 @@
         .lv-progress {
             flex-shrink: 0;
             position: static !important;
-            padding: calc(var(--lv-space-unit) * 1) var(--lv-sp-2);
+            padding: 1px 6px;
             font-size: var(--lv-type-meta-size);
         }
         .lv-timeout {
             flex-shrink: 0;
             white-space: nowrap;
-            padding: calc(var(--lv-space-unit) * 1) var(--lv-sp-2);
+            padding: 1px 6px;
             font-size: var(--lv-type-meta-size);
         }
         .lv-progress-bar {
-            height: 4px;
-            margin: 2px 0 4px;
+            height: 3px;
+            margin: 1px 0 2px;
         }
     }
     @container (max-width: 680px) {
         .lv-head-row {
-            min-height: 26px;
+            min-height: 24px;
             gap: var(--lv-sp-1);
             overflow-x: auto;
             scrollbar-width: none;
             &::-webkit-scrollbar { display: none; }
+            :global(.lv-chip2) {
+                padding: 1px 6px;
+                line-height: 1.35;
+            }
+            .lv-cram-golden-chip {
+                padding: 1px 6px;
+                gap: 2px;
+                box-shadow: none;
+                .lv-cram-chip-full { display: none; }
+                .lv-cram-chip-short { display: inline; }
+            }
         }
         .lv-card-meta-bar {
             display: none !important;
@@ -394,18 +421,18 @@
         .lv-progress {
             flex-shrink: 0;
             position: static !important;
-            padding: calc(var(--lv-space-unit) * 1) var(--lv-sp-2);
+            padding: 1px 6px;
             font-size: var(--lv-type-meta-size);
         }
         .lv-timeout {
             flex-shrink: 0;
             white-space: nowrap;
-            padding: calc(var(--lv-space-unit) * 1) var(--lv-sp-2);
+            padding: 1px 6px;
             font-size: var(--lv-type-meta-size);
         }
         .lv-progress-bar {
-            height: 4px;
-            margin: 2px 0 4px;
+            height: 3px;
+            margin: 1px 0 2px;
         }
     }
 </style>
