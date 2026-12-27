@@ -34,6 +34,7 @@
 - **今日决策面板（F-07）+ 7 天负荷预测（F-08）**：`dashboard.svelte` 接入 V2 统计日桶，统一逾期/今日到期/新卡/复习卡/首日柱自洽口径（`pastDue` 滚入首日、`futureDue` 不截断）；面板支持桌面与 390×844 移动、深浅主题、44px 热区与动态决策标题；负荷预测异步加载不阻塞主快照首帧。
 - **裸中文再降**：编辑器问答通知与设置页 109 处裸中文迁至语言包（根仓基线 740→631），i18n 键对齐与裸中文止增门禁通过。
 - **验证口径**：`pnpm check`（含 `check:versions`）、`check:tokens`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、集市规则硬门禁结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.49` tag CI Release 实际资产为准。
+- **发布**：v2026.12.49 已发布 GitHub Release（release id 499404684，published 2026-12-27T10:01:17Z，tag CI Linux 实测 `package.zip` 2472341 B / SHA-256 `e75082a800a428abccc3e891b4994d0bd419996d287ba0f5868a6c99e39de794`；本地 Windows 构建 2472339 B / SHA-256 `7baaf40d8cd5cb7208f7833559b26224a345d1a4f8573601999dfdc88296fd03`；sidecar 已按 Release 实际资产回写）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>

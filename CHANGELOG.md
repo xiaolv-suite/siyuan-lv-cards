@@ -11,6 +11,7 @@
 - **审计 3 HIGH + 6 MINOR**：`today-load-plan` 周日偏移与五数自洽、V2 `pastDue` 负荷口径、MCP 源块笔记本准入守卫；明文 rollbackToken 移除、rollback journal 兜底移除、error 脱敏、0 值柱不渲染、决策标题动态化、`loadWeekLoad` 非阻塞。
 - **验证口径**：`pnpm check`（含 `check:versions`）、`check:tokens`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、隔离 SiYuan 3.9.1 MCP E2E 99/99 结果见 `docs/CURRENT-STATUS.md`。
 - **本地构建（2026-12-27）**：`dist/index.js` 939840 B（gzip 297497 B，棘轮 314,206 B 余 16,709 B，hard 340,000 B）、`dist/index.css` 143560 B、`dist/kernel.js` 80838 B、`dist/plugin.json` 2717 B（version 2026.12.49）、`package.zip` 2472339 B / SHA-256 `7baaf40d8cd5cb7208f7833559b26224a345d1a4f8573601999dfdc88296fd03`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` PASS 297497 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
+- **发布回执**：v2026.12.49 已由 tag CI 发布 GitHub Release（release id 499404684，published 2026-12-27T10:01:17Z）；Linux CI 构建 `package.zip` 2472341 B / SHA-256 `e75082a800a428abccc3e891b4994d0bd419996d287ba0f5868a6c99e39de794`（本地 Windows 构建 2472339 B / SHA-256 `7baaf40d8cd5cb7208f7833559b26224a345d1a4f8573601999dfdc88296fd03`，字节数差 2 B、散列不同）；`package.zip.sha256` 已按 Release 实际资产回写。
 
 ## v2026.12.48 - 2026-12-27
 
