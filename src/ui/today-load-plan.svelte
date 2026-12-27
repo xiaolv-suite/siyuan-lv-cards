@@ -1,6 +1,6 @@
 <script lang="ts">
     import LvIcon from "./kit/LvIcon.svelte";
-    import type { TodayLoadSummary, WeekLoadDay, WeekLoadPlan } from "@/core/weekly-load-plan";
+    import { weekdayLabelForDate, type TodayLoadSummary, type WeekLoadDay, type WeekLoadPlan } from "@/core/weekly-load-plan";
 
     let {
         i18n,
@@ -24,29 +24,27 @@
 
     const copy = $derived(i18n?.dashboardLoad ?? {});
 
+    const decisionTitle = $derived.by(() => {
+        if (summary.paceKind === "overdue") return String(copy.decisionTitleOverdue ?? "");
+        if (summary.paceKind === "due") return String(copy.decisionTitleDue ?? "");
+        return String(copy.decisionTitleClear ?? "");
+    });
+
     const paceText = $derived.by(() => {
         if (summary.paceKind === "overdue") {
-            return String(copy.paceOverdue ?? "")
+            const template = summary.todayDueCount > 0 ? copy.paceOverdue : copy.paceOverdueOnly;
+            return String(template ?? "")
                 .replace("${overdue}", String(summary.overdueCount))
-                .replace("${due}", String(summary.dueCount))
+                .replace("${todayDue}", String(summary.todayDueCount))
                 .replace("${newLimit}", String(summary.dailyNewTarget));
         }
         if (summary.paceKind === "due") {
             return String(copy.paceDue ?? "")
-                .replace("${due}", String(summary.dueCount))
+                .replace("${due}", String(summary.todayDueCount))
                 .replace("${newLimit}", String(summary.dailyNewTarget));
         }
         return String(copy.paceClear ?? "");
     });
-
-    function weekdayLabel(date: string): string {
-        try {
-            const index = new Date(`${date}T12:00:00`).getDay();
-            return weekdays[index] ?? date.slice(5);
-        } catch {
-            return date.slice(5);
-        }
-    }
 
     function barHeight(day: WeekLoadDay, maxCount: number): number {
         if (!day.total) return 0;
@@ -64,18 +62,18 @@
     <div class="lv-today-plan-card lv-today-plan-decision" data-testid="today-decision-panel">
         <header class="lv-today-plan-head">
             <span class="lv-today-plan-eyebrow"><LvIcon name="target" size={13} /> {copy.decisionEyebrow}</span>
-            <h2 class="lv-today-plan-title">{copy.decisionTitle}</h2>
+            <h2 class="lv-today-plan-title">{decisionTitle}</h2>
             <p class="lv-today-plan-hint">{copy.decisionHint}</p>
         </header>
 
-        <div class="lv-today-plan-metrics" role="group" aria-label={copy.decisionTitle}>
+        <div class="lv-today-plan-metrics" role="group" aria-label={decisionTitle}>
             <div class="lv-today-plan-metric lv-today-plan-metric--overdue" data-testid="today-load-overdue">
                 <span class="lv-today-plan-metric-label">{copy.metricOverdue}</span>
                 <strong class="lv-today-plan-metric-value">{summary.overdueCount}</strong>
             </div>
             <div class="lv-today-plan-metric" data-testid="today-load-due">
                 <span class="lv-today-plan-metric-label">{copy.metricDue}</span>
-                <strong class="lv-today-plan-metric-value">{summary.dueCount}</strong>
+                <strong class="lv-today-plan-metric-value">{summary.todayDueCount}</strong>
             </div>
             <div class="lv-today-plan-metric" data-testid="today-load-new">
                 <span class="lv-today-plan-metric-label">{copy.metricNew}</span>
@@ -127,9 +125,9 @@
                     >
                         <span class="lv-load-bar-count">{day.total}</span>
                         <div class="lv-load-bar-track" aria-hidden="true">
-                            <i style={`height:${barHeight(day, forecast.maxCount)}%`}></i>
+                            {#if day.total > 0}<i style={`height:${barHeight(day, forecast.maxCount)}%`}></i>{/if}
                         </div>
-                        <span class="lv-load-bar-day">{weekdayLabel(day.date)}</span>
+                        <span class="lv-load-bar-day">{weekdayLabelForDate(day.date, weekdays)}</span>
                     </div>
                 {/each}
             </div>
@@ -304,7 +302,6 @@
         i {
             display: block;
             width: 62%;
-            min-height: 4px;
             border-radius: var(--lv-r-xs) var(--lv-r-xs) 0 0;
             background: color-mix(in srgb, var(--lv-color-brand) 74%, var(--lv-color-surface));
             transition: height var(--lv-dur-2) var(--lv-ease);

@@ -4,6 +4,7 @@ import {
     LV_CARDS_BACKUP_FILE,
     LV_CARDS_CAPABILITY_NAME,
     LV_CARDS_SETTINGS_FILE,
+    createLvCardsCapabilityDefinition,
     createLvCardsHandler,
     registerLvCardsCapability,
     type LvCardsKernelApi,
@@ -21,6 +22,7 @@ interface MockOptions {
     stats?: Record<string, any>;
     notebooks?: Array<Record<string, any>>;
     blocks?: Record<string, { kramdown: string; attrs?: Record<string, any> }>;
+    blockNotebooks?: Record<string, string>;
     decks?: Array<{ id: string; name: string; dynamic?: boolean }>;
     cards?: Array<Record<string, any>>;
 }
@@ -49,6 +51,7 @@ function createMockKernel(options: MockOptions = {}) {
     for (const [id, value] of Object.entries(options.blocks ?? {})) {
         blocks.set(id, { kramdown: value.kramdown, attrs: { id, updated: "1", ...(value.attrs ?? {}) } });
     }
+    const blockNotebooks: Record<string, string> = { ...(options.blockNotebooks ?? {}) };
     const decks = (options.decks ?? [{ id: "deck-1", name: "默认卡组" }]).map((d) => ({ ...d }));
     const cards = new Map<string, Record<string, any>>();
     for (const card of options.cards ?? []) {
@@ -145,6 +148,11 @@ function createMockKernel(options: MockOptions = {}) {
                         const block = blocks.get(String(payload.id ?? ""));
                         if (!block) return errResponse("block not found");
                         return okResponse({ id: payload.id, kramdown: block.kramdown });
+                    }
+                    case "/api/block/getBlockInfo": {
+                        const block = blocks.get(String(payload.id ?? ""));
+                        if (!block) return errResponse("block not found");
+                        return okResponse({ id: payload.id, box: blockNotebooks[String(payload.id ?? "")] ?? "nb-1", rootID: payload.id });
                     }
                     case "/api/attr/getBlockAttrs": {
                         const block = blocks.get(String(payload.id ?? ""));
@@ -277,6 +285,7 @@ function createMockKernel(options: MockOptions = {}) {
                 "/api/flashcard/queryCards",
                 "/api/flashcard/previewReviewSet",
                 "/api/block/getBlockKramdown",
+                "/api/block/getBlockInfo",
                 "/api/attr/getBlockAttrs",
                 "/api/notebook/lsNotebooks",
                 "/api/flashcard/getEntity",
@@ -379,6 +388,8 @@ describe("kernel MCP capability lv_cards", () => {
         expect(due.ok).toBe(true);
         expect(due.data).toMatchObject({
             unreviewedCount: 1,
+            overdueCount: 0,
+            todayDueCount: 1,
             unreviewedNewCardCount: 1,
             unreviewedOldCardCount: 0,
             todayReviewedCount: 5,
@@ -956,6 +967,64 @@ describe("kernel MCP capability lv_cards", () => {
         expect(mock.blocks.has("blk-2")).toBe(false);
         expect(mock.broadcastCalls).toHaveLength(2);
         expect(mock.broadcastCalls[1].notice).toMatchObject({ action: "rollback_create_card", cardIDs: ["card-1", "card-2"] });
+    });
+
+    it("sourceBlockId path fail-closes on encrypted, closed, or missing notebook", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true },
+            notebooks: [
+                { id: "nb-open", name: "普通本", closed: false, encrypted: false },
+                { id: "nb-enc", name: "加密本", closed: false, encrypted: true },
+                { id: "nb-closed", name: "关闭本", closed: true, encrypted: false },
+            ],
+            blocks: {
+                "block-open": { kramdown: "允许来源:: 答案" },
+                "block-enc": { kramdown: "加密来源:: 答案" },
+                "block-closed": { kramdown: "关闭来源:: 答案" },
+                "block-missing": { kramdown: "缺失来源:: 答案" },
+            },
+            blockNotebooks: {
+                "block-open": "nb-open",
+                "block-enc": "nb-enc",
+                "block-closed": "nb-closed",
+                "block-missing": "nb-not-exist",
+            },
+        });
+        const handler = createLvCardsHandler(mock.api);
+        for (const id of ["block-enc", "block-closed", "block-missing"]) {
+            const res = await handler({ action: "create_card", sourceBlockId: id, dryRun: true });
+            expect(res, id).toMatchObject({ ok: false, error: { code: "source_notebook_blocked" } });
+        }
+        const allowed = await handler({ action: "create_card", sourceBlockId: "block-open", dryRun: true });
+        expect(allowed.ok).toBe(true);
+        expect(allowed.data.preview.plan).toMatchObject({ sourceType: "block", sourceBlockId: "block-open" });
+        expect(mock.mutationCalls()).toEqual([]);
+    });
+
+    it("never persists plaintext rollbackToken in backup journal/response and fails closed when backup record is missing", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true },
+            blocks: { "block-1": { kramdown: "问题甲:: 答案甲" } },
+        });
+        const handler = createLvCardsHandler(mock.api);
+        const preview = await handler({ action: "create_card", sourceBlockId: "block-1", dryRun: true });
+        const confirm = await handler({ action: "create_card", sourceBlockId: "block-1", dryRun: false, confirmToken: preview.data.confirmToken });
+        expect(confirm.ok).toBe(true);
+        const journal = JSON.parse(mock.files.get(LV_CARDS_BACKUP_FILE)!);
+        expect(journal.entries[0]).not.toHaveProperty("rollbackToken");
+        expect(confirm.data.backup).not.toHaveProperty("rollbackToken");
+        expect(confirm.data.result).not.toHaveProperty("rollbackToken");
+        const def = createLvCardsCapabilityDefinition(mock.api);
+        const rollbackFn = def.actions.create_card.rollback;
+        expect(typeof rollbackFn).toBe("function");
+        await expect(rollbackFn!({}, {} as any, {
+            action: "create_card",
+            rollbackToken: "rb_missing_backup",
+            result: null,
+            createdAt: 0,
+            used: false,
+            rolledBack: false,
+        })).rejects.toMatchObject({ code: "rollback_token_not_found" });
     });
 
     it("write succeeds with broadcast.sent=false when rpc.broadcast throws, and confirm token expires after TTL", async () => {

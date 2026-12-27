@@ -31,7 +31,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     import { lvConfirm } from "./kit/lvConfirm";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
     import TodayLoadPlan from "./today-load-plan.svelte";
-    import { buildTodayLoadSummary, buildWeekLoadPlan, countOverdueCards, type WeekLoadPlan } from "@/core/weekly-load-plan";
+    import { buildTodayLoadSummary, buildWeekLoadPlan, buildWeekLoadPlanFromV2Stats, countOverdueCards, type WeekLoadPlan } from "@/core/weekly-load-plan";
     import type { ForecastCardInput } from "@/core/forecast";
 
     let pageRootEl = $state<HTMLElement | null>(null);
@@ -494,25 +494,18 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             const cards: ForecastCardInput[] = [];
             let overdueOverride: number | undefined;
             const useV2 = v2State === "Active" && hasV2TransportAvailable();
+            let v2Plan: WeekLoadPlan | null = null;
             if (useV2) {
                 const stats = await fetchV2StatisticsSafe().catch(() => null);
+                if (seq !== refreshSeq) return;
                 if (stats) {
                     const pastDue = Number((stats as any).dashboard?.pastDue);
                     if (Number.isFinite(pastDue) && pastDue >= 0) overdueOverride = pastDue;
-                    if (Array.isArray((stats as any).futureDue) && (stats as any).futureDue.length > 0) {
-                        for (const pt of (stats as any).futureDue) {
-                            const cnt = Math.max(0, Number(pt?.cards ?? 0));
-                            const dueTs = Number(pt?.start ?? 0);
-                            if (cnt > 0 && Number.isFinite(dueTs) && dueTs > 0) {
-                                const d = new Date(dueTs);
-                                const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}000000`;
-                                for (let k = 0; k < Math.min(cnt, 500); k++) cards.push({ due: ymd, state: 2 });
-                            }
-                        }
-                    }
+                    // V2 统计口径直接按日桶建预测：pastDue 滚入首日、futureDue 不截断。
+                    v2Plan = buildWeekLoadPlanFromV2Stats(stats, { today, horizonDays: 7 });
                 }
             }
-            if (cards.length === 0) {
+            if (!v2Plan && cards.length === 0) {
                 let page = 1;
                 let pageCount = 1;
                 do {
@@ -531,7 +524,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             }
             if (seq !== refreshSeq) return;
             overdueCount = overdueOverride ?? countOverdueCards(cards, today);
-            weekLoad = buildWeekLoadPlan(cards, { today, dailyNewTarget: targets.new });
+            weekLoad = v2Plan ?? buildWeekLoadPlan(cards, { today, dailyNewTarget: targets.new });
         } catch {
             if (seq !== refreshSeq) return;
             overdueCount = 0;
@@ -647,11 +640,10 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             oldCount = due.unreviewedOldCardCount;
             examChip = ctx.getExamCountdown();
             targets = ctx.getDailyTargets();
-            await loadWeekLoad(seq, v2State);
-            if (seq !== refreshSeq) return;
             hasLoadedSnapshot = true;
             lastSuccessfulAt = Date.now();
             loading = false;
+            void loadWeekLoad(seq, v2State);
             void scanDormantKnowledge();
         } catch (e: unknown) {
             if (seq === refreshSeq) {

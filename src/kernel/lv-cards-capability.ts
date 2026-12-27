@@ -31,6 +31,7 @@ import type { StructuredExamType } from "../core/structured-exam-card";
 import {
     McpToolError,
     createKernelMcpRuntime,
+    redactSensitiveText,
     registerKernelMcpCapability,
     unregisterKernelMcpCapability,
     type McpActionContext,
@@ -143,7 +144,6 @@ export class LvKernelError extends McpToolError {
 
 interface WriteBackupEntry {
     id: string;
-    rollbackToken: string;
     action: "create_card";
     createdAt: number;
     completedAt?: number;
@@ -305,6 +305,8 @@ async function readRevlogStats(api: LvCardsKernelApi, now: number): Promise<{
 
 async function fetchNativeOverview(api: LvCardsKernelApi, now: number): Promise<{
     dueCount: number;
+    overdueCount: number;
+    todayDueCount: number;
     newCount: number;
     oldCount: number;
     totalCards: number;
@@ -351,7 +353,7 @@ async function fetchNativeOverview(api: LvCardsKernelApi, now: number): Promise<
     const newCount = Math.min(dueCount, newState);
     const oldCount = Math.max(0, dueCount - newCount);
     const totalCards = toFiniteNonNegative(overview.currentCards) ?? 0;
-    return { dueCount, newCount, oldCount, totalCards };
+    return { dueCount, overdueCount: pastDue, todayDueCount: todayDue, newCount, oldCount, totalCards };
 }
 
 function summaryCardCount(summary: any): number {
@@ -602,10 +604,6 @@ function customAttrsOf(attrs: unknown): Record<string, string | null> {
 
 function makeOpId(): string {
     return `lv-mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function makeToken(prefix: string): string {
-    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
 function writeArgsHash(args: Record<string, any>): string {
@@ -859,6 +857,26 @@ async function resolveWritePlan(api: LvCardsKernelApi, args: Record<string, any>
         const blockMarkdown = stripIalLines(kramdown);
         if (!blockMarkdown.trim()) {
             throw new LvKernelError("source_block_unavailable", "Source block is empty or does not exist");
+        }
+        let blockInfo: any;
+        try {
+            blockInfo = await kernelPost(api, "/api/block/getBlockInfo", { id: sourceBlockId });
+        } catch (error) {
+            throw new LvKernelError("source_block_unavailable", `Source block notebook cannot be resolved: ${safeErrorMessage(error)}`);
+        }
+        const sourceNotebookId = cleanString(blockInfo?.box ?? blockInfo?.boxID ?? blockInfo?.notebook, 128);
+        if (!sourceNotebookId) {
+            throw new LvKernelError("source_block_unavailable", "Source block notebook could not be resolved");
+        }
+        const sourceNotebookRes = await kernelPost(api, "/api/notebook/lsNotebooks", {});
+        const sourceNotebookList = Array.isArray(sourceNotebookRes?.notebooks) ? sourceNotebookRes.notebooks : [];
+        const sourceNotebook = sourceNotebookList.find((item: any) => isRecord(item) && String(item.id) === sourceNotebookId);
+        if (!sourceNotebook || sourceNotebook.closed === true || sourceNotebook.encrypted === true) {
+            throw new LvKernelError(
+                "source_notebook_blocked",
+                "Source block belongs to a missing, closed, or encrypted notebook; card creation is blocked",
+                { notebookId: sourceNotebookId },
+            );
         }
         const existing = await queryBlockCards(api, sourceBlockId, now);
         if (existing.length > 0) {
@@ -1233,7 +1251,6 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
         const plan = await resolveWritePlan(api, args, now);
         const entry: WriteBackupEntry = {
             id: makeOpId(),
-            rollbackToken: makeToken("lvrb"),
             action: "create_card",
             createdAt: now,
             status: "pending",
@@ -1269,6 +1286,8 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
         const native = await fetchNativeOverview(api, now);
         return {
             unreviewedCount: native.dueCount,
+            overdueCount: native.overdueCount,
+            todayDueCount: native.todayDueCount,
             unreviewedNewCardCount: native.newCount,
             unreviewedOldCardCount: native.oldCount,
             todayReviewedCount: revlog.todayReviews + revlog.todayNew,
@@ -1573,7 +1592,7 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
                 }
             }
             entry.status = "failed";
-            entry.error = safeErrorMessage(error);
+            entry.error = redactSensitiveText(safeErrorMessage(error), 300);
             await saveJournalEntryBestEffort(api, entry);
             if (cleanupHappened) {
                 await broadcastCardsChanged(buildMcpCardsChangedNotice({
@@ -1596,14 +1615,10 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
         record: McpRollbackRecord,
     ): Promise<Record<string, any>> {
         let entry = isRecord(record.backup) ? (record.backup as unknown as WriteBackupEntry) : undefined;
-        if (entry && !backupsById.has(entry.id)) backupsById.set(entry.id, entry);
-        if (!entry) {
-            const entries = await readJournalEntries(api);
-            entry = entries[entries.length - 1];
+        if (!entry || typeof entry.id !== "string" || !entry.id) {
+            throw new LvKernelError("rollback_token_not_found", "rollbackToken backup record is missing or invalid");
         }
-        if (!entry) {
-            throw new LvKernelError("rollback_token_not_found", "rollbackToken does not match any recorded create_card backup");
-        }
+        if (!backupsById.has(entry.id)) backupsById.set(entry.id, entry);
         if (entry.status === "rolledBack") {
             return {
                 rolledBack: true,
@@ -1617,7 +1632,7 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
         entry.rollbackResult = { ...outcome };
         if (!outcome.cardsGone) {
             entry.status = "failed";
-            entry.error = `rollback incomplete; remaining card ids: ${outcome.remainingCardIDs.join(", ")}`;
+            entry.error = redactSensitiveText(`rollback incomplete; remaining card ids: ${outcome.remainingCardIDs.join(", ")}`, 300);
             backupsById.set(entry.id, entry);
             await saveJournalEntryBestEffort(api, entry);
             throw new LvKernelError("rollback_incomplete", entry.error);
