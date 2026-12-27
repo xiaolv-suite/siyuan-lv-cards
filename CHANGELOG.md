@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.48 - 2026-12-27
+
+### 2026.12.48 · 第 0 档收尾小包：共享底座瘦身/实时 getDoc/内核 MCP + 闪卡 UI 现代化与移动端修复（闪卡）
+> 承接 v2026.12.43。本版为第 0 档收尾小包统一版本（闪卡仓）：闪卡 UI 现代化试点（总览 hero 减负、卡组行降噪、评分条与文档画布样式治理、移动卡组行两行布局、更多菜单交互与文档画布双行顶栏），修复移动端复习工具栏遮挡与快速制卡布局溢出，并收口首页/卡组更多菜单硬编码中文；同步 lv-kit 2026.12.48 共享底座（`lv-notice-kit.ts` 无损瘦身至 185,051 B、动态 `getDoc()`、`lv-kernel-mcp.ts` 内核 MCP capability 封装）。不改卡片 schema、复习排期规则、用户 Markdown、数据模型与预算 JSON（`bundle-budget.json` 未改）。
+
+- **闪卡 UI 现代化试点**：总览 hero 减负、卡组行降噪与评分条/文档画布样式治理；移动卡组行两行布局、更多菜单交互与文档画布双行顶栏收口。
+- **移动端修复**：680px 以下复习工具栏两行布局不再遮挡；修复移动端快速制卡底部「回忆面」入口缺失与新建卡组刷新按钮掉行。
+- **i18n 收口**：首页「本次节奏」、复习引擎标签/标题与卡组更多操作 `aria-label` 接入双语键（新增 4 对 zh/en 键），根仓停增基线只降。
+- **共享底座同步**：同步 lv-kit 2026.12.48（`lv-notice-kit.ts` 瘦身 + 动态 `getDoc()` 根治陈旧 `document` 引用；新增 `lv-kernel-mcp.ts` 内核 MCP capability 统一封装并兼容 8 仓 TS5/TS7）。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`（本地构建实测值在 build commit 回填）。
+- **本地构建（2026-12-27）**：`dist/index.js` 940772 B（gzip 297544 B，棘轮 314,206 B 余 16,662 B，hard 340,000 B）、`dist/index.css` 143560 B、`dist/plugin.json` 2717 B（version 2026.12.48）、`package.zip` 2431933 B / SHA-256 `371783346c24a45d8516c85ef88962f30e6494557a54de21c4876042d1366bcf`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` PASS 297544 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
+
 ## v2026.12.43 - 2026-12-25
 
 ### 2026.12.43 · 第一波核心流程打磨：撤销内核回执/undoBlocked、复习中调整所属卡组、repeatDue 等候与 learnAhead（闪卡）
