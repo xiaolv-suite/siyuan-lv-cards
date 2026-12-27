@@ -111,7 +111,7 @@ describe("闪卡-M · 移动复习屏 chrome 收口、非重叠 44px 热区与�
         // 短标签不带 aria-hidden（移动端靠 CSS display 控制，屏幕阅读器有非空名）
         const shortSpan = header.match(/<span class="lv-cram-chip-short"[^>]*>([^<]*)<\/span>/);
         expect(shortSpan?.[0] ?? "").not.toContain("aria-hidden");
-        expect(shortSpan?.[1] ?? "").toBe("突击");
+        expect(shortSpan?.[1] ?? "").toContain('t?.review?.cramShort ?? "突击"');
         for (const [name, headerSel] of [
             ["media", "@media (max-width: 680px)"],
             ["container", "@container (max-width: 680px)"],

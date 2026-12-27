@@ -187,8 +187,8 @@ describe("制卡页卡组列表失效与刷新", () => {
 describe("三处入口的创建/移动统一（源码契约）", () => {
     it("卡组管理两种视图每行「更多」都有新建子卡组 + 移动到分组", () => {
         const src = read("src/ui/deck-manager.svelte");
-        expect((src.match(/<span>新建子卡组<\/span>/g) ?? []).length).toBeGreaterThanOrEqual(2);
-        expect((src.match(/<span>移动到分组<\/span>/g) ?? []).length).toBeGreaterThanOrEqual(2);
+        expect((src.match(/<span>\{t\.deckManagerUi\?\.newSubdeck \?\? "新建子卡组"\}<\/span>/g) ?? []).length).toBeGreaterThanOrEqual(2);
+        expect((src.match(/<span>\{t\.deckManagerUi\?\.moveToGroup \?\? "移动到分组"\}<\/span>/g) ?? []).length).toBeGreaterThanOrEqual(2);
         expect(src).toContain('emitDeckListChanged("create"');
         expect(src).toContain('emitDeckListChanged("rename"');
         expect(src).toContain('emitDeckListChanged("move"');

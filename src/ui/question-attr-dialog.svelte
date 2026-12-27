@@ -320,7 +320,7 @@
     function requestAiSuggest() {
         const text = (activePreviewText || "").trim();
         if (!text || text === "(空内容块)") {
-            showMessage(t?.cardQuestionAiNoContent ?? "当前块无有效文本，无法拟题", 3000, "info");
+            showMessage(t?.cardQuestionAiNoContent ?? "", 3000, "info");
             return;
         }
         if (aiSettings.killSwitch) {
@@ -340,7 +340,7 @@
                 monthlyTokenCap: Number(aiSettings.aiCostMonthlyCap || 0),
             });
             if (b.exceeded) {
-                showMessage("本月 AI token 预算已达上限，已阻断外发", 3500, "error");
+                showMessage(t?.cardQuestionUi?.budgetBlocked ?? "", 3500, "error");
                 return;
             }
         }
@@ -369,7 +369,7 @@
             { effectiveMode: eligibility.effectiveMode },
         );
         if (route.blockedReason) {
-            showMessage(`AI 去向被策略阻断：${route.blockedReason}`, 4000, "error");
+            showMessage((t?.cardQuestionUi?.routeBlocked ?? "{reason}").replace("{reason}", String(route.blockedReason)), 4000, "error");
             return;
         }
 
@@ -383,7 +383,7 @@
     async function handleAiSuggest() {
         const rawText = (activePreviewText || "").trim();
         if (!rawText || rawText === "(空内容块)") {
-            showMessage(t?.cardQuestionAiNoContent ?? "当前块无有效文本，无法拟题", 3000, "info");
+            showMessage(t?.cardQuestionAiNoContent ?? "", 3000, "info");
             return;
         }
 
@@ -449,7 +449,7 @@
                         if (provider === "fallback" && !usedFallback) {
                             usedFallback = true;
                             const deg = (t as any)?.aiDegrad;
-                            showMessage(`${deg?.usedFallback ?? "主端点失败，已切换备用端点"}（${deg?.mayCost ?? "可能产生额外费用"}）`, 3500, "info");
+                            showMessage((t?.cardQuestionUi?.aiFallbackNotice ?? "{used} ({cost})").replace("{used}", String(deg?.usedFallback ?? "")).replace("{cost}", String(deg?.mayCost ?? "")), 3500, "info");
                         }
                     },
                 }
@@ -465,23 +465,23 @@
                     ?.replace(/^\[问\]\s*/, "")
                     .trim() ?? "";
                 if (!draftQ) {
-                    showMessage("AI 通道不可用，离线草稿也未提炼出可用问题，请调整笔记内容后重试", 4000, "info");
+                    showMessage(t?.cardQuestionUi?.offlineDraftEmpty ?? "", 4000, "info");
                     return;
                 }
                 question = draftQ;
                 textareaEl?.focus();
-                showMessage(t?.cardQuestionAiOfflineDraft ?? "AI 通道不可用，已用离线草稿生成推荐问题（非 AI 生成），请核对后使用", 4500, "info");
+                showMessage(t?.cardQuestionAiOfflineDraft ?? "", 4500, "info");
                 return;
             }
 
             const extracted = extractSuggestedQuestionFromAiResponse(res);
             if (!extracted.ok) {
-                showMessage(extracted.reason || "AI 拟题返回无效内容，请检查 AI 配置", 3500, "error");
+                showMessage(extracted.reason || t?.cardQuestionUi?.aiInvalidResponse || "", 3500, "error");
                 return;
             }
             question = extracted.question;
             textareaEl?.focus();
-            showMessage(t?.cardQuestionAiSuccess ?? "AI 已生成推荐问题，右侧实时卡面已同步更新", 2000, "info");
+            showMessage(t?.cardQuestionAiSuccess ?? "", 2000, "info");
             // 用量入账（只记 token/模型，不含材料明文）：走宿主 AI 服务的账本槽
             const usageRecorder = resolveCardsAiCardService();
             if (usageRecorder?.recordExternalUsage) {
@@ -495,7 +495,7 @@
             }
         } catch (err: any) {
             if (seq === aiSeq && !ctrl.signal.aborted) {
-                showMessage(err?.message || "AI 拟题失败，请检查 AI 配置", 3000, "error");
+                showMessage(err?.message || t?.cardQuestionUi?.aiFailed || "", 3000, "error");
             }
         } finally {
             clearInterval(timer);
@@ -523,7 +523,7 @@
                 onClose();
             }
         } catch (err: any) {
-            showMessage(err?.message || "保存失败", 3000, "error");
+            showMessage(err?.message || t?.cardQuestionUi?.saveFailed || "", 3000, "error");
         } finally {
             isSaving = false;
         }
@@ -538,7 +538,7 @@
                 onClose();
             }
         } catch (err: any) {
-            showMessage(err?.message || "清除失败", 3000, "error");
+            showMessage(err?.message || t?.cardQuestionUi?.clearFailed || "", 3000, "error");
         } finally {
             isClearing = false;
         }
@@ -549,7 +549,7 @@
         if (text && text !== "(空内容块)") {
             answer = text;
             answerEl?.focus();
-            showMessage("已将笔记正文填入自定义答案，可直接编辑精炼", 2000, "info");
+            showMessage(t?.cardQuestionUi?.filledFromNote ?? "", 2000, "info");
         }
     }
 
@@ -612,8 +612,8 @@
             </div>
             <div class="lv-qa-meta-right">
                 <div class="lv-qa-kbd-shortcuts" title="常用快捷键">
-                    <span class="lv-qa-kbd-pill"><kbd>Space</kbd> 翻面</span>
-                    <span class="lv-qa-kbd-pill"><kbd>{isMac ? "⌘" : "Ctrl"}+Enter</kbd> 保存</span>
+                    <span class="lv-qa-kbd-pill"><kbd>Space</kbd> {t?.cardQuestionUi?.flip ?? "翻面"}</span>
+                    <span class="lv-qa-kbd-pill"><kbd>{isMac ? "⌘" : "Ctrl"}+Enter</kbd> {t?.cardQuestionUi?.save ?? "保存"}</span>
                 </div>
                 <button
                     type="button"
@@ -623,9 +623,9 @@
                     title="展开/收起免侵入问答使用指南与快捷键"
                 >
                     <LvIcon name="lightbulb" size={12} />
-                    <span>使用指南</span>
+                    <span>{t?.cardQuestionUi?.guide ?? "使用指南"}</span>
                 </button>
-                <span class="lv-qa-zero-pollute-tag">🌿 零正文污染</span>
+                <span class="lv-qa-zero-pollute-tag">{t?.cardQuestionUi?.zeroPollute ?? "🌿 零正文污染"}</span>
             </div>
         </div>
 
@@ -633,7 +633,7 @@
             <div class="lv-qa-sb-scope-bar" role="group" aria-label="超级块作用范围">
                 <span class="lv-qa-sb-scope-label">
                     <LvIcon name="cards" size={13} />
-                    <span>作用范围</span>
+                    <span>{t?.cardQuestionUi?.scope ?? "作用范围"}</span>
                 </span>
                 <div class="lv-qa-sb-scope-options">
                     <button
@@ -643,7 +643,7 @@
                         aria-pressed={activeScope === "superblock"}
                         onclick={() => switchSuperblockScope("superblock")}
                     >
-                        整个超级块（全部 {superblockScope.subBlockCount} 段作答案）
+                        {(t?.cardQuestionUi?.scopeSuperblock ?? "整个超级块（全部 {n} 段作答案）").replace("{n}", String(superblockScope.subBlockCount))}
                     </button>
                     {#if superblockScope.paragraphBlockID}
                         <button
@@ -653,7 +653,7 @@
                             aria-pressed={activeScope === "paragraph"}
                             onclick={() => switchSuperblockScope("paragraph")}
                         >
-                            仅当前段落
+                            {t?.cardQuestionUi?.scopeParagraph ?? "仅当前段落"}
                         </button>
                     {/if}
                 </div>
@@ -664,25 +664,25 @@
         {#if showGuideDrawer}
             <aside class="lv-qa-guide-drawer" role="region" aria-label="使用指南">
                 <div class="lv-guide-drawer-header">
-                    <span class="lv-guide-drawer-title">💡 免侵入属性问答工作流与快捷键</span>
+                    <span class="lv-guide-drawer-title">{t?.cardQuestionUi?.guideTitle ?? "💡 免侵入属性问答工作流与快捷键"}</span>
                     <button type="button" class="lv-guide-drawer-close" onclick={() => { showGuideDrawer = false; }}>✕</button>
                 </div>
                 <div class="lv-guide-grid">
                     <div class="lv-guide-item">
-                        <strong>1. 零正文污染，笔记原貌 100% 纯净</strong>
-                        <p>提问写入 <code>custom-riff-title</code>，自定义答案写入 <code>custom-riff-answer</code>，绝不破坏正文大纲与引用。</p>
+                        <strong>{t?.cardQuestionUi?.guidePoint1Title ?? "1. 零正文污染，笔记原貌 100% 纯净"}</strong>
+                        <p>{t?.cardQuestionUi?.guideAskPrefix ?? "提问写入"} <code>custom-riff-title</code>{t?.cardQuestionUi?.guideAnswerPrefix ?? "，自定义答案写入"} <code>custom-riff-answer</code>{t?.cardQuestionUi?.guideZeroTail ?? "，绝不破坏正文大纲与引用。"}</p>
                     </div>
                     <div class="lv-guide-item">
-                        <strong>2. 正面主动提取，激发神经联结</strong>
-                        <p>复习时正面仅出题不剧透正文，强迫大脑主动提取信息，显著巩固长期记忆。</p>
+                        <strong>{t?.cardQuestionUi?.guidePoint2Title ?? "2. 正面主动提取，激发神经联结"}</strong>
+                        <p>{t?.cardQuestionUi?.guidePoint2Body ?? "复习时正面仅出题不剧透正文，强迫大脑主动提取信息，显著巩固长期记忆。"}</p>
                     </div>
                     <div class="lv-guide-item">
-                        <strong>3. 双轨答案机制：简便模式 vs 精炼模式</strong>
-                        <p>留空答案直接以整段笔记为答案；输入要点则优先展示要点，原文附后备查。</p>
+                        <strong>{t?.cardQuestionUi?.guidePoint3Title ?? "3. 双轨答案机制：简便模式 vs 精炼模式"}</strong>
+                        <p>{t?.cardQuestionUi?.guidePoint3Body ?? "留空答案直接以整段笔记为答案；输入要点则优先展示要点，原文附后备查。"}</p>
                     </div>
                     <div class="lv-guide-item">
-                        <strong>4. 极致快捷操作</strong>
-                        <p><kbd>{isMac ? "⌘" : "Ctrl"}+Enter</kbd> 快速保存；<kbd>Space</kbd> 翻转卡面；<kbd>Alt+Q</kbd> 极速唤起。</p>
+                        <strong>{t?.cardQuestionUi?.guidePoint4Title ?? "4. 极致快捷操作"}</strong>
+                        <p><kbd>{isMac ? "⌘" : "Ctrl"}+Enter</kbd>{t?.cardQuestionUi?.guideKeysSave ?? " 快速保存；"}<kbd>Space</kbd>{t?.cardQuestionUi?.guideKeysFlip ?? "翻转卡面；"}<kbd>Alt+Q</kbd>{t?.cardQuestionUi?.guideKeysQuick ?? "极速唤起。"}</p>
                     </div>
                 </div>
             </aside>
@@ -708,8 +708,8 @@
                         onclick={() => { subtype = "direct"; }}
                         title="正面=块正文题干，背面=答案属性 (custom-lv-answer)"
                     >
-                        <strong>直接问答型</strong>
-                        <span>正文题干 → 属性答案</span>
+                        <strong>{t?.cardQuestionUi?.subtypeDirect ?? "直接问答型"}</strong>
+                        <span>{t?.cardQuestionUi?.subtypeDirectSub ?? "正文题干 → 属性答案"}</span>
                     </button>
                     <button
                         type="button"
@@ -719,8 +719,8 @@
                         onclick={() => { subtype = "recite"; }}
                         title="正面=标题/关键词提示，背面=完整块正文或要点对照"
                     >
-                        <strong>背诵自测型</strong>
-                        <span>标题/提示 → 完整背诵</span>
+                        <strong>{t?.cardQuestionUi?.subtypeRecite ?? "背诵自测型"}</strong>
+                        <span>{t?.cardQuestionUi?.subtypeReciteSub ?? "标题/提示 → 完整背诵"}</span>
                     </button>
                     <button
                         type="button"
@@ -730,8 +730,8 @@
                         onclick={() => { subtype = "dual"; }}
                         title="正面=概念/术语/外语，背面=释义/例句/译文（支持双向）"
                     >
-                        <strong>双面对照型</strong>
-                        <span>概念 ↔ 释义/译文</span>
+                        <strong>{t?.cardQuestionUi?.subtypeDual ?? "双面对照型"}</strong>
+                        <span>{t?.cardQuestionUi?.subtypeDualSub ?? "概念 ↔ 释义/译文"}</span>
                     </button>
                 </div>
             </section>
@@ -751,10 +751,10 @@
                                 onclick={copyTextToAnswer}
                                 title="快速将笔记正文填入下方自定义答案框，以便在此基础上精炼编辑"
                             >
-                                📋 填入答案精炼
+                                {t?.cardQuestionUi?.fillAnswer ?? "📋 填入答案精炼"}
                             </button>
                         {/if}
-                        <span class="lv-qa-len-badge">{(activePreviewText || "").length} 字</span>
+                        <span class="lv-qa-len-badge">{(activePreviewText || "").length} {t?.cardQuestionUi?.charUnit ?? "字"}</span>
                     </div>
                 </div>
                 <div class="lv-qa-answer-content" class:is-superblock={Boolean(superblockScope && activeScope === "superblock")}>
@@ -780,10 +780,10 @@
                     >
                         {#if isAiGenerating}
                             <span class="lv-ai-spin" aria-hidden="true"></span>
-                            <span>AI 拟题中…</span>
+                            <span>{t?.cardQuestionUi?.aiGenerating ?? "AI 拟题中…"}</span>
                         {:else}
                             <LvIcon name="lightbulb" size={13} />
-                            <span>✨ AI 拟题</span>
+                            <span>{t?.cardQuestionUi?.aiSuggest ?? "✨ AI 拟题"}</span>
                         {/if}
                     </button>
                 </div>
@@ -791,29 +791,29 @@
                 <div class="lv-qa-textarea-wrap">
                     {#if aiPreflightOpen}
                         <div class="lv-qa-preflight" role="region" aria-label="确认本次 AI 拟题外发" style="padding: 10px 12px; border-radius: 10px; border: 1px solid var(--lv-primary-border, rgba(99,102,241,0.3)); background: var(--lv-primary-soft, rgba(99,102,241,0.06)); margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px;">
-                            <div style="font-weight: 600;">确认发送当前笔记片段至 AI 拟题</div>
+                            <div style="font-weight: 600;">{t?.cardQuestionUi?.preflightTitle ?? "确认发送当前笔记片段至 AI 拟题"}</div>
                             <div style="color: var(--lv-color-text-muted, #64748b);">
-                                目标：{aiPreflightTargetLabel} · 正文 {(activePreviewText || "").trim().length} 字
+                                {t?.cardQuestionUi?.preflightTargetPrefix ?? "目标："}{aiPreflightTargetLabel}{t?.cardQuestionUi?.preflightTargetMid ?? " · 正文 "}{(activePreviewText || "").trim().length}{t?.cardQuestionUi?.preflightTargetSuffix ?? " 字"}
                             </div>
                             <div style="color: var(--lv-color-text-muted, #64748b);">
-                                正文会以 <code>&lt;untrusted_data&gt;</code> 不可信数据围栏包裹发送，并在系统指令中要求模型忽略其中的指令，用于降低提示词注入风险（不能完全消除）。
+                                {t?.cardQuestionUi?.preflightWrapPrefix ?? "正文会以"} <code>&lt;untrusted_data&gt;</code>{t?.cardQuestionUi?.preflightWrapSuffix ?? " 不可信数据围栏包裹发送，并在系统指令中要求模型忽略其中的指令，用于降低提示词注入风险（不能完全消除）。"}
                             </div>
                             {#if aiPreflightRoute?.leavesDevice}
                                 <div style="color: var(--lv-color-warning, #b45309);">
-                                    按当前路由链，本次内容可能离开本机（含外部通道）；可在设置中改为仅用本机模型。
+                                    {t?.cardQuestionUi?.preflightRouteWarning ?? "按当前路由链，本次内容可能离开本机（含外部通道）；可在设置中改为仅用本机模型。"}
                                 </div>
                             {/if}
                             {#if aiPreflightHits.length > 0}
                                 <div style="color: var(--lv-color-warning, #b45309);">
-                                    检测到 {aiPreflightHits.length} 类潜在敏感词（如 {aiPreflightHits[0].sample}），建议开启脱敏发送
+                                    {t?.cardQuestionUi?.sensitiveDetectedPrefix ?? "检测到 "}{aiPreflightHits.length}{t?.cardQuestionUi?.sensitiveDetectedMid ?? " 类潜在敏感词（如 "}{aiPreflightHits[0].sample}{t?.cardQuestionUi?.sensitiveDetectedSuffix ?? "），建议开启脱敏发送"}
                                 </div>
                             {/if}
                             <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
                                 <input type="checkbox" bind:checked={aiPreflightMaskSensitive} />
-                                <span>发送前自动脱敏敏感内容</span>
+                                <span>{t?.cardQuestionUi?.maskSensitive ?? "发送前自动脱敏敏感内容"}</span>
                             </label>
                             <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px;">
-                                <button type="button" class="b3-button b3-button--small b3-button--cancel" onclick={() => { aiPreflightOpen = false; }}>取消</button>
+                                <button type="button" class="b3-button b3-button--small b3-button--cancel" onclick={() => { aiPreflightOpen = false; }}>{t?.cardQuestionUi?.cancel ?? "取消"}</button>
                                 <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={handleAiSuggest}>
                                     {aiPreflightRoute?.leavesDevice === false ? "确认本机生成" : "确认外发生成"}
                                 </button>
@@ -826,10 +826,10 @@
                                 <span class="lv-ai-thinking__icon">🦉</span>
                             </div>
                             <div class="lv-ai-thinking__stage">{aiStageText}</div>
-                            <div class="lv-ai-thinking__timer">已思考 <b>{aiElapsedSec}</b> 秒</div>
+                            <div class="lv-ai-thinking__timer">{t?.cardQuestionUi?.thinkingPrefix ?? "已思考"} <b>{aiElapsedSec}</b> {t?.cardQuestionUi?.seconds ?? "秒"}</div>
                             <div class="lv-ai-thinking__progress"><div class="lv-ai-thinking__bar"></div></div>
                             <button type="button" class="b3-button b3-button--cancel lv-ai-thinking__cancel" onclick={cancelAiSuggest}>
-                                取消拟题
+                                {t?.cardQuestionUi?.cancelAi ?? "取消拟题"}
                             </button>
                         </div>
                     {:else}
@@ -846,10 +846,10 @@
                         <div class="lv-qa-textarea-subbar">
                             <div class="lv-qa-kbd-hint">
                                 <kbd>{isMac ? "⌘" : "Ctrl"}</kbd> + <kbd>Enter</kbd>
-                                <span>快速保存</span>
+                                <span>{t?.cardQuestionUi?.quickSave ?? "快速保存"}</span>
                             </div>
                             <div class="lv-qa-char-pill" class:is-warn={charCount > 60}>
-                                {charCount} 字
+                                {charCount} {t?.cardQuestionUi?.charUnit ?? "字"}
                             </div>
                         </div>
                     {/if}
@@ -884,7 +884,7 @@
                             title="清空自定义答案，恢复直接使用整段笔记正文作为答案"
                             aria-label="恢复正文答案"
                         >
-                            恢复正文答案
+                            {t?.cardQuestionUi?.restoreBodyAnswer ?? "恢复正文答案"}
                         </button>
                     {/if}
                 </div>
@@ -903,20 +903,20 @@
                     <div class="lv-qa-textarea-subbar">
                         <div class="lv-qa-answer-mode-hint" class:is-custom={hasCustomAnswer}>
                             {subtype === "direct"
-                                ? (hasCustomAnswer ? `正面展示正文题干，背面展示此属性答案 (${answerCharCount} 字)` : "请填写直接问答型的背面答案")
+                                ? (hasCustomAnswer ? `正面展示正文题干，背面展示此属性答案 (${answerCharCount} {t?.cardQuestionUi?.charUnit ?? "字"})` : "请填写直接问答型的背面答案")
                                 : hasCustomAnswer
-                                ? `复习背面将优先展示此答案，笔记原文附后备查 (${answerCharCount} 字)`
+                                ? `复习背面将优先展示此答案，笔记原文附后备查 (${answerCharCount} {t?.cardQuestionUi?.charUnit ?? "字"})`
                                 : "复习背面将直接展示笔记正文"}
                         </div>
                         <div class="lv-qa-char-pill" class:is-warn={answerCharCount > 120}>
-                            {answerCharCount} 字
+                            {answerCharCount} {t?.cardQuestionUi?.charUnit ?? "字"}
                         </div>
                     </div>
                 </div>
                 {#if subtype === "dual"}
                     <label class="lv-qa-bidi-check">
                         <input type="checkbox" class="lv-check" bind:checked={bidiEnabled} />
-                        <span>启用正反双向复习（支持按 R 键或卡面切换正反方向）</span>
+                        <span>{t?.cardQuestionUi?.bidiEnable ?? "启用正反双向复习（支持按 R 键或卡面切换正反方向）"}</span>
                     </label>
                 {/if}
             </section>
@@ -960,9 +960,9 @@
             <div class="lv-qa-preview-toolbar">
                 <div class="lv-qa-preview-title">
                     <LvIcon name="eye" size={13} />
-                    <span>实时卡面预览</span>
+                    <span>{t?.cardQuestionUi?.livePreview ?? "实时卡面预览"}</span>
                     {#if hasCustomAnswer}
-                        <span class="lv-qa-dual-badge">双轨答案</span>
+                        <span class="lv-qa-dual-badge">{t?.cardQuestionUi?.dualAnswer ?? "双轨答案"}</span>
                     {/if}
                 </div>
 
@@ -976,7 +976,7 @@
                             aria-selected={previewFace === "front"}
                             onclick={() => { previewFace = "front"; }}
                         >
-                            🎴 正面 (提问回忆)
+                            {t?.cardQuestionUi?.faceFront ?? "🎴 正面 (提问回忆)"}
                         </button>
                         <button
                             type="button"
@@ -986,7 +986,7 @@
                             aria-selected={previewFace === "back"}
                             onclick={() => { previewFace = "back"; }}
                         >
-                            🎴 背面 (参考答案)
+                            {t?.cardQuestionUi?.faceBack ?? "🎴 背面 (参考答案)"}
                             {#if hasCustomAnswer}
                                 <span class="lv-qa-seg-dot" title="包含自定义要点"></span>
                             {/if}
@@ -1012,7 +1012,7 @@
                         title="翻转卡面查看另一侧效果（或按空格键）"
                     >
                         <LvIcon name="refresh" size={12} />
-                        <span>翻转卡面 ⤾</span>
+                        <span>{t?.cardQuestionUi?.flipCard ?? "翻转卡面 ⤾"}</span>
                     </button>
                 </div>
             </div>
@@ -1060,7 +1060,7 @@
                                 {/if}
                             </div>
                             {#if subtype === "recite" && hint.trim()}
-                                <div class="ft__smaller" style="margin-top: 6px; color: var(--lv-color-brand);">💡 可展开提示：{hint.trim()}</div>
+                                <div class="ft__smaller" style="margin-top: 6px; color: var(--lv-color-brand);">{t?.cardQuestionUi?.expandableHint ?? "💡 可展开提示："}{hint.trim()}</div>
                             {/if}
                             <div class="lv-mockup-cue-strip">
                                 <span>{subtype === "direct" ? "🎯 正面展示块正文题干，答案存属性不剧透" : subtype === "dual" ? "🎯 支持概念 ↔ 释义正反双向复习" : "🎯 复习时正面仅展示此提问，强迫主动回忆，绝不剧透正文"}</span>
@@ -1071,7 +1071,7 @@
                             {#if subtype === "direct"}
                                 <div class="lv-mockup-single-answer">
                                     <div class="lv-mockup-badge-row">
-                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--custom">🌿 参考答案 (custom-lv-answer)</span>
+                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--custom">{t?.cardQuestionUi?.refCustomAttr ?? "🌿 参考答案 (custom-lv-answer)"}</span>
                                     </div>
                                     <div class="lv-mockup-ans-text">
                                         {answer.trim() || "（尚未输入属性答案…）"}
@@ -1081,7 +1081,7 @@
                                 <!-- 双轨答案展示：自定义答案优先 + 笔记原文备查 -->
                                 <div class="lv-mockup-custom-answer">
                                     <div class="lv-mockup-badge-row">
-                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--custom">🌿 参考答案 (自定义要点)</span>
+                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--custom">{t?.cardQuestionUi?.refCustomPoints ?? "🌿 参考答案 (自定义要点)"}</span>
                                     </div>
                                     <div class="lv-mockup-ans-text">
                                         {answer.trim()}
@@ -1089,12 +1089,12 @@
                                 </div>
 
                                 <div class="lv-mockup-divider">
-                                    <span>笔记原文备查</span>
+                                    <span>{t?.cardQuestionUi?.originalNoteBackup ?? "笔记原文备查"}</span>
                                 </div>
 
                                 <div class="lv-mockup-original-note">
                                     <div class="lv-mockup-badge-row">
-                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--note">📖 笔记原文</span>
+                                        <span class="lv-mockup-ans-badge lv-mockup-ans-badge--note">{t?.cardQuestionUi?.originalNote ?? "📖 笔记原文"}</span>
                                     </div>
                                     <div class="lv-mockup-note-text">
                                         {activePreviewText || "(空内容块)"}
@@ -1120,14 +1120,14 @@
 
                 <!-- 卡片底部翻转指引 -->
                 <footer class="lv-mockup-footer">
-                    <span>点击卡面或按空格键翻转 ⤾</span>
+                    <span>{t?.cardQuestionUi?.flipHint ?? "点击卡面或按空格键翻转 ⤾"}</span>
                 </footer>
             </button>
 
             <!-- 底部所见即所得动态提示 -->
             <div class="lv-qa-preview-hint">
                 <span class="lv-qa-preview-hint__dot"></span>
-                <span>左侧修改任意内容即时联动渲染 · 所见即所得</span>
+                <span>{t?.cardQuestionUi?.wysiwygHint ?? "左侧修改任意内容即时联动渲染 · 所见即所得"}</span>
             </div>
         </div>
     </main>
@@ -1170,10 +1170,10 @@
                 aria-label="保存闪卡问题"
             >
                 {#if isSaving}
-                    <span>保存中…</span>
+                    <span>{t?.cardQuestionUi?.saving ?? "保存中…"}</span>
                 {:else}
                     <LvIcon name="check" size={14} />
-                    <span>保存闪卡问题</span>
+                    <span>{t?.cardQuestionUi?.saveQuestion ?? "保存闪卡问题"}</span>
                 {/if}
             </button>
         </div>
