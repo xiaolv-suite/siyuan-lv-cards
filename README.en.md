@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.48** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.49** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.48-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.49-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,20 +38,19 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.48 (Shared Base Slimming, Live getDoc, Kernel MCP + Flashcard UI Modernization & Mobile Fixes)
+## 🚀 What's New in v2026.12.49 (Shared `lv-kernel-mcp` Runtime, Today's Decision Panel & 7-Day Load Forecast, Further i18n Cleanup)
 
-> Follows v2026.12.43. This 2026.12.48 release closes the Track 0 stabilization batch: flashcard UI modernization pilot (lighter overview hero, quieter deck rows, rating-bar/document-canvas style governance, two-row mobile deck rows, More-menu interaction and two-row document canvas header), mobile review toolbar occlusion and quick-card layout overflow fixes, and i18n cleanup for the home hero and deck More menu; syncs the lv-kit 2026.12.48 shared base (`lv-notice-kit.ts` slimming to 185,051 B, live `getDoc()`, and the `lv-kernel-mcp.ts` kernel MCP capability wrapper). Card schema, scheduling rules, user Markdown, data model and budget JSON remain unchanged.
+> This v2026.12.49 Track 1 release for Lv Cards moves the `lv_cards` kernel MCP capability onto the shared `lv-kernel-mcp.ts` runtime and adds the isolated SiYuan 3.9.1 `/mcp` E2E; introduces the read-only Today's Decision Panel and 7-Day Load Forecast; removes another 109 bare-Chinese strings (editor Q&A notices and settings); and fixes 3 HIGH + 6 MINOR audit findings. Card schema, review scheduling, user Markdown, data model and budget JSON are unchanged.
 
-- **Flashcard UI modernization pilot**: lighter overview hero, quieter deck rows and rating-bar/document-canvas style governance; two-row mobile deck rows, More-menu interaction and two-row document canvas header.
-- **Mobile fixes**: review toolbar switches to a two-row layout below 680px without clipping; fixes the missing mobile quick-card bottom "Recall" entry and the new-deck refresh button wrapping issue.
-- **i18n cleanup**: the home "Session pace" label, review-engine label/title and deck More actions `aria-label` now use bilingual keys (4 new zh/en key pairs); the root no-new-bare-Chinese baseline only moves down.
-- **Shared base sync**: syncs lv-kit 2026.12.48 (`lv-notice-kit.ts` slimming and live `getDoc()` removing stale `document` snapshots; new `lv-kernel-mcp.ts` kernel MCP capability wrapper compatible with TS5/TS7 across all 8 repos).
-- **Verification**: `pnpm check`, `check:docs-facts`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist` and `check:bundle` results are in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.48` tag CI Release assets.
-- **Release**: v2026.12.48 published as GitHub Release (release id 499212117, published 2026-12-27T05:29:06Z; tag CI Linux `package.zip` 2431933 B / SHA-256 `0fb401beb8746bb930d223f12820871638dc6d67427a1cb2970376869a52fc94`; local Windows build 2431933 B / SHA-256 `371783346c24a45d8516c85ef88962f30e6494557a54de21c4876042d1366bcf`, same size, different digest; Release artifact is authoritative; `package.zip.sha256` 78 B asset digest `5f1c36414a715c999a57a5c05bd144e0cba05ed944309c180f26ad96ef557b6e`).
+- **Kernel MCP on the shared runtime**: the `lv_cards` capability now runs on the shared `lv-kernel-mcp.ts` runtime (unified protocol/schema/error envelope/confirmToken/rollbackToken; shared kit untouched). Keeps 5 read-only actions plus the `create_card` / `rollback_create_card` write-safety loop; adds fail-closed source-notebook admission for encrypted/closed/missing notebooks, removes plaintext rollbackToken persistence, and redacts persisted errors. Isolated SiYuan 3.9.1 `/mcp` E2E: **99/99 PASS**.
+- **Today's Decision Panel (F-07) + 7-Day Load Forecast (F-08)**: `dashboard.svelte` consumes V2 statistics day buckets with consistent overdue / due today / new / review / first-day-bar counts (`pastDue` folds into day one, `futureDue` is not truncated); supports desktop and 390×844 mobile with light/dark themes, 44px targets and dynamic decision titles; async load-forecast refresh never blocks the first snapshot frame.
+- **i18n cleanup**: 109 bare-Chinese strings in editor Q&A notices and settings migrated to language bundles (root baseline 740→631); i18n key parity and bare-CJK stop-gain gates pass.
+- **Verification**: `pnpm check` (including `check:versions`), `check:tokens`, `check:docs-facts`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and the Bazaar hard gate results are in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.49` tag CI Release.
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.48**: Track 0 stabilization batch: shared base slimming / live getDoc / kernel MCP wrapper + flashcard UI modernization and mobile fixes.
 - **v2026.12.43**: Wave 1 core-flow polish (Lv Cards): undo waits for the kernel receipt and handles `undoBlocked` honestly, in-review deck change, `repeatDue` waiting countdown and `learnAhead` early answering; syncs lv-kit 2026.12.43 shared base.
 - **v2026.12.42**: unified 8-repo maintenance patch: maintenance version sync, no functional changes; post-release CI compatibility/document gate fixes.
 - **v2026.12.41**: budget slimming (low-frequency export/import moved into the dialogs lazy chunk, main gzip 314,191→297,318), unified V2 read probe (V2-first + 3.8.x fallback), source history/restore data layer and panel UI, legacy riff migration (sample decks/maintenance scan), Phase 0 legacy-card repair with full attribute preservation/rollback/byQid preference, unmatched legacy-card manual confirmation/re-sync entry.

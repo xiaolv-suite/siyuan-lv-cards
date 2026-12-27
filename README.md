@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.48** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.49** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.48-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.49-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,20 +26,19 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.48 · 共享底座瘦身/实时 getDoc/内核 MCP + 闪卡 UI 现代化与移动端修复）
+## 🚀 本次更新要点（v2026.12.49 · 内核 MCP 迁共享运行时 + 今日决策面板与 7 天负荷预测 + 裸中文再降 109 处）
 
-> 承接 v2026.12.43。本版为第 0 档收尾小包统一版本：闪卡 UI 现代化试点（总览 hero 减负、卡组行降噪、评分条与文档画布样式治理、移动卡组行两行布局、更多菜单交互与文档画布双行顶栏），修复移动端复习工具栏遮挡与快速制卡布局溢出，并收口首页/卡组更多菜单硬编码中文；同步 lv-kit 2026.12.48 共享底座（`lv-notice-kit.ts` 无损瘦身至 185,051 B、实时 `getDoc()`、`lv-kernel-mcp.ts` 内核 MCP capability 封装）。不改卡片 schema、复习排期规则、用户 Markdown、数据模型与预算 JSON（`bundle-budget.json` 未改）。
+> 本版为 v2026.12.49 第 1 档（闪卡）正式版：`lv_cards` 内核 MCP capability 迁移至共享 `lv-kernel-mcp.ts` 运行时并补齐隔离 SiYuan 3.9.1 `/mcp` E2E；新增「今日决策面板」与「未来 7 天负荷预测」只读切片；继续消减 109 处裸中文（编辑器问答通知与设置页）；并修补审计发现的 3 个 HIGH 与 6 个 MINOR。不改卡片 schema、复习排期规则、用户 Markdown、数据模型与预算 JSON。
 
-- **闪卡 UI 现代化试点**：总览 hero 减负、卡组行降噪与评分条/文档画布样式治理；移动卡组行两行布局、更多菜单交互收口与文档画布双行顶栏。
-- **移动端修复**：680px 以下复习工具栏两行布局不再遮挡；修复移动端快速制卡底部「回忆面」入口缺失与新建卡组刷新按钮掉行。
-- **i18n 收口**：首页「本次节奏」、复习引擎标签/标题与卡组更多操作 `aria-label` 接入双语键（新增 4 对 zh/en 键），根仓止增基线严格只降。
-- **共享底座同步**：同步 lv-kit 2026.12.48（`lv-notice-kit.ts` 瘦身 + 动态 `getDoc()` 根治陈旧 `document` 引用；新增 `lv-kernel-mcp.ts` 内核 MCP capability 统一封装并兼容 8 仓 TS5/TS7）。
-- **验证口径**：`pnpm check`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.48` tag CI Release 实际资产为准。
-- **发布**：v2026.12.48 已发布 GitHub Release（release id 499212117，published 2026-12-27T05:29:06Z，tag CI Linux 实测 `package.zip` 2431933 B / SHA-256 `0fb401beb8746bb930d223f12820871638dc6d67427a1cb2970376869a52fc94`；本地 Windows 构建 2431933 B / SHA-256 `371783346c24a45d8516c85ef88962f30e6494557a54de21c4876042d1366bcf` 字节数相同、散列不同，以 Release 为准；`package.zip.sha256` 78 B asset digest `5f1c36414a715c999a57a5c05bd144e0cba05ed944309c180f26ad96ef557b6e`）。
+- **内核 MCP 迁共享运行时**：`lv_cards` capability 基于共享 `lv-kernel-mcp.ts` 统一协议/schema/错误信封/confirmToken/rollbackToken（共享 kit 未改）；保留 5 只读动作与 create/rollback 写安全闭环，新增源块所属笔记本加密/关闭/缺失 fail-closed 准入、移除明文 rollbackToken 与错误脱敏；隔离 SiYuan 3.9.1 `/mcp` E2E **99/99 PASS**。
+- **今日决策面板（F-07）+ 7 天负荷预测（F-08）**：`dashboard.svelte` 接入 V2 统计日桶，统一逾期/今日到期/新卡/复习卡/首日柱自洽口径（`pastDue` 滚入首日、`futureDue` 不截断）；面板支持桌面与 390×844 移动、深浅主题、44px 热区与动态决策标题；负荷预测异步加载不阻塞主快照首帧。
+- **裸中文再降**：编辑器问答通知与设置页 109 处裸中文迁至语言包（根仓基线 740→631），i18n 键对齐与裸中文止增门禁通过。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:tokens`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、集市规则硬门禁结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.49` tag CI Release 实际资产为准。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.48**：第 0 档收尾小包：共享底座瘦身/实时 getDoc/内核 MCP 封装 + 闪卡 UI 现代化与移动端修复。
 - **v2026.12.43**：第一波核心流程打磨（闪卡）：撤销必等内核回执并诚实处理 `undoBlocked`、复习中调整所属卡组、`repeatDue` 等候倒计时与 `learnAhead` 提前作答；同步 lv-kit 2026.12.43 共享底座。
 - **v2026.12.42**：8 仓统一维护补丁：维护性版本同步，无功能改动；修正发版后 CI 兼容/文档门禁。
 - **v2026.12.41**：预算瘦身（低频导出/导入迁 dialogs 懒加载，主包 gzip 314,191→297,318）、V2 读路径统一探针（V2-first + 3.8.x fallback）、来源历史/恢复数据层与面板 UI、legacy riff 迁移（示例卡组/维护扫描）、Phase0 旧卡修复完整属性保留/回滚/byQid 择优、未匹配旧卡人工确认/重同步入口。

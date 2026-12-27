@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.49 - 2026-12-27
+
+### 2026.12.49 · 第 1 档：内核 MCP 迁共享运行时 + 今日决策面板与 7 天负荷预测 + 裸中文再降（闪卡）
+> 承接 v2026.12.48。本版为 v2026.12.49 第 1 档（闪卡仓）：`lv_cards` 内核 MCP capability 迁至共享 `lv-kernel-mcp.ts` 运行时并补齐隔离 SiYuan 3.9.1 `/mcp` E2E；新增 F-07「今日决策面板」与 F-08「未来 7 天负荷预测」只读切片；编辑器问答通知与设置页再降 109 处裸中文（根仓基线 740→631）；同步修复审计打回的 3 个 HIGH 与 6 个 MINOR。不改卡片 schema、复习排期规则、用户 Markdown、数据模型与预算 JSON。
+
+- **内核 MCP 迁共享 `lv-kernel-mcp.ts`**：`src/kernel/lv-cards-capability.ts` 改用共享 runtime（统一协议/schema/错误信封/confirmToken/rollbackToken，共享 kit 未改），保留 5 只读动作与 `create_card` / `rollback_create_card` 写安全闭环（写开关默认关闭、dryRun 默认 true、单次 confirmToken、backup/readback/journal）；新增 `sourceBlockId` 路径源块笔记本准入（加密/关闭/缺失笔记本 fail-closed）、移除未使用的明文 rollbackToken 持久化/返回、rollback 缺失 backup 直接 `rollback_token_not_found`、持久化 error 脱敏；同步更新 `scripts/mcp-cards-e2e.mjs` 隔离 3.9.1 E2E，**99/99 PASS**。
+- **F-07 今日决策面板 + F-08 未来 7 天负荷预测**：新增只读 `src/core/weekly-load-plan.ts` 与 `src/ui/today-load-plan.svelte`；`dashboard.svelte` 接入 V2 统计日桶（`pastDue` 滚入首日、`futureDue` 按日桶直计不截断），统一逾期/今日到期/新卡/复习卡/首日柱口径，星期标号按周一优先修正（周日 2026-12-27→日）；移动端 390×844 深浅主题与 44px CTA/零值柱；决策标题随 paceKind 动态切换；负荷预测异步加载不阻塞主快照首帧。
+- **裸中文再降**：`editor-qa-init.ts`（83 处）与 `settings.svelte`（26 处）迁至 `editorQa` / `settings` 中英词条（i18n 3,407 键对齐），根仓裸中文止增基线 740→631（-109）；根仓基线文件由后续发版流程统一更新。
+- **审计 3 HIGH + 6 MINOR**：`today-load-plan` 周日偏移与五数自洽、V2 `pastDue` 负荷口径、MCP 源块笔记本准入守卫；明文 rollbackToken 移除、rollback journal 兜底移除、error 脱敏、0 值柱不渲染、决策标题动态化、`loadWeekLoad` 非阻塞。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:tokens`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、隔离 SiYuan 3.9.1 MCP E2E 99/99 结果见 `docs/CURRENT-STATUS.md`。
+- **本地构建（2026-12-27）**：`dist/index.js` 939840 B（gzip 297497 B，棘轮 314,206 B 余 16,709 B，hard 340,000 B）、`dist/index.css` 143560 B、`dist/kernel.js` 80838 B、`dist/plugin.json` 2717 B（version 2026.12.49）、`package.zip` 2472339 B / SHA-256 `7baaf40d8cd5cb7208f7833559b26224a345d1a4f8573601999dfdc88296fd03`（`package.zip.sha256` 已按本地构建回填）；`check:bundle` PASS 297497 ≤ 314206；仅作本地记录，发行校验以 tag 后 CI Release 实际资产为准。
+
 ## v2026.12.48 - 2026-12-27
 
 ### 2026.12.48 · 第 0 档收尾小包：共享底座瘦身/实时 getDoc/内核 MCP + 闪卡 UI 现代化与移动端修复（闪卡）
