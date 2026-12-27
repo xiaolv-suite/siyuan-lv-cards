@@ -46,6 +46,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **Today's Decision Panel (F-07) + 7-Day Load Forecast (F-08)**: `dashboard.svelte` consumes V2 statistics day buckets with consistent overdue / due today / new / review / first-day-bar counts (`pastDue` folds into day one, `futureDue` is not truncated); supports desktop and 390×844 mobile with light/dark themes, 44px targets and dynamic decision titles; async load-forecast refresh never blocks the first snapshot frame.
 - **i18n cleanup**: 109 bare-Chinese strings in editor Q&A notices and settings migrated to language bundles (root baseline 740→631); i18n key parity and bare-CJK stop-gain gates pass.
 - **Verification**: `pnpm check` (including `check:versions`), `check:tokens`, `check:docs-facts`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and the Bazaar hard gate results are in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.49` tag CI Release.
+- **Release**: v2026.12.49 published as GitHub Release (release id 499404684, published 2026-12-27T10:01:17Z; tag CI Linux `package.zip` 2472341 B / SHA-256 `e75082a800a428abccc3e891b4994d0bd419996d287ba0f5868a6c99e39de794`; local Windows build 2472339 B / SHA-256 `7baaf40d8cd5cb7208f7833559b26224a345d1a4f8573601999dfdc88296fd03`; sidecar written back from the actual Release asset).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
