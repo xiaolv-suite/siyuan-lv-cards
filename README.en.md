@@ -47,6 +47,7 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 - **i18n cleanup**: the home "Session pace" label, review-engine label/title and deck More actions `aria-label` now use bilingual keys (4 new zh/en key pairs); the root no-new-bare-Chinese baseline only moves down.
 - **Shared base sync**: syncs lv-kit 2026.12.48 (`lv-notice-kit.ts` slimming and live `getDoc()` removing stale `document` snapshots; new `lv-kernel-mcp.ts` kernel MCP capability wrapper compatible with TS5/TS7 across all 8 repos).
 - **Verification**: `pnpm check`, `check:docs-facts`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist` and `check:bundle` results are in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.48` tag CI Release assets.
+- **Release**: v2026.12.48 published as GitHub Release (release id 499212117, published 2026-12-27T05:29:06Z; tag CI Linux `package.zip` 2431933 B / SHA-256 `0fb401beb8746bb930d223f12820871638dc6d67427a1cb2970376869a52fc94`; local Windows build 2431933 B / SHA-256 `371783346c24a45d8516c85ef88962f30e6494557a54de21c4876042d1366bcf`, same size, different digest; Release artifact is authoritative; `package.zip.sha256` 78 B asset digest `5f1c36414a715c999a57a5c05bd144e0cba05ed944309c180f26ad96ef557b6e`).
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>

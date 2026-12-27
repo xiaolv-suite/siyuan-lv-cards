@@ -35,6 +35,7 @@
 - **i18n 收口**：首页「本次节奏」、复习引擎标签/标题与卡组更多操作 `aria-label` 接入双语键（新增 4 对 zh/en 键），根仓止增基线严格只降。
 - **共享底座同步**：同步 lv-kit 2026.12.48（`lv-notice-kit.ts` 瘦身 + 动态 `getDoc()` 根治陈旧 `document` 引用；新增 `lv-kernel-mcp.ts` 内核 MCP capability 统一封装并兼容 8 仓 TS5/TS7）。
 - **验证口径**：`pnpm check`、`check:docs-facts`、`check-i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.48` tag CI Release 实际资产为准。
+- **发布**：v2026.12.48 已发布 GitHub Release（release id 499212117，published 2026-12-27T05:29:06Z，tag CI Linux 实测 `package.zip` 2431933 B / SHA-256 `0fb401beb8746bb930d223f12820871638dc6d67427a1cb2970376869a52fc94`；本地 Windows 构建 2431933 B / SHA-256 `371783346c24a45d8516c85ef88962f30e6494557a54de21c4876042d1366bcf` 字节数相同、散列不同，以 Release 为准；`package.zip.sha256` 78 B asset digest `5f1c36414a715c999a57a5c05bd144e0cba05ed944309c180f26ad96ef557b6e`）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
