@@ -126,10 +126,10 @@
     </div>
     <div class="lv-head-right">
         {#if cramActive}
-            <span class="lv-chip2 lv-cram-golden-chip" data-testid="review-cram-chip" data-test-badge="cram-golden" title="突击快刷模式：不改动复习排期与正式学习记录">
+            <span class="lv-chip2 lv-cram-golden-chip" data-testid="review-cram-chip" data-test-badge="cram-golden" title={t?.review?.cramModeTip ?? "突击快刷模式：不改动复习排期与正式学习记录"}>
                 <LvIcon name="zap" size={12} />
-                <span class="lv-cram-chip-full">突击快刷模式</span>
-                <span class="lv-cram-chip-short">突击</span>
+                <span class="lv-cram-chip-full">{t?.review?.cramModeFull ?? "突击快刷模式"}</span>
+                <span class="lv-cram-chip-short">{t?.review?.cramShort ?? "突击"}</span>
             </span>
         {/if}
         {#if budgetMin > 0}
@@ -137,12 +137,12 @@
             {#if budgetExpired}
                 <span class="lv-chip2 lv-chip2--default" title={t?.review?.budgetDoneTip ?? "已达会话预算目标"} data-testid="review-budget-done-chip">{t?.review?.budgetDone ?? "时间到"}</span>
             {:else}
-                <span class="lv-timeout lv-budget-chip" title={t?.review?.budgetLabel ?? "会话总倒计时"} data-testid="review-budget-chip"><LvIcon name="timer" size={13} /><small>总余</small> {budgetClockText}</span>
+                <span class="lv-timeout lv-budget-chip" title={t?.review?.budgetLabel ?? "会话总倒计时"} data-testid="review-budget-chip"><LvIcon name="timer" size={13} /><small>{t?.review?.budgetRemainingShort ?? "总余"}</small> {budgetClockText}</span>
             {/if}
         {/if}
         {#if current?.lvRequeue}<span class="lv-chip2 lv-chip2--warn" title={t?.review?.requeueTip ?? "由于评分较低，本次会话内已自动重新入队"} data-testid="review-requeue-chip">{t?.review?.requeueChip ?? "重考"}</span>{/if}
         {#if timeoutMode !== "off" && !showAnswer}
-            <span class="lv-timeout lv-card-timeout-chip" class:lv-timeout-low={timeoutLeft <= 10} title="单卡作答限时" data-testid="review-card-timeout-chip"><LvIcon name="zap" size={13} /><small>限时</small> {timeoutText}</span>
+            <span class="lv-timeout lv-card-timeout-chip" class:lv-timeout-low={timeoutLeft <= 10} title={t?.review?.timeoutCardTip ?? "单卡作答限时"} data-testid="review-card-timeout-chip"><LvIcon name="zap" size={13} /><small>{t?.review?.timeoutShort ?? "限时"}</small> {timeoutText}</span>
         {/if}
     </div>
 </div>

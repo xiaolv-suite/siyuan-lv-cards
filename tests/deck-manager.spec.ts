@@ -82,6 +82,10 @@ const mockI18n = {
     deckManagerDeleteSafeNote: "仅解除卡组关联，原笔记中的卡片块完整保留在正文中。",
     deckManagerMergedNotice: "已将 ${n} 张卡片合并至目标卡包",
     deckManagerDeleteSourceAfterMerge: "合并后解散源卡组",
+    deckManagerUi: {
+        cleanEmptyConfirm: "检测到 {n} 个卡片数为 0 的冗余空卡组（{names}），确定要批量清理吗？",
+        listSeparator: "、",
+    },
 };
 
 describe("deck-manager 卡包管理组件", () => {

@@ -78,9 +78,15 @@ describe("闪卡-23 · 卡组管理首屏 ≤2 排工具/横幅可关 + 桌面�
     it("扫描成功反馈走后台 toast（不再常驻 notice banner），平铺目录提示带可关闭按钮", async () => {
         const dm = read("src/ui/deck-manager.svelte");
         expect(dm).not.toContain("lv-dm-notice-banner");
-        expect(dm).toContain('showMessage("全库扫描完毕：当前所有闪卡已全部规范纳入原生卡组！", 3000, "info")');
-        expect(dm).toContain("扫描完成：发现 ${discoveredLegacy.length} 个存量/第三方插件卡组资产，可一键接入");
-        expect(dm).toContain('aria-label="关闭提示"');
+        expect(dm).toContain('showMessage(t.deckManagerUi?.scanAllDone ?? "", 3000, "info")');
+        expect(dm).toContain('showMessage((t.deckManagerUi?.scanFound ?? "").replace("{n}", String(discoveredLegacy.length)), 3500, "info")');
+        for (const locale of ["zh-CN", "en"]) {
+            const dict = JSON.parse(read(`public/i18n/${locale}.json`));
+            expect(typeof dict.deckManagerUi?.scanFound).toBe("string");
+            expect(dict.deckManagerUi.scanFound).toContain("{n}");
+        }
+        expect(read("public/i18n/zh-CN.json")).toContain("全库扫描完毕：当前所有闪卡已全部规范纳入原生卡组！");
+        expect(dm).toContain("aria-label=\"关闭提示\"");
         expect(dm).toContain("treeHintDismissed = true");
 
         render(DeckManager, {
@@ -97,6 +103,10 @@ describe("闪卡-23 · 卡组管理首屏 ≤2 排工具/横幅可关 + 桌面�
                     deckManagerFilterActive: "活跃卡组",
                     deckManagerFilterEmpty: "空卡组",
                     deckManagerMore: "更多",
+                    deckManagerUi: {
+                        scanAllDone: "全库扫描完毕：当前所有闪卡已全部规范纳入原生卡组！",
+                        scanFound: "扫描完成：发现 {n} 个存量/第三方插件卡组资产，可一键接入",
+                    },
                 } as any,
             },
         });

@@ -1062,7 +1062,7 @@
             const nextDeck = created ?? ({ id: createdID, name: clean, size: 0, created: "", updated: "" } as RiffDeck);
             availableDecks = [...availableDecks.filter(deck => deck.id !== createdID), { ...nextDeck, name: nextDeck.name || clean }];
             emitDeckListChanged("create", createdID);
-            showMessage(`卡组「${clean}」已创建`, 1800, "info");
+            showMessage((t.managerUi?.deckCreated ?? "").replace("{name}", clean), 1800, "info");
             await refreshAfterMutation();
             return createdID;
         } catch (e: any) {
@@ -1142,7 +1142,7 @@
             treeMoveDeckID = "";
             treeMoveParentID = "";
             treeMoveError = "";
-            showMessage(t.manager.treeMoved ?? "卡组分组已更新", 1800, "info");
+            showMessage(t.manager.treeMoved ?? "", 1800, "info");
             await refreshAfterMutation();
         } catch (e: any) {
             deckParentMap = previousParent;
@@ -1177,7 +1177,7 @@
             undoState = null;
             if (undoTimer) clearTimeout(undoTimer);
             undoTimer = null;
-            showMessage("已撤销", 1600, "info");
+            showMessage(t.managerUi?.undone ?? "", 1600, "info");
         } catch (e) {
             state.busy = false;
             showMessage(friendlyError(e), 3200, "error");
@@ -1282,7 +1282,7 @@
             addOnly: Boolean(event.ctrlKey || event.metaKey),
         });
         if (plan.mode === "noop") {
-            if (plan.note === "same-deck") showMessage("该卡片已在此卡组", 1800, "info");
+            if (plan.note === "same-deck") showMessage(t.managerUi?.alreadyInDeck ?? "", 1800, "info");
             return;
         }
         cardDropBusy = true;
@@ -1292,7 +1292,7 @@
             );
             const result = await executeCardDrop(plan, { add: addCardsToDeck, remove: removeCardsFromDeck });
             if (result.ok === false) {
-                showMessage(friendlyError(result.error ?? "加入卡组失败"), 3200, "error");
+                showMessage(friendlyError(result.error ?? (t.managerUi?.addDeckFailed ?? "")), 3200, "error");
                 return;
             }
             const targetName = deckNameByID.get(plan.targetDeckID) ?? plan.targetDeckID;
@@ -1331,7 +1331,7 @@
                     await refreshAfterMutation();
                 });
             } else if (!deckCountsLoaded) {
-                showMessage(`${message}（暂不可撤销）`, 3600, result.error ? "error" : "info");
+                showMessage(message + (t.managerUi?.undoUnavailableSuffix ?? ""), 3600, result.error ? "error" : "info");
             } else {
                 showMessage(message, result.error ? 4200 : 2200, result.error ? "error" : "info");
             }
@@ -1355,7 +1355,7 @@
             const latest = await latestDeckLayout();
             const latestTree = buildDeckTree(availableDecks, latest.parentMap, latest.orderMap);
             if (targetDeckID && getDeckSubtreeIDs(latestTree, movedID).includes(targetDeckID)) {
-                showMessage("不能把卡组拖进自己的子组", 2500, "error");
+                showMessage(t.managerUi?.cannotDropIntoSelf ?? "", 2500, "error");
                 return;
             }
             const result = replayDeckMoveOnLatest({
@@ -1404,7 +1404,7 @@
                     JSON.stringify(latest.parentMap) !== JSON.stringify(result.parentMap)
                     || JSON.stringify(latest.orderMap) !== JSON.stringify(result.orderMap)
                 ) {
-                    showMessage("卡组层级已被其它窗口修改，本次撤销已跳过", 3200, "info");
+                    showMessage(t.managerUi?.undoSkippedStale ?? "", 3200, "info");
                     return;
                 }
                 deckParentMap = previousParent;
@@ -2039,7 +2039,7 @@
             invalidateDueCache();
             selected = [];
             showMessage(
-                suspend ? `已暂停 ${blockIDs.length} 张卡片` : `已恢复 ${blockIDs.length} 张卡片`,
+                (suspend ? (t.managerUi?.suspendedN ?? "") : (t.managerUi?.unsuspendedN ?? "")).replace("{n}", String(blockIDs.length)),
                 2200,
                 "info",
             );
@@ -2066,7 +2066,7 @@
             const ok = await unburyV2Cards(cardIDs);
             if (!ok) throw new Error("当前内核不支持解除埋藏");
             invalidateDueCache();
-            showMessage(`已解除 ${cardIDs.length} 张卡片的埋藏`, 2200, "info");
+            showMessage((t.managerUi?.unburiedN ?? "").replace("{n}", String(cardIDs.length)), 2200, "info");
             selected = [];
             await load();
         } catch (e: any) {
@@ -2095,7 +2095,7 @@
 
     async function openNativeManage(kind: NativeManageKind) {
         if (!isV2NativeManageAvailable()) {
-            showMessage("当前思源未启用 3.9 原生闪卡 V2，无法执行原生管理操作。", 3200, "info");
+            showMessage(t.managerUi?.v2Unavailable ?? "", 3200, "info");
             return;
         }
         nativeManageKind = kind;
@@ -2132,7 +2132,7 @@
             const cardIDs = resolveSelectedV2CardIDs([...selected]);
             if (cardIDs.length === 0) throw new Error("未找到可写入的原生卡片 ID");
             await setV2CardFlag(cardIDs, flag as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7);
-            showMessage(flag === 0 ? `已清除 ${cardIDs.length} 张卡片的原生旗标` : `已将 ${cardIDs.length} 张卡片标记为原生旗标 ${flag}`, 2400, "info");
+            showMessage((flag === 0 ? (t.managerUi?.flagCleared ?? "") : (t.managerUi?.flagSet ?? "")).replace("{n}", String(cardIDs.length)).replace("{flag}", String(flag)), 2400, "info");
             nativeManageKind = null;
             selected = [];
             await load();
@@ -2158,7 +2158,7 @@
                 const cardIDs = resolveSelectedV2CardIDs([...selected]);
                 if (cardIDs.length === 0) throw new Error("未找到可写入的原生卡片 ID");
                 await setV2CardPreset(cardIDs, presetID);
-                showMessage(`已为 ${cardIDs.length} 张卡片应用原生排期预设`, 2400, "info");
+                showMessage((t.managerUi?.presetApplied ?? "").replace("{n}", String(cardIDs.length)), 2400, "info");
             } else {
                 const selectedSet = new Set(selected);
                 const notebookIDs = new Set<string>();
@@ -2173,7 +2173,7 @@
                 for (const notebookID of notebookIDs) {
                     await saveV2NotebookStudyPolicy("Active", notebookID, presetID);
                 }
-                showMessage(`已更新 ${notebookIDs.size} 个笔记本的默认排期预设`, 2400, "info");
+                showMessage((t.managerUi?.notebookPresetUpdated ?? "").replace("{n}", String(notebookIDs.size)), 2400, "info");
             }
             nativeManageKind = null;
             selected = [];
@@ -2216,7 +2216,7 @@
                 await assignV2CardTags([cardID], next);
                 updated += 1;
             }
-            showMessage(`已为 ${updated} 张卡片追加原生标签`, 2400, "info");
+            showMessage((t.managerUi?.tagsAdded ?? "").replace("{n}", String(updated)), 2400, "info");
             nativeManageKind = null;
             nativeNewTagName = "";
             nativeSelectedTagIDs = [];
@@ -2254,7 +2254,7 @@
                 await assignV2CardTags([cardID], next);
                 updated += 1;
             }
-            showMessage(updated > 0 ? `已从 ${updated} 张卡片移除所选原生标签` : "选中卡片上都没有这些标签", 2400, "info");
+            showMessage(updated > 0 ? (t.managerUi?.tagsRemoved ?? "").replace("{n}", String(updated)) : (t.managerUi?.noTagsToRemove ?? ""), 2400, "info");
             nativeManageKind = null;
             nativeSelectedTagIDs = [];
             selected = [];
@@ -2276,7 +2276,7 @@
             const cardIDs = resolveSelectedV2CardIDs([...selected]);
             if (cardIDs.length === 0) throw new Error("未找到可写入的原生卡片 ID");
             await clearV2CardPreset(cardIDs);
-            showMessage(`已清除 ${cardIDs.length} 张卡片的单卡预设覆盖`, 2400, "info");
+            showMessage((t.managerUi?.presetOverrideCleared ?? "").replace("{n}", String(cardIDs.length)), 2400, "info");
             nativeManageKind = null;
             selected = [];
             await load();
@@ -2344,7 +2344,7 @@
         }
 
         if (!targetDeckId) {
-            showMessage(t.deckPickerNeedDeck ?? "请选择或新建目标卡组", 2500, "info");
+            showMessage(t.managerUi?.needTargetDeck ?? "", 2500, "info");
             return;
         }
 
@@ -2569,7 +2569,7 @@
                     if (target) {
                         openDetail(target);
                     } else {
-                        showMessage(t.manager?.cardNotFound ?? "未找到对应卡片，可能已被移出卡组", 2500, "info");
+                        showMessage(t.managerUi?.cardNotFound ?? "", 2500, "info");
                     }
                 }
             } catch {
@@ -2808,7 +2808,7 @@
             aria-controls="lv-mgr-filters-panel"
             onclick={() => (mobileFiltersOpen = !mobileFiltersOpen)}
         >
-            <span>筛选{activeSecondaryFilterCount > 0 ? ` (${activeSecondaryFilterCount})` : ""}</span>
+            <span>{t.managerUi?.filter ?? "筛选"}{activeSecondaryFilterCount > 0 ? ` (${activeSecondaryFilterCount})` : ""}</span>
             <span aria-hidden="true">{mobileFiltersOpen ? "▴" : "▾"}</span>
         </button>
         <button
@@ -2857,7 +2857,7 @@
             title={deckScope?.name ? `卡组范围：${deckScope.name}` : "选择当前卡组范围"}
             aria-label="卡组范围"
         >
-            <option value="">全部卡组</option>
+            <option value="">{t.managerUi?.allDecks ?? "全部卡组"}</option>
             {#each deckTree.order as node (node.id)}
                 <option value={node.id}>{`${"— ".repeat(node.depth)}${node.deck.name}`} ({node.deck.size ?? 0})</option>
             {/each}
@@ -2883,7 +2883,7 @@
                 title="按标签筛选"
                 aria-label="按标签筛选"
             >
-                <option value="">标签：全部</option>
+                <option value="">{t.managerUi?.tagAll ?? "标签：全部"}</option>
                 {#each availableTags as tag (tag)}
                     <option value={tag}>#{tag}</option>
                 {/each}
@@ -2892,8 +2892,8 @@
         <select class="b3-select lv-sort" bind:value={cardTypeFilter} onchange={applyCardTypeFilter} title={t.manager.cardTypeFilter ?? "卡型"} aria-label={t.manager.cardTypeFilter ?? "卡型"}>
             <option value="all">{t.manager.cardTypeAll ?? "卡型：全部"}</option>
             <option value="attr-qa">{t.manager.cardTypeAttrQa ?? "卡型：属性问答"}</option>
-            <option value="sequence">📋 阶梯列表</option>
-            <option value="doc-review">📄 文档温故</option>
+            <option value="sequence">{t.managerUi?.typeSequence ?? "📋 阶梯列表"}</option>
+            <option value="doc-review">{t.managerUi?.typeDocReview ?? "📄 文档温故"}</option>
             <option value="outline-cloze">{t.manager.cardTypeOutlineCloze ?? "卡型：大纲挖空"}</option>
             <option value="superblock">{t.manager.cardTypeSuperBlock ?? "卡型：超级块"}</option>
             <option value="occlusion">{t.manager.cardTypeOcclusion ?? "卡型：图片遮挡"}</option>
@@ -2935,7 +2935,7 @@
                 onclick={clearFilters}
             >
                 <LvIcon name="close" size={12} />
-                <span>重置</span>
+                <span>{t.managerUi?.reset ?? "重置"}</span>
             </button>
         {/if}
         </div>
@@ -2987,15 +2987,15 @@
                         title="返回卡组管理列表"
                     >
                         <LvIcon name="chevron-left" size={13} />
-                        <span>返回卡组列表</span>
+                        <span>{t.managerUi?.backToDecks ?? "返回卡组列表"}</span>
                     </button>
                 {/if}
                 <div class="lv-deck-scope-info" role="status">
                     <span class="lv-deck-scope-icon"><LvIcon name="book" size={15} /></span>
                     <span>{t.manager.deckScopeLabel ?? "当前卡组"}：<strong class="lv-deck-scope-name">{deckScope.name}</strong></span>
-                    <span class="ft__smaller ft__on-surface">({total} 张闪卡)</span>
+                    <span class="ft__smaller ft__on-surface">({total} {t.managerUi?.cardsUnit ?? "张闪卡"})</span>
                     {#if scopeIsDynamic}
-                        <span class="lv-chip2 lv-chip2--primary" title="动态卡组：按查询条件自动收卡，移出时写 exclude 而非直接解绑">动态卡组</span>
+                        <span class="lv-chip2 lv-chip2--primary" title="动态卡组：按查询条件自动收卡，移出时写 exclude 而非直接解绑">{t.managerUi?.dynamicDeck ?? "动态卡组"}</span>
                     {/if}
                 </div>
             </div>
@@ -3009,7 +3009,7 @@
                         title="开始复习本卡组"
                     >
                         <LvIcon name="learn" size={13} />
-                        <span>复习本组</span>
+                        <span>{t.managerUi?.reviewGroup ?? "复习本组"}</span>
                     </button>
                     <button
                         type="button"
@@ -3019,7 +3019,7 @@
                         title="突击练习本卡组（不计入遗忘）"
                     >
                         <LvIcon name="zap" size={13} />
-                        <span>突击</span>
+                        <span>{t.managerUi?.cram ?? "突击"}</span>
                     </button>
                 {/if}
                 <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={clearDeckScope} title="清除卡组限制，查看全部闪卡">
@@ -3055,16 +3055,16 @@
                         title="解除原生埋藏（今天不学/兄弟卡埋藏后放回队列）"
                         onclick={() => void batchUnbury()}
                     >
-                        <LvIcon name="play" size={14} /> <span>解除埋藏</span>
+                        <LvIcon name="play" size={14} /> <span>{t.managerUi?.unbury ?? "解除埋藏"}</span>
                     </button>
                     <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} title="写入思源 3.9 原生卡片旗标" onclick={() => void openNativeManage("flag")}>
-                        <LvIcon name="flag" size={14} /> <span>旗标</span>
+                        <LvIcon name="flag" size={14} /> <span>{t.managerUi?.flag ?? "旗标"}</span>
                     </button>
                     <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} title="应用原生排期预设（卡片或笔记本）" onclick={() => void openNativeManage("preset")}>
-                        <LvIcon name="calendar" size={14} /> <span>预设</span>
+                        <LvIcon name="calendar" size={14} /> <span>{t.managerUi?.preset ?? "预设"}</span>
                     </button>
                     <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} title="追加思源 3.9 原生闪卡标签" onclick={() => void openNativeManage("tag")}>
-                        <LvIcon name="list" size={14} /> <span>原生标签</span>
+                        <LvIcon name="list" size={14} /> <span>{t.managerUi?.nativeTags ?? "原生标签"}</span>
                     </button>
                 {/if}
                 <button class="b3-button b3-button--outline lv-btn-tool" disabled={batchBusy !== null} onclick={exportSelected}><LvIcon name="book" size={14} /> <span>{t.manager.exportCsv}</span></button>
@@ -3094,7 +3094,7 @@
                     <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={nativeBusy} aria-label={t.common?.close ?? "关闭"} onclick={closeNativeManage}><LvIcon name="close" size={13} /></button>
                 </div>
                 <p class="ft__smaller ft__on-surface" style="margin: var(--lv-sp-2) 0">
-                    将对已选的 {selected.length} 张卡片写入思源 3.9 原生闪卡数据（与原生复习面板保持一致）。
+                    {(t.managerUi?.nativeWriteHint ?? "将对已选的 {n} 张卡片写入思源 3.9 原生闪卡数据（与原生复习面板保持一致）。").replace("{n}", String(selected.length))}
                 </p>
                 {#if nativeError}<p class="lv-batch-error" role="alert" aria-live="assertive" style="margin: var(--lv-sp-2) 0">{nativeError}</p>{/if}
                 {#if nativeBusy && nativeManageKind !== "flag"}
@@ -3103,44 +3103,44 @@
                     <div class="fn__flex-wrap" style="display: flex; flex-wrap: wrap; gap: var(--lv-sp-2); margin: var(--lv-sp-3) 0">
                         {#each [1, 2, 3, 4, 5, 6, 7] as flag (flag)}
                             <button type="button" class="b3-button b3-button--outline lv-btn-tool" disabled={nativeBusy} onclick={() => void applyNativeFlag(flag)}>
-                                <LvIcon name="flag" size={13} /> <span>旗标 {flag}</span>
+                                <LvIcon name="flag" size={13} /> <span>{(t.managerUi?.flagN ?? "旗标 {n}").replace("{n}", String(flag))}</span>
                             </button>
                         {/each}
                         <button type="button" class="b3-button b3-button--outline lv-btn-tool" disabled={nativeBusy} onclick={() => void applyNativeFlag(0)}>
-                            <LvIcon name="ban" size={13} /> <span>清除旗标</span>
+                            <LvIcon name="ban" size={13} /> <span>{t.managerUi?.clearFlag ?? "清除旗标"}</span>
                         </button>
                     </div>
                 {:else if nativeManageKind === "preset"}
                     <div style="margin: var(--lv-sp-3) 0">
-                        <div class="ft__smaller" style="margin-bottom: calc(var(--lv-space-unit) * 2); color: var(--lv-color-text-muted)">排期预设</div>
+                        <div class="ft__smaller" style="margin-bottom: calc(var(--lv-space-unit) * 2); color: var(--lv-color-text-muted)">{t.managerUi?.schedulePreset ?? "排期预设"}</div>
                         <select class="b3-select fn__block" bind:value={nativeSelectedPresetID} disabled={nativeBusy}>
                             {#each nativePresets as preset (preset.id)}
                                 <option value={preset.id}>{preset.name}</option>
                             {/each}
                         </select>
                         {#if nativePresets.length === 0}
-                            <p class="ft__smaller ft__on-surface" style="margin-top: var(--lv-sp-2)">尚未在思源原生闪卡中创建排期预设。</p>
+                            <p class="ft__smaller ft__on-surface" style="margin-top: var(--lv-sp-2)">{t.managerUi?.noNativePreset ?? "尚未在思源原生闪卡中创建排期预设。"}</p>
                         {/if}
                         {#if sharedScheduleCount > 0}
                             <p class="ft__smaller ft__on-surface" style="margin-top: var(--lv-sp-2)">
-                                其中 {sharedScheduleCount} 张卡同时挂在多个卡组：思源原生排期是「一张卡一份」，改这里会同时影响它所在的所有卡组。
+                                {(t.managerUi?.sharedScheduleHint ?? "其中 {n} 张卡同时挂在多个卡组：思源原生排期是「一张卡一份」，改这里会同时影响它所在的所有卡组。").replace("{n}", String(sharedScheduleCount))}
                             </p>
                         {/if}
                     </div>
                     <div style="margin: var(--lv-sp-3) 0">
                         <label class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; margin-bottom: var(--lv-sp-2)">
                             <input type="radio" bind:group={nativePresetScope} value="card" disabled={nativeBusy} />
-                            <span>仅选中卡片（单卡预设覆盖）</span>
+                            <span>{t.managerUi?.presetScopeCard ?? "仅选中卡片（单卡预设覆盖）"}</span>
                         </label>
                         <label class="fn__flex" style="gap: var(--lv-sp-2); align-items: center">
                             <input type="radio" bind:group={nativePresetScope} value="notebook" disabled={nativeBusy} />
-                            <span>所在笔记本默认（写入学习策略）</span>
+                            <span>{t.managerUi?.presetScopeNotebook ?? "所在笔记本默认（写入学习策略）"}</span>
                         </label>
                     </div>
                 {:else}
                     <div style="max-height: 220px; overflow: auto; margin: var(--lv-sp-3) 0; border: 1px solid var(--lv-border-subtle, rgba(0,0,0,.08)); border-radius: var(--lv-r-s); padding: var(--lv-sp-2)">
                         {#if nativeTags.length === 0}
-                            <p class="ft__smaller ft__on-surface" style="margin: 0">暂无原生标签，可在下方输入新标签名创建。</p>
+                            <p class="ft__smaller ft__on-surface" style="margin: 0">{t.managerUi?.noNativeTags ?? "暂无原生标签，可在下方输入新标签名创建。"}</p>
                         {:else}
                             {#each nativeTags as tag (tag.id)}
                                 <label class="fn__flex" style="gap: var(--lv-sp-2); align-items: center; margin-bottom: var(--lv-sp-2)">
@@ -3161,7 +3161,7 @@
                         {/if}
                     </div>
                     <div style="margin: var(--lv-sp-3) 0">
-                        <div class="ft__smaller" style="margin-bottom: calc(var(--lv-space-unit) * 2); color: var(--lv-color-text-muted)">或新建标签</div>
+                        <div class="ft__smaller" style="margin-bottom: calc(var(--lv-space-unit) * 2); color: var(--lv-color-text-muted)">{t.managerUi?.newTag ?? "或新建标签"}</div>
                         <input class="b3-text-field fn__block" placeholder="输入新标签名称" bind:value={nativeNewTagName} disabled={nativeBusy} />
                     </div>
                 {/if}
@@ -3321,24 +3321,24 @@
                             <span class="lv-text" title={cardRowTitle(b)}>{@html highlightSearchHit(cardRowTitle(b), deferredFilter)}</span>
                             <span class="lv-meta ft__smaller ft__on-surface">
                                 {#if (ctx.getStarredCardIDs?.() ?? []).includes(b.id)}
-                                    <span class="lv-chip2 lv-chip2--warn" title="星标重点卡"><LvIcon name="star" size={11} /> 星标</span>
+                                    <span class="lv-chip2 lv-chip2--warn" title="星标重点卡"><LvIcon name="star" size={11} /> {t.managerUi?.starredBadge ?? "星标"}</span>
                                 {/if}
                                 {#if typeof (b as any).riffCard?.flag === "number" && (b as any).riffCard.flag > 0}
-                                    <span class="lv-chip2 lv-chip2--warn" title="思源原生旗标"><LvIcon name="flag" size={11} /> 原生旗标 {(b as any).riffCard.flag}</span>
+                                    <span class="lv-chip2 lv-chip2--warn" title="思源原生旗标"><LvIcon name="flag" size={11} /> {t.managerUi?.nativeFlagBadge ?? "原生旗标"} {(b as any).riffCard.flag}</span>
                                 {/if}
                                 {#if String((b as any).riffCard?.presetOverrideID ?? "").trim()}
-                                    <span class="lv-chip2 lv-chip2--default" title="思源原生排期预设覆盖"><LvIcon name="calendar" size={11} /> 原生预设</span>
+                                    <span class="lv-chip2 lv-chip2--default" title="思源原生排期预设覆盖"><LvIcon name="calendar" size={11} /> {t.managerUi?.nativePresetBadge ?? "原生预设"}</span>
                                 {/if}
                                 {#if groupMode === "card"}
                                     <span class="lv-chip2 lv-chip2--default" title={`原生卡片 ID：${rowCardID(b) || "未知"}`}>
                                         <LvIcon name="cards" size={10} />
                                         {#if String((b as any).riffCard?.variantKey ?? "").trim()}
                                             {String((b as any).riffCard?.variantKey)}
-                                            {#if siblingCardCount(b) > 1}· 同源 {siblingCardCount(b)} 张{/if}
+                                            {#if siblingCardCount(b) > 1}{(t.managerUi?.sameSourceN ?? "· 同源 {n} 张").replace("{n}", String(siblingCardCount(b)))}{/if}
                                         {:else if siblingCardCount(b) > 1}
-                                            同源 {siblingCardCount(b)} 张
+                                            {(t.managerUi?.sameSourceNPlain ?? "同源 {n} 张").replace("{n}", String(siblingCardCount(b)))}
                                         {:else}
-                                            单卡
+                                            {t.managerUi?.singleCard ?? "单卡"}
                                         {/if}
                                     </span>
                                 {/if}
@@ -3358,7 +3358,7 @@
                                     </span>
                                 {/if}
                                 {#if !stripHtml(b.content)}
-                                    <span class="lv-chip2 lv-chip2--error" title="原笔记块内容为空或已丢失"><LvIcon name="warning" size={11} /> 内容缺失</span>
+                                    <span class="lv-chip2 lv-chip2--error" title="原笔记块内容为空或已丢失"><LvIcon name="warning" size={11} /> {t.managerUi?.contentMissing ?? "内容缺失"}</span>
                                 {/if}
                                 {#if isCardSuspended(b)}
                                     <span class="lv-chip2 lv-chip2--warn" title={t.manager.statusSuspended ?? "状态：已暂停"}>{t.manager.statusSuspended ?? "状态：已暂停"}</span>
