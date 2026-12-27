@@ -41,14 +41,39 @@ export interface DebtItem {
 /** 过长阈值（归一化纯文本字符数）：一卡一知识点的可读性护栏 */
 export const TOO_LONG_CHARS = 280;
 
+/**
+ * 不用 `\p{P}` 属性转义（思源 3.9 goja 内核不可靠支持）：按码点剥离中英文标点/空白。
+ */
+function isPunctuationOrSpaceCodePoint(cp: number): boolean {
+    if (cp <= 0x20 || (cp >= 0x7F && cp <= 0x9F)) return true;
+    if (cp >= 0x21 && cp <= 0x2F) return true;
+    if (cp >= 0x3A && cp <= 0x40) return true;
+    if (cp >= 0x5B && cp <= 0x60) return true;
+    if (cp >= 0x7B && cp <= 0x7E) return true;
+    if (cp >= 0x00A0 && cp <= 0x00BF) return true;
+    if (cp === 0x1680 || (cp >= 0x2000 && cp <= 0x206F)) return true;
+    if (cp === 0x2028 || cp === 0x2029 || cp === 0x202F || cp === 0x205F || cp === 0x3000) return true;
+    if (cp >= 0x3001 && cp <= 0x303F) return true;
+    if ((cp >= 0xFF01 && cp <= 0xFF0F) || (cp >= 0xFF1A && cp <= 0xFF20) || (cp >= 0xFF3B && cp <= 0xFF40) || (cp >= 0xFF5B && cp <= 0xFF65)) return true;
+    return false;
+}
+
+function stripWhitespaceAndPunctuation(text: string): string {
+    let out = "";
+    for (const ch of text) {
+        const cp = ch.codePointAt(0) ?? 0;
+        if (isPunctuationOrSpaceCodePoint(cp)) continue;
+        out += ch;
+    }
+    return out;
+}
+
 /** 归一化文本：去 ==标记==（保留内文）、去全部空白、去排版记号、小写——重复判定与泄漏判定的共同底座 */
 export function normalizeCardText(md: string): string {
-    return (md ?? "")
+    return stripWhitespaceAndPunctuation((md ?? "")
         .normalize("NFC")
         .replace(/==([^=]*)==/g, "$1")
-        .replace(/[#*_`~>[\]()]/g, "")
-        .replace(/[\s\p{P}]/gu, "")
-        .replace(/\s+/g, "")
+        .replace(/[#*_`~>[\]()]/g, ""))
         .trim()
         .toLowerCase();
 }

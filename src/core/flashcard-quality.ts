@@ -5,7 +5,33 @@ export type QaDraftIssue = "empty-question" | "empty-answer" | "reserved-markup"
 
 const INLINE_OR_BLOCK_CODE = /```([\s\S]*?)```|`([^`\n]+)`/g;
 const LATEX_MATH = /\$\$([\s\S]*?)\$\$|\$([^$\n]+)\$/g;
-const UNICODE_WORD_OR_NUM = /[\p{L}\p{N}]/u;
+
+/**
+ * 不使用 `\p{L}` / `\p{N}` Unicode 属性转义（思源 3.9 goja 内核不可靠支持）：
+ * 按码点判断常见文字/数字，排除中英文标点、空白与符号。
+ */
+function isWordOrNumCodePoint(cp: number): boolean {
+    if ((cp >= 0x30 && cp <= 0x39) || (cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A)) return true;
+    if (cp === 0xD7 || cp === 0xF7) return false;
+    if (cp >= 0x00C0 && cp <= 0x02AF) return true;
+    if (cp >= 0x0370 && cp <= 0x1FFF) return true;
+    if (cp >= 0x3040 && cp <= 0x30FF) return true;
+    if (cp >= 0x3400 && cp <= 0x4DBF) return true;
+    if (cp >= 0x4E00 && cp <= 0x9FFF) return true;
+    if (cp >= 0xAC00 && cp <= 0xD7AF) return true;
+    if (cp >= 0xF900 && cp <= 0xFAFF) return true;
+    if ((cp >= 0xFF10 && cp <= 0xFF19) || (cp >= 0xFF21 && cp <= 0xFF3A) || (cp >= 0xFF41 && cp <= 0xFF5A)) return true;
+    if (cp >= 0x20000 && cp <= 0x2FA1F) return true;
+    return false;
+}
+
+function hasUnicodeWordOrNum(text: string): boolean {
+    for (const ch of text) {
+        const cp = ch.codePointAt(0) ?? 0;
+        if (isWordOrNumCodePoint(cp)) return true;
+    }
+    return false;
+}
 
 /**
  * 校验文本是否具备实质题面内容。
@@ -37,7 +63,7 @@ export function hasMeaningfulPrompt(markdownOrText: string): boolean {
     if (!cleaned) return false;
 
     // 4. 必须包含至少一个实质文字（字母、汉字、假名等）或数字
-    return UNICODE_WORD_OR_NUM.test(cleaned);
+    return hasUnicodeWordOrNum(cleaned);
 }
 
 export function validateQaDraft(q: string, a: string): QaDraftIssue[] {

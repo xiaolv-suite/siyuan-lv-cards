@@ -2542,6 +2542,11 @@
                 data-testid="settings-v2-redetect-status"
             >{v2Status}</div>
         {/if}
+        <LvRow label={t.settings.mcpWritesLabel} hint={t.settings.mcpWritesHint}>
+            {#snippet children()}
+                <LvSwitch bind:checked={draft.mcpWritesEnabled} ariaLabel={t.settings.mcpWritesLabel} />
+            {/snippet}
+        </LvRow>
         <LvRow label={t.settings.suspendedManage} hint={t.settings.suspendedHint.replace("${n}", String(ctx.getSuspendedCount()))}>
             {#snippet children()}
                 <button class="b3-button b3-button--outline lv-btn-tool" aria-label={t.settings.suspendedRestore} disabled={restoreSuspendedBusy || ctx.getSuspendedCount() === 0} aria-busy={restoreSuspendedBusy} onclick={restoreAllSuspended}>

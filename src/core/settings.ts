@@ -129,6 +129,8 @@ export interface LvCardsSettings {
     uiMode: "simple" | "advanced";
     /** 顶栏图标点击直接进入复习（若有到期卡；默认 false，打开闪卡主页面） */
     topbarDirectReview: boolean;
+    /** MCP POC：允许外部 MCP 客户端通过 lv_cards 执行写操作（默认关闭；写仍需 dryRun+confirmToken+备份回滚） */
+    mcpWritesEnabled: boolean;
     /** AI 配置（M2·FR7）：siyuan=思源内置 AI；custom=OpenAI 兼容端点 */
     aiMode: "siyuan" | "custom";
     aiEndpoint: string;
@@ -294,6 +296,7 @@ export function defaultSettings(): LvCardsSettings {
         lastManagerView: "",
         onboarded: false,
         topbarDirectReview: false,
+        mcpWritesEnabled: false,
         blockActionPreferences: {
             disabledActionIds: [],
             pinnedActionIds: [],
@@ -336,7 +339,7 @@ const BOOL_FIELDS: (keyof LvCardsSettings)[] = [
     "sfxEnabled", "examEnabled", "dailyTipEnabled", "onboarded", "aiCostBudgetEnabled", "weeklyReportEnabled",
     // 假开关修复：这两键过去漏在 BOOL_FIELDS 外，脏值（"false"/1/null）会原样穿过 normalize 落盘，
     // UI 显示与实际行为就此分叉；docCardBadgeEnabled 现已被逐出设置页（功能从未实现，见下方强制 false）。
-    "docCardBadgeEnabled", "topbarDirectReview",
+    "docCardBadgeEnabled", "topbarDirectReview", "mcpWritesEnabled",
     "aiKeyConfigured", "aiFallbackKeyConfigured", "ankiClientKeyConfigured",
 ];
 const STR_FIELDS: (keyof LvCardsSettings)[] = [
