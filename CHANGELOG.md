@@ -1,5 +1,16 @@
 # Changelog
 
+## v2026.12.51 - 2026-12-28
+
+### 2026.12.51 · 八仓统一发版（闪卡）：移动端走查修复 + C1 裸中文清零 + 共享 MCP/UI 加固
+> 承接 v2026.12.49。本版为 v2026.12.51 八仓统一发版之闪卡仓：收紧移动端复习页顶部 chrome 并消除题干半裁切、热区裁切/重叠；关闭设置页在移动/粗指针下的自动聚焦；完成 C1 裸中文清零与审计返修；同步共享 `lv-kernel-mcp.ts` union `schema.type` 校验与 `lv-ui.ts` timer 类型加固；不改卡片 schema、复习排期规则、用户 Markdown、数据模型与预算 JSON（`bundle-budget.json` 未改）。
+
+- **移动端走查修复**：390px 复习页顶部 chrome 收紧、题干不再半裁切，移动热区裁切/重叠与键盘优先级修复；设置页在移动/粗指针环境打开时不再自动聚焦输入框，避免软键盘顶起布局。
+- **C1 裸中文清零**：`ReviewProgressHeader`、卡组管理、题型属性弹窗等模块裸中文迁移至 zh/en i18n 词条并完成 1 BLOCKER + 1 HIGH + 4 MINOR 审计返修，i18n 键对齐与停增门禁通过。
+- **共享底座加固**：同步共享 `lv-kernel-mcp.ts` 对 union `schema.type` 的校验修复与 `lv-ui.ts` `timer: number | undefined` 类型加固（共享 kit 投影与 `.lv-kit.lock.json` 锁定一致）。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-check`（`BAZAAR_GATE_OK`）与隔离 SiYuan 3.9.1 走查结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.51` tag CI Release 实际资产为准。
+- **本地构建（2026-12-28）**：`package.zip` 2488076 B / SHA-256 `ae71f8b98b469a8e3c5c6dd18cb0a66491b414a5c2f0d7a580b7667db620049a`（`package.zip.sha256` 已回填本地真值，格式 `<hex>  package.zip`；沿用历史两阶段契约，发版后按 Linux Release 实际资产回写）；`dist/index.js` 939840 B（gzip 297496 B）、`dist/index.css` 143560 B、`dist/kernel.js` 81848 B、`dist/plugin.json` 2717 B（version 2026.12.51）；`check:bundle` PASS（297496 ≤ 314206，余 16,710 B）。
+
 ## v2026.12.49 - 2026-12-27
 
 ### 2026.12.49 · 第 1 档：内核 MCP 迁共享运行时 + 今日决策面板与 7 天负荷预测 + 裸中文再降（闪卡）
