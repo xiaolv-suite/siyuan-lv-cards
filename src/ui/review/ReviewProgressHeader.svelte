@@ -129,7 +129,7 @@
             <span class="lv-chip2 lv-cram-golden-chip" data-testid="review-cram-chip" data-test-badge="cram-golden" title="突击快刷模式：不改动复习排期与正式学习记录">
                 <LvIcon name="zap" size={12} />
                 <span class="lv-cram-chip-full">突击快刷模式</span>
-                <span class="lv-cram-chip-short" aria-hidden="true">突击</span>
+                <span class="lv-cram-chip-short">突击</span>
             </span>
         {/if}
         {#if budgetMin > 0}

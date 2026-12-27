@@ -228,9 +228,9 @@
 {/if}
 
 {#if showQuality}
-    <div class="lv-notice lv-notice--warn lv-banner-detail lv-quality-banner" class:lv-banner-detail--open={mobileOpen === "quality"} role="status" aria-live="polite" style="display: flex; align-items: center; justify-content: space-between; gap: var(--lv-sp-2); flex-wrap: wrap;">
+    <div class="lv-notice lv-notice--warn lv-banner-detail lv-quality-banner" class:lv-banner-detail--open={mobileOpen === "quality"} role="status" aria-live="polite">
         <span style="font-variant-numeric: tabular-nums;">{t.review.qualityExcluded.replace("${n}", String(qualityExcludedCount))}</span>
-        <div style="display: flex; gap: var(--lv-sp-2); align-items: center;">
+        <div>
             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={onRecheckQuality}>
                 <LvIcon name="refresh" size={12} /> <span>{t.review.qualityRecheck}</span>
             </button>
@@ -376,6 +376,18 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
+    .lv-quality-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--lv-sp-2);
+        flex-wrap: wrap;
+        > div {
+            display: flex;
+            gap: var(--lv-sp-2);
+            align-items: center;
+        }
+    }
     .lv-banner-detail {
         display: none !important;
     }
@@ -386,13 +398,12 @@
     /* 手机端：胶囊收紧为 32px 紧凑单行，::after 保持 44px 触控热区 */
     @media (max-width: 680px) {
         .lv-mobile-banner-bar {
-            flex-wrap: nowrap;
-            margin-bottom: var(--lv-sp-1);
-            overflow-x: auto;
-            scrollbar-width: none;
-            -webkit-overflow-scrolling: touch;
-
-            &::-webkit-scrollbar { display: none; }
+            position: relative;
+            z-index: 2;
+            flex-wrap: wrap;
+            gap: 12px 6px;
+            margin: 10px auto 10px;
+            overflow: visible;
         }
         .lv-banner-pill {
             position: relative;
@@ -453,13 +464,12 @@
     }
     @container (max-width: 680px) {
         .lv-mobile-banner-bar {
-            flex-wrap: nowrap;
-            margin-bottom: var(--lv-sp-1);
-            overflow-x: auto;
-            scrollbar-width: none;
-            -webkit-overflow-scrolling: touch;
-
-            &::-webkit-scrollbar { display: none; }
+            position: relative;
+            z-index: 2;
+            flex-wrap: wrap;
+            gap: 12px 6px;
+            margin: 10px auto 10px;
+            overflow: visible;
         }
         .lv-banner-pill {
             position: relative;

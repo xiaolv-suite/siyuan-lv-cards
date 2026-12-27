@@ -5365,7 +5365,8 @@
         }
 
         @media (max-width: 680px) {
-            padding: calc(2px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px))
+            /* 顶部留 5px：36px 顶栏按钮的 44px ::after 热区（±4px）不被 overflow-y:hidden 裁切 */
+            padding: calc(5px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px))
                 0 calc(8px + env(safe-area-inset-left, 0px));
 
             .lv-review-stage-top {
@@ -5443,8 +5444,10 @@
             margin: 0 auto;
 
             @media (max-width: 680px) {
-                min-height: 32px;
-                height: 32px;
+                position: relative;
+                z-index: 3;
+                min-height: 36px;
+                height: 36px;
                 gap: 4px;
                 .lv-review-topbar-back-text {
                     display: none;
@@ -5452,6 +5455,7 @@
                 > .b3-button,
                 .lv-review-close-btn {
                     position: relative;
+                    overflow: visible !important;
                     width: 36px;
                     min-width: 36px;
                     height: 36px;
@@ -5573,9 +5577,13 @@
                 /* 移动端宿主底栏（执行历史/字数状态栏）是覆盖层，评分栏必须整体上移，不能只靠 padding 内缩。 */
                 --lv-host-statusbar-h: 28px;
                 .lv-card {
-                    /* 窄屏禁止卡片作为 flex 子项被压缩：卡面完整撑开、由 .lv-review-stage-center 滚动，消除中间行半裁切 */
+                    /* 窄屏禁止卡片作为 flex 子项被压缩：卡面完整撑开、由 .lv-review-stage-center 滚动，消除中间行半裁切；50vh 封顶 430px（844 视口 50%=422 >420，430 既不破 50% 目标又防 1080p 窄分屏撑大空白） */
                     flex: 0 0 auto;
-                    min-height: max(140px, 50vh);
+                    min-height: max(140px, min(50vh, 430px));
+                    &::after {
+                        /* 卡面已由 stage 统一滚动，窄屏不再叠加底部渐变以免糊住短卡最后一行 */
+                        display: none;
+                    }
                 }
                 .lv-review-stage-bottom {
                     position: fixed;
@@ -5595,6 +5603,19 @@
                     border-top: 1px solid var(--lv-border-subtle, color-mix(in srgb, var(--lv-color-text) 8%, transparent));
                     box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
                 }
+            }
+        }
+
+        /* 软键盘/短屏规则必须在窄容器 50vh 保底之后并匹配优先级，避免键盘弹出仍强撑 422px */
+        &.lv-keyboard-open .lv-review-stage-center .lv-card,
+        :global(.lv-vv-keyboard-open) & .lv-review-stage-center .lv-card {
+            flex: 1 1 auto;
+            min-height: 104px;
+        }
+        @media (max-height: 460px) {
+            .lv-review-stage-center .lv-card {
+                flex: 1 1 auto;
+                min-height: 96px;
             }
         }
 
@@ -5622,21 +5643,21 @@
                 box-shadow: 0 4px 8px rgba(15, 23, 42, 0.05), 0 18px 38px -4px rgba(15, 23, 42, 0.12), var(--lv-inset-shine, inset 0 1px 0 rgba(255, 255, 255, 0.9));
             }
 
-            // 超长卡面底部柔和滚动指示羽化（防突兀截断）
+            // 超长卡面底部柔和滚动指示羽化（防突兀截断；克制渐变高度/透明度，不糊住短卡最后一行）
             &::after {
                 content: "";
                 position: sticky;
                 bottom: 0;
                 left: 0;
                 right: 0;
-                height: 14px;
+                height: 10px;
                 background: linear-gradient(to bottom, transparent, var(--lv-color-surface));
                 pointer-events: none;
-                margin-top: -14px;
+                margin-top: -10px;
                 display: block;
                 border-bottom-left-radius: var(--lv-r-card, 18px);
                 border-bottom-right-radius: var(--lv-r-card, 18px);
-                opacity: 0.6;
+                opacity: 0.35;
             }
 
             &.lv-anim-glow {
