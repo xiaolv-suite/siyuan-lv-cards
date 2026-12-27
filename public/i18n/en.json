@@ -4064,7 +4064,7 @@
     "cancel": "Cancel",
     "save": "Save",
     "confirm": "Confirm",
-    "treeHint": "Your decks are currently flat.",
+    "treeHint": "Your decks are currently flat. Use \"More → New Subdeck\" or \"Move to Group\" to build hierarchy; only the structure changes, not card content or review history.",
     "discoveredTitle": "Found {n} legacy SiYuan / 3rd-party plugin decks (one-click sync available)",
     "containsCards": "Includes {n} flashcards",
     "sample": "· Sample: {sample}",
