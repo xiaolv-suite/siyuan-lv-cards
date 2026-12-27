@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.49** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.51** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.49-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.51-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,19 +38,19 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.49 (Shared `lv-kernel-mcp` Runtime, Today's Decision Panel & 7-Day Load Forecast, Further i18n Cleanup)
+## 🚀 What's New in v2026.12.51 (Unified 8-Plugin Release: Mobile Walkthrough Fixes, C1 i18n Cleanup & Shared MCP/UI Hardening)
 
-> This v2026.12.49 Track 1 release for Lv Cards moves the `lv_cards` kernel MCP capability onto the shared `lv-kernel-mcp.ts` runtime and adds the isolated SiYuan 3.9.1 `/mcp` E2E; introduces the read-only Today's Decision Panel and 7-Day Load Forecast; removes another 109 bare-Chinese strings (editor Q&A notices and settings); and fixes 3 HIGH + 6 MINOR audit findings. Card schema, review scheduling, user Markdown, data model and budget JSON are unchanged.
+> This v2026.12.51 unified eight-plugin release for Lv Cards removes mobile review-header clipping and hit-target overlap and stops settings from autofocusing on mobile/coarse pointers; completes the C1 bare-Chinese cleanup with audit follow-ups; syncs the shared `lv-kernel-mcp.ts` union `schema.type` validation and the `lv-ui.ts` timer type fix; and passes the 390×844 desktop/mobile light/dark walkthrough with 0 anomalies. Card schema, review scheduling, user Markdown, data model and budget JSON (`bundle-budget.json`) are unchanged.
 
-- **Kernel MCP on the shared runtime**: the `lv_cards` capability now runs on the shared `lv-kernel-mcp.ts` runtime (unified protocol/schema/error envelope/confirmToken/rollbackToken; shared kit untouched). Keeps 5 read-only actions plus the `create_card` / `rollback_create_card` write-safety loop; adds fail-closed source-notebook admission for encrypted/closed/missing notebooks, removes plaintext rollbackToken persistence, and redacts persisted errors. Isolated SiYuan 3.9.1 `/mcp` E2E: **99/99 PASS**.
-- **Today's Decision Panel (F-07) + 7-Day Load Forecast (F-08)**: `dashboard.svelte` consumes V2 statistics day buckets with consistent overdue / due today / new / review / first-day-bar counts (`pastDue` folds into day one, `futureDue` is not truncated); supports desktop and 390×844 mobile with light/dark themes, 44px targets and dynamic decision titles; async load-forecast refresh never blocks the first snapshot frame.
-- **i18n cleanup**: 109 bare-Chinese strings in editor Q&A notices and settings migrated to language bundles (root baseline 740→631); i18n key parity and bare-CJK stop-gain gates pass.
-- **Verification**: `pnpm check` (including `check:versions`), `check:tokens`, `check:docs-facts`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle` and the Bazaar hard gate results are in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.49` tag CI Release.
-- **Release**: v2026.12.49 published as GitHub Release (release id 499404684, published 2026-12-27T10:01:17Z; tag CI Linux `package.zip` 2472341 B / SHA-256 `e75082a800a428abccc3e891b4994d0bd419996d287ba0f5868a6c99e39de794`; local Windows build 2472339 B / SHA-256 `7baaf40d8cd5cb7208f7833559b26224a345d1a4f8573601999dfdc88296fd03`; sidecar written back from the actual Release asset).
+- **Mobile walkthrough fixes**: the 390px review top chrome is tighter, the question stem is no longer half-clipped, mobile hit-target clipping/overlap and keyboard priority are fixed; settings no longer autofocuses an input on open under mobile/coarse pointers, so the soft keyboard no longer shifts the layout.
+- **C1 bare-Chinese cleanup**: bare-Chinese strings in ReviewProgressHeader, deck-manager, question-attribute dialog and related modules now use zh/en i18n entries, with 1 BLOCKER + 1 HIGH + 4 MINOR audit fixes; i18n key parity and stop-gain gates pass.
+- **Shared kit hardening**: syncs the `lv-kernel-mcp.ts` union `schema.type` validation fix and the `lv-ui.ts` `timer: number | undefined` type hardening (projected kit copies and `.lv-kit.lock.json` stay in lockstep).
+- **Verification**: `pnpm check` (including `check:versions`), `check:docs-facts`, `check:tokens`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle`, `bazaar-check` `BAZAAR_GATE_OK` and the zero-anomaly 8-plugin walkthrough are recorded in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.51` tag CI Release.
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.49**: Track 1: kernel MCP moved onto the shared `lv-kernel-mcp` runtime + Today's Decision Panel (F-07) and 7-Day Load Forecast (F-08) + 109 more bare-Chinese strings cleared + 3 HIGH / 6 MINOR audit fixes; keeps the create/rollback write-safety loop and 99/99 isolated SiYuan 3.9.1 E2E.
 - **v2026.12.48**: Track 0 stabilization batch: shared base slimming / live getDoc / kernel MCP wrapper + flashcard UI modernization and mobile fixes.
 - **v2026.12.43**: Wave 1 core-flow polish (Lv Cards): undo waits for the kernel receipt and handles `undoBlocked` honestly, in-review deck change, `repeatDue` waiting countdown and `learnAhead` early answering; syncs lv-kit 2026.12.43 shared base.
 - **v2026.12.42**: unified 8-repo maintenance patch: maintenance version sync, no functional changes; post-release CI compatibility/document gate fixes.
