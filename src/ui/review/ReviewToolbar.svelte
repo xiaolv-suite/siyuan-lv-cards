@@ -106,6 +106,13 @@
         /** V2 复习中调整当前卡片所属卡组（目标卡组 include + 来源移出）；返回 false 表示失败保持菜单 */
         onMoveToDeck?: (deckID: string) => Promise<boolean | void> | boolean | void;
     } = $props();
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     let moreMenuEl = $state<HTMLDivElement | null>(null);
     let adjustDeckOpen = $state(false);
@@ -230,10 +237,10 @@
         <LvIcon name="zap" size={13} />
         <span class="lv-tool-btn-label">
             {#if isCramMode}
-                突击中
+                {tx("c1252_cards_0211", "突击中")}
             {:else}
-                <span class="lv-cram-label-full">考前突击快刷</span>
-                <span class="lv-cram-label-short">快刷</span>
+                <span class="lv-cram-label-full">{tx("c1252_cards_0178", "考前突击快刷")}</span>
+                <span class="lv-cram-label-short">{tx("c1252_cards_0212", "快刷")}</span>
             {/if}
         </span>
     </button>
@@ -443,7 +450,7 @@
                 >
                     <span class="lv-menu-icon"><LvIcon name="moon" size={16} /></span>
                     <span>{t.review?.tbPause ?? "暂停本场"}</span>
-                    <span class="lv-menu-scope">保留进度</span>
+                    <span class="lv-menu-scope">{tx("c1252_cards_0213", "保留进度")}</span>
                 </button>
 
                 <!-- 20261117-03：复习界面快捷删卡与删块操作 -->
@@ -470,8 +477,8 @@
                         onclick={() => { onOpenDeleteModal(); showMoreToolbar = false; }}
                     >
                         <span class="lv-menu-icon"><LvIcon name="close" size={16} /></span>
-                        <span>物理删除原笔记块…</span>
-                        <span class="lv-menu-scope">高危</span>
+                        <span>{tx("c1252_cards_0214", "物理删除原笔记块…")}</span>
+                        <span class="lv-menu-scope">{tx("c1252_cards_0215", "高危")}</span>
                     </button>
                 {/if}
 
@@ -514,8 +521,8 @@
                         onclick={() => { onOpenInlineEditor(); showMoreToolbar = false; }}
                     >
                         <span class="lv-menu-icon"><LvIcon name="edit" size={16} /></span>
-                        <span>原地快捷修卡 (Shift+E)</span>
-                        <span class="lv-menu-scope">不离场</span>
+                        <span>{tx("c1252_cards_0216", "原地快捷修卡 (Shift+E)")}</span>
+                        <span class="lv-menu-scope">{tx("c1252_cards_0217", "不离场")}</span>
                     </button>
                 {/if}
 

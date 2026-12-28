@@ -31,6 +31,13 @@
         onReadingProgress = () => {},
         onExtract = undefined,
     }: Props = $props();
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     let protyleContainer = $state<HTMLElement | null>(null);
     let rootEl = $state<HTMLElement | null>(null);
@@ -282,7 +289,7 @@
             </span>
             <span class="lv-doc-title-text" title={docItem.title}>{docItem.title}</span>
             <span class="lv-doc-interval-badge">
-                已温故 {docItem.reps} 次 · 当前间隔 {docItem.intervalDays} 天
+                {tx("c1252_cards_0202", "已温故")} {docItem.reps} {tx("c1252_cards_0203", "次 · 当前间隔")} {docItem.intervalDays} {tx("c1252_cards_0173", "天")}
             </span>
             {#if resume && resume.kind !== "pdf-page" && (resume.kind !== "start" || resume.reason === "corrupt")}
                 <span class="lv-doc-resume-badge" title="上次阅读断点">
@@ -305,7 +312,7 @@
                     title="重读 (1)"
                 >
                     <span class="lv-rate-kbd">1</span>
-                    <span>重读</span>
+                    <span>{tx("c1252_cards_0204", "重读")}</span>
                 </button>
                 <button
                     type="button"
@@ -314,7 +321,7 @@
                     title="需加强 (2)"
                 >
                     <span class="lv-rate-kbd">2</span>
-                    <span>需加强</span>
+                    <span>{tx("c1252_cards_0205", "需加强")}</span>
                 </button>
                 <button
                     type="button"
@@ -323,7 +330,7 @@
                     title="顺畅 (3)"
                 >
                     <span class="lv-rate-kbd">3</span>
-                    <span>顺畅</span>
+                    <span>{tx("c1252_cards_0206", "顺畅")}</span>
                 </button>
                 <button
                     type="button"
@@ -332,7 +339,7 @@
                     title="精通 (4)"
                 >
                     <span class="lv-rate-kbd">4</span>
-                    <span>精通</span>
+                    <span>{tx("c1252_cards_0207", "精通")}</span>
                 </button>
             </div>
 
@@ -363,7 +370,7 @@
                     title={t.menuRemoveDocReview ?? "移出温故"}
                 >
                     <LvIcon name="ban" size={12} />
-                    <span>移出</span>
+                    <span>{tx("c1252_cards_0164", "移出")}</span>
                 </button>
                 <button
                     type="button"
@@ -372,7 +379,7 @@
                     title="返回卡片复习"
                 >
                     <LvIcon name="close" size={12} />
-                    <span>返回</span>
+                    <span>{tx("c1252_cards_0208", "返回")}</span>
                 </button>
             </div>
         </div>
@@ -394,7 +401,7 @@
                     </div>
                     <div class="lv-doc-fallback-body">
                         <p class="lv-fallback-tip">
-                            （整篇文档温故模式：已连接思源原生编辑器；若需修改正文或选中文字按 <code>==</code> / <code>/qa</code> 制卡，可直接在长文内操作）
+                            {tx("c1252_cards_0209", "（整篇文档温故模式：已连接思源原生编辑器；若需修改正文或选中文字按")} <code>==</code> / <code>/qa</code> {tx("c1252_cards_0210", "制卡，可直接在长文内操作）")}
                         </p>
                     </div>
                 </div>

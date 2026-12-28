@@ -24,6 +24,13 @@
         onStart,
         onExitCram,
     }: Props = $props();
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     // svelte-ignore state_referenced_locally
     let selectedScope = $state<CramScope>(initialScope);
@@ -76,7 +83,7 @@
             <div class="lv-help-head">
                 <span class="lv-cram-title">
                     <LvIcon name="zap" size={18} />
-                    <span>考前突击快刷</span>
+                    <span>{tx("c1252_cards_0178", "考前突击快刷")}</span>
                 </span>
                 <div class="fn__flex-1"></div>
                 <button
@@ -94,13 +101,13 @@
                 <div class="lv-cram-protection-notice">
                     <span class="lv-cram-protection-icon"><LvIcon name="target" size={16} /></span>
                     <div class="lv-cram-protection-text">
-                        <strong>算法排期保护中</strong>
-                        <span>评级仅用于本场快刷练习，不会改动原有复习排期与正式学习记录，零污染长期记忆曲线。</span>
+                        <strong>{tx("c1252_cards_0179", "算法排期保护中")}</strong>
+                        <span>{tx("c1252_cards_0180", "评级仅用于本场快刷练习，不会改动原有复习排期与正式学习记录，零污染长期记忆曲线。")}</span>
                     </div>
                 </div>
 
                 <div class="lv-cram-section">
-                    <div class="lv-cram-section-label">突击刷题范围（三选一）</div>
+                    <div class="lv-cram-section-label">{tx("c1252_cards_0181", "突击刷题范围（三选一）")}</div>
                     <div class="lv-cram-scopes" role="radiogroup" aria-label="突击范围">
                         <button
                             type="button"
@@ -115,8 +122,8 @@
                                 <span class="lv-radio-circle" class:lv-checked={selectedScope === "all"}></span>
                             </div>
                             <div class="lv-cram-scope-info">
-                                <div class="lv-cram-scope-name">全部卡片</div>
-                                <div class="lv-cram-scope-desc">当前卡组/全库所有闪卡无差别强化快刷</div>
+                                <div class="lv-cram-scope-name">{tx("c1252_cards_0182", "全部卡片")}</div>
+                                <div class="lv-cram-scope-desc">{tx("c1252_cards_0183", "当前卡组/全库所有闪卡无差别强化快刷")}</div>
                             </div>
                         </button>
 
@@ -133,8 +140,8 @@
                                 <span class="lv-radio-circle" class:lv-checked={selectedScope === "weekDue"}></span>
                             </div>
                             <div class="lv-cram-scope-info">
-                                <div class="lv-cram-scope-name">本周待复习</div>
-                                <div class="lv-cram-scope-desc">包含已逾期与未来 7 天内即将到期的卡片</div>
+                                <div class="lv-cram-scope-name">{tx("c1252_cards_0184", "本周待复习")}</div>
+                                <div class="lv-cram-scope-desc">{tx("c1252_cards_0185", "包含已逾期与未来 7 天内即将到期的卡片")}</div>
                             </div>
                         </button>
 
@@ -151,8 +158,8 @@
                                 <span class="lv-radio-circle" class:lv-checked={selectedScope === "leech"}></span>
                             </div>
                             <div class="lv-cram-scope-info">
-                                <div class="lv-cram-scope-name">仅易混淆薄弱卡（遗忘 ≥ 5 次）</div>
-                                <div class="lv-cram-scope-desc">集中突破遗忘 5 次及以上的高难易混淆顽固薄弱卡</div>
+                                <div class="lv-cram-scope-name">{tx("c1252_cards_0186", "仅易混淆薄弱卡（遗忘 ≥ 5 次）")}</div>
+                                <div class="lv-cram-scope-desc">{tx("c1252_cards_0187", "集中突破遗忘 5 次及以上的高难易混淆顽固薄弱卡")}</div>
                             </div>
                         </button>
                     </div>
@@ -166,7 +173,7 @@
                             bind:checked={randomOrder}
                             data-testid="cram-random-order"
                         />
-                        <span>随机乱序出题（打乱卡片顺序）</span>
+                        <span>{tx("c1252_cards_0188", "随机乱序出题（打乱卡片顺序）")}</span>
                     </label>
                 </div>
             </div>
@@ -179,7 +186,7 @@
                         onclick={onExitCram}
                         data-testid="cram-exit-to-normal-btn"
                     >
-                        退出突击，返回正常复习
+                        {tx("c1252_cards_0189", "退出突击，返回正常复习")}
                     </button>
                 {/if}
                 <div class="fn__flex-1"></div>

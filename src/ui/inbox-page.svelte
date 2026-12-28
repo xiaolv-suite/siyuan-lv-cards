@@ -61,6 +61,13 @@
     } = $props();
 
     const t = $derived(i18n.inbox);
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = i18n;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     // BX-10：订阅收件箱变更（块菜单收集/其他入口），自动同步快照——不再依赖手动 ⟳
     $effect(() => {
@@ -443,8 +450,8 @@
         <section class="lv-progressive lv-progressive--empty" aria-label="渐进阅读队列">
             <div class="lv-progressive-empty">
                 <LvIcon name="book" size={13} />
-                <span class="lv-progressive-empty-title">渐进阅读队列</span>
-                <span class="ft__smaller ft__on-surface">暂无摘录：在「文档温故」里选中文字点「摘录选中」，或在小驴拾遗里高亮摘录，都会排进这里；未确认前不占到期待办。</span>
+                <span class="lv-progressive-empty-title">{tx("c1252_cards_0166", "渐进阅读队列")}</span>
+                <span class="ft__smaller ft__on-surface">{tx("c1252_cards_0167", "暂无摘录：在「文档温故」里选中文字点「摘录选中」，或在小驴拾遗里高亮摘录，都会排进这里；未确认前不占到期待办。")}</span>
             </div>
         </section>
     {/if}
@@ -457,11 +464,11 @@
                 onclick={() => (queueOpen = !queueOpen)}
             >
                 <LvIcon name="book" size={13} />
-                <span class="lv-progressive-title">渐进阅读队列</span>
-                <LvChip tone="primary">{progressiveRows.length} 条待读</LvChip>
-                {#if progressiveStats.pinned > 0}<LvChip tone="warn">置顶 {progressiveStats.pinned}</LvChip>{/if}
-                {#if progressiveStats.confirmed > 0}<LvChip>已确认 {progressiveStats.confirmed}</LvChip>{/if}
-                <span class="lv-progressive-hint ft__smaller ft__on-surface">与 FSRS 隔离 · 粗摘录不占到期待办</span>
+                <span class="lv-progressive-title">{tx("c1252_cards_0166", "渐进阅读队列")}</span>
+                <LvChip tone="primary">{progressiveRows.length} {tx("c1252_cards_0168", "条待读")}</LvChip>
+                {#if progressiveStats.pinned > 0}<LvChip tone="warn">{tx("c1252_cards_0169", "置顶")} {progressiveStats.pinned}</LvChip>{/if}
+                {#if progressiveStats.confirmed > 0}<LvChip>{tx("c1252_cards_0170", "已确认")} {progressiveStats.confirmed}</LvChip>{/if}
+                <span class="lv-progressive-hint ft__smaller ft__on-surface">{tx("c1252_cards_0171", "与 FSRS 隔离 · 粗摘录不占到期待办")}</span>
                 <span class="lv-progressive-caret" aria-hidden="true">{queueOpen ? "收起" : "展开"}</span>
             </button>
             {#if queueError}<div class="lv-inbox-error" role="alert" aria-live="assertive">{queueError}</div>{/if}
@@ -475,9 +482,9 @@
                                     <span>{sourceLabel(entry.extract)}</span>
                                     <span aria-hidden="true">·</span>
                                     <span>{priorityLabel(entry.extract)}</span>
-                                    {#if entry.overdueDays > 0}<span>· 已放置 {entry.overdueDays} 天</span>{/if}
+                                    {#if entry.overdueDays > 0}<span>{tx("c1252_cards_0172", "· 已放置")} {entry.overdueDays} {tx("c1252_cards_0173", "天")}</span>{/if}
                                     {#if entry.extract.sourceTitle}<span>· {entry.extract.sourceTitle}</span>{/if}
-                                    {#if entry.extract.status === "confirmed"}<span>· 已确认可转卡</span>{/if}
+                                    {#if entry.extract.status === "confirmed"}<span>{tx("c1252_cards_0174", "· 已确认可转卡")}</span>{/if}
                                 </div>
                             </div>
                             <div class="lv-progressive-actions">
@@ -512,7 +519,7 @@
                                         disabled={entry.extract.manualPriority >= 5}
                                         onclick={() => bumpPriority(entry.extract, 1)}
                                     >
-                                        <span>优先级 +</span>
+                                        <span>{tx("c1252_cards_0175", "优先级 +")}</span>
                                     </button>
                                     <button
                                         class="b3-button b3-button--small lv-btn-ghost lv-btn-tool"
@@ -520,7 +527,7 @@
                                         disabled={entry.extract.manualPriority <= -5}
                                         onclick={() => bumpPriority(entry.extract, -1)}
                                     >
-                                        <span>优先级 −</span>
+                                        <span>{tx("c1252_cards_0176", "优先级 −")}</span>
                                     </button>
                                 {/if}
                                 {#if progressive.confirm && entry.extract.status === "rough"}
@@ -530,7 +537,7 @@
                                         onclick={() => confirmExtract(entry.extract)}
                                     >
                                         <LvIcon name="check" size={12} />
-                                        <span>确认可转卡</span>
+                                        <span>{tx("c1252_cards_0177", "确认可转卡")}</span>
                                     </button>
                                 {/if}
                                 {#if progressive.promote}
@@ -551,7 +558,7 @@
                                         onclick={() => dismissExtract(entry.extract)}
                                     >
                                         <LvIcon name="ban" size={12} />
-                                        <span>移出</span>
+                                        <span>{tx("c1252_cards_0164", "移出")}</span>
                                     </button>
                                 {/if}
                             </div>

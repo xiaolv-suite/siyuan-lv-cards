@@ -44,6 +44,13 @@
     } = $props();
 
     const t = $derived(i18n.misconceptionCluster ?? {});
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = i18n;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     function severityTone(sev: string): "error" | "warn" | "primary" | "default" {
         if (sev === "critical") return "error";
@@ -67,9 +74,9 @@
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
-            showMessage(t.downloaded ?? "剪贴板不可用，已下载误解报告 (.md)", 2400, "info");
+            showMessage(t.downloaded ?? tx("c1252_cards_0240", "剪贴板不可用，已下载误解报告 (.md)"), 2400, "info");
         } catch (err) {
-            showMessage((t.exportFailed ?? "导出误解报告失败：") + (err instanceof Error ? err.message : String(err)), 3000, "error");
+            showMessage((t.exportFailed ?? tx("c1252_cards_0241", "导出误解报告失败：")) + (err instanceof Error ? err.message : String(err)), 3000, "error");
         }
     }
 
@@ -81,7 +88,7 @@
         }
         if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
             navigator.clipboard.writeText(md).then(
-                () => showMessage(t.copied ?? "报告已复制到剪贴板", 2000, "info"),
+                () => showMessage(t.copied ?? tx("c1252_cards_0242", "报告已复制到剪贴板"), 2000, "info"),
                 () => downloadMarkdownFallback(md),
             );
         } else {
@@ -263,7 +270,7 @@
                                         {/if}
                                     </div>
                                     <div class="lv-advice-desc">
-                                        {comp.conceptA} 与 {comp.conceptB}：建议对比 {comp.dimensions.map(d => t.dimensions?.[d] ?? d).join("、")}
+                                        {comp.conceptA} {tx("c1252_cards_0142", "与")} {comp.conceptB}{tx("c1252_cards_0143", "：建议对比")} {comp.dimensions.map(d => t.dimensions?.[d] ?? d).join("、")}
                                     </div>
                                 </div>
                             {/if}
@@ -285,7 +292,7 @@
                                         </button>
                                     </div>
                                     <div class="lv-advice-desc">
-                                        测试场景：{t.scenario?.[ce.boundaryScenario.split('.').pop() ?? ''] ?? ce.boundaryScenario}
+                                        {tx("c1252_cards_0144", "测试场景：")}{t.scenario?.[ce.boundaryScenario.split('.').pop() ?? ''] ?? ce.boundaryScenario}
                                     </div>
                                 </div>
                             {/if}
@@ -332,21 +339,21 @@
                 title={clusters.length === 0 ? "当前没有误解簇可同步" : "把当前误解簇并入跨会话台账"}
                 onclick={syncClustersToCamp}
             >
-                同步误解簇
+                {tx("c1252_cards_0145", "同步误解簇")}
             </button>
             {#if campSummary.cards > 0}
-                <button type="button" class="b3-button b3-button--text" onclick={clearCamp}>清空</button>
+                <button type="button" class="b3-button b3-button--text" onclick={clearCamp}>{tx("c1252_cards_0146", "清空")}</button>
             {/if}
         {/snippet}
 
         {#if !campReady}
-            <div class="lv-camp-note ft__smaller">正在读取本机错题台账…</div>
+            <div class="lv-camp-note ft__smaller">{tx("c1252_cards_0147", "正在读取本机错题台账…")}</div>
         {:else}
             <div class="lv-camp-summary">
-                <LvChip tone="default">营内 {campSummary.cards} 张</LvChip>
-                <LvChip tone="primary">累计错题 {campSummary.totalErrors} 次</LvChip>
-                {#if campSummary.removed > 0}<LvChip tone="warn">已移出 {campSummary.removed} 张</LvChip>{/if}
-                <span class="ft__smaller ft__on-surface">独立台账：不写 revlog、不改 FSRS 排期、不改笔记</span>
+                <LvChip tone="default">{tx("c1252_cards_0148", "营内")} {campSummary.cards} {tx("c1252_cards_0012", "张")}</LvChip>
+                <LvChip tone="primary">{tx("c1252_cards_0149", "累计错题")} {campSummary.totalErrors} {tx("c1252_cards_0150", "次")}</LvChip>
+                {#if campSummary.removed > 0}<LvChip tone="warn">{tx("c1252_cards_0151", "已移出")} {campSummary.removed} {tx("c1252_cards_0012", "张")}</LvChip>{/if}
+                <span class="ft__smaller ft__on-surface">{tx("c1252_cards_0152", "独立台账：不写 revlog、不改 FSRS 排期、不改笔记")}</span>
             </div>
 
             <div class="lv-camp-filters">
@@ -356,7 +363,7 @@
                     value={campReason}
                     onchange={(event) => (campReason = (event.currentTarget as HTMLSelectElement).value as ErrorReason | "")}
                 >
-                    <option value="">全部错误类型</option>
+                    <option value="">{tx("c1252_cards_0153", "全部错误类型")}</option>
                     {#each ERROR_REASONS as reason (reason)}
                         <option value={reason}>{reasonLabel(reason)}</option>
                     {/each}
@@ -368,7 +375,7 @@
                     onchange={(event) => (campMinCount = Number((event.currentTarget as HTMLSelectElement).value) || 1)}
                 >
                     {#each [1, 2, 3, 5] as count (count)}
-                        <option value={String(count)}>≥ {count} 次</option>
+                        <option value={String(count)}>≥ {count} {tx("c1252_cards_0150", "次")}</option>
                     {/each}
                 </select>
                 <select
@@ -378,7 +385,7 @@
                     onchange={(event) => (campBatchSize = Number((event.currentTarget as HTMLSelectElement).value) || CAMP_DEFAULT_BATCH_SIZE)}
                 >
                     {#each [5, 10, 20] as size (size)}
-                        <option value={String(size)}>每批 {size} 张</option>
+                        <option value={String(size)}>{tx("c1252_cards_0154", "每批")} {size} {tx("c1252_cards_0012", "张")}</option>
                     {/each}
                 </select>
                 <input
@@ -390,7 +397,7 @@
                 />
                 <label class="lv-camp-check">
                     <input type="checkbox" bind:checked={campIncludeRemoved} />
-                    含已移出
+                    {tx("c1252_cards_0155", "含已移出")}
                 </label>
             </div>
 
@@ -408,14 +415,14 @@
                             disabled={campBusy}
                             onclick={() => trainBatch(batch, index)}
                         >
-                            <span class="lv-camp-batch-title">第 {index + 1} 批</span>
+                            <span class="lv-camp-batch-title">{tx("c1252_cards_0156", "第")} {index + 1} {tx("c1252_cards_0157", "批")}</span>
                             <span class="ft__smaller">
-                                {batch.length} 张 · {batch.slice(0, 3).map((entry) => entry.title ?? entry.cardID).join("、")}{batch.length > 3 ? "…" : ""}
+                                {batch.length} {tx("c1252_cards_0158", "张 ·")} {batch.slice(0, 3).map((entry) => entry.title ?? entry.cardID).join("、")}{batch.length > 3 ? "…" : ""}
                             </span>
                         </button>
                     {/each}
                     {#if campBatches.length > 4}
-                        <span class="ft__smaller ft__on-surface">…共 {campBatches.length} 批（按批训练，避免一次刷爆）</span>
+                        <span class="ft__smaller ft__on-surface">{tx("c1252_cards_0159", "…共")} {campBatches.length} {tx("c1252_cards_0160", "批（按批训练，避免一次刷爆）")}</span>
                     {/if}
                 </div>
 
@@ -425,26 +432,26 @@
                             <div class="lv-camp-item-main">
                                 <span class="lv-camp-title">{entry.title ?? entry.cardID}</span>
                                 <span class="ft__smaller ft__on-surface lv-camp-meta">
-                                    {entry.totalCount} 次 ·
+                                    {entry.totalCount} {tx("c1252_cards_0161", "次 ·")}
                                     {ERROR_REASONS.filter((reason) => (entry.reasons[reason] ?? 0) > 0)
                                         .map((reason) => `${reasonLabel(reason)} ${entry.reasons[reason]}`)
                                         .join(" / ") || "未标注原因"}
-                                    · 最近 {entry.lastDate || "—"}
+                                    {tx("c1252_cards_0162", "· 最近")} {entry.lastDate || "—"}
                                 </span>
                             </div>
                             <div class="lv-camp-item-actions">
-                                {#if entry.removedAt}<LvChip tone="warn">已移出</LvChip>{/if}
+                                {#if entry.removedAt}<LvChip tone="warn">{tx("c1252_cards_0151", "已移出")}</LvChip>{/if}
                                 {#if onOpenCard}
-                                    <button type="button" class="b3-button b3-button--text" onclick={() => onOpenCard?.(entry.cardID)}>查看</button>
+                                    <button type="button" class="b3-button b3-button--text" onclick={() => onOpenCard?.(entry.cardID)}>{tx("c1252_cards_0163", "查看")}</button>
                                 {/if}
                                 {#if !entry.removedAt}
-                                    <button type="button" class="b3-button b3-button--text" onclick={() => removeFromCamp(entry.cardID)}>移出</button>
+                                    <button type="button" class="b3-button b3-button--text" onclick={() => removeFromCamp(entry.cardID)}>{tx("c1252_cards_0164", "移出")}</button>
                                 {/if}
                             </div>
                         </li>
                     {/each}
                     {#if campEntries.length > 20}
-                        <li class="ft__smaller ft__on-surface">…另有 {campEntries.length - 20} 张，先用筛选缩小范围</li>
+                        <li class="ft__smaller ft__on-surface">{tx("c1252_cards_0034", "…另有")} {campEntries.length - 20} {tx("c1252_cards_0165", "张，先用筛选缩小范围")}</li>
                     {/if}
                 </ul>
             {/if}
