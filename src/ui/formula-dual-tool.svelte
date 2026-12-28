@@ -22,8 +22,9 @@
         type FormulaClozePlan,
     } from "@/core/formula-cloze";
     import { commitDualCards, describeDualCardPlan, planDualCards, type DualCardPlan } from "@/core/dual-cards";
+    import { tx } from "@/libs/i18n-tx";
 
-    let { initialMode = "formula" }: { initialMode?: "formula" | "dual" } = $props();
+    let { initialMode = "formula", t = {} }: { initialMode?: "formula" | "dual"; t?: any } = $props();
 
     const DERIVED_DOC_HPATH = "/小驴闪卡/挖空与双卡派生源";
 
@@ -193,25 +194,25 @@
                 aria-selected={mode === "formula"}
                 class="b3-button b3-button--small lv-tool-tab {mode === "formula" ? "lv-btn-primary" : "b3-button--outline"}"
                 onclick={() => switchMode("formula")}
-            >公式局部挖空</button>
+            >{tx(t, "c1254_cards_0198", "公式局部挖空")}</button>
             <button
                 type="button"
                 role="tab"
                 aria-selected={mode === "dual"}
                 class="b3-button b3-button--small lv-tool-tab {mode === "dual" ? "lv-btn-primary" : "b3-button--outline"}"
                 onclick={() => switchMode("dual")}
-            >双向双卡</button>
+            >{tx(t, "c1254_cards_0199", "双向双卡")}</button>
         </div>
         <LvChip tone="default">{mode === "formula" ? "只挖公式内片段" : "一次两张独立卡"}</LvChip>
     </div>
 
     <p class="lv-tool-note ft__smaller ft__on-surface">
         {#if mode === "formula"}
-            粘贴含公式的 Markdown，选中公式内部的片段（不要带 <code>$</code> 定界符）再点预览：正面只留空孔，答案不会提前出现。
+            {tx(t, "c1254_cards_0200", "粘贴含公式的 Markdown，选中公式内部的片段（不要带")} <code>$</code> {tx(t, "c1254_cards_0201", "定界符）再点预览：正面只留空孔，答案不会提前出现。")}
         {:else}
-            写 <code>正面 ::: 背面</code>，或多行 <code>正面</code> / <code>??</code> / <code>背面</code>；文档里写同样语法后跑命令「扫描本文档标记符制卡」也会一次出两张独立卡。
+            {tx(t, "c1254_cards_0202", "写")} <code>{tx(t, "c1254_cards_0203", "正面 ::: 背面")}</code>{tx(t, "c1254_cards_0204", "，或多行")} <code>{tx(t, "c1254_cards_0205", "正面")}</code> / <code>??</code> / <code>{tx(t, "c1254_cards_0206", "背面")}</code>{tx(t, "c1254_cards_0207", "；文档里写同样语法后跑命令「扫描本文档标记符制卡」也会一次出两张独立卡。")}
         {/if}
-        派生块只写进插件自有文档，原笔记一个字都不改。
+        {tx(t, "c1254_cards_0208", "派生块只写进插件自有文档，原笔记一个字都不改。")}
     </p>
 
     <textarea
@@ -247,11 +248,11 @@
 
     {#if formulaPlan}
         <div class="lv-tool-preview" data-testid="formula-preview">
-            <div><span>正面（无答案）</span><code class="lv-tool-front">{formulaPlan.frontText}</code></div>
-            <div><span>背面</span><code>{formulaPlan.backText}</code></div>
-            <div><span>派生块</span><code>{formulaPlan.questionMarkdown}</code></div>
+            <div><span>{tx(t, "c1254_cards_0209", "正面（无答案）")}</span><code class="lv-tool-front">{formulaPlan.frontText}</code></div>
+            <div><span>{tx(t, "c1254_cards_0210", "背面")}</span><code>{formulaPlan.backText}</code></div>
+            <div><span>{tx(t, "c1254_cards_0211", "派生块")}</span><code>{formulaPlan.questionMarkdown}</code></div>
             {#if formulaPlan.answerMarkdown !== formulaPlan.questionMarkdown}
-                <div><span>答案块</span><code>{formulaPlan.answerMarkdown}</code></div>
+                <div><span>{tx(t, "c1254_cards_0212", "答案块")}</span><code>{formulaPlan.answerMarkdown}</code></div>
             {/if}
             {#each formulaPlan.warnings as warning}
                 <div class="lv-tool-warn">{warning}</div>

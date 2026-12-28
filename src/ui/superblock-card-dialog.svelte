@@ -5,6 +5,7 @@
     import { showMessage } from "@/libs/notice";
     import type { RiffDeck } from "@/api/riff";
     import type { DeckOrderMap, DeckParentMap } from "@/core/deck-tree";
+    import { tx } from "@/libs/i18n-tx";
 
     export interface SuperblockNextSiblingInfo {
         id: string;
@@ -164,8 +165,8 @@
     aria-label="超级块制卡"
 >
     <div class="lv-sb-header-banner">
-        <span class="lv-sb-badge">🧱 一键超级块闪卡</span>
-        <span class="lv-sb-sub">第 1 子块为正面题干 · 后续子块为背面答案</span>
+        <span class="lv-sb-badge">{tx(t, "c1254_cards_0170", "🧱 一键超级块闪卡")}</span>
+        <span class="lv-sb-sub">{tx(t, "c1254_cards_0171", "第 1 子块为正面题干 · 后续子块为背面答案")}</span>
     </div>
 
     <div class="lv-sb-body">
@@ -178,8 +179,8 @@
                 aria-selected={mode === "answer"}
                 onclick={() => { mode = "answer"; errorMsg = ""; }}
             >
-                <strong>✍️ 输入背面答案包裹</strong>
-                <span>保留原块为正面，直接填入背面要点</span>
+                <strong>{tx(t, "c1254_cards_0172", "✍️ 输入背面答案包裹")}</strong>
+                <span>{tx(t, "c1254_cards_0173", "保留原块为正面，直接填入背面要点")}</span>
             </button>
             <button
                 type="button"
@@ -190,7 +191,7 @@
                 disabled={!hasUsableNextSibling}
                 onclick={() => { mode = "merge-next"; errorMsg = ""; }}
             >
-                <strong>🔗 一键并入下一相邻块</strong>
+                <strong>{tx(t, "c1254_cards_0174", "🔗 一键并入下一相邻块")}</strong>
                 <span>{hasUsableNextSibling ? "合并下方相邻块为背面答案" : (nextSibling?.excluded ? "下一块已排除闪卡来源" : "下方暂无可用相邻块")}</span>
             </button>
         </div>
@@ -198,7 +199,7 @@
         <section class="lv-sb-section">
             <label class="lv-sb-label" for="lv-sb-front-input">
                 <LvIcon name="book" size={13} />
-                <span>正面题干（超级块第 1 块）</span>
+                <span>{tx(t, "c1254_cards_0175", "正面题干（超级块第 1 块）")}</span>
             </label>
             <textarea
                 id="lv-sb-front-input"
@@ -213,7 +214,7 @@
             <section class="lv-sb-section lv-sb-next-preview" aria-label="下一相邻块预览">
                 <div class="lv-sb-label">
                     <LvIcon name="cards" size={13} />
-                    <span>背面答案（将并入的下一相邻块）</span>
+                    <span>{tx(t, "c1254_cards_0176", "背面答案（将并入的下一相邻块）")}</span>
                 </div>
                 <div class="lv-sb-preview-box">
                     {nextSibling?.preview || "(空内容块)"}
@@ -224,7 +225,7 @@
                 <div class="lv-sb-label-row">
                     <label class="lv-sb-label" for="lv-sb-back-input">
                         <LvIcon name="message" size={13} />
-                        <span>背面答案（超级块第 2 块）</span>
+                        <span>{tx(t, "c1254_cards_0177", "背面答案（超级块第 2 块）")}</span>
                     </label>
                     {#if hasUsableNextSibling}
                         <button
@@ -233,7 +234,7 @@
                             disabled={isSubmitting}
                             onclick={() => void handleSubmit("merge-next")}
                         >
-                            ⚡ 直接并入下一相邻块并入组
+                            {tx(t, "c1254_cards_0178", "⚡ 直接并入下一相邻块并入组")}
                         </button>
                     {/if}
                 </div>
@@ -251,10 +252,10 @@
         <section class="lv-sb-deck-row">
             <span class="lv-sb-label">
                 <LvIcon name="cards" size={13} />
-                <span>加入卡组</span>
+                <span>{tx(t, "c1254_cards_0179", "加入卡组")}</span>
             </span>
             {#if isDecksLoading && safeDecks.length === 0}
-                <span class="lv-sb-deck-status" role="status" aria-busy="true">正在加载卡组列表…</span>
+                <span class="lv-sb-deck-status" role="status" aria-busy="true">{tx(t, "c1254_cards_0180", "正在加载卡组列表…")}</span>
             {:else if safeDecks.length > 0}
                 <div class="lv-sb-deck-picker">
                     <DeckTreePicker
@@ -274,7 +275,7 @@
                     />
                 </div>
             {:else}
-                <span class="lv-sb-deck-status">默认卡组（自动创建「小驴闪卡」）</span>
+                <span class="lv-sb-deck-status">{tx(t, "c1254_cards_0181", "默认卡组（自动创建「小驴闪卡」）")}</span>
             {/if}
         </section>
 
@@ -285,7 +286,7 @@
 
     <footer class="lv-sb-footer">
         <span class="lv-sb-kbd-hint">
-            <kbd>{isMac ? "⌘" : "Ctrl"}+Enter</kbd> 合成并入组 · <kbd>Esc</kbd> 取消
+            <kbd>{isMac ? "⌘" : "Ctrl"}+Enter</kbd> {tx(t, "c1254_cards_0182", "合成并入组 ·")} <kbd>Esc</kbd> {tx(t, "c1254_cards_0167", "取消")}
         </span>
         <div class="lv-sb-footer-btns">
             <button
@@ -303,11 +304,11 @@
                 onclick={() => void handleSubmit()}
             >
                 {#if isSubmitting}
-                    <span>合成入组中…</span>
+                    <span>{tx(t, "c1254_cards_0183", "合成入组中…")}</span>
                 {:else if mode === "merge-next"}
-                    <span>合并相邻块并制卡</span>
+                    <span>{tx(t, "c1254_cards_0184", "合并相邻块并制卡")}</span>
                 {:else}
-                    <span>包裹超级块并入组</span>
+                    <span>{tx(t, "c1254_cards_0185", "包裹超级块并入组")}</span>
                 {/if}
             </button>
         </div>

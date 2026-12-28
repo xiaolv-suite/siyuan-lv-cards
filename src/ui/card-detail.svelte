@@ -1,5 +1,6 @@
 <script lang="ts">
     import { showMessage, lvBlockAssistant } from "@/libs/notice";
+    import { tx } from "@/libs/i18n-tx";
     import { lvConfirm } from "./kit/lvConfirm";
     import { getBlockDOM, getBlockAttrs, setBlockAttrs, sqlQuery } from "@/api/siyuan";
     import { extractCardQuestionAttr, extractCardAnswerAttr, extractAttrQaSubtype, buildCardQuestionAttrs, buildCardAnswerAttrs, type AttrQaSubtype } from "@/core/block-attributes";
@@ -177,10 +178,10 @@
             try {
                 lvBlockAssistant.refreshCapsule(block.id);
             } catch { /* ignore */ }
-            showMessage(trimmed ? "自定义答案已保存至块属性" : "已恢复使用笔记正文作为答案", 2000, "info");
+            showMessage(trimmed ? tx(t, "c1254_cards_0186", "自定义答案已保存至块属性") : tx(t, "c1254_cards_0187", "已恢复使用笔记正文作为答案"), 2000, "info");
             onSaved?.(block.id);
         } catch (e: any) {
-            showMessage(e?.message || "保存失败", 3000, "error");
+            showMessage(e?.message || tx(t, "c1254_cards_0169", "保存失败"), 3000, "error");
         } finally {
             answerSaving = false;
         }
@@ -197,10 +198,10 @@
                 document.dispatchEvent(new CustomEvent("flashcard-title-saved", { detail: { blockId: block.id, question: trimmed } }));
                 lvBlockAssistant.refreshCapsule(block.id);
             } catch { /* ignore */ }
-            showMessage(t.cardQuestionSaved ?? "闪卡问题已保存至块属性", 2000, "info");
+            showMessage(tx(t, "c1254_cards_0188", "闪卡问题已保存至块属性"), 2000, "info");
             onSaved?.(block.id);
         } catch (e: any) {
-            showMessage(e?.message || "保存失败", 3000, "error");
+            showMessage(e?.message || tx(t, "c1254_cards_0169", "保存失败"), 3000, "error");
         } finally {
             questionSaving = false;
         }
@@ -392,8 +393,8 @@
     async function safeClose() {
         if (editing) {
             const confirmed = await lvConfirm({
-                title: t.editor?.discardTitle ?? "放弃编辑",
-                content: t.editor?.discardConfirm ?? "当前卡片正在编辑中，确定放弃未保存的修改并关闭吗？",
+                title: t.editor?.discardTitle ?? tx(t, "c1254_cards_0189", "放弃编辑"),
+                content: t.editor?.discardConfirm ?? tx(t, "c1254_cards_0190", "当前卡片正在编辑中，确定放弃未保存的修改并关闭吗？"),
             });
             if (!confirmed) return;
         }
@@ -541,13 +542,13 @@
             <div class="lv-detail-qa-card">
                 <div class="lv-detail-qa-header">
                     <div style="display: flex; align-items: center; gap: 6px;">
-                        <span class="lv-qa-attr-badge">问</span>
-                        <span class="lv-detail-qa-label ft__smaller ft__on-surface"><b>闪卡问题</b> (属性问答 custom-riff-title)</span>
+                        <span class="lv-qa-attr-badge">{tx(t, "c1254_cards_0191", "问")}</span>
+                        <span class="lv-detail-qa-label ft__smaller ft__on-surface"><b>{tx(t, "c1254_cards_0192", "闪卡问题")}</b> {tx(t, "c1254_cards_0193", "(属性问答 custom-riff-title)")}</span>
                     </div>
                     {#if !isEditingQuestion}
                         <button type="button" class="b3-button b3-button--text b3-button--small lv-btn-tool" onclick={() => { isEditingQuestion = true; questionDraft = customQuestion; }}>
                             <LvIcon name="edit" size={12} />
-                            <span>编辑</span>
+                            <span>{tx(t, "c1254_cards_0168", "编辑")}</span>
                         </button>
                     {/if}
                 </div>
@@ -555,7 +556,7 @@
                     <div class="lv-detail-qa-editor" style="margin-top: 6px;">
                         <textarea class="b3-text-field fn__block" rows="2" bind:value={questionDraft} placeholder="输入复习时的提问问题..." style="font-size: 13px; resize: vertical; line-height: 1.5; padding: 6px 8px;"></textarea>
                         <div class="fn__flex" style="justify-content: flex-end; gap: 8px; margin-top: 6px;">
-                            <button type="button" class="b3-button b3-button--cancel b3-button--small" onclick={() => (isEditingQuestion = false)}>取消</button>
+                            <button type="button" class="b3-button b3-button--cancel b3-button--small" onclick={() => (isEditingQuestion = false)}>{tx(t, "c1254_cards_0167", "取消")}</button>
                             <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={questionSaving} onclick={saveQuestion}>
                                 {questionSaving ? "保存中..." : "保存问题"}
                             </button>
@@ -568,8 +569,8 @@
                 <!-- 自定义答案（可选，custom-riff-answer；留空回退笔记正文） -->
                 <div class="lv-detail-qa-header" style="margin-top: 10px;">
                     <div style="display: flex; align-items: center; gap: 6px;">
-                        <span class="lv-qa-attr-badge lv-qa-attr-badge--answer">答</span>
-                        <span class="lv-detail-qa-label ft__smaller ft__on-surface"><b>自定义答案</b> (custom-riff-answer{customAnswer ? "" : " · 留空回退正文"})</span>
+                        <span class="lv-qa-attr-badge lv-qa-attr-badge--answer">{tx(t, "c1254_cards_0194", "答")}</span>
+                        <span class="lv-detail-qa-label ft__smaller ft__on-surface"><b>{tx(t, "c1254_cards_0195", "自定义答案")}</b> (custom-riff-answer{customAnswer ? "" : " · 留空回退正文"})</span>
                     </div>
                     {#if !isEditingAnswer}
                         <button type="button" class="b3-button b3-button--text b3-button--small lv-btn-tool" onclick={() => { isEditingAnswer = true; answerDraft = customAnswer; }}>
@@ -582,7 +583,7 @@
                     <div class="lv-detail-qa-editor" style="margin-top: 6px;">
                         <textarea class="b3-text-field fn__block" rows="2" bind:value={answerDraft} placeholder="可选：输入标准答案要点 (留空则使用笔记正文作为答案)..." style="font-size: 13px; resize: vertical; line-height: 1.5; padding: 6px 8px;"></textarea>
                         <div class="fn__flex" style="justify-content: flex-end; gap: 8px; margin-top: 6px;">
-                            <button type="button" class="b3-button b3-button--cancel b3-button--small" onclick={() => (isEditingAnswer = false)}>取消</button>
+                            <button type="button" class="b3-button b3-button--cancel b3-button--small" onclick={() => (isEditingAnswer = false)}>{tx(t, "c1254_cards_0167", "取消")}</button>
                             <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={answerSaving} onclick={saveAnswer}>
                                 {answerSaving ? "保存中..." : "保存答案"}
                             </button>
@@ -591,14 +592,14 @@
                 {:else if customAnswer}
                     <div class="lv-detail-qa-text">{customAnswer}</div>
                 {:else}
-                    <div class="lv-detail-qa-text ft__on-surface" style="opacity: 0.6;">未设置 — 复习背面直接展示笔记正文</div>
+                    <div class="lv-detail-qa-text ft__on-surface" style="opacity: 0.6;">{tx(t, "c1254_cards_0196", "未设置 — 复习背面直接展示笔记正文")}</div>
                 {/if}
             </div>
         {:else if html && !previewLoading}
             <div style="margin-bottom: var(--lv-sp-2)">
                 <button type="button" class="b3-button b3-button--outline b3-button--small lv-btn-tool" onclick={() => { isEditingQuestion = true; questionDraft = ""; }}>
                     <LvIcon name="edit" size={12} />
-                    <span>添加闪卡问答 (免侵入正文)</span>
+                    <span>{tx(t, "c1254_cards_0197", "添加闪卡问答 (免侵入正文)")}</span>
                 </button>
             </div>
         {/if}

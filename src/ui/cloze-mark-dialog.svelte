@@ -3,6 +3,7 @@
     import LvIcon from "./kit/LvIcon.svelte";
     import DeckTreePicker from "./deck-tree-picker.svelte";
     import { showMessage } from "@/libs/notice";
+    import { tx } from "@/libs/i18n-tx";
     import { hasMarkedAnswer, hasQuestionContent } from "@/core/flashcard-quality";
     import type { RiffDeck } from "@/api/riff";
     import type { DeckOrderMap, DeckParentMap } from "@/core/deck-tree";
@@ -186,7 +187,7 @@
             onclick={wrapSelectionAsCloze}
         >
             <LvIcon name="target" size={14} />
-            <span>将选中文字标为 ==挖空==</span>
+            <span>{tx(t, "c1254_cards_0228", "将选中文字标为 ==挖空==")}</span>
         </button>
         <span class="lv-cm-badge" class:is-ready={clozeCount > 0}>
             {clozeCount > 0 ? `已标 ${clozeCount} 处挖空` : "尚未标记挖空"}
@@ -219,9 +220,9 @@
     </div>
 
     <div class="lv-cm-deck-row">
-        <span class="lv-cm-label">目标卡组</span>
+        <span class="lv-cm-label">{tx(t, "c1254_cards_0229", "目标卡组")}</span>
         {#if isDecksLoading}
-            <span class="lv-cm-muted" role="status" aria-busy="true">正在加载卡组…</span>
+            <span class="lv-cm-muted" role="status" aria-busy="true">{tx(t, "c1254_cards_0230", "正在加载卡组…")}</span>
         {:else if safeDecks.length > 0}
             <div class="lv-cm-deck-picker">
                 <DeckTreePicker
@@ -241,7 +242,7 @@
                 />
             </div>
         {:else}
-            <span class="lv-cm-muted">将自动加入默认卡组「小驴闪卡」</span>
+            <span class="lv-cm-muted">{tx(t, "c1254_cards_0231", "将自动加入默认卡组「小驴闪卡」")}</span>
         {/if}
     </div>
 

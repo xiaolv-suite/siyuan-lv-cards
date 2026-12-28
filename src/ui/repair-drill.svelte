@@ -13,6 +13,7 @@
     import { showMessage } from "@/libs/notice";
 
     let { i18n, onClose }: { i18n: any; onClose: () => void } = $props();
+    import { tx } from "@/libs/i18n-tx";
     const t = $derived(i18n);
 
     const STEPS = 5;
@@ -64,7 +65,7 @@
                 "SELECT id, content, markdown FROM blocks WHERE (ial LIKE '%custom-lv-leech=\"true\"%' OR ial LIKE '%custom-lv-lapses=\"%') ORDER BY updated DESC LIMIT 10"
             );
             if (!rows || rows.length === 0) {
-                showMessage("当前卡组未检测到水蛭卡（遗忘记录良好），无需急救！", 2500, "info");
+                showMessage(tx(t, "c1254_cards_0239", "当前卡组未检测到水蛭卡（遗忘记录良好），无需急救！"), 2500, "info");
                 return;
             }
             const target = rows[Math.floor(Math.random() * rows.length)] as any;
@@ -85,9 +86,9 @@
             step = 1;
             draft = customSample.brokenQ;
             revealed = false;
-            showMessage("已成功导入个人真实水蛭卡案例，开始 5 步救治演练！", 2500, "info");
+            showMessage(tx(t, "c1254_cards_0240", "已成功导入个人真实水蛭卡案例，开始 5 步救治演练！"), 2500, "info");
         } catch (e: any) {
-            showMessage(`导入失败：${e?.message ?? String(e)}`, 3000, "error");
+            showMessage(tx(t, "c1254_cards_0241", "导入失败：${err}", { err: e?.message ?? String(e) }), 3000, "error");
         } finally {
             importing = false;
         }

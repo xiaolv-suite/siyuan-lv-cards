@@ -19,6 +19,7 @@
     import LvKbd from "./kit/LvKbd.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
+    import { tx } from "@/libs/i18n-tx";
 
     /**
      * 3.9 反向读回：原生面板/OCR 建的遮挡卡几何只存在于 `generationConfig.imageConfig`，
@@ -359,14 +360,14 @@
 
     async function clearRects() {
         if (rects.length === 0) return;
-        if (await lvConfirm({ title: t.occlusion.clearTitle ?? "清空遮挡区域", content: t.occlusion.clearConfirm ?? "确定清空已绘制的遮挡区域吗？" })) {
+        if (await lvConfirm({ title: t.occlusion.clearTitle ?? tx(t, "c1254_cards_0213", "清空遮挡区域"), content: t.occlusion.clearConfirm ?? tx(t, "c1254_cards_0214", "确定清空已绘制的遮挡区域吗？") })) {
             rects = [];
             selectedIndex = null;
         }
     }
 
     async function removeRect(index: number) {
-        if (!await lvConfirm({ title: t.occlusion.removeTitle ?? "删除遮挡区域", content: t.occlusion.removeConfirm ?? "确定删除这个遮挡区域吗？" })) return;
+        if (!await lvConfirm({ title: t.occlusion.removeTitle ?? tx(t, "c1254_cards_0215", "删除遮挡区域"), content: t.occlusion.removeConfirm ?? tx(t, "c1254_cards_0216", "确定删除这个遮挡区域吗？") })) return;
         removeRectDirect(index);
     }
 
@@ -394,8 +395,8 @@
         if (busy) return;
         const changed = snapshotEditorState() !== savedStateJson;
         if (changed && rects.length > 0 && !await lvConfirm({
-            title: t.occlusion.discardTitle ?? "放弃未保存的遮挡区域",
-            content: t.occlusion.discardConfirm ?? "已绘制的遮挡区域尚未保存，确定退出吗？",
+            title: t.occlusion.discardTitle ?? tx(t, "c1254_cards_0217", "放弃未保存的遮挡区域"),
+            content: t.occlusion.discardConfirm ?? tx(t, "c1254_cards_0218", "已绘制的遮挡区域尚未保存，确定退出吗？"),
         })) return;
         onClose();
     }
@@ -476,7 +477,7 @@
                 data-testid="occlusion-mode-hide-all"
                 onclick={() => { mode = "hide-all-guess-one"; }}
             >
-                全遮猜一（防剧透）
+                {tx(t, "c1254_cards_0219", "全遮猜一（防剧透）")}
             </button>
             <button
                 type="button"
@@ -487,12 +488,12 @@
                 data-testid="occlusion-mode-hide-one"
                 onclick={() => { mode = "hide-one-guess-one"; }}
             >
-                仅遮当前
+                {tx(t, "c1254_cards_0220", "仅遮当前")}
             </button>
         </div>
 
         <div class="lv-occed-group-pills" role="group" aria-label="遮挡组别编号">
-            <span class="lv-occed-bar-label">组别</span>
+            <span class="lv-occed-bar-label">{tx(t, "c1254_cards_0221", "组别")}</span>
             {#each [1, 2, 3, 4, 5] as g (g)}
                 <button
                     type="button"
@@ -619,7 +620,7 @@
 
         {#if selectedRect !== null && selectedIndex !== null}
             <div class="lv-occed-inspector">
-                <span class="lv-occed-bar-label">框 #{selectedIndex + 1} 提示/自检答案</span>
+                <span class="lv-occed-bar-label">{tx(t, "c1254_cards_0222", "框 #{n} 提示/自检答案", { n: selectedIndex + 1 })}</span>
                 <input
                     type="text"
                     class="b3-text-field lv-occed-label-input"

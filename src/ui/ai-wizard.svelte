@@ -164,7 +164,7 @@
                 showMessage(tx("aiSwitchFailed", "切换失败，请稍后重试"), 2400, "error");
             }
         } catch (e: any) {
-            showMessage(`${tx("aiSwitchFailed", "切换失败，请稍后重试")}：${e?.message ?? String(e)}`, 3000, "error");
+            showMessage(tx("aiSwitchFailed", "切换失败，请稍后重试") + "：" + (e?.message ?? String(e)), 3000, "error");
         } finally {
             switchingAiMode = false;
         }
