@@ -9,7 +9,8 @@
 - **C1 裸中文清零**：`ReviewProgressHeader`、卡组管理、题型属性弹窗等模块裸中文迁移至 zh/en i18n 词条并完成 1 BLOCKER + 1 HIGH + 4 MINOR 审计返修，i18n 键对齐与停增门禁通过。
 - **共享底座加固**：同步共享 `lv-kernel-mcp.ts` 对 union `schema.type` 的校验修复与 `lv-ui.ts` `timer: number | undefined` 类型加固（共享 kit 投影与 `.lv-kit.lock.json` 锁定一致）。
 - **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:i18n`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-check`（`BAZAAR_GATE_OK`）与隔离 SiYuan 3.9.1 走查结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.51` tag CI Release 实际资产为准。
-- **本地构建（2026-12-28）**：`package.zip` 2488076 B / SHA-256 `ae71f8b98b469a8e3c5c6dd18cb0a66491b414a5c2f0d7a580b7667db620049a`（`package.zip.sha256` 已回填本地真值，格式 `<hex>  package.zip`；沿用历史两阶段契约，发版后按 Linux Release 实际资产回写）；`dist/index.js` 939840 B（gzip 297496 B）、`dist/index.css` 143560 B、`dist/kernel.js` 81848 B、`dist/plugin.json` 2717 B（version 2026.12.51）；`check:bundle` PASS（297496 ≤ 314206，余 16,710 B）。
+- **本地构建（2026-12-28）**：`package.zip` 2488076 B / SHA-256 `ae71f8b98b469a8e3c5c6dd18cb0a66491b414a5c2f0d7a580b7667db620049a`（本地快照留档；本地两阶段回填时为 `<hex>  package.zip`；Release 实际资产见下行并已回写 `package.zip.sha256`）；`dist/index.js` 939840 B（gzip 297496 B）、`dist/index.css` 143560 B、`dist/kernel.js` 81848 B、`dist/plugin.json` 2717 B（version 2026.12.51）；`check:bundle` PASS（297496 ≤ 314206，余 16,710 B）。
+- **发布回执**：v2026.12.51 已由 tag CI 发布 GitHub Release（release id 500171138，published 2026-12-28T00:34:13Z）；Linux CI 构建 `package.zip` 2488076 B / SHA-256 `b2f60b2f19c53e28c91b17c1342a046253b70a19b339d3ab8d6458ab6ae78b4e`（本地 Windows 构建 2488076 B / SHA-256 `ae71f8b98b469a8e3c5c6dd18cb0a66491b414a5c2f0d7a580b7667db620049a`，字节数相同、散列不同）；`package.zip.sha256` 资产 78 B / asset SHA-256 `10e2a37b1328a1f0769f0e024c06b1cec3d764562cf38ef0b421ae9436e5d3c2`，已按 Release 实际资产回写。
 
 ## v2026.12.49 - 2026-12-27
 
