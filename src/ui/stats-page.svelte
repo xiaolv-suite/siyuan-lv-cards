@@ -65,6 +65,13 @@
 
     let { ctx }: { ctx: DashboardCtx } = $props();
     const t = $derived(ctx.i18n);
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
     const sp = $derived(t.statsPage ?? {});
 
     let filter = $state<StatsFilter>("all");
@@ -842,9 +849,9 @@
                     </div>
                     <span class="lv-stats-kpi-sub">
                         {#if coverage && coverage.coverage !== null}
-                            已学 {coverage.seenCards}/{coverage.totalCards} ({Math.round(coverage.coverage * 100)}%)
+                            {tx("c1252_cards_0218", "已学")} {coverage.seenCards}/{coverage.totalCards} ({Math.round(coverage.coverage * 100)}%)
                         {:else}
-                            今日已学 {todayReview}
+                            {tx("c1252_cards_0219", "今日已学")} {todayReview}
                         {/if}
                     </span>
                 </div>
@@ -962,7 +969,7 @@
                                                 title={`针对 ${calSelectedDate} 发起复习会话`}
                                             >
                                                 <LvIcon name="learn" size={13} />
-                                                <span>发起复习</span>
+                                                <span>{tx("c1252_cards_0220", "发起复习")}</span>
                                             </button>
                                             <button
                                                 type="button"
@@ -971,7 +978,7 @@
                                                 title="突击练习（全量刷题，不记入正式遗忘惩罚）"
                                             >
                                                 <LvIcon name="zap" size={13} />
-                                                <span>突击</span>
+                                                <span>{tx("c1252_cards_0221", "突击")}</span>
                                             </button>
                                         </div>
                                     </div>
@@ -1280,7 +1287,7 @@
                                             <polyline fill="none" stroke="var(--lv-heat-4, #697CEB)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points={pts} />
                                             {#each curve as p (p.days)}
                                                 <circle cx={32 + (p.days / Math.max(...curve.map(q => q.days), 1)) * 276} cy={90 - p.rate * 78} r="3.5" class="lv-curve-dot">
-                                                    <title>{p.days}天 · {Math.round(p.rate * 100)}% (n={p.n})</title>
+                                                    <title>{p.days}{tx("c1252_cards_0222", "天 ·")} {Math.round(p.rate * 100)}% (n={p.n})</title>
                                                 </circle>
                                             {/each}
                                         </svg>
@@ -1401,12 +1408,12 @@
                                     <polyline fill="none" stroke="var(--lv-heat-4, #697CEB)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points={pts} />
                                     {#each curve as p (p.days)}
                                         <circle cx={32 + (p.days / Math.max(...curve.map(q => q.days), 1)) * 276} cy={90 - p.rate * 78} r="3.5" class="lv-curve-dot">
-                                            <title>{p.days}天 · {Math.round(p.rate * 100)}% (n={p.n})</title>
+                                            <title>{p.days}{tx("c1252_cards_0222", "天 ·")} {Math.round(p.rate * 100)}% (n={p.n})</title>
                                         </circle>
                                     {/each}
                                 </svg>
                                 <div class="lv-curve-legend">
-                                    <span><i class="lv-curve-swatch lv-curve-swatch--emp"></i> 实测保持率</span>
+                                    <span><i class="lv-curve-swatch lv-curve-swatch--emp"></i> {tx("c1252_cards_0223", "实测保持率")}</span>
                                     <span><i class="lv-curve-swatch lv-curve-swatch--theory"></i> {t.retention.theory}</span>
                                 </div>
                             </div>

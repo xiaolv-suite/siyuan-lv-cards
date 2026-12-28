@@ -55,6 +55,13 @@
         onDeckUsed?: (deckID: string, deckName: string) => void;
     } = $props();
     const t = $derived(i18n);
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = i18n;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     function resolveV2(): FlashcardV2State | null {
         if (getV2State) return getV2State();
@@ -198,7 +205,7 @@
             if (dropped.hasCloze) {
                 template = "cloze";
             }
-            showMessage("已成功从编辑器拖拽置入卡片内容", 1800, "info");
+            showMessage(tx("c1252_cards_0237", "已成功从编辑器拖拽置入卡片内容"), 1800, "info");
         }
     }
 
@@ -472,9 +479,9 @@
             const alt = file.name ? file.name.replace(/\.[^.]+$/, "") : "image";
             insertSnippet(`\n\n![${alt}](${dataUrl})\n\n`);
             lvLaunchpad.haptic(10);
-            showMessage("图片已压缩并插入卡面", 2000, "info");
+            showMessage(tx("c1252_cards_0238", "图片已压缩并插入卡面"), 2000, "info");
         } catch (err: any) {
-            showMessage("图片处理失败: " + (err?.message ?? err), 3000, "error");
+            showMessage(tx("c1252_cards_0239", "图片处理失败: ") + (err?.message ?? err), 3000, "error");
         } finally {
             imageProcessing = false;
             if (input) input.value = "";
@@ -1418,7 +1425,7 @@
                 >
                     <LvIcon name="zap" size={12} /> <span>{t.quickCardSmartSplitApply ?? "一键智能拆分填入"}</span>
                 </button>
-                <span class="ft__smaller ft__on-surface">粘贴后自动识别题型并分发到各输入框</span>
+                <span class="ft__smaller ft__on-surface">{tx("c1252_cards_0116", "粘贴后自动识别题型并分发到各输入框")}</span>
             </div>
         </div>
     {/if}
@@ -1581,8 +1588,8 @@
                         onclick={() => { attrSubType = "direct"; isBidirectional = false; previewAnswer = false; }}
                         title="正面=块正文题干，背面=答案属性 (custom-lv-answer)"
                     >
-                        <strong>直接问答型</strong>
-                        <span>正文题干 → 属性答案</span>
+                        <strong>{tx("c1252_cards_0117", "直接问答型")}</strong>
+                        <span>{tx("c1252_cards_0118", "正文题干 → 属性答案")}</span>
                     </button>
                     <button
                         type="button"
@@ -1593,8 +1600,8 @@
                         onclick={() => { attrSubType = "recite"; isBidirectional = false; previewAnswer = false; }}
                         title="正面=标题/关键词提示，背面=完整块正文或要点对照，支持提示展开自评"
                     >
-                        <strong>背诵自测型</strong>
-                        <span>标题/提示 → 完整背诵</span>
+                        <strong>{tx("c1252_cards_0119", "背诵自测型")}</strong>
+                        <span>{tx("c1252_cards_0120", "标题/提示 → 完整背诵")}</span>
                     </button>
                     <button
                         type="button"
@@ -1605,14 +1612,14 @@
                         onclick={() => { attrSubType = "dual"; previewAnswer = false; }}
                         title="正面=概念/术语/外语表达，背面=释义/例句/译文，支持正反双向复习"
                     >
-                        <strong>双面对照型</strong>
-                        <span>概念 ↔ 释义/译文</span>
+                        <strong>{tx("c1252_cards_0121", "双面对照型")}</strong>
+                        <span>{tx("c1252_cards_0122", "概念 ↔ 释义/译文")}</span>
                     </button>
                 </div>
             {/if}
             <div class="lv-qc-field">
                 <div class="lv-qc-label-bar lv-qc-label-bar--wrap" style="margin-bottom: 6px;">
-                    <span class="lv-qc-label lv-qc-label--nowrap">{template === "attr-qa" ? (attrSubType === "direct" ? "题干（正文问题）" : attrSubType === "dual" ? "概念 / 术语 / 外语表达" : "背诵标题 / 提示词") : t.quickCardQ} <span class="lv-qc-count" class:lv-qc-count-warn={q.length > 60}>{q.length} 字</span></span>
+                    <span class="lv-qc-label lv-qc-label--nowrap">{template === "attr-qa" ? (attrSubType === "direct" ? "题干（正文问题）" : attrSubType === "dual" ? "概念 / 术语 / 外语表达" : "背诵标题 / 提示词") : t.quickCardQ} <span class="lv-qc-count" class:lv-qc-count-warn={q.length > 60}>{q.length} {tx("c1252_cards_0123", "字")}</span></span>
                     <span class="lv-qc-field-tools">
                         <input
                             type="file"
@@ -1710,12 +1717,12 @@
                                 <button type="button" class="lv-chip-tool" aria-label={`拼音 ${py}`} onclick={() => insertSnippet(py)}>{py}</button>
                             {/each}
                         {:else if symbolTab === "format"}
-                            <button type="button" class="lv-chip-tool" title="挖空标记" aria-label="挖空标记" onclick={() => insertSnippet("==答案==")}>==挖空==</button>
-                            <button type="button" class="lv-chip-tool" title="加粗" aria-label="加粗" onclick={() => insertSnippet("**加粗**")}>**粗体**</button>
-                            <button type="button" class="lv-chip-tool" title="行内代码" aria-label="行内代码" onclick={() => insertSnippet("`代码`")}>`代码`</button>
-                            <button type="button" class="lv-chip-tool" title="行内公式" aria-label="行内公式" onclick={() => insertSnippet("$公式$")}>$公式$</button>
-                            <button type="button" class="lv-chip-tool" title="块级公式" aria-label="块级公式" onclick={() => insertSnippet("\n$$\n公式\n$$\n")}>$$公式块$$</button>
-                            <button type="button" class="lv-chip-tool" title="引用" aria-label="引用" onclick={() => insertSnippet("> ")}>&gt; 引用</button>
+                            <button type="button" class="lv-chip-tool" title="挖空标记" aria-label="挖空标记" onclick={() => insertSnippet("==答案==")}>{tx("c1252_cards_0124", "==挖空==")}</button>
+                            <button type="button" class="lv-chip-tool" title="加粗" aria-label="加粗" onclick={() => insertSnippet("**加粗**")}>{tx("c1252_cards_0125", "**粗体**")}</button>
+                            <button type="button" class="lv-chip-tool" title="行内代码" aria-label="行内代码" onclick={() => insertSnippet("`代码`")}>{tx("c1252_cards_0126", "`代码`")}</button>
+                            <button type="button" class="lv-chip-tool" title="行内公式" aria-label="行内公式" onclick={() => insertSnippet("$公式$")}>{tx("c1252_cards_0127", "$公式$")}</button>
+                            <button type="button" class="lv-chip-tool" title="块级公式" aria-label="块级公式" onclick={() => insertSnippet("\n$$\n公式\n$$\n")}>{tx("c1252_cards_0128", "$$公式块$$")}</button>
+                            <button type="button" class="lv-chip-tool" title="引用" aria-label="引用" onclick={() => insertSnippet("> ")}>{tx("c1252_cards_0129", "> 引用")}</button>
                         {/if}
                     </div>
                 </div>
@@ -1801,8 +1808,8 @@
                 {:else}
                     <div class="lv-qc-judge-pick" role="group" aria-label={t.quickCardJudgePickLabel ?? "判定正确答案"}>
                         <span class="ft__smaller ft__on-surface">{t.quickCardJudgePickLabel ?? "判定正确答案"}：</span>
-                        <button type="button" class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn" class:lv-btn-primary={correctKeys[0] === "A"} aria-pressed={correctKeys[0] === "A"} disabled={busy} onclick={() => toggleCorrectKey("A")}>对</button>
-                        <button type="button" class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn" class:lv-btn-primary={correctKeys[0] === "B"} aria-pressed={correctKeys[0] === "B"} disabled={busy} onclick={() => toggleCorrectKey("B")}>错</button>
+                        <button type="button" class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn" class:lv-btn-primary={correctKeys[0] === "A"} aria-pressed={correctKeys[0] === "A"} disabled={busy} onclick={() => toggleCorrectKey("A")}>{tx("c1252_cards_0130", "对")}</button>
+                        <button type="button" class="b3-button b3-button--small b3-button--outline lv-deck-quick-btn" class:lv-btn-primary={correctKeys[0] === "B"} aria-pressed={correctKeys[0] === "B"} disabled={busy} onclick={() => toggleCorrectKey("B")}>{tx("c1252_cards_0131", "错")}</button>
                     </div>
                 {/if}
                 <label class="lv-qc-field">
@@ -1815,7 +1822,7 @@
             {#if template !== "choice"}
                 <label class="lv-qc-field">
                     <div class="lv-qc-label-bar" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-                        <span class="lv-qc-label">{template === "attr-qa" ? (attrSubType === "direct" ? "背面答案（写入 custom-lv-answer）" : attrSubType === "dual" ? "释义 / 例句 / 译文" : "完整背诵正文 / 要点对照") : t.quickCardA} <span class="lv-qc-count" class:lv-qc-count-warn={a.length > 120}>{a.length} 字</span></span>
+                        <span class="lv-qc-label">{template === "attr-qa" ? (attrSubType === "direct" ? "背面答案（写入 custom-lv-answer）" : attrSubType === "dual" ? "释义 / 例句 / 译文" : "完整背诵正文 / 要点对照") : t.quickCardA} <span class="lv-qc-count" class:lv-qc-count-warn={a.length > 120}>{a.length} {tx("c1252_cards_0123", "字")}</span></span>
                     </div>
                     <textarea
                         bind:this={aTextareaEl}
@@ -1833,7 +1840,7 @@
             {#if template === "attr-qa" && attrSubType === "recite"}
                 <label class="lv-qc-field">
                     <div class="lv-qc-label-bar" style="margin-bottom: 4px;">
-                        <span class="lv-qc-label">关键词提示（可选 · 复习时可先展开提示再自评）</span>
+                        <span class="lv-qc-label">{tx("c1252_cards_0132", "关键词提示（可选 · 复习时可先展开提示再自评）")}</span>
                     </div>
                     <input class="b3-text-field fn__block" aria-label="关键词提示" placeholder="例如：核心步骤关键词或记忆线索（留空则不显示提示按钮）" bind:value={attrHint} disabled={busy} />
                 </label>
@@ -1946,7 +1953,7 @@
                                     {/each}
                                 </div>
                             {:else}
-                                <p class="lv-qc-placeholder">在左侧答案区每行输入一个要点即可实时预览阶梯</p>
+                                <p class="lv-qc-placeholder">{tx("c1252_cards_0133", "在左侧答案区每行输入一个要点即可实时预览阶梯")}</p>
                             {/if}
                         </div>
                     {:else if template === "superblock"}
@@ -1955,7 +1962,7 @@
                         </div>
                         <div class="lv-card-answer-divider"></div>
                         <div class="lv-sb-answer-placeholder" aria-hidden="true">
-                            <span class="lv-mask-slot">［ 超级块答案（{a.trim().split(/\n{2,}/).filter(Boolean).length || 1} 块内容）· 点击查看答案揭晓 ］</span>
+                            <span class="lv-mask-slot">{tx("c1252_cards_0134", "［ 超级块答案（")}{a.trim().split(/\n{2,}/).filter(Boolean).length || 1} {tx("c1252_cards_0135", "块内容）· 点击查看答案揭晓 ］")}</span>
                         </div>
                     {:else if template === "attr-qa"}
                         <div class="lv-qa-attr-hero">
@@ -1963,7 +1970,7 @@
                             <div class="lv-qa-attr-title">{q}</div>
                         </div>
                         {#if attrSubType === "recite" && attrHint.trim()}
-                            <div class="ft__smaller ft__on-surface" style="margin: 6px 0;">💡 关键词提示：{attrHint.trim()}</div>
+                            <div class="ft__smaller ft__on-surface" style="margin: 6px 0;">{tx("c1252_cards_0136", "💡 关键词提示：")}{attrHint.trim()}</div>
                         {/if}
                         <div class="lv-card-answer-divider"></div>
                         <div class="lv-qa-answer-placeholder" aria-hidden="true">
@@ -1987,7 +1994,7 @@
                             <p>{q.split("____").join(a)}</p>
                         {:else if template === "attr-qa"}
                             <div class="lv-qa-attr-answer-wrap">
-                                <span class="ft__smaller" style="color: var(--lv-color-brand); font-weight: 600;">参考答案（笔记正文）：</span>
+                                <span class="ft__smaller" style="color: var(--lv-color-brand); font-weight: 600;">{tx("c1252_cards_0137", "参考答案（笔记正文）：")}</span>
                                 <p style="white-space: pre-wrap; margin-top: 4px;">{a}</p>
                             </div>
                         {:else if template === "formula" && a.trim()}
@@ -2030,13 +2037,13 @@
                         onclick={confirmSplitCreate}
                     >
                         <LvIcon name="zap" size={12} />
-                        <span>一键拆分为 {overloadNotice.splitDrafts.length} 张原子卡入组</span>
+                        <span>{tx("c1252_cards_0138", "一键拆分为")} {overloadNotice.splitDrafts.length} {tx("c1252_cards_0139", "张原子卡入组")}</span>
                     </button>
                 </div>
                 {#if showSplitPreview}
                     <ol class="lv-qc-split-list">
                         {#each overloadNotice.splitDrafts as draft, idx (idx)}
-                            <li><strong>#{idx + 1} 问：</strong>{draft.q} <span class="ft__on-surface">→</span> <strong>答：</strong>{draft.a}</li>
+                            <li><strong>#{idx + 1} {tx("c1252_cards_0140", "问：")}</strong>{draft.q} <span class="ft__on-surface">→</span> <strong>{tx("c1252_cards_0141", "答：")}</strong>{draft.a}</li>
                         {/each}
                     </ol>
                 {/if}

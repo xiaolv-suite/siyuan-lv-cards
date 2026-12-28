@@ -101,6 +101,13 @@
     } = $props();
 
     const t = $derived(i18n.maintenance);
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = i18n;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     let scanning = $state(true);
     let scanSeq = 0;
@@ -906,13 +913,13 @@
         // 统一交给宿主入口 plugin.openFormulaDualTool → dialog-actions → dialogs chunk 组件。
         const host = maintenance.openFormulaDualTool;
         if (typeof host !== "function") {
-            showMessage("当前宿主未接线制卡增强入口，请更新插件后重试", 3200, "error");
+            showMessage(tx("c1252_cards_0229", "当前宿主未接线制卡增强入口，请更新插件后重试"), 3200, "error");
             return;
         }
         try {
             await host(mode);
         } catch (e) {
-            showMessage(`制卡工具打开失败：${e instanceof Error ? e.message : String(e)}`, 3200, "error");
+            showMessage(tx("c1252_cards_0230", "制卡工具打开失败：${p1}", { p1: e instanceof Error ? e.message : String(e) }), 3200, "error");
         }
     }
 
@@ -989,7 +996,7 @@
                     onclick={suspendAllDebts}
                 >
                     <LvIcon name="ban" size={13} />
-                    <span>批量暂挂坏卡 ({unSuspendedDebtCount})</span>
+                    <span>{tx("c1252_cards_0001", "批量暂挂坏卡 (")}{unSuspendedDebtCount})</span>
                 </button>
             {:else}
                 <button
@@ -1000,12 +1007,12 @@
                     onclick={resumeAllDebts}
                 >
                     <LvIcon name="check" size={13} />
-                    <span>已全部暂挂 (恢复)</span>
+                    <span>{tx("c1252_cards_0002", "已全部暂挂 (恢复)")}</span>
                 </button>
             {/if}
         {/if}
         <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={scanning || !!pendingAction || !!sourceHealthPendingId || repairBusy || rollbackBusy} onclick={upgradeLegacyCards}>
-            <LvIcon name="zap" size={13} /> <span>存量格式规范化 (可选)</span>
+            <LvIcon name="zap" size={13} /> <span>{tx("c1252_cards_0003", "存量格式规范化 (可选)")}</span>
         </button>
         <button
             class="b3-button b3-button--small lv-btn-primary"
@@ -1026,7 +1033,7 @@
 
     <div class="lv-notice" style="margin-bottom: var(--lv-sp-3); display: flex; align-items: center; gap: 8px">
         <LvIcon name="lightbulb" size={16} />
-        <span><strong>无损兼容保障</strong>：小驴闪卡已全面支持直接复习思源原生闪卡、块备注及第三方插件语法（::、Q/A），<strong>无需修改原笔记即可直接复习</strong>。</span>
+        <span><strong>{tx("c1252_cards_0004", "无损兼容保障")}</strong>{tx("c1252_cards_0005", "：小驴闪卡已全面支持直接复习思源原生闪卡、块备注及第三方插件语法（::、Q/A），")}<strong>{tx("c1252_cards_0006", "无需修改原笔记即可直接复习")}</strong>。</span>
     </div>
 
     <div class="lv-maint-note ft__smaller ft__on-surface">{t.impactNote}</div>
@@ -1104,7 +1111,7 @@
                     {#each lastRepair.diffs as diff (diff.blockID)}
                         <div class="lv-maint-repair-diff">
                             <span class="ft__smaller ft__on-surface">ID {diff.blockID}</span>
-                            <pre>{diff.beforeMarkdown !== undefined ? `【修复前】\n${diff.beforeMarkdown}\n\n` : ""}【修复后】\n{diff.afterMarkdown ?? ""}</pre>
+                            <pre>{diff.beforeMarkdown !== undefined ? `【修复前】\n${diff.beforeMarkdown}\n\n` : ""}{tx("c1252_cards_0007", "【修复后】\\n")}{diff.afterMarkdown ?? ""}</pre>
                         </div>
                     {/each}
                 </div>
@@ -1161,13 +1168,13 @@
                                             <div class="lv-maint-similar-cards">
                                                 <article class="lv-maint-similar-card">
                                                     <header class="lv-maint-similar-card-head">
-                                                        <strong>变更前基线</strong>
+                                                        <strong>{tx("c1252_cards_0008", "变更前基线")}</strong>
                                                     </header>
                                                     <pre class="lv-maint-similar-face">{healthCard.baselineMarkdown}</pre>
                                                 </article>
                                                 <article class="lv-maint-similar-card">
                                                     <header class="lv-maint-similar-card-head">
-                                                        <strong>当前来源内容</strong>
+                                                        <strong>{tx("c1252_cards_0009", "当前来源内容")}</strong>
                                                     </header>
                                                     <pre class="lv-maint-similar-face">{healthCard.md}</pre>
                                                 </article>
@@ -1185,7 +1192,7 @@
                                                     onclick={() => addRepairDraft(d.blockID, healthCard.baselineMarkdown)}
                                                 >
                                                     <LvIcon name="refresh" size={12} />
-                                                    <span>用基线原文恢复草稿</span>
+                                                    <span>{tx("c1252_cards_0010", "用基线原文恢复草稿")}</span>
                                                 </button>
                                             </div>
                                         </div>
@@ -1252,12 +1259,12 @@
             <section class="lv-card2 lv-maint-v2" aria-labelledby="lv-maint-v2-note">
                 <div class="lv-maint-group-head">
                     <LvChip tone={v2Invalid?.summary.invalid ? "error" : "primary"}>
-                        V2 失效源卡片 {v2Invalid?.summary.invalid ?? 0} 张
+                        {tx("c1252_cards_0011", "V2 失效源卡片")} {v2Invalid?.summary.invalid ?? 0} {tx("c1252_cards_0012", "张")}
                     </LvChip>
                     {#if v2InvalidBusy}
-                        <span class="ft__smaller ft__on-surface" role="status" aria-busy="true">正在检测原生闪卡失效源…</span>
+                        <span class="ft__smaller ft__on-surface" role="status" aria-busy="true">{tx("c1252_cards_0013", "正在检测原生闪卡失效源…")}</span>
                     {:else if v2Invalid}
-                        <span class="ft__smaller ft__on-surface">{v2Invalid.summary.valid} 张卡源正常 · 共检测 {v2Invalid.summary.total} 张原生卡</span>
+                        <span class="ft__smaller ft__on-surface">{v2Invalid.summary.valid} {tx("c1252_cards_0014", "张卡源正常 · 共检测")} {v2Invalid.summary.total} {tx("c1252_cards_0015", "张原生卡")}</span>
                     {/if}
                     <div class="fn__flex-1"></div>
                     <button
@@ -1267,18 +1274,18 @@
                         onclick={() => void scanV2InvalidSources()}
                     >
                         <LvIcon name="refresh" size={12} />
-                        <span>重新检测</span>
+                        <span>{tx("c1252_cards_0016", "重新检测")}</span>
                     </button>
                 </div>
                 <p id="lv-maint-v2-note" class="ft__smaller ft__on-surface lv-maint-v2-note">
-                    原生闪卡（V2）里「卡还在、来源块已被删除」的卡片会出现在这里。检测只读，不会修改任何笔记。
+                    {tx("c1252_cards_0017", "原生闪卡（V2）里「卡还在、来源块已被删除」的卡片会出现在这里。检测只读，不会修改任何笔记。")}
                 </p>
                 {#if v2InvalidError}
-                    <div class="lv-maint-repair-error" role="alert" aria-live="assertive">检测 V2 失效源失败：{v2InvalidError}</div>
+                    <div class="lv-maint-repair-error" role="alert" aria-live="assertive">{tx("c1252_cards_0018", "检测 V2 失效源失败：")}{v2InvalidError}</div>
                 {:else if v2Invalid?.summary.degraded}
-                    <p class="lv-maint-v2-degraded ft__smaller" role="status">内核暂未返回可用的卡源信息，本次判定已按「未失效」放行，可稍后重新检测。</p>
+                    <p class="lv-maint-v2-degraded ft__smaller" role="status">{tx("c1252_cards_0019", "内核暂未返回可用的卡源信息，本次判定已按「未失效」放行，可稍后重新检测。")}</p>
                 {:else if v2Invalid && v2Invalid.summary.invalid === 0}
-                    <p class="ft__smaller ft__on-surface">未发现失效源，原生卡与来源块一一对应。</p>
+                    <p class="ft__smaller ft__on-surface">{tx("c1252_cards_0020", "未发现失效源，原生卡与来源块一一对应。")}</p>
                 {:else if v2Invalid}
                     <ul class="lv-maint-v2-list">
                         {#each v2Invalid.summary.samples as blockID (blockID)}
@@ -1298,7 +1305,7 @@
                         {/each}
                     </ul>
                     {#if v2Invalid.summary.hasMore}
-                        <p class="ft__smaller ft__on-surface">仅列出前 {V2_INVALID_SAMPLE_LIMIT} 张，共 {v2Invalid.summary.invalid} 张失效源。</p>
+                        <p class="ft__smaller ft__on-surface">{tx("c1252_cards_0021", "仅列出前")} {V2_INVALID_SAMPLE_LIMIT} {tx("c1252_cards_0022", "张，共")} {v2Invalid.summary.invalid} {tx("c1252_cards_0023", "张失效源。")}</p>
                     {/if}
                 {/if}
             </section>
@@ -1419,11 +1426,11 @@
         <!-- WO-12 ② 知识图谱扩散复习：沿反链/引用 1–2 跳扩展，硬门禁在 core（hub 剪枝 + 数量上限） -->
         <section class="lv-card2 lv-maint-v2 lv-wo12" aria-labelledby="lv-wo12-graph-title">
             <div class="lv-maint-group-head">
-                <LvChip tone="primary">图谱扩散</LvChip>
-                <span id="lv-wo12-graph-title" class="ft__smaller ft__on-surface">以体检出来的弱项卡为种子，沿反链/引用扩散 1–2 跳；去重、限深、限量，绝不把整库拉进来</span>
+                <LvChip tone="primary">{tx("c1252_cards_0024", "图谱扩散")}</LvChip>
+                <span id="lv-wo12-graph-title" class="ft__smaller ft__on-surface">{tx("c1252_cards_0025", "以体检出来的弱项卡为种子，沿反链/引用扩散 1–2 跳；去重、限深、限量，绝不把整库拉进来")}</span>
             </div>
             <div class="lv-wo12-row">
-                <label class="ft__smaller" for="lv-wo12-graph-hops">扩散深度</label>
+                <label class="ft__smaller" for="lv-wo12-graph-hops">{tx("c1252_cards_0026", "扩散深度")}</label>
                 <select
                     id="lv-wo12-graph-hops"
                     class="b3-select lv-wo12-select"
@@ -1433,8 +1440,8 @@
                         graphResult = null;
                     }}
                 >
-                    <option value="1">1 跳</option>
-                    <option value="2">2 跳</option>
+                    <option value="1">{tx("c1252_cards_0027", "1 跳")}</option>
+                    <option value="2">{tx("c1252_cards_0028", "2 跳")}</option>
                 </select>
                 <button
                     type="button"
@@ -1455,7 +1462,7 @@
                         onclick={() => reviewDiffusion("native")}
                     >
                         <LvIcon name="learn" size={13} />
-                        <span>原生复习扩散集合 ({graphCardIDs.length})</span>
+                        <span>{tx("c1252_cards_0029", "原生复习扩散集合 (")}{graphCardIDs.length})</span>
                     </button>
                     <button
                         type="button"
@@ -1464,12 +1471,12 @@
                         onclick={() => reviewDiffusion("workbench")}
                     >
                         <LvIcon name="cards" size={13} />
-                        <span>工作台复习</span>
+                        <span>{tx("c1252_cards_0030", "工作台复习")}</span>
                     </button>
                 {/if}
             </div>
             {#if graphSeedCount > 0}
-                <span class="ft__smaller ft__on-surface">本次种子：体检弱项卡前 {graphSeedCount} 张（超出不扩散，避免整库）</span>
+                <span class="ft__smaller ft__on-surface">{tx("c1252_cards_0031", "本次种子：体检弱项卡前")} {graphSeedCount} {tx("c1252_cards_0032", "张（超出不扩散，避免整库）")}</span>
             {/if}
             {#if graphInfo}<div class="lv-notice lv-notice--good" role="status">{graphInfo}</div>{/if}
             {#if graphError}<div class="lv-notice lv-notice--warn" role="alert">{graphError}</div>{/if}
@@ -1480,11 +1487,11 @@
                             <span class="lv-wo12-hop">{hit.hop === 1 ? "1 跳" : "2 跳"}</span>
                             <code class="lv-wo12-blockid">{hit.nodeID}</code>
                             <span class="lv-wo12-path ft__smaller">{hit.pathLabel}</span>
-                            {#if hit.cardID}<LvChip tone="default">可复习</LvChip>{/if}
+                            {#if hit.cardID}<LvChip tone="default">{tx("c1252_cards_0033", "可复习")}</LvChip>{/if}
                         </li>
                     {/each}
                     {#if graphResult.hits.length > 12}
-                        <li class="ft__smaller ft__on-surface">…另有 {graphResult.hits.length - 12} 个块已截断展示（上限 {GRAPH_DEFAULT_MAX_CARDS}，hub 阈值 {GRAPH_HUB_DEGREE_LIMIT}）</li>
+                        <li class="ft__smaller ft__on-surface">{tx("c1252_cards_0034", "…另有")} {graphResult.hits.length - 12} {tx("c1252_cards_0035", "个块已截断展示（上限")} {GRAPH_DEFAULT_MAX_CARDS}{tx("c1252_cards_0036", "，hub 阈值")} {GRAPH_HUB_DEGREE_LIMIT}）</li>
                     {/if}
                 </ul>
             {/if}
@@ -1493,8 +1500,8 @@
         <!-- WO-12 ④ 本地 revlog FSRS 19 维权重优化：不联网，写入原生预设失败可回滚、幂等 -->
         <section class="lv-card2 lv-maint-v2 lv-wo12" aria-labelledby="lv-wo12-fsrs-title">
             <div class="lv-maint-group-head">
-                <LvChip tone="primary">FSRS 权重优化</LvChip>
-                <span id="lv-wo12-fsrs-title" class="ft__smaller ft__on-surface">只用本机 revlog 明细在本地拟合 19 维权重；不联网、不改用户笔记，写入原生预设失败自动回滚</span>
+                <LvChip tone="primary">{tx("c1252_cards_0037", "FSRS 权重优化")}</LvChip>
+                <span id="lv-wo12-fsrs-title" class="ft__smaller ft__on-surface">{tx("c1252_cards_0038", "只用本机 revlog 明细在本地拟合 19 维权重；不联网、不改用户笔记，写入原生预设失败自动回滚")}</span>
             </div>
             <div class="lv-wo12-row">
                 <button
@@ -1522,15 +1529,15 @@
                         <LvIcon name="refresh" size={13} />
                         <span>{fsrsBusy ? "本地拟合中…" : "用本机日志拟合"}</span>
                     </button>
-                    <span class="ft__smaller ft__on-surface">本地复习样本 {fsrsReviewCount} 条（点「用本机日志拟合」才读取；少于 200 条不拟合）</span>
+                    <span class="ft__smaller ft__on-surface">{tx("c1252_cards_0039", "本地复习样本")} {fsrsReviewCount} {tx("c1252_cards_0040", "条（点「用本机日志拟合」才读取；少于 200 条不拟合）")}</span>
                 </div>
                 {#if fsrsFit}
                     <div class="lv-wo12-metrics">
                         <div><span>logLoss</span><strong>{fsrsFit.before.logLoss.toFixed(4)} → {fsrsFit.after.logLoss.toFixed(4)}</strong></div>
                         <div><span>RMSE</span><strong>{fsrsFit.before.rmse.toFixed(4)} → {fsrsFit.after.rmse.toFixed(4)}</strong></div>
-                        <div><span>准确率</span><strong>{(fsrsFit.after.accuracy * 100).toFixed(1)}%</strong></div>
+                        <div><span>{tx("c1252_cards_0041", "准确率")}</span><strong>{(fsrsFit.after.accuracy * 100).toFixed(1)}%</strong></div>
                         <div>
-                            <span>19 维校验</span>
+                            <span>{tx("c1252_cards_0042", "19 维校验")}</span>
                             <strong class={fsrsFit.validation.ok ? "lv-wo12-ok" : "lv-wo12-bad"}>
                                 {fsrsFit.validation.ok ? "通过" : fsrsFit.validation.issues.join("；")}
                             </strong>
@@ -1557,7 +1564,7 @@
                             onclick={previewFsrsWrite}
                         >
                             <LvIcon name="eye" size={13} />
-                            <span>预览写入差异</span>
+                            <span>{tx("c1252_cards_0043", "预览写入差异")}</span>
                         </button>
                         {#if fsrsPreview?.action === "update"}
                             <button
@@ -1567,13 +1574,13 @@
                                 onclick={applyFsrsWrite}
                             >
                                 <LvIcon name="check" size={13} />
-                                <span>一键写入原生预设</span>
+                                <span>{tx("c1252_cards_0044", "一键写入原生预设")}</span>
                             </button>
                         {/if}
                     </div>
                     {#if fsrsPreview}
                         <div class="lv-wo12-diff">
-                            <span class="ft__smaller">改动 {fsrsPreview.changedIndexes.length} 维（同一输入幂等跳过）</span>
+                            <span class="ft__smaller">{tx("c1252_cards_0045", "改动")} {fsrsPreview.changedIndexes.length} {tx("c1252_cards_0046", "维（同一输入幂等跳过）")}</span>
                             {#each fsrsPreview.diffs as diff (diff.index)}
                                 <code>w[{diff.index}] {diff.before.toFixed(3)} → {diff.after.toFixed(3)}</code>
                             {/each}
@@ -1588,8 +1595,8 @@
         <!-- WO-12 ① 制卡增强：公式局部挖空 / `:::`·`??` 原生双向双卡（独立弹窗；只写派生块，不改原笔记） -->
         <section class="lv-card2 lv-maint-v2 lv-wo12" aria-labelledby="lv-wo12-tool-title">
             <div class="lv-maint-group-head">
-                <LvChip tone="primary">制卡增强</LvChip>
-                <span id="lv-wo12-tool-title" class="ft__smaller ft__on-surface">公式局部挖空、`:::`·`??` 正反双卡；只把派生块写进插件自有文档，原笔记一个字都不改。文档里直接写 `正面 ::: 背面`（或多行 `??`）后跑命令「扫描本文档标记符制卡」也会一次出两张独立卡。</span>
+                <LvChip tone="primary">{tx("c1252_cards_0047", "制卡增强")}</LvChip>
+                <span id="lv-wo12-tool-title" class="ft__smaller ft__on-surface">{tx("c1252_cards_0048", "公式局部挖空、`:::`·`??` 正反双卡；只把派生块写进插件自有文档，原笔记一个字都不改。文档里直接写 `正面 ::: 背面`（或多行 `??`）后跑命令「扫描本文档标记符制卡」也会一次出两张独立卡。")}</span>
             </div>
             <div class="lv-wo12-row">
                 <button
@@ -1599,7 +1606,7 @@
                     onclick={() => openToolDialog("formula")}
                 >
                     <LvIcon name="zap" size={13} />
-                    <span>打开公式局部挖空</span>
+                    <span>{tx("c1252_cards_0049", "打开公式局部挖空")}</span>
                 </button>
                 <button
                     type="button"
@@ -1608,7 +1615,7 @@
                     onclick={() => openToolDialog("dual")}
                 >
                     <LvIcon name="swap" size={13} />
-                    <span>打开双向双卡</span>
+                    <span>{tx("c1252_cards_0050", "打开双向双卡")}</span>
                 </button>
             </div>
         </section>
@@ -1619,8 +1626,8 @@
         {#if typeof aiDiagnose === "function"}
         <section class="lv-card2 lv-maint-v2 lv-wo12" data-testid="maintenance-ai-diagnostics" aria-labelledby="lv-wo12-ai-title">
             <div class="lv-maint-group-head">
-                <LvChip tone="default">AI 诊断（可选入口）</LvChip>
-                <span id="lv-wo12-ai-title" class="ft__smaller ft__on-surface">拆成三个入口：点哪个才跑哪个。维护页加载与扫描都不会调用任何模型，也不替你评分或改写笔记</span>
+                <LvChip tone="default">{tx("c1252_cards_0051", "AI 诊断（可选入口）")}</LvChip>
+                <span id="lv-wo12-ai-title" class="ft__smaller ft__on-surface">{tx("c1252_cards_0052", "拆成三个入口：点哪个才跑哪个。维护页加载与扫描都不会调用任何模型，也不替你评分或改写笔记")}</span>
             </div>
             <div class="lv-wo12-ai-grid">
                 {#each MAINTENANCE_AI_ENTRIES as entry (entry.id)}

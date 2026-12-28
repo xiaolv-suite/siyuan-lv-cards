@@ -62,6 +62,13 @@
         onCramForgotten: () => void;
         onCramStarred: () => void;
     } = $props();
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     const totalAnswered = $derived(sessionNew + sessionReview + sessionForget);
     const retentionRate = $derived(
@@ -111,12 +118,12 @@
             {#if isCramMode}
                 <span class="lv-done-summary-pill lv-done-summary-pill--cram" data-testid="cram-done-summary">
                     <LvIcon name="zap" size={15} />
-                    <span>突击完成！共过题 <strong>{totalAnswered}</strong> 张 · 耗时 <strong>{sessionMinutes} 分钟</strong> · 算法排期未受干扰</span>
+                    <span>{tx("c1252_cards_0190", "突击完成！共过题")} <strong>{totalAnswered}</strong> {tx("c1252_cards_0191", "张 · 耗时")} <strong>{sessionMinutes} {tx("c1252_cards_0192", "分钟")}</strong> {tx("c1252_cards_0193", "· 算法排期未受干扰")}</span>
                 </span>
             {:else}
                 <span class="lv-done-summary-pill">
                     <LvIcon name="check" size={15} />
-                    <span><strong>{totalAnswered} 张</strong> · 用时 <strong>{sessionDuration || "0秒"}</strong> · 正确率 <strong>{retentionRate}%</strong></span>
+                    <span><strong>{totalAnswered} {tx("c1252_cards_0012", "张")}</strong> {tx("c1252_cards_0194", "· 用时")} <strong>{sessionDuration || "0秒"}</strong> {tx("c1252_cards_0195", "· 正确率")} <strong>{retentionRate}%</strong></span>
                 </span>
             {/if}
         </div>
@@ -128,7 +135,7 @@
                 <div class="lv-done-title">{isCramMode ? "突击快刷已完成" : (t.review?.done ?? "今日已完成")}</div>
                 <div class="lv-done-sub">
                     {#if isCramMode}
-                        共过题 {totalAnswered} · 自评熟练 {sessionNew + sessionReview} · 需强化 {sessionForget} · 跳过 {sessionSkip}
+                        {tx("c1252_cards_0196", "共过题")} {totalAnswered} {tx("c1252_cards_0197", "· 自评熟练")} {sessionNew + sessionReview} {tx("c1252_cards_0198", "· 需强化")} {sessionForget} {tx("c1252_cards_0199", "· 跳过")} {sessionSkip}
                     {:else}
                         {t.review?.doneNew ?? "新学"} {sessionNew} · {t.review?.doneReview ?? "复习"} {sessionReview} · {t.review?.doneForget ?? "遗忘"} {sessionForget} · {t.review?.doneSkip ?? "跳过"} {sessionSkip}
                     {/if}
@@ -234,7 +241,7 @@
                     onclick={onReviewAgain}
                     data-testid="cram-again-btn"
                 >
-                    <LvIcon name="refresh" size={14} /> <span>再刷一组</span>
+                    <LvIcon name="refresh" size={14} /> <span>{tx("c1252_cards_0200", "再刷一组")}</span>
                 </button>
                 <button
                     class="b3-button b3-button--outline lv-btn-tool"
@@ -243,7 +250,7 @@
                     onclick={onReturnHome}
                     data-testid="cram-exit-btn"
                 >
-                    <LvIcon name="home" size={16} /> <span>退出快刷</span>
+                    <LvIcon name="home" size={16} /> <span>{tx("c1252_cards_0201", "退出快刷")}</span>
                 </button>
             {:else}
                 <button

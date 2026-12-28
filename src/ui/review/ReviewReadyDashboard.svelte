@@ -47,6 +47,13 @@
         onRefreshQueue: () => void;
         onReturnHome: () => void;
     } = $props();
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 
     const hasNonEmptyDeck = $derived(decks.some((d) => (Number(d.size) || 0) > 0));
     const visibleDecks = $derived(
@@ -162,11 +169,11 @@
                     <div class="lv-ready-card-head">
                         <span class="lv-ready-icon-bubble lv-bubble--brand"><LvIcon name="cards" size={17} /></span>
                         <div>
-                            <div class="lv-ready-card-title">一键导入精选卡组 · 立即开刷</div>
-                            <div class="lv-ready-card-subtitle">内置丰富学科与通识记忆卡组，零制作成本</div>
+                            <div class="lv-ready-card-title">{tx("c1252_cards_0224", "一键导入精选卡组 · 立即开刷")}</div>
+                            <div class="lv-ready-card-subtitle">{tx("c1252_cards_0225", "内置丰富学科与通识记忆卡组，零制作成本")}</div>
                         </div>
                     </div>
-                    <p class="lv-ready-card-desc">无需手动录入，直接从「卡组集市」安装现成卡组即可在手机上随时随地刷卡记忆。</p>
+                    <p class="lv-ready-card-desc">{tx("c1252_cards_0226", "无需手动录入，直接从「卡组集市」安装现成卡组即可在手机上随时随地刷卡记忆。")}</p>
                     <div class="lv-ready-card-footer">
                         {#if onCreateSampleCards}
                             <button type="button" class="b3-button b3-button--small lv-btn-primary" disabled={creatingSamples} onclick={onCreateSampleCards}>
@@ -174,10 +181,10 @@
                             </button>
                         {/if}
                         <button type="button" class="b3-button b3-button--small {onCreateSampleCards ? 'b3-button--outline' : 'lv-btn-primary'}" onclick={() => (onOpenMarketplace ? onOpenMarketplace() : onReturnHome())}>
-                            <LvIcon name="star" size={14} /> 前往卡组集市
+                            <LvIcon name="star" size={14} /> {tx("c1252_cards_0227", "前往卡组集市")}
                         </button>
                         <button type="button" class="b3-button b3-button--small b3-button--outline" onclick={onOpenAuthoring}>
-                            + 快速新建闪卡
+                            {tx("c1252_cards_0228", "+ 快速新建闪卡")}
                         </button>
                     </div>
                 </div>

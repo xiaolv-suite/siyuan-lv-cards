@@ -49,7 +49,7 @@
         try {
             commonSnippets = await getCommonSnippetsSafely();
             if (commonSnippets.length === 0) {
-                showMessage("小驴常用语中暂无可用收藏或最近素材", 2000, "info");
+                showMessage(tx("c1252_cards_0231", "小驴常用语中暂无可用收藏或最近素材"), 2000, "info");
             }
         } finally {
             commonLoading = false;
@@ -62,7 +62,7 @@
     function appendCommonSnippet(snip: CommonSnippet) {
         const title = snip.title || "常用语素材";
         addSource(title, snip.content);
-        showMessage(`已引入素材「${title}」`, 2000, "info");
+        showMessage(tx("c1252_cards_0232", "已引入素材「${p1}」", { p1: title }), 2000, "info");
     }
 
     let { i18n, initialSource = "", initialSources = [], loadCurrentDoc, loadNotebookMaterial, loadNotebooks, generate, onCreate, onCreateTyped, onCardsCreated, onClose, closeLabel, embedded = false, aiConfigured, aiMode, aiEffectiveMode, aiAutoFallback = false, aiFallbackReason = "", aiKeyMissing = false, switchToSiyuanAi, openSettings, onImportComplete, getUnfinishedJob, openDocById, isSourceDenied, onDenySource, sensitiveTerms = "", modelTrustKnown, previewBudget, recoveryJob = null, getV2State, deckParentMap, deckOrderMap, describeRoute }: {
@@ -142,6 +142,13 @@
         recoveryJob?: { id: string; sourceLabel: string; candidates: { q: string; a: string; d?: number; origIndex: number }[] } | null;
     } = $props();
     const t = $derived(i18n);
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = i18n;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
     // topic#108：只响应用户点击；切换后不改写 aiConfigured（内置 AI 是否真的可用仍由服务端资格判定）
     let switchedToSiyuanAi = $state(false);
     let switchingAiMode = $state(false);
@@ -152,12 +159,12 @@
             const ok = await switchToSiyuanAi();
             if (ok) {
                 switchedToSiyuanAi = true;
-                showMessage(t.aiConfiguredSwitchedToSiyuan ?? "已切换到内置 AI 并保存", 2400, "info");
+                showMessage(tx("aiConfiguredSwitchedToSiyuan", "已切换到内置 AI 并保存"), 2400, "info");
             } else {
-                showMessage(t.aiSwitchFailed ?? "切换失败，请稍后重试", 2400, "error");
+                showMessage(tx("aiSwitchFailed", "切换失败，请稍后重试"), 2400, "error");
             }
         } catch (e: any) {
-            showMessage(`${t.aiSwitchFailed ?? "切换失败，请稍后重试"}：${e?.message ?? String(e)}`, 3000, "error");
+            showMessage(`${tx("aiSwitchFailed", "切换失败，请稍后重试")}：${e?.message ?? String(e)}`, 3000, "error");
         } finally {
             switchingAiMode = false;
         }
@@ -198,7 +205,7 @@
         const dropped = extractDroppedBlockText(e.dataTransfer);
         if (dropped && dropped.text) {
             source = source ? `${source}\n\n${dropped.text}` : dropped.text;
-            showMessage("已成功从编辑器拖入分析材料", 1800, "info");
+            showMessage(tx("c1252_cards_0233", "已成功从编辑器拖入分析材料"), 1800, "info");
         }
     }
 
@@ -307,14 +314,14 @@ TCP 建立连接需要进行三次握手：
         const item = DEMO_PRESETS[idx];
         if (item) {
             source = item.text;
-            showMessage(`已填入示例：「${item.label}」`, 1800, "info");
+            showMessage(tx("c1252_cards_0234", "已填入示例：「${p1}」", { p1: item.label }), 1800, "info");
         }
     }
 
     function cleanSourceText() {
         if (!source.trim()) return;
         source = source.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-        showMessage("已规整多余换行与空格", 1500, "info");
+        showMessage(tx("c1252_cards_0235", "已规整多余换行与空格"), 1500, "info");
     }
 
     let candidateFilter = $state("");
@@ -1174,7 +1181,7 @@ TCP 建立连接需要进行三次握手：
             throw new Error(`自动卡型入库失败：${outcome.failed[0].error}`);
         }
         if (outcome.failed.length > 0) {
-            showMessage(`部分自动卡型未能入库（${outcome.failed.length} 张）：${outcome.failed[0].error}`, 6000, "error");
+            showMessage(tx("c1252_cards_0236", "部分自动卡型未能入库（${p1} 张）：${p2}", { p1: outcome.failed.length, p2: outcome.failed[0].error }), 6000, "error");
         }
         // 自动卡型成功落盘：把真实 blockIDs 交给宿主挂统一回执（8 秒撤销 / 定位 / 试刷）。
         const createdBlockIDs = outcome.created.flatMap(item => item.blockIDs ?? []).filter(Boolean);
@@ -1412,7 +1419,7 @@ TCP 建立连接需要进行三次握手：
                             </button>
                             {#if loadNotebookMaterial}
                                 <div class="lv-wb-nb-card">
-                                    <span class="lv-side-sublabel">指定笔记本载入：</span>
+                                    <span class="lv-side-sublabel">{tx("c1252_cards_0053", "指定笔记本载入：")}</span>
                                     <div class="lv-wb-nb-row">
                                         <select class="b3-select lv-wb-nb-select" bind:value={nbId} disabled={loadDocBusy || nbLoading || nbOptions.length === 0} aria-label={t.aiWizard.loadNotebook}>
                                             {#if nbOptions.length === 0}<option value="">{nbLoading ? t.aiWizard.loadingNotebooks : t.aiWizard.noNotebookAvailable}</option>{/if}
@@ -1424,7 +1431,7 @@ TCP 建立连接需要进行三次握手：
                                     </div>
                                     {#if nbHiddenCount > 0}
                                         <span class="ft__smaller" style="color: var(--lv-color-text-muted); line-height: 1.4;">
-                                            已隐藏 {nbHiddenCount} 个加密笔记本（加密本内容不参与 AI 外发）
+                                            {tx("c1252_cards_0054", "已隐藏")} {nbHiddenCount} {tx("c1252_cards_0055", "个加密笔记本（加密本内容不参与 AI 外发）")}
                                         </span>
                                     {/if}
                                     {#if nbError}
@@ -1440,7 +1447,7 @@ TCP 建立连接需要进行三次握手：
                     <div class="lv-side-card">
                         <div class="lv-side-head">
                             <LvIcon name="lightbulb" size={13} />
-                            <span>快速填入示例</span>
+                            <span>{tx("c1252_cards_0056", "快速填入示例")}</span>
                         </div>
                         <div class="lv-side-demo-grid">
                             {#each DEMO_PRESETS as p, idx (p.label)}
@@ -1460,7 +1467,7 @@ TCP 建立连接需要进行三次握手：
                         <div class="lv-side-card">
                             <div class="lv-side-head">
                                 <LvIcon name="book" size={13} />
-                                <span>小驴常用素材</span>
+                                <span>{tx("c1252_cards_0057", "小驴常用素材")}</span>
                             </div>
                             <div class="lv-side-actions">
                                 {#if commonSnippets.length === 0}
@@ -1525,7 +1532,7 @@ TCP 建立连接需要进行三次握手：
                     <div class="lv-wb-header">
                         <span class="lv-wb-title">
                             <LvIcon name="edit" size={13} />
-                            <strong>待分析笔记材料</strong>
+                            <strong>{tx("c1252_cards_0058", "待分析笔记材料")}</strong>
                         </span>
                         <div class="fn__flex-1"></div>
                         {#if source.trim()}
@@ -1535,7 +1542,7 @@ TCP 建立连接需要进行三次握手：
                                 onclick={cleanSourceText}
                                 title="一键清理连续多余空行与空格"
                             >
-                                <LvIcon name="refresh" size={12} /> <span>规整格式</span>
+                                <LvIcon name="refresh" size={12} /> <span>{tx("c1252_cards_0059", "规整格式")}</span>
                             </button>
                             <button
                                 type="button"
@@ -1566,10 +1573,10 @@ TCP 建立连接需要进行三次握手：
                         <div class="ft__smaller ft__on-surface lv-wb-meter-row">
                             <span class="lv-wb-meter-pill">
                                 <LvIcon name="code" size={12} />
-                                <span>{source.length} 字符 · ≈ {Math.ceil(source.length / 4)} tokens</span>
+                                <span>{source.length} {tx("c1252_cards_0060", "字符 · ≈")} {Math.ceil(source.length / 4)} tokens</span>
                             </span>
                             <div class="fn__flex-1"></div>
-                            <span class="lv-wb-meter-note">支持从编辑器拖拽块直接追加</span>
+                            <span class="lv-wb-meter-note">{tx("c1252_cards_0061", "支持从编辑器拖拽块直接追加")}</span>
                         </div>
                     {:else}
                         <!-- R53 §3.9 空态：图标圈 + 一句话 + 指引 + 示例按钮 -->
@@ -1578,7 +1585,7 @@ TCP 建立连接需要进行三次握手：
                             <div class="lv-wb-empty-text">{t.aiWizard.sourceEmptyHint}</div>
                             <div class="lv-wb-empty-actions">
                                 <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={() => fillDemoPreset(0)}>
-                                    <LvIcon name="lightbulb" size={12} /> <span>填入示例材料快速试用</span>
+                                    <LvIcon name="lightbulb" size={12} /> <span>{tx("c1252_cards_0062", "填入示例材料快速试用")}</span>
                                 </button>
                             </div>
                         </div>
@@ -1587,7 +1594,7 @@ TCP 建立连接需要进行三次握手：
                         <!-- 第一行：三大核心维度（出题侧重 / 题型 / 目标卡包） -->
                         <div class="lv-params-major-row">
                             <div class="lv-param-item lv-param-item--focus">
-                                <span class="lv-param-label">出题侧重</span>
+                                <span class="lv-param-label">{tx("c1252_cards_0063", "出题侧重")}</span>
                                 <select class="b3-select fn__block lv-param-select" bind:value={promptFocus} disabled={busy} aria-label="出题侧重">
                                     {#each FOCUS_OPTIONS as opt (opt.id)}
                                         <option value={opt.id}>{opt.label}</option>
@@ -1597,14 +1604,14 @@ TCP 建立连接需要进行三次握手：
                             <div class="lv-param-item lv-param-item--type">
                                 <span class="lv-param-label">{t.aiWizard.cardType}</span>
                                 <select class="b3-select fn__block lv-param-select" bind:value={cardType} disabled={busy} aria-label={t.aiWizard.cardType}>
-                                    <option value="qa">问答卡 (QA)</option>
-                                    <option value="cloze">挖空卡 (Cloze)</option>
-                                    <option value="auto">自动（多卡型直出）</option>
+                                    <option value="qa">{tx("c1252_cards_0064", "问答卡 (QA)")}</option>
+                                    <option value="cloze">{tx("c1252_cards_0065", "挖空卡 (Cloze)")}</option>
+                                    <option value="auto">{tx("c1252_cards_0066", "自动（多卡型直出）")}</option>
                                 </select>
                             </div>
                             {#if decks.length > 0}
                                 <div class="lv-param-item lv-param-item--deck">
-                                    <span class="lv-param-label">入库卡组</span>
+                                    <span class="lv-param-label">{tx("c1252_cards_0067", "入库卡组")}</span>
                                     <select class="b3-select fn__block lv-param-select" bind:value={selected} disabled={busy} aria-label="目标卡组" title={deckOptions.find(d => d.id === selected)?.name ?? "目标卡组"}>
                                         {#each deckOptions as d (d.id)}
                                             <option value={d.id}>{d.label}</option>
@@ -1618,13 +1625,13 @@ TCP 建立连接需要进行三次握手：
                             <div class="lv-param-item lv-param-item--count">
                                 <span class="lv-param-label">{t.aiWizard.count}</span>
                                 <select class="b3-select lv-param-select-sm" bind:value={count} disabled={busy} aria-label={t.aiWizard.count}>
-                                    {#each [5, 10, 15, 20] as n (n)}<option value={n}>{n} 张</option>{/each}
+                                    {#each [5, 10, 15, 20] as n (n)}<option value={n}>{n} {tx("c1252_cards_0012", "张")}</option>{/each}
                                 </select>
                             </div>
                             <div class="lv-param-item lv-param-item--lang">
                                 <span class="lv-param-label">{t.aiWizard.language}</span>
                                 <select class="b3-select lv-param-select-sm" bind:value={language} disabled={busy} aria-label={t.aiWizard.language}>
-                                    <option value="中文">中文</option>
+                                    <option value="中文">{tx("c1252_cards_0068", "中文")}</option>
                                     <option value="English">English</option>
                                 </select>
                             </div>
@@ -1725,8 +1732,8 @@ TCP 建立连接需要进行三次握手：
                 <div class="lv-notice lv-chunk-progress" data-lv="chunk-progress" role="status" aria-live="polite">
                     <div class="fn__flex between" style="align-items: center; gap: var(--lv-sp-2); flex-wrap: wrap">
                         <span class="ft__smaller">
-                            长文档分块生成：{chunkProgress.done}/{chunkProgress.total} 块完成
-                            {#if chunkProgress.failed > 0}· 失败 {chunkProgress.failed} 块（下次可续跑）{/if}
+                            {tx("c1252_cards_0069", "长文档分块生成：")}{chunkProgress.done}/{chunkProgress.total} {tx("c1252_cards_0070", "块完成")}
+                            {#if chunkProgress.failed > 0}{tx("c1252_cards_0071", "· 失败")} {chunkProgress.failed} {tx("c1252_cards_0072", "块（下次可续跑）")}{/if}
                         </span>
                         <span class="ft__smaller ft__on-surface">{chunkProgress.percent}%</span>
                     </div>
@@ -1779,15 +1786,15 @@ TCP 建立连接需要进行三次握手：
             {#if typedMode}
                 <!-- WO-08：自动卡型路由结果（按内容选 3.9 原生卡型，直出结构化草稿） -->
                 <div class="lv-notice" role="status" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: var(--lv-sp-2); padding: 6px 10px" data-lv="typed-routing-summary">
-                    <LvChip tone="primary">自动卡型 {typedCards.length} 张</LvChip>
+                    <LvChip tone="primary">{tx("c1252_cards_0073", "自动卡型")} {typedCards.length} {tx("c1252_cards_0012", "张")}</LvChip>
                     {#each Object.entries(typedSummary) as [type, count] (type)}
                         <LvChip tone="default">{routedTypeLabel(type as any)} × {count}</LvChip>
                     {/each}
-                    <span class="ft__smaller ft__on-surface">将直出 3.9 原生卡型（分组挖空/选择/有序/超级块/属性问答等），不改你的笔记原文。</span>
+                    <span class="ft__smaller ft__on-surface">{tx("c1252_cards_0074", "将直出 3.9 原生卡型（分组挖空/选择/有序/超级块/属性问答等），不改你的笔记原文。")}</span>
                 </div>
                 {#if typedRejected.length > 0}
                     <div class="ft__smaller" style="color: var(--lv-color-warning); margin-bottom: var(--lv-sp-2)" role="status">
-                        有 {typedRejected.length} 条未能按卡型解析（已跳过）：{typedRejected.slice(0, 2).map(item => item.reason).join("；")}
+                        {tx("c1252_cards_0075", "有")} {typedRejected.length} {tx("c1252_cards_0076", "条未能按卡型解析（已跳过）：")}{typedRejected.slice(0, 2).map(item => item.reason).join("；")}
                     </div>
                 {/if}
             {/if}
@@ -1883,15 +1890,15 @@ TCP 建立连接需要进行三次握手：
                         </label>
                         {#if regenBusy === candIndex}
                             <div class="lv-ai-thinking lv-ai-thinking--compact" role="status" aria-live="polite" style="margin: var(--lv-sp-2) 0; background: color-mix(in srgb, var(--b3-theme-surface) 95%, transparent); border: 1px solid var(--lv-border); border-radius: var(--lv-r-card, 12px);">
-                                <div class="lv-ai-thinking__title">正在重新生成 #{candIndex + 1}</div>
+                                <div class="lv-ai-thinking__title">{tx("c1252_cards_0077", "正在重新生成 #")}{candIndex + 1}</div>
                                 <div class="lv-ai-thinking__glow">
                                     <span class="lv-ai-thinking__icon">{regenProgress.stageIcon}</span>
                                 </div>
                                 <div class="lv-ai-thinking__stage">{regenProgress.stageText}</div>
-                                <div class="lv-ai-thinking__timer">已思考 <b>{regenProgress.elapsedSec}</b> 秒</div>
+                                <div class="lv-ai-thinking__timer">{tx("c1252_cards_0078", "已思考")} <b>{regenProgress.elapsedSec}</b> {tx("c1252_cards_0079", "秒")}</div>
                                 <div class="lv-ai-thinking__progress"><div class="lv-ai-thinking__bar"></div></div>
                                 <button type="button" class="b3-button b3-button--cancel lv-ai-thinking__cancel" onclick={cancelGeneration}>
-                                    取消生成
+                                    {tx("c1252_cards_0080", "取消生成")}
                                 </button>
                             </div>
                         {/if}
@@ -1900,7 +1907,7 @@ TCP 建立连接需要进行三次握手：
                         {#if scorecards[candIndex]?.assertionReport && scorecards[candIndex].assertionReport.unsupportedCount > 0}
                             {@const unsupportedList = scorecards[candIndex].assertionReport.assertions.filter(a => a.status === "unsupported").map(a => a.text)}
                             <div class="ft__smaller" style="margin-top: 4px; padding: 4px 8px; border-radius: 4px; background: var(--lv-warn-soft); color: var(--lv-color-on-warning-soft); line-height: 1.5;" role="status">
-                                ⚠️ 答案中有 {scorecards[candIndex].assertionReport.unsupportedCount} 处表述在来源材料中未找到直接依据{#if unsupportedList.length > 0}：「{unsupportedList.slice(0, 2).join("；")}」{/if}，建议对照来源核实或修改。
+                                {tx("c1252_cards_0081", "⚠️ 答案中有")} {scorecards[candIndex].assertionReport.unsupportedCount} {tx("c1252_cards_0082", "处表述在来源材料中未找到直接依据")}{#if unsupportedList.length > 0}：「{unsupportedList.slice(0, 2).join("；")}」{/if}{tx("c1252_cards_0083", "，建议对照来源核实或修改。")}
                             </div>
                         {/if}
                         <div class="fn__flex" style="gap: calc(var(--lv-space-unit) * 3); margin-top: 6px; flex-wrap: wrap;">
@@ -1916,7 +1923,7 @@ TCP 建立连接需要进行三次握手：
                                     onclick={() => splitCandidate(candIndex)}
                                 >
                                     <LvIcon name="zap" size={12} />
-                                    <span>拆成 {candidateSplits[candIndex].length} 张</span>
+                                    <span>{tx("c1252_cards_0084", "拆成")} {candidateSplits[candIndex].length} {tx("c1252_cards_0012", "张")}</span>
                                 </button>
                             {/if}
                             <div class="fn__flex-1"></div>
