@@ -27,6 +27,14 @@
         onFullyRevealed = () => {},
     }: Props = $props();
 
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}|\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
+
     function handleAdvance() {
         if (model.isFullyRevealed) return;
         model = advanceSequenceStep(model);
@@ -74,7 +82,7 @@
         <div class="lv-sequence-badge-row">
             <span class="lv-sequence-badge">
                 <LvIcon name="list" size={13} />
-                <span>{t.sequenceBadge ?? "阶梯列表"} · {model.revealedCount}/{model.totalCount} 项</span>
+                <span>{tx("c1254_cards_0163", "{badge} · {done}/{total} 项", { badge: t.sequenceBadge ?? tx("c1254_cards_0164", "阶梯列表"), done: model.revealedCount, total: model.totalCount })}</span>
             </span>
             <div class="lv-sequence-actions-bar">
                 {#if !model.isFullyRevealed}
@@ -181,7 +189,7 @@
             aria-label="推进揭晓下一条（已完成 {model.revealedCount}/{model.totalCount}）"
         >
             <span class="lv-cue-key">Space</span>
-            <span class="lv-cue-text">推进揭晓下一条（已完成 {model.revealedCount}/{model.totalCount}）</span>
+            <span class="lv-cue-text">{tx("c1254_cards_0165", "推进揭晓下一条（已完成 {done}/{total}）", { done: model.revealedCount, total: model.totalCount })}</span>
         </button>
     {/if}
 </div>

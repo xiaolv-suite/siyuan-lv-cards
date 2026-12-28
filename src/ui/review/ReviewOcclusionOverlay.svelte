@@ -17,6 +17,7 @@
         activeGroup?: number;
         showAnswer?: boolean;
         onToggleRect?: (index: number) => void;
+        tx?: (key: string, fallback: string, params?: Record<string, string | number>) => string;
     }
 
     let {
@@ -26,6 +27,7 @@
         activeGroup = $bindable(undefined),
         showAnswer = false,
         onToggleRect = () => {},
+        tx = (_key: string, fallback: string) => fallback,
     }: Props = $props();
 
     let guessInput = $state("");
@@ -272,7 +274,7 @@
                         class="b3-button b3-button--small b3-button--outline lv-btn-tool"
                         onclick={submitGuess}
                         data-testid="review-occl-type-check"
-                    >核对</button>
+                    >{tx("c1254_cards_0157", "核对")}</button>
                 </div>
                 {#if guessResult.submitted}
                     <div
@@ -288,15 +290,15 @@
                                 ? `✓ 回忆命中：${guessResult.expectedLabels.join(" / ")}`
                                 : `✗ 待巩固 · 参考标签：${guessResult.expectedLabels.join(" / ")}`}
                         {:else}
-                            已揭晓高亮考核区，请对照原图自检回忆{guessInput.trim() ? `（你的作答：${guessInput.trim()}）` : ""}
+                            {tx("c1254_cards_0158", "已揭晓高亮考核区，请对照原图自检回忆")}{guessInput.trim() ? `（你的作答：${guessInput.trim()}）` : ""}
                         {/if}
                     </div>
                 {/if}
             {:else}
                 <div class="lv-occl-v2-answer-legend" data-testid="review-occl-answer-legend">
-                    <span class="lv-occl-legend-target">● 当前考核组 G{currentGroup ?? 1}</span>
+                    <span class="lv-occl-legend-target">{tx("c1254_cards_0159", "● 当前考核组 G{group}", { group: currentGroup ?? 1 })}</span>
                     {#if targetGroups.length > 1}
-                        <span class="lv-occl-legend-other">◌ 其余遮挡组</span>
+                        <span class="lv-occl-legend-other">{tx("c1254_cards_0160", "◌ 其余遮挡组")}</span>
                     {/if}
                 </div>
             {/if}
