@@ -138,6 +138,9 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     const visibleClusters = $derived(showAllClusters ? clusteredDecks : clusteredDecks.slice(0, 8));
     let dueCount = $state(0);
     let newCount = $state(0);
+    /** 冲突卡口径（与总览待学口径同源）：内核 startSession 不会把未解决冲突的卡片排入复习队列。 */
+    let conflictCards = $state(0);
+    let conflictDueCount = $state(0);
     // T01（docs/39 批 2）：今日行动 hero——当日未收场会话可「继续本场」；深度统计默认展开
     let sessReps = $state(0);
     let sessLive = $state(false);
@@ -583,6 +586,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                     unreviewedNewCardCount: overview.newCount,
                     unreviewedOldCardCount: overview.oldCount,
                 };
+                conflictCards = Number(overview.conflictCards ?? 0) || 0;
+                conflictDueCount = Number(overview.conflictDueCount ?? 0) || 0;
                 totalCards = overview.totalCards > 0
                     ? overview.totalCards
                     : deckList.reduce((acc, d) => acc + (d.size ?? 0), 0);
@@ -600,6 +605,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 if (seq !== refreshSeq) return;
                 deckList = rawDecks;
                 due = riffDue;
+                conflictCards = 0;
+                conflictDueCount = 0;
                 totalCards = (typeof cardsIndex?.total === "number" && cardsIndex.total > 0)
                     ? cardsIndex.total
                     : (deckList.reduce((acc, d) => acc + (d.size ?? 0), 0) || (cardsIndex?.total ?? 0));
@@ -1017,6 +1024,12 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 </div>
             </div>
         </div>
+
+        {#if conflictCards > 0}
+            <div class="lv-notice lv-notice--warn lv-conflict-notice" role="status" data-testid="dashboard-conflict-notice">
+                <span>{t.dashboard.conflictBlockedNotice.replace("${conflict}", String(conflictCards)).replace("${due}", String(conflictDueCount))}</span>
+            </div>
+        {/if}
 
         <div class="lv-today-stats" role="region" aria-label={t.dashboard.todayStatsAriaLabel ?? "今日关键学习指标"}>
             <div class="lv-stat-cell">

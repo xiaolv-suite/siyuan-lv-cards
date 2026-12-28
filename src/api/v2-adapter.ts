@@ -877,6 +877,8 @@ async function summarizeV2ConflictCardsFallback(
     newCount: number;
     oldCount: number;
     perDeckDue: Record<string, number>;
+    conflictCards: number;
+    conflictDueCount: number;
 } | null> {
     const PAGE = 200;
     const MAX_PAGES = 100;
@@ -920,6 +922,8 @@ async function summarizeV2ConflictCardsFallback(
     let dueCount = 0;
     let newCount = 0;
     let totalCards = 0;
+    let conflictCards = 0;
+    let conflictDueCount = 0;
     for (const raw of rows) {
         const cardID = String(raw?.card?.id ?? raw?.id ?? "").trim();
         if (!cardID || seen.has(cardID)) continue;
@@ -931,6 +935,12 @@ async function summarizeV2ConflictCardsFallback(
         const dueMs = Number(rs?.due);
         const suspended = Boolean(rs?.suspended);
         const isDue = !suspended && (isNew || !Number.isFinite(dueMs) || dueMs <= endOfDayAt.getTime());
+        // 3.9.1 冲突卡（hasUnresolvedConflict=true）可被总览计入待学，但内核 startSession
+        // 不会把它们排入复习队列；单独计数供总览/复习页把「有待学却刷不到」解释清楚。
+        if (raw?.hasUnresolvedConflict === true) {
+            conflictCards += 1;
+            if (isDue) conflictDueCount += 1;
+        }
         if (isDue) {
             dueCount += 1;
             if (isNew) newCount += 1;
@@ -966,7 +976,7 @@ async function summarizeV2ConflictCardsFallback(
             // 卡组级到期兜底失败不影响总览总数/到期数
         }
     }
-    return { totalCards, dueCount, newCount, oldCount: Math.max(0, dueCount - newCount), perDeckDue };
+    return { totalCards, dueCount, newCount, oldCount: Math.max(0, dueCount - newCount), perDeckDue, conflictCards, conflictDueCount };
 }
 
 /**
@@ -983,9 +993,13 @@ export async function summarizeV2OverviewDualTrack(
     perDeckSummary: Record<string, { cards: number; due: number }>;
     /** 到期数口径来源：statistics=思源每日限额统计；sum=统计缺失时的 Σ卡组回退；query=统计把冲突卡排成 0 时的冲突感知查询兜底 */
     dueSource: "statistics" | "sum" | "query";
+    /** 存在未解决冲突的卡片总数（query 兜底口径；正常 statistics 口径下冲突卡被内核排除，恒为 0） */
+    conflictCards: number;
+    /** 上述冲突卡中按总览到期口径本应今日复习的张数（内核 startSession 不会排入复习队列） */
+    conflictDueCount: number;
 }> {
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
-        return { dueCount: 0, newCount: 0, oldCount: 0, totalCards: 0, perDeckSummary: {}, dueSource: "sum" };
+        return { dueCount: 0, newCount: 0, oldCount: 0, totalCards: 0, perDeckSummary: {}, dueSource: "sum", conflictCards: 0, conflictDueCount: 0 };
     }
     const now = Date.now();
     const deckList = decks ? [...decks] : await listDecksDualTrack(v2State);
@@ -1078,6 +1092,8 @@ export async function summarizeV2OverviewDualTrack(
         ? Math.max(0, dueCount - newCount)
         : (statReview !== undefined ? Math.min(dueCount, statReview) : Math.max(0, dueCount - newCount));
     let totalCards = statTotal ?? sumCards;
+    let conflictCards = 0;
+    let conflictDueCount = 0;
 
     // 3.9.0 冲突卡兜底：内核 getStatistics.currentCards=0 / summarizeReviewSets.cards=0，
     // 但成员计数 included>0（迁移后卡片带 hasUnresolvedConflict 时整库会被算成 0 张 → 新手空态）。
@@ -1089,6 +1105,8 @@ export async function summarizeV2OverviewDualTrack(
             dueCount = conflictTotals.dueCount;
             newCount = conflictTotals.newCount;
             oldCount = conflictTotals.oldCount;
+            conflictCards = conflictTotals.conflictCards;
+            conflictDueCount = conflictTotals.conflictDueCount;
             dueSource = "query";
             for (const d of deckList) {
                 const deckDue = conflictTotals.perDeckDue[d.id];
@@ -1099,7 +1117,77 @@ export async function summarizeV2OverviewDualTrack(
         }
     }
 
-    return { dueCount, newCount, oldCount, totalCards, perDeckSummary, dueSource };
+    return { dueCount, newCount, oldCount, totalCards, perDeckSummary, dueSource, conflictCards, conflictDueCount };
+}
+
+/**
+ * 只读冲突卡摘要：给复习页空态用——内核 startSession 不会把未解决冲突的卡片排入复习队列，
+ * 当总览仍按冲突感知口径显示待学数时，用以解释「为什么有待学却取不到卡」。
+ * 仅分页读 queryCards(includeConflicts:true)，不写库、不创建会话。
+ */
+export async function summarizeV2ConflictCardsSafe(
+    v2State?: FlashcardV2State | null,
+    now = Date.now(),
+): Promise<{ totalCards: number; conflictCards: number; conflictDueCount: number } | null> {
+    if (!isV2Active(v2State) || !hasV2TransportAvailable()) return null;
+    const PAGE = 200;
+    const MAX_PAGES = 100;
+    const endOfDayAt = new Date(now);
+    endOfDayAt.setHours(23, 59, 59, 999);
+    const seen = new Set<string>();
+    let totalCards = 0;
+    let conflictCards = 0;
+    let conflictDueCount = 0;
+    let reportedTotal: number | undefined;
+    let fetched = 0;
+    for (let page = 0; page < MAX_PAGES; page++) {
+        let res: { cards?: any[]; total?: number } | null = null;
+        try {
+            res = await queryFlashcards({
+                query: { version: 1, root: { operator: "matchAll" } },
+                options: {
+                    now,
+                    includeInactive: true,
+                    includeSuspended: true,
+                    includeBuried: true,
+                    includePaused: true,
+                    includeConflicts: true,
+                    groupBySource: false,
+                    limit: PAGE,
+                    offset: page * PAGE,
+                    includeTotal: page === 0,
+                },
+            }, { latestKey: "v2:review-conflict-summary", retries: 0 });
+        } catch (err) {
+            if (isStaleRequestError(err)) return null;
+            return null;
+        }
+        const batch = Array.isArray(res?.cards) ? res.cards : [];
+        if (typeof res?.total === "number" && Number.isFinite(res.total) && res.total >= 0) {
+            reportedTotal = res.total;
+        }
+        fetched += batch.length;
+        for (const raw of batch) {
+            const cardID = String(raw?.card?.id ?? raw?.id ?? "").trim();
+            if (!cardID || seen.has(cardID)) continue;
+            seen.add(cardID);
+            totalCards += 1;
+            if (raw?.hasUnresolvedConflict !== true) continue;
+            conflictCards += 1;
+            const rs = raw?.reviewState;
+            const stateStr = String(rs?.state ?? "").toLowerCase();
+            const isNew = stateStr === "new" || rs?.state === 0;
+            const dueMs = Number(rs?.due);
+            const suspended = Boolean(rs?.suspended);
+            if (!suspended && (isNew || !Number.isFinite(dueMs) || dueMs <= endOfDayAt.getTime())) {
+                conflictDueCount += 1;
+            }
+        }
+        if (batch.length === 0) break;
+        if (reportedTotal !== undefined && fetched >= reportedTotal) break;
+        if (batch.length < PAGE) break;
+    }
+    return { totalCards, conflictCards, conflictDueCount };
 }
 
 function getDefaultReviewSetConfig(): { newLimit: number; reviewLimit: number } {
