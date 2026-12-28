@@ -6,6 +6,8 @@
 
     interface Props {
         headScopeLabel?: string;
+        /** R56：仅智能牌组会话为 true，在头部 eyebrow 可见显示「智能 · 规则名」（普通复习保持「复习」不变） */
+        showHeadScopeLabel?: boolean;
         entryCtx?: any;
         cramActive?: boolean;
         budgetMin?: number;
@@ -41,6 +43,7 @@
 
     let {
         headScopeLabel = "",
+        showHeadScopeLabel = false,
         entryCtx = null,
         cramActive = false,
         budgetMin = 0,
@@ -75,13 +78,15 @@
     }: Props = $props();
 
     const kind = $derived(faceKind ?? resolveReviewFaceKind(cardHtml, cardAttrs, customRiffTitle, customRiffAnswer));
+    const hasVisibleHeadScope = $derived(Boolean(showHeadScopeLabel && headScopeLabel));
+    const headPanelLabel = $derived(hasVisibleHeadScope ? headScopeLabel : (t?.review?.panelTitle ?? "复习"));
     let forgetWidth = $derived(`${(Math.max(0, sessionForget) / Math.max(1, totalCount)) * 100}%`);
     let passWidth = $derived(`${(Math.max(0, reviewedCount - sessionForget) / Math.max(1, totalCount)) * 100}%`);
 </script>
 
 <div class="lv-head-row" data-testid="review-head-row" data-scope-label={headScopeLabel || undefined} data-prevent-swipe="true">
     <div class="lv-head-left" style="align-items: center; gap: var(--lv-sp-2); display: flex;">
-        <span class="lv-eyebrow">{t?.review?.panelTitle ?? "复习"}</span>
+        <span class={`lv-eyebrow${hasVisibleHeadScope ? " lv-head-scope" : ""}`} data-testid="review-head-scope" title={hasVisibleHeadScope ? headScopeLabel : undefined}>{headPanelLabel}</span>
         {#if showReturnHome}
             <button
                 type="button"
@@ -198,12 +203,25 @@
         scrollbar-width: none;
         &::-webkit-scrollbar { display: none; }
 
+        .lv-eyebrow.lv-head-scope {
+            min-width: 0;
+            max-width: min(52vw, 420px);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex-shrink: 1;
+        }
+
         @media (max-width: 680px) {
             min-height: 26px;
             gap: var(--lv-sp-1);
             .lv-eyebrow,
             .lv-review-return-home {
                 display: none !important;
+            }
+            .lv-eyebrow.lv-head-scope {
+                display: inline-block !important;
+                max-width: 48vw;
             }
             -webkit-mask-image: none;
             mask-image: none;

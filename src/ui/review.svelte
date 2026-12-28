@@ -5073,6 +5073,7 @@
                 <div class="lv-head">
                     <ReviewProgressHeader
                         {headScopeLabel}
+                        showHeadScopeLabel={Boolean(smartDeckRule)}
                         {entryCtx}
                         showReturnHome={false}
                         cramActive={cramActive || isCramMode}

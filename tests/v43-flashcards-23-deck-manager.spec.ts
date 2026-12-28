@@ -123,7 +123,9 @@ describe("闪卡-23 · 卡组管理首屏 ≤2 排工具/横幅可关 + 桌面�
 
     it("ReviewProgressHeader eyebrow 只显示「复习」，范围名留给 ReviewToolbar 胶囊（桌面不再重复两遍）", () => {
         const header = read("src/ui/review/ReviewProgressHeader.svelte");
-        expect(header).toContain('<span class="lv-eyebrow">{t?.review?.panelTitle ?? "复习"}</span>');
+        expect(header).toContain('class={`lv-eyebrow${hasVisibleHeadScope ? " lv-head-scope" : ""}`}');
+        expect(header).toContain('const headPanelLabel = $derived(hasVisibleHeadScope ? headScopeLabel : (t?.review?.panelTitle ?? "复习"));');
+        expect(header).toContain("{headPanelLabel}");
         expect(header).not.toContain('?? "复习"} · {headScopeLabel');
         const toolbar = read("src/ui/review/ReviewToolbar.svelte");
         expect(toolbar).toContain('<span class="lv-scope-summary-text">');
@@ -133,6 +135,7 @@ describe("闪卡-23 · 卡组管理首屏 ≤2 排工具/横幅可关 + 桌面�
         });
         const eyebrow = container.querySelector(".lv-eyebrow");
         expect(eyebrow?.textContent).toBe("复习");
+        expect(eyebrow?.classList.contains("lv-head-scope")).toBe(false);
         expect(container.textContent).not.toContain("复习 · 阶段2 · 异常处理与调度");
     });
 });
