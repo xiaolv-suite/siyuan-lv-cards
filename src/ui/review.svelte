@@ -726,6 +726,8 @@
     let sessionDone = $state(false);
     /** 空队列时若 V2 存在未解决冲突卡片：记录数量用于空态解释（内核 startSession 不排入冲突卡）。 */
     let conflictEmptySummary = $state<{ cards: number; due: number } | null>(null);
+    /** 思源 3.9.1+ startSession 权威信号 conflictBlocked=true（范围内卡全被冲突排除）。 */
+    let conflictBlockedByKernel = $state(false);
     // T07 结果页（docs/13 §9）：真实剩余到期（共享缓存，完成时读取；null=未取到不显示）
     let remainingDue = $state<number | null>(null);
     $effect(() => {
@@ -2030,6 +2032,7 @@
         errorMsg = "";
         syncWaitingMsg = "";
         conflictEmptySummary = null;
+        conflictBlockedByKernel = false;
         try {
             const kernelReviewedIDs = combineExcludedCardIDs(combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs), memoryBuriedCardIDs);
             let cards: QueueCard[] = [];
@@ -2076,6 +2079,7 @@
                 if (data && (data as any).v2SessionID) {
                     activeV2SessionID = String((data as any).v2SessionID);
                 }
+                conflictBlockedByKernel = (data as any)?.conflictBlocked === true;
                 cards = data.cards ?? [];
                 if (v2State === "Active") {
                     const v2Data = data as any;
@@ -2264,9 +2268,10 @@
             }
             if (queue.length === 0) {
                 current = null;
-                // 总览按冲突感知口径计入待学、但内核 startSession 不排入未解决冲突的卡片：
-                // 空队列时读一次冲突摘要，供空态说明原因（不写库，不创建会话）。
-                if (!(cramActive || isCramMode) && queueV2State === "Active" && hasV2TransportAvailable()) {
+                // 思源 3.9.1+：startSession 已返回权威信号 conflictBlocked=true，直接进入冲突空态，
+                // 跳过额外一趟 summarizeV2ConflictCardsSafe 全量只读查询（拿不到张数时看板显示标题+引导）。
+                // 老内核无该字段：回退只读冲突摘要来取得张数/到期数。
+                if (!(cramActive || isCramMode) && !conflictBlockedByKernel && queueV2State === "Active" && hasV2TransportAvailable()) {
                     try {
                         const conflict = await summarizeV2ConflictCardsSafe(queueV2State);
                         if (seq !== queueSeq) return;
@@ -4873,6 +4878,7 @@
             <ReviewReadyDashboard
                 {headScopeLabel}
                 {qualityExcludedCardIDs}
+                conflictBlockedSignal={conflictBlockedByKernel}
                 conflictCards={conflictEmptySummary?.cards ?? 0}
                 conflictDueCount={conflictEmptySummary?.due ?? 0}
                 bind:scopeKey

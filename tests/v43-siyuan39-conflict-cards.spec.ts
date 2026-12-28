@@ -6,10 +6,12 @@
  * 用冲突感知查询兜底总览总卡数/到期数，否则首页落新手空态、卡组管理 10 组全 0 张。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import * as siyuanMod from "siyuan";
 import {
     fetchV2CardBlockIDs,
     listDecksDualTrack,
+    loadDueQueueDualTrack,
     probeV2CardBlock,
     queryCardsDualTrack,
     summarizeV2ConflictCardsSafe,
@@ -275,5 +277,89 @@ describe("v4.3 · 闪卡 0 张线上问题：3.9.0 冲突卡（hasUnresolvedConf
         expect(overview.dueSource).toBe("statistics");
         // 正常路径不需要扫全库 conflict 兜底
         expect(captured.some((c) => c.url === "/api/flashcard/queryCards")).toBe(false);
+    });
+
+    it("[3.9.1 上游对齐] startSession 返回 conflictBlocked:true 时直接作为权威信号返回空队列（不再拉 getSessionQueue）", async () => {
+        const captured: Captured[] = [];
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+            captured.push({ url, payload });
+            if (url === "/api/flashcard/startSession") {
+                return { code: 0, data: { session: { id: "sess-conflict" }, conflictBlocked: true } } as any;
+            }
+            if (url === "/api/flashcard/getSessionQueue") {
+                return { code: 0, data: { cards: [] } } as any;
+            }
+            return { code: 0, data: {} } as any;
+        });
+
+        const due = await loadDueQueueDualTrack({ v2State: "Active", scopeKey: "all", reviewedIDs: [] });
+        expect(due).toMatchObject({
+            cards: [],
+            unreviewedCount: 0,
+            unreviewedNewCardCount: 0,
+            unreviewedOldCardCount: 0,
+            v2SessionID: "sess-conflict",
+            conflictBlocked: true,
+        });
+        expect(captured.some((c) => c.url === "/api/flashcard/startSession")).toBe(true);
+        expect(captured.some((c) => c.url === "/api/flashcard/getSessionQueue")).toBe(false);
+        expect(captured.some((c) => c.url === "/api/flashcard/queryCards")).toBe(false);
+    });
+
+    it("[3.9.1 上游对齐] conflictBlocked 随 getSessionQueue 响应返回且队列为空时也作为权威信号", async () => {
+        const captured: Captured[] = [];
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+            captured.push({ url, payload });
+            if (url === "/api/flashcard/startSession") {
+                return { code: 0, data: { session: { id: "sess-queue-flag" } } } as any;
+            }
+            if (url === "/api/flashcard/getSessionQueue") {
+                return { code: 0, data: { cards: [], conflictBlocked: true } } as any;
+            }
+            return { code: 0, data: {} } as any;
+        });
+        const due = await loadDueQueueDualTrack({ v2State: "Active", scopeKey: "all", reviewedIDs: [] });
+        expect(due.conflictBlocked).toBe(true);
+        expect(due.cards).toEqual([]);
+    });
+
+    it("[旧内核兼容] startSession/getSessionQueue 无 conflictBlocked 字段时不伪造信号（由只读冲突摘要兜底）", async () => {
+        const captured: Captured[] = [];
+        vi.spyOn(siyuanMod, "fetchSyncPost").mockImplementation(async (url: string, payload?: any) => {
+            captured.push({ url, payload });
+            if (url === "/api/flashcard/startSession") {
+                return { code: 0, data: { session: { id: "sess-old" } } } as any;
+            }
+            if (url === "/api/flashcard/getSessionQueue") {
+                return { code: 0, data: { cards: [] } } as any;
+            }
+            return { code: 0, data: {} } as any;
+        });
+        const due = await loadDueQueueDualTrack({ v2State: "Active", scopeKey: "all", reviewedIDs: [] });
+        expect(due.conflictBlocked).toBeUndefined();
+        expect("conflictBlocked" in due).toBe(false);
+        expect(due.cards).toEqual([]);
+    });
+
+    it("[3.9.1 上游文案] 冲突引导指向「管理闪卡 → 冲突」且中英对齐；空态信号接入不额外扫库", () => {
+        const zh = JSON.parse(readFileSync("public/i18n/zh-CN.json", "utf8"));
+        const en = JSON.parse(readFileSync("public/i18n/en.json", "utf8"));
+        expect(zh.dashboard.conflictBlockedNotice).toContain("管理闪卡 → 冲突");
+        expect(en.dashboard.conflictBlockedNotice).toContain("Manage flashcards → Conflicts");
+        expect(zh.review.readyConflictDesc).toContain("管理闪卡 → 冲突");
+        expect(en.review.readyConflictDesc).toContain("Manage flashcards → Conflicts");
+        expect(zh.review.readyConflictBlockedTitle).toBeTruthy();
+        expect(en.review.readyConflictBlockedTitle).toBeTruthy();
+        expect(zh.review.readyConflictBlockedDesc).toContain("管理闪卡 → 冲突");
+        expect(en.review.readyConflictBlockedDesc).toContain("Manage flashcards → Conflicts");
+        expect(zh.dashboard.conflictBlockedNotice).toContain("${conflict}");
+        expect(zh.dashboard.conflictBlockedNotice).toContain("${due}");
+        const reviewSrc = readFileSync("src/ui/review.svelte", "utf8");
+        expect(reviewSrc).toMatch(/conflictBlockedByKernel\s*=\s*\(data as any\)\?\.conflictBlocked === true/);
+        expect(reviewSrc).toMatch(/!conflictBlockedByKernel && queueV2State === "Active"/);
+        expect(reviewSrc).toContain("conflictBlockedSignal={conflictBlockedByKernel}");
+        const readySrc = readFileSync("src/ui/review/ReviewReadyDashboard.svelte", "utf8");
+        expect(readySrc).toContain("readyConflictBlockedTitle");
+        expect(readySrc).toContain("readyConflictBlockedDesc");
     });
 });
