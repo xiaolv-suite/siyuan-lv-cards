@@ -10,6 +10,7 @@
 - **引导入口**：`dashboard.conflictBlockedNotice`、`review.readyConflictDesc` 改为明确引导在思源「管理闪卡 → 冲突」（en：Manage flashcards → Conflicts）中选择要保留的版本后再回来刷新；新增 `review.readyConflictBlockedTitle/Desc`；中英对齐。
 - **回归测试**：`tests/v43-siyuan39-conflict-cards.spec.ts` 10/10（3.9.1 startSession 信号不拉 getSessionQueue/queryCards、queue 形态信号、老内核不伪造字段、文案与接线断言）。
 - **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.53` tag CI Release 实际资产为准。
+- **本地构建（2026-12-28）**：`package.zip` 2511643 B / SHA-256 `7f3da6f5a89be4b3617d6a799b4e5ff5926e3ba9412d4a716396768139ab5e13`（`package.zip.sha256` 已回填本地真值，格式 `<hex>  package.zip`；沿用历史两阶段契约，发版后按 Linux Release 实际资产回写）；`dist/index.js` 941385 B（gzip 297804 B）、`dist/index.css` 143560 B、`dist/kernel.js` 81848 B、`dist/plugin.json` 2717 B（version 2026.12.53）；`check:bundle` PASS（297804 ≤ 314206，余 16402 B）。
 
 ## v2026.12.52 - 2026-12-28
 
