@@ -58,10 +58,26 @@ describe("ReviewProgressHeader 复习顶栏元信息与进度条组件", () => {
 
         // 闪卡-23：桌面复习页范围名只由 ReviewToolbar 范围胶囊展示一次，头部 eyebrow 只留「复习」
         expect(getByText("复习")).toBeTruthy();
+        expect(getByTestId("review-head-scope").textContent).toBe("复习");
         expect(() => getByText(/复习 · 全库总复习/)).toThrow();
         const homeBtn = getByTestId("review-return-home-btn");
         await fireEvent.click(homeBtn);
         expect(onOpenDashboard).toHaveBeenCalledTimes(1);
+    });
+
+    it("R56：showHeadScopeLabel=true 时头部可见渲染「智能 · 规则名」，同时保留 data-scope-label 属性", () => {
+        const { getByTestId } = render(ReviewProgressHeader, {
+            props: {
+                headScopeLabel: "智能 · 错题重练",
+                showHeadScopeLabel: true,
+                t: { ...mockT, review: { ...mockT.review, panelTitle: "复习" } },
+            },
+        });
+        const scope = getByTestId("review-head-scope");
+        expect(scope.textContent).toBe("智能 · 错题重练");
+        expect(scope.className).toContain("lv-head-scope");
+        expect(scope.getAttribute("title")).toBe("智能 · 错题重练");
+        expect(getByTestId("review-head-row").getAttribute("data-scope-label")).toBe("智能 · 错题重练");
     });
 
     it("渲染入口上下文条并支持返回与关闭", async () => {

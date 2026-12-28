@@ -286,6 +286,10 @@ describe("R56 Review smart-deck session + undo re-rate revision", () => {
         const content = await screen.findByTestId("review-card-content");
         expect(content.textContent).toContain("智能卡 A");
         expect(screen.getByTestId("review-head-row").getAttribute("data-scope-label")).toBe("智能 · 错题重练");
+        // R56 验收：智能牌组非空复习页头部需可见显示「智能 · 规则名」（不仅 data 属性/仅空态可见）
+        const headScope = screen.getByTestId("review-head-scope");
+        expect(headScope.textContent).toBe("智能 · 错题重练");
+        expect(headScope.className).toContain("lv-head-scope");
         const notice = await screen.findByTestId("smart-deck-notice");
         expect(notice.textContent).toContain("本场实际可复习 2 张");
         expect(notice.textContent).toContain("另有 1 张因未解决同步冲突");
