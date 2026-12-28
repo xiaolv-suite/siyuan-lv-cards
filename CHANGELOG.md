@@ -8,6 +8,7 @@
 - **i18n 裸中文再降 231 处**：`maintenance-page`、`ai-wizard`、`ReviewActionModals`、`quick-card`、`misconception-panel`、`inbox-page`、`ReviewCramModal`、`ReviewDonePanel`、`ReviewDocumentCanvas`、`ReviewToolbar`、`stats-page`、`ReviewReadyDashboard` 12 个界面文件旧命中（含 notify 通知文案）全部清零；新增 242 个 `c1252_cards_*` 双语键（zh-CN / en 对齐），静态扫描 424 → 193，其余命中保持未增。
 - **依赖升级**：Dependabot Actions 组合并（`pnpm/action-setup` 6.1.0→6.1.1、`actions/setup-node` 7.1.0→7.2.0、`actions/upload-artifact` v4→v7）；npm dev 依赖组（happy-dom 21 / svelte 5.62 / vitest 5.1.2 / vite 8.4.4 等）因 smoke-dist 执行 IIFE chunk 报 `Element is not defined` 暂缓，待后续依赖适配专项。
 - **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.52` tag CI Release 实际资产为准。
+- **本地构建（2026-12-28）**：`package.zip` 2508660 B / SHA-256 `c4139991f5b358d714ef412691636047f2ba47bd508bbd129d42539c9bf0d0e9`（`package.zip.sha256` 已回填本地真值，格式 `<hex>  package.zip`；沿用历史两阶段契约，发版后按 Linux Release 实际资产回写）；`dist/index.js` 939840 B（gzip 297496 B）、`dist/index.css` 143560 B、`dist/kernel.js` 81848 B、`dist/plugin.json` 2717 B（version 2026.12.52）；`check:bundle` PASS（297496 ≤ 314206，余 16,710 B）。
 
 ## v2026.12.51 - 2026-12-28
 
