@@ -335,6 +335,11 @@ export interface DualTrackDueResult {
     repeatDueCards?: DualTrackDueCard[];
     /** 内核标记 undoBlocked 的已评分卡 ID（本轮移出卡包/不可从当前会话撤销）。 */
     undoBlockedCardIDs?: string[];
+    /**
+     * 思源 3.9.1+ 权威信号：startSession 范围内匹配到的卡全部被未解决冲突排除时返回 true
+     * （空队列 + conflictBlocked）。旧内核无此字段，调用方回退只读冲突摘要。
+     */
+    conflictBlocked?: boolean;
 }
 
 export async function loadDueQueueDualTrack(params: {
@@ -440,6 +445,20 @@ export async function loadDueQueueDualTrack(params: {
     if (!sessionID) {
         return riffMod.getRiffDueCardsForScope(scopeKey, reviewedIDs);
     }
+    // 思源 3.9.1+：范围内匹配卡全被未解决冲突排除时，startSession 返回空队列 + conflictBlocked:true。
+    // 这是权威信号，直接返回（不再多拉一次空 sessionQueue，也不回退 legacy riff）。
+    const sessionConflictBlocked = (sessionRes as any)?.conflictBlocked === true
+        || (sessionRes as any)?.session?.conflictBlocked === true;
+    if (sessionConflictBlocked) {
+        return {
+            cards: [],
+            unreviewedCount: 0,
+            unreviewedNewCardCount: 0,
+            unreviewedOldCardCount: 0,
+            v2SessionID: sessionID,
+            conflictBlocked: true,
+        };
+    }
 
     const queueRes = await getFlashcardSessionQueue({
         sessionID,
@@ -536,6 +555,9 @@ export async function loadDueQueueDualTrack(params: {
 
     const cards: DualTrackDueCard[] = pendingItems.map(({ item, card, rs, sc, cardID }) => toDualTrackCard(item, card, rs, sc, cardID));
     const repeatDueCards: DualTrackDueCard[] = repeatDueItems.map(({ item, card, rs, sc, cardID, repeatDue }) => toDualTrackCard(item, card, rs, sc, cardID, repeatDue));
+    // 兼容部分内核把 conflictBlocked 随 sessionQueue 响应一起返回的形态。
+    const queueConflictBlocked = (queueRes as any)?.conflictBlocked === true
+        || ((queueRes as any)?.session?.conflictBlocked === true && pendingItems.length === 0);
     const newCount = cards.filter(c => c.state === 0).length;
     const blockedIDs = [...new Set(undoBlockedCardIDs)];
     return {
@@ -546,6 +568,7 @@ export async function loadDueQueueDualTrack(params: {
         v2SessionID: sessionID,
         ...(repeatDueCards.length > 0 ? { repeatDueCards } : {}),
         ...(blockedIDs.length > 0 ? { undoBlockedCardIDs: blockedIDs } : {}),
+        ...(queueConflictBlocked ? { conflictBlocked: true } : {}),
     };
 }
 

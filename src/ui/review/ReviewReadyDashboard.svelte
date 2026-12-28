@@ -9,6 +9,7 @@
     let {
         headScopeLabel = "",
         qualityExcludedCardIDs = [],
+        conflictBlockedSignal = false,
         conflictCards = 0,
         conflictDueCount = 0,
         scopeKey = $bindable("all"),
@@ -31,6 +32,8 @@
     }: {
         headScopeLabel?: string;
         qualityExcludedCardIDs?: string[];
+        /** startSession 权威 conflictBlocked=true（思源 3.9.1+）：无张数也直接进入冲突空态。 */
+        conflictBlockedSignal?: boolean;
         /** 存在未解决冲突的卡片数（V2 内核不把冲突卡排入复习队列；>0 时空态说明原因而非宣称已完成）。 */
         conflictCards?: number;
         /** 上述冲突卡中本应今日到期的张数。 */
@@ -75,7 +78,8 @@
             && totalDeckCards === 0
             && qualityExcludedCardIDs.length === 0,
     );
-    const conflictBlocked = $derived(conflictCards > 0 || conflictDueCount > 0);
+    const conflictBlocked = $derived(conflictBlockedSignal || conflictCards > 0 || conflictDueCount > 0);
+    const hasConflictCounts = $derived(conflictCards > 0 || conflictDueCount > 0);
 
     function onWindowKeydown(e: KeyboardEvent) {
         if (!shouldHandleWindowShortcut(e, rootEl)) return;
@@ -104,7 +108,9 @@
                     {qualityExcludedCardIDs.length > 0
                         ? (t.review?.readyHasIssuesTitle ?? "当前队列暂无可学闪卡")
                         : conflictBlocked
-                            ? tx("review.readyConflictTitle", "有 ${n} 张卡片存在未解决冲突，暂不能复习", {n: conflictCards})
+                            ? (hasConflictCounts
+                                ? tx("review.readyConflictTitle", "有 ${n} 张卡片存在未解决冲突，暂不能复习", {n: conflictCards})
+                                : tx("review.readyConflictBlockedTitle", "检测到未解决冲突的闪卡，暂不能复习"))
                             : isTrulyEmpty
                                 ? "当前还没有可刷的闪卡"
                                 : (t.review?.readyEmptyTitle ?? "今日复习任务已轻松搞定")}
@@ -113,7 +119,9 @@
                     {qualityExcludedCardIDs.length > 0
                         ? (t.review?.readyHasIssuesDesc ?? "检测到当前范围内部分卡片存在异常并已被安全隔离保护，其它卡片均已完成。")
                         : conflictBlocked
-                            ? tx("review.readyConflictDesc", "其中 ${due} 张本已到期。未解决冲突的卡片不会被思源闪卡排入复习队列；请先在思源中处理这些卡片的冲突，处理完成后点「刷新」即可继续复习。", {due: conflictDueCount})
+                            ? (hasConflictCounts
+                                ? tx("review.readyConflictDesc", "其中 ${due} 张本已到期。未解决冲突的卡片不会被思源闪卡排入复习队列；请在思源「管理闪卡 → 冲突」中选择要保留的版本，然后点「刷新」继续复习。", {due: conflictDueCount})
+                                : tx("review.readyConflictBlockedDesc", "未解决冲突的卡片不会被思源闪卡排入复习队列；请在思源「管理闪卡 → 冲突」中选择要保留的版本，然后点「刷新」继续复习。"))
                             : isTrulyEmpty
                                 ? "可从「卡组集市」一键导入精选卡组立即刷卡，或在电脑端从笔记批量制卡同步。"
                                 : (t.review?.readyEmptyDesc ?? "当前选择的范围内没有到期的卡片，已有的复习进度与掌握度统计均已完好保存。")}
