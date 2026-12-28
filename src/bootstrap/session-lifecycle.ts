@@ -4,6 +4,7 @@
  */
 
 import { lvLog } from "@/libs/log";
+import { tx } from "@/libs/i18n-tx";
 import { localDate, appendRevlog as doAppendRevlog, rollbackLastRevlogEntry, calcStreak, emptyRevlog, DEFAULT_LEECH_THRESHOLD, type RevlogEntry } from "@/core/revlog";
 import {
     RevlogShardBatchWriter,
@@ -403,7 +404,7 @@ export class SessionLifecycleService {
                 this.plugin.refreshDueBadge();
             }
             if (ev.buriedSiblingIDs.length > 0 && typeof this.plugin.showNotice === "function") {
-                this.plugin.showNotice(`已自动埋藏 ${ev.buriedSiblingIDs.length} 张同源兄弟卡`, 2600, "info");
+                this.plugin.showNotice(tx(this.plugin.i18n, "c1254_cards_0301", "已自动埋藏 ${count} 张同源兄弟卡", { count: ev.buriedSiblingIDs.length }), 2600, "info");
             }
         } catch {}
     };

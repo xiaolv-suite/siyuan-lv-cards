@@ -34,6 +34,7 @@ import {
     type LvPluginTypeName,
 } from "@/api/v2-plugin-types";
 import { lvLog } from "@/libs/log";
+import { tx } from "@/libs/i18n-tx";
 import { setupDomainFlashcardTypes } from "@/bootstrap/domain-card-types-setup";
 import { getBlockAttrs, getBlockMarkdown } from "@/api/siyuan";
 import {
@@ -45,6 +46,9 @@ import {
 } from "@/core/block-attributes";
 import { parseSequenceCard } from "@/core/sequence-card";
 import { parseInteractiveQuiz } from "@/core/quiz-interactive";
+
+let setupHostI18n: any;
+const hostI18n = (): any => setupHostI18n ?? (globalThis as any)?.__lvCardsPlugin?.i18n;
 
 /** 生产传输层：全部走 3.9 V2 接口（不新增自造字段） */
 function createTransport(): FlashcardPluginTransport {
@@ -166,18 +170,18 @@ function normalizeForType(typeName: LvPluginTypeName, raw: Record<string, unknow
 export async function openPluginTypeEditor(ctx: FlashcardPluginEditContext & { typeName: LvPluginTypeName }): Promise<void> {
     const sourceID = String(ctx.model?.source?.id ?? "").trim();
     if (!sourceID) {
-        showMessage("未取到卡源 ID，无法编辑该卡（可能是原生草稿预览）", 5000, "error");
+        showMessage(tx(hostI18n(), "c1254_cards_0287", "未取到卡源 ID，无法编辑该卡（可能是原生草稿预览）"), 5000, "error");
         return;
     }
     if (!isLvPluginSourceType(ctx.sourceType)) {
-        showMessage(`不是小驴插件卡型：${ctx.sourceType}`, 5000, "error");
+        showMessage(tx(hostI18n(), "c1254_cards_0293", "不是小驴插件卡型：${sourceType}", { sourceType: ctx.sourceType }), 5000, "error");
         return;
     }
 
     const entity = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
     const revision = entity?.revision;
     if (!entity?.found || !revision || revision.deleted) {
-        showMessage("卡源不存在或已删除，无法编辑", 5000, "error");
+        showMessage(tx(hostI18n(), "c1254_cards_0288", "卡源不存在或已删除，无法编辑"), 5000, "error");
         return;
     }
     const payload = (revision.payload ?? {}) as Record<string, unknown>;
@@ -249,17 +253,18 @@ export async function openPluginTypeEditor(ctx: FlashcardPluginEditContext & { t
                     lvLog("warn", `[plugin-types] reconcile after edit skipped: ${err instanceof Error ? err.message : String(err)}`);
                 });
                 dialog.destroy();
-                showMessage("已保存，下次显示该卡时生效", 3000);
+                showMessage(tx(hostI18n(), "c1254_cards_0290", "已保存，下次显示该卡时生效"), 3000);
             } catch (err) {
                 save.disabled = false;
                 const message = err instanceof Error ? err.message : String(err);
-                showMessage(`保存失败：${message}`, 6000, "error");
+                showMessage(tx(hostI18n(), "c1254_cards_0291", "保存失败：${message}", { message }), 6000, "error");
             }
         })();
     });
 }
 
 export interface PluginTypesSetupHost {
+    i18n?: any;
     disposerRegistry?: { register: (fn: () => void) => void };
     name?: string;
     registerFlashcardType?: (registration: any) => unknown;
@@ -352,6 +357,7 @@ export function setupPluginFlashcardTypes(plugin: PluginTypesSetupHost | null | 
         // <3.9 或测试宿主：静默跳过，绝不假装注册成功
         return false;
     }
+    setupHostI18n = plugin.i18n ?? setupHostI18n;
     try {
         const dispose = registerLvFlashcardTypes(plugin, {
             transport: createTransport(),
@@ -373,7 +379,7 @@ export function setupPluginFlashcardTypes(plugin: PluginTypesSetupHost | null | 
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         lvLog("error", `[plugin-types] registration failed: ${message}`);
-        showMessage(`小驴卡型注册失败：${message}`, 8000, "error");
+        showMessage(tx(plugin?.i18n ?? setupHostI18n, "c1254_cards_0294", "小驴卡型注册失败：${message}", { message }), 8000, "error");
         return false;
     }
 }

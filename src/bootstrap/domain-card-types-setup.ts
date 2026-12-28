@@ -32,6 +32,7 @@ import {
 } from "@/api/v2-plugin-types";
 import { getBlockAttrs, getBlockMarkdown } from "@/api/siyuan";
 import { lvLog } from "@/libs/log";
+import { tx } from "@/libs/i18n-tx";
 import {
     extractAttrQaHint,
     extractCardAnswerAttr,
@@ -48,6 +49,9 @@ import {
     type CodeBlank,
     type DomainCardTypeName,
 } from "@/core/domain-card-types";
+
+let setupHostI18n: any;
+const hostI18n = (): any => setupHostI18n ?? (globalThis as any)?.__lvCardsPlugin?.i18n;
 
 /** 生产传输层：全部走 3.9 V2 接口（不新增自造字段、不做缓存） */
 export function createDomainTransport(): FlashcardPluginTransport {
@@ -421,14 +425,14 @@ export async function openDomainCardTypeEditor(
 ): Promise<void> {
     const sourceID = String(ctx.model?.source?.id ?? "").trim();
     if (!sourceID) {
-        showMessage("未取到卡源 ID，无法编辑该卡（可能是原生草稿预览）", 5000, "error");
+        showMessage(tx(hostI18n(), "c1254_cards_0287", "未取到卡源 ID，无法编辑该卡（可能是原生草稿预览）"), 5000, "error");
         return;
     }
 
     const entity = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
     const revision = entity?.revision;
     if (!entity?.found || !revision || revision.deleted) {
-        showMessage("卡源不存在或已删除，无法编辑", 5000, "error");
+        showMessage(tx(hostI18n(), "c1254_cards_0288", "卡源不存在或已删除，无法编辑"), 5000, "error");
         return;
     }
     const payload = (revision.payload ?? {}) as Record<string, unknown>;
@@ -436,7 +440,7 @@ export async function openDomainCardTypeEditor(
     const revisionID = String(revision.revisionID ?? "").trim();
     if (!revisionID) {
         // 没有 revisionID 就无法乐观锁：宁可拒绝保存，也不盲写覆盖别人的修改
-        showMessage("卡源缺少 revision，无法安全保存（请刷新后重试）", 5000, "error");
+        showMessage(tx(hostI18n(), "c1254_cards_0289", "卡源缺少 revision，无法安全保存（请刷新后重试）"), 5000, "error");
         return;
     }
 
@@ -506,10 +510,10 @@ export async function openDomainCardTypeEditor(
                     lvLog("warn", `[domain-card-types] reconcile after edit skipped: ${errorMessage(err)}`);
                 });
                 dialog.destroy();
-                showMessage("已保存，下次显示该卡时生效", 3000);
+                showMessage(tx(hostI18n(), "c1254_cards_0290", "已保存，下次显示该卡时生效"), 3000);
             } catch (err) {
                 save.disabled = false;
-                showMessage(`保存失败：${errorMessage(err)}`, 6000, "error");
+                showMessage(tx(hostI18n(), "c1254_cards_0291", "保存失败：${message}", { message: errorMessage(err) }), 6000, "error");
             }
         })();
     });
@@ -521,6 +525,7 @@ export async function openDomainCardTypeEditor(
 
 export interface DomainTypesSetupHost {
     name?: string;
+    i18n?: any;
     disposerRegistry?: { register: (fn: () => void) => void };
     registerFlashcardType?: (registration: unknown) => unknown;
 }
@@ -533,6 +538,7 @@ export function setupDomainFlashcardTypes(plugin: DomainTypesSetupHost | null | 
     if (!plugin || typeof plugin.registerFlashcardType !== "function") {
         return false;
     }
+    setupHostI18n = plugin.i18n ?? setupHostI18n;
     try {
         const { dispose, registered } = registerDomainCardTypes(plugin as FlashcardTypeHost, {
             transport: createDomainTransport(),
@@ -552,7 +558,7 @@ export function setupDomainFlashcardTypes(plugin: DomainTypesSetupHost | null | 
     } catch (err) {
         const message = errorMessage(err);
         lvLog("error", `[domain-card-types] registration failed: ${message}`);
-        showMessage(`小驴域卡型注册失败：${message}`, 8000, "error");
+        showMessage(tx(plugin?.i18n ?? setupHostI18n, "c1254_cards_0292", "小驴域卡型注册失败：${message}", { message }), 8000, "error");
         return false;
     }
 }
