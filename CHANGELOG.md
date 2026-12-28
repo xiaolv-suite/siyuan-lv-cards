@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.55 - 2026-12-29
+
+### 2026.12.55 · 统一发版（闪卡）：R57 文档内伴生微复习浮窗 P0
+> 承接 v2026.12.54。本版为 v2026.12.55 统一发版之闪卡仓：新增 R57 P0 文档内伴生微复习浮窗——活动文档右上角常驻只读到期徽章，点击以桌面右侧 360px 非模态抽屉 / 移动 390×844 约 72dvh bottom sheet 完成文内微复习；默认关闭，仅 V2 Active + `doc:<rootID>` normal 会话；不改用户 Markdown/IAL/ReviewSet/Membership/`sessionState`、不另起排程、不调 AI/外网。不改卡片 schema、复习排期规则、数据模型、预算 JSON（`bundle-budget.json` 未改）与共享 kit。
+
+- **默认关 + 只读入口**：`settings.docMicroReviewEnabled` 默认 `false`；关闭时隐藏徽章入口、命令提示先开启；开启后仅在 V2 Active + V2 transport + 活动文档 + 非加密/非只读时显示 body portal 徽章（不注入 `.protyle-wysiwyg` / `[data-node-id]`），到期计数 500ms 去抖只读查询（clean/with-conflicts 两次 `queryCards` 差分，绝不 `startSession`）、200 封顶显示 `200+`，冲突卡 fail-closed 排除。
+- **桌面抽屉 / 移动 sheet**：桌面右侧 360px 非模态抽屉（ratingStyle four/three 四档/三档自评桌面 2×2 完整显示）；移动 390×844 bottom sheet 约 72dvh、≥44px 触控、安全区、无 hover/拖拽；流程显示题面 → 显示答案 → 四档自评 → 下一张；跳过仅本场（标「本场跳过」、不改排期、无撤销、不写 revlog/打卡、不复制 `repeatDue` 重排）；unknown 评分回执按卡锁定并可显式刷新解锁；限额/冲突提示沿用 R56 透传；全冲突空态引导「管理闪卡 → 冲突」；交互题型不提供不完整作答器，走「在完整复习中打开」深链。
+- **主/微互斥与存储边界**：新增共享 `review-session-coordinator`（main / doc-micro 单活跃 normal 会话）；主复习活跃时徽章/命令拦截提示「主复习进行中」；微复习活跃时主复习 `loadQueue` 前置阻塞提示「先完成或关闭微复习浮窗」，不自动杀微会话、不自动刷新/恢复、不并发 `startSession`；关闭/切文档等待在途评分回执后 `finishV2SessionSafe("abandoned")`，正常完成用 `completed`；评分复用既有 `reviewCardDualTrack` / revlog / 打卡 / 事件 / dueCache 链路，不写 `sessionState`。探针确认 3.9.1 `doc:<rootID>` 会话 `ReviewSetID` 为空，doc scope 卡带 `v2SessionReviewSetID:""` 使 `reviewCard` 省略 scope 避免 `review scope does not match the study session`。
+- **焦点 / Esc / 懒 chunk**：`lvSurfaceStack` 唯一 id、priority 300、幂等 pop；编辑器/输入框聚焦时 Esc 返回 `false`；关闭下一任务 `focus({preventScroll:true})` 回触发徽章（真实 `lv-notice-kit` 栈 + 去掉修复必失败负向对照）；新增独立懒 chunk `micro`（`vite.config.ts` chunkTarget、`src/chunks/micro.ts`、`chunk-loader`、`plugin.json publish.resources`、`build:chunk:micro` 接入 `build:app`、`smoke-dist` 同步），主包 gzip 304,362 B ≤ 314,206 B 棘轮；i18n zh-CN/en 对齐 4178 keys。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`（4567 passed / 1 skipped）、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.55` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.55` tag CI Release 实际资产为准。
+- **本地构建（2026-12-29）**：`package.zip` 2633324 B / SHA-256 `6146c5ad11a50febf911946f279767fb7924a611d1eead2d443fdf040936988b`（`package.zip.sha256` 已回填本地真值，格式 `<hex>  package.zip`；沿用历史两阶段契约，发版后按 Linux Release 实际资产回写）；`dist/index.js` 962854 B（gzip 304363 B）、`dist/index.css` 145384 B、`dist/kernel.js` 81756 B、`dist/plugin.json` 2768 B（version 2026.12.55）；`check:bundle` PASS（304363 ≤ 314206，余 9843 B）。
+
 ## v2026.12.54 - 2026-12-28
 
 ### 2026.12.54 · 统一发版（闪卡）：R56 智能动态过滤牌组 P0 + 依赖升级适配 + 全仓裸中文清零
