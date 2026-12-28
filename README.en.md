@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.53** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.54** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.53-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.54-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,18 +38,19 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.53 (Hotfix: Consistent Conflict-Blocked Due State, SiYuan 3.9.1 `conflictBlocked` Alignment & "Manage flashcards → Conflicts" Guidance)
+## 🚀 What's New in v2026.12.54 (Smart Dynamic Filtered Decks R56 + Dependency Maintenance + Bare-Chinese Clear-Out)
 
-> This v2026.12.53 three-plugin hotfix (Lv Cards / Glean / Speed Switch) for Lv Cards fixes the mismatch where the overview showed N cards due while the review page falsely claimed today's reviews were done when unresolved sync-conflict cards existed; aligns with SiYuan 3.9.1 `startSession conflictBlocked` semantics; and guides users to SiYuan's Manage flashcards → Conflicts to choose the version to keep. Card schema, review scheduling, user Markdown, data model, budget JSON and the shared kit are unchanged; conflicted card data is never auto-edited or deleted.
+> This v2026.12.54 seven-plugin unified release for Lv Cards adds the R56 P0 smart dynamic filtered decks — read-only rules + temporary virtual sets + native `normal` rating writeback and undo compensation revision, without writing kernel ReviewSet/Membership, user Markdown/IAL, or formal session resume snapshots — alongside Dependabot dependency upgrade adaptation and a full bare-Chinese clean-out (193→0). Card schema, review scheduling, data model and budget JSON (`bundle-budget.json` unchanged) are untouched.
 
-- **Consistent conflict-blocked due state**: the overview conflict fallback now splits `conflictCards` / `conflictDueCount`; when unresolved conflicts exist, the dashboard shows an explicit notice (N conflict cards, M of them due) and the review empty state explains the conflict instead of claiming completion.
-- **SiYuan 3.9.1 `conflictBlocked` alignment**: `loadDueQueueDualTrack` treats `conflictBlocked:true` from `startSession` / the session queue as the authoritative signal and returns an empty queue directly (3.9.1+ skips the extra full read-only summary query); older kernels without the field fall back to the read-only conflict summary; adds a signal-only empty-state copy variant when counts are unavailable.
-- **Guidance entry**: the dashboard notice and review empty-state copy now direct users to SiYuan's Manage flashcards → Conflicts (「管理闪卡 → 冲突」) to choose the version to keep, then refresh; zh/en entries aligned.
-- **Verification**: `pnpm check` (including `check:versions`), `check:docs-facts`, `check:tokens`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle`, `bazaar-release-preflight` and `release.py bazaar-check` results are recorded in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.53` tag CI Release.
+- **R56 P0 smart dynamic filtered decks**: the dashboard "My Decks" area adds a "Smart Decks" entry (enabled only with V2 Active and a non-native engine; disabled/greyed on native or legacy hosts); the rule DSL supports deck scope, overdue days / card state / lapses / leech / tags / priority, due-asc / due-desc / random ordering, limit 1–500 and quick templates; the dialog provides 300ms-debounced live preview splitting eligible / conflict-excluded / not-due·suspended with conflict guidance; starting a review opens a native `normal` session with explicit `cardIDs` (temporary virtual set), ratings write back to the original card schedule, undo uses the compensation revision to write back `stateRevisionID`, with no ReviewSet/Membership creation or modification, no Markdown/IAL writes and no formal resume snapshot; non-empty review pages show "智能 · 规则名" in the header, with limit/conflict notice bars and rule-level empty states for all-conflict and daily-limit-exhausted cases; verified by 34 full-CSS acceptance screenshots across 4 conditions (desktop 1440×900 / mobile 390×844 × light/dark).
+- **Dependency upgrade adaptation (Dependabot #50)**: upgrades 11 minor/patch devDependencies (including svelte 5.63 / vite 8.4 / vitest 5.1) and adds browser DOM globals for smoke-dist; tests and budgets are not relaxed.
+- **Bare-Chinese 193→0 (K1–K4)**: 193 bare-Chinese strings across 34 files in four groups (review main UI, authoring/editing/question/challenge dialogs, entry/core services/other UI notices, bootstrap notices and menus) migrated to zh/en i18n entries (3939→4132 keys, zh-CN/en aligned); zero new hits.
+- **Verification**: `pnpm check` (including `check:versions`), `check:docs-facts`, `check:tokens`, `check:governance`, `check-i18n`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle`, `bazaar-release-preflight --tag v2026.12.54` and `release.py bazaar-check` results are recorded in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.54` tag CI Release.
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.53**: Three-plugin hotfix: consistent conflict-blocked due state + SiYuan 3.9.1 `conflictBlocked` authoritative signal alignment + "Manage flashcards → Conflicts" guidance.
 - **v2026.12.52**: Maintenance & debt-reduction: 231 more bare-Chinese strings cleared in 12 UI files (424→193) + Dependabot Actions upgrades (npm dev-dependency group deferred).
 - **v2026.12.51**: Unified 8-plugin release: mobile walkthrough fixes + C1 i18n cleanup + shared `lv-kernel-mcp` / `lv-ui` hardening (390×844 desktop/mobile light/dark walkthrough with 0 anomalies).
 - **v2026.12.49**: Track 1: kernel MCP moved onto the shared `lv-kernel-mcp` runtime + Today's Decision Panel (F-07) and 7-Day Load Forecast (F-08) + 109 more bare-Chinese strings cleared + 3 HIGH / 6 MINOR audit fixes; keeps the create/rollback write-safety loop and 99/99 isolated SiYuan 3.9.1 E2E.

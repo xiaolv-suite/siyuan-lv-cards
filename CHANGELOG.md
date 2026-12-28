@@ -1,5 +1,16 @@
 # Changelog
 
+## v2026.12.54 - 2026-12-28
+
+### 2026.12.54 · 统一发版（闪卡）：R56 智能动态过滤牌组 P0 + 依赖升级适配 + 全仓裸中文清零
+> 承接 v2026.12.53。本版为 v2026.12.54 七仓统一发版之闪卡仓：新增 R56 P0 智能动态过滤牌组（只读规则 + 临时虚拟集 + 内核 normal 评分写回与撤销修订回写；不写内核 ReviewSet/Membership、不改用户 Markdown/IAL、不写正式会话续场快照）；完成 Dependabot #50 依赖升级适配与 smoke-dist 浏览器 DOM 全局补齐；K1–K4 将全仓裸中文 193→0 迁入中英 i18n 词条。不改卡片 schema、复习排期规则、数据模型、预算 JSON（`bundle-budget.json` 未改）与共享 kit。
+
+- **R56 智能动态过滤牌组 P0（#78）**：首页「我的卡组」新增「智能牌组」入口（仅 V2 Active 且 `reviewEngine !== "native"` 可用，旧宿主/原生置灰）；规则存于 `settings.smartDecks`，支持卡组范围（可展开子卡组）、逾期天数/卡片状态/遗忘次数/水蛭卡/标签（任一/全部/排除）/优先级、最逾期/最近到期/随机排序、上限 1–500 与快捷模板；编辑器 300ms 防抖实时预览（独立 `latestKey`）拆分当前可复习 / 冲突排除 / 未到期·已暂停并给出冲突引导；开始复习以显式 `cardIDs` 走内核 `normal` 会话（临时虚拟集，不传 `reviewSetID(s)`），评分写回原卡排期，撤销使用补偿 `stateRevisionID` 回写当前卡与会话副本后再评可用；不创建/修改原生卡包，不改 Markdown/IAL，不写正式会话续场快照；非空复习页头部显示「智能 · 规则名」，限额/冲突通知条、全冲突与今日额度用尽规则级空态齐备；完成桌面 1440×900 / 移动 390×844 × 浅/深 4 条件完整 CSS 34 张实拍验收。
+- **验收缺口修复（#83）**：`ReviewProgressHeader` 新增 `showHeadScopeLabel`（默认 false），仅智能牌组会话在头部 eyebrow 可见渲染「智能 · 规则名」，保留普通复习「复习」与 `data-scope-label` 属性；单行省略且 390 宽不溢出，深浅主题 token 可读；补 3 处组件/源码防回归断言。
+- **依赖升级适配（Dependabot #50，#77）**：升级 11 项 devDependencies minor/patch（含 svelte 5.63 / vite 8.4 / vitest 5.1）；为 smoke-dist 补齐浏览器 DOM 全局；不放宽测试与预算。
+- **裸中文清零 193→0（K1–K4，#79–#82）**：复习主界面及子组件（52）、制卡/编辑/题型/挑战弹层（75）、入口/核心服务/其他 UI 通知（26）、bootstrap 通知与菜单（40）共 34 文件 193 处迁入中英 i18n 词条（3939→4132 keys，zh-CN / en 对齐）；零新增。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.54` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.54` tag CI Release 实际资产为准。
+
 ## v2026.12.53 - 2026-12-28
 
 ### 2026.12.53 · 热修（闪卡）：冲突卡待学口径一致 + 对齐思源 3.9.1 `conflictBlocked` + 「管理闪卡 → 冲突」引导
