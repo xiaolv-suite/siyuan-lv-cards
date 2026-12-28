@@ -80,6 +80,8 @@ export interface LvCardsSettings {
     ratingDensity: "cozy" | "compact";
     /** WO-11：复习引擎形态（plugin=小驴沉浸工作台；native=思源 3.9 原生复习伴侣） */
     reviewEngine: ReviewEngineMode;
+    /** R57：文档内伴生微复习浮窗（默认关闭；开启后活动文档显示只读到期徽章/抽屉） */
+    docMicroReviewEnabled: boolean;
     /** 答案揭示前隐藏卡面元信息（442）：新卡章/复习次数/卡组名 */
     hideMetaUntilAnswer: boolean;
     /** 队列倒序（431）：内核到期顺序反转（最新到期优先） */
@@ -251,6 +253,7 @@ export function defaultSettings(): LvCardsSettings {
         badgeRefreshSec: 60,
         ratingDensity: "cozy",
         reviewEngine: "plugin",
+        docMicroReviewEnabled: false,
         hideMetaUntilAnswer: false,
         reverseOrder: false,
         leechThreshold: DEFAULT_LEECH_THRESHOLD,
@@ -343,7 +346,7 @@ const BOOL_FIELDS: (keyof LvCardsSettings)[] = [
     "sfxEnabled", "examEnabled", "dailyTipEnabled", "onboarded", "aiCostBudgetEnabled", "weeklyReportEnabled",
     // 假开关修复：这两键过去漏在 BOOL_FIELDS 外，脏值（"false"/1/null）会原样穿过 normalize 落盘，
     // UI 显示与实际行为就此分叉；docCardBadgeEnabled 现已被逐出设置页（功能从未实现，见下方强制 false）。
-    "docCardBadgeEnabled", "topbarDirectReview", "mcpWritesEnabled",
+    "docCardBadgeEnabled", "topbarDirectReview", "mcpWritesEnabled", "docMicroReviewEnabled",
     "aiKeyConfigured", "aiFallbackKeyConfigured", "ankiClientKeyConfigured",
 ];
 const STR_FIELDS: (keyof LvCardsSettings)[] = [

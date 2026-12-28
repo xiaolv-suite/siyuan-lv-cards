@@ -26,6 +26,7 @@ import { unwrapKernelData } from "../libs/kernel-response";
 import { enrollImageOcclusionAdvanced } from "./v2-occlusion";
 import { listFlashcardEntities, manageFlashcards, manageFlashcardSourceLifecycle, queryFlashcards } from "./v2-client";
 import { resolveV2BlockID } from "../core/v2-face-renderer";
+import { getOtherActiveReviewSession } from "./review-session-coordinator";
 
 let dueV2StateProvider: (() => FlashcardV2State | null) | null = null;
 
@@ -94,7 +95,7 @@ export async function getDueCardsDualTrack(
     v2State?: FlashcardV2State | null,
 ): Promise<RiffDueCardsData> {
     const resolvedState = resolveDueV2State(v2State);
-    const activeSession = activeReviewSessionProvider?.() ?? null;
+    const activeSession = activeReviewSessionProvider?.() ?? getOtherActiveReviewSession("main")?.session ?? null;
     if (!isV2Active(resolvedState) || !hasV2TransportAvailable()) {
         // v3.8.12 致命坑防护：活跃复习会话期间严禁传 reviewedCards: [] 调 getRiffDueCards，
         // 否则会立即清空内核 reviewCardCache / skipCardCache

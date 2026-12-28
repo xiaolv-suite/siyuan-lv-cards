@@ -89,6 +89,7 @@
     import { enqueueDelayedRequeue, nextRequeueDelay, createDelayedRequeueScheduler, markAsRequeueCard, isRequeueWaiting, calculateRequeueWaitSeconds, type DelayedRequeue } from "@/core/delayed-requeue";
     import * as dueSharedApi from "@/api/due-shared";
     import { invalidateDueCache, dueCache } from "@/api/due-shared";
+    import { getOtherActiveReviewSession, registerReviewSession } from "@/api/review-session-coordinator";
     import { advanceCardHint, resolveHintLevelIndicator, type HintLevel, type HintLogEntry } from "@/core/hint-ladder";
     import { renderMathIn, mathTokensPresent } from "@/libs/math-render";
     import LvLive from "./kit/LvLive.svelte";
@@ -2117,6 +2118,13 @@
             if (smartDeckMissing) {
                 errorMsg = tx("c1254_cards_0092", "智能牌组规则不存在或已删除");
                 smartDeckRule = null;
+                return false;
+            }
+            // R57 互斥：文档微复习活跃时不并发 startSession，也不自动关闭/刷新/恢复微会话。
+            const otherSession = getOtherActiveReviewSession("main");
+            if (otherSession?.owner === "doc-micro") {
+                errorMsg = tx("docMicro.mainReviewBlocked", "文档微复习进行中，请先完成或关闭文档微复习浮窗后重试");
+                showMessage(errorMsg, 3600, "info");
                 return false;
             }
             const kernelReviewedIDs = combineExcludedCardIDs(combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs), memoryBuriedCardIDs);
@@ -4798,7 +4806,22 @@
         });
     });
 
+    // R57/R56 共享协调器：主复习会话活跃期间微复习入口拦截；微复习活跃期间主复习 loadQueue 拦截。
+    $effect(() => {
+        if (isDisposed || sessionDone || !current) {
+            registerReviewSession("main", null);
+            return;
+        }
+        registerReviewSession("main", {
+            scopeKey,
+            reviewedIDs: combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs),
+            skippedIDs: sessionSkipped,
+            remainingCards: queue,
+        });
+    });
+
     onDestroy(() => {
+        registerReviewSession("main", null);
         if (Object.prototype.hasOwnProperty.call(dueSharedApi, "setActiveReviewSessionProvider")) {
             (dueSharedApi as any).setActiveReviewSessionProvider?.(null);
         }

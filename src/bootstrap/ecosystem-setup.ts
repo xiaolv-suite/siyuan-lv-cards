@@ -1077,6 +1077,7 @@ export function setupPluginMenusAndCommands(plugin: any): void {
         openAnkiExport: () => plugin.openAnkiExport(), openPrintSheet: () => plugin.openPrintSheet(),
         openTemplateEditor: () => plugin.openTemplateEditor(), openExternalImport: () => plugin.openExternalImport(),
         repairLegacyExamCards: () => plugin.legacyExamRepairOp("interactive"),
+        openDocMicroReview: () => plugin.openDocMicroReview(),
     });
 
     plugin.eventBus.on("click-flashcard-action", plugin.sessionService.onNativeCardAction);

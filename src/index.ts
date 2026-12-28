@@ -18,6 +18,7 @@ import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, op
 import { createBadgeReminderService, type BadgeReminderService } from "@/bootstrap/badge-reminder-service"; import { createSessionLifecycleService, type SessionLifecycleService } from "@/bootstrap/session-lifecycle";
 import { setupEcosystemIntegrations, registerCardsLaunchpad, handleCardsQuickAction, receiveCardsExtract, createCardsExternalAtomicCard, setupPluginMenusAndCommands, buildPluginTopbarMenuProps } from "@/bootstrap/ecosystem-setup";
 import { setupLifecycleDisposers } from "@/bootstrap/disposer-setup"; import { TopbarController } from "@/bootstrap/topbar-controller"; import { appendPluginTopbarMenuItems } from "@/bootstrap/topbar-menu";
+import { setupDocMicroReview, type DocMicroController } from "@/bootstrap/doc-micro-host";
 import { doFallbackSaveBlockContentVersion, rememberPluginSourceFingerprint, tagPluginErrorReason, getPluginRevlogBlockIndex, reconcilePluginSourceHealthForScan, acknowledgePluginSourceHealth } from "@/bootstrap/maintenance-fallback";
 import { applyBlockActionPreferences, defaultSettings, normalizeSettings, normalizeReviewEngine, stripSecretsForStorage, hasSiyuanAiApiKey, type LvCardsSettings } from "@/core/settings"; import { resolveCardsAiEligibility } from "@/core/ai-route"; import { emptyRevlog, localDate, type RevlogData } from "@/core/revlog";
 import type { RevlogMigrationReport } from "@/core/revlog-shards";
@@ -160,6 +161,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
 
     public readonly badgeReminderService: BadgeReminderService = createBadgeReminderService(this);
     public readonly sessionService: SessionLifecycleService = createSessionLifecycleService(this);
+    public docMicroController: DocMicroController | null = null;
     public editorMenuListeners!: ReturnType<typeof createEditorMenuListeners>;
 
     public settings: LvCardsSettings = defaultSettings(); public revlog: RevlogData = emptyRevlog();
@@ -468,6 +470,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         }
         void this.maybeWriteWeeklyReportOnStartup();
         this.syncBlockActionPreferences();
+        if (!this.docMicroController) {
+            this.docMicroController = setupDocMicroReview(this);
+        }
         safePerfMark("siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-layoutready", "siyuan-lv-cards-layoutready-start", "siyuan-lv-cards-layoutready-end");
         safePerfMeasure("siyuan-lv-cards-startup-total", "siyuan-lv-cards-onload-start", "siyuan-lv-cards-layoutready-end");
@@ -938,6 +943,10 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public getDueCount(): number { return this.lastDue || (this.topbarController?.getLastDue() ?? 0); }
     public openReviewTab(options?: Record<string, unknown>): void { this.openTabOf(TAB_REVIEW, options); }
+    public openDocMicroReview(): void {
+        if (!this.docMicroController) this.docMicroController = setupDocMicroReview(this);
+        void this.docMicroController.openPanel();
+    }
     public openReviewScope(scopeKindOrKey: string, scopeIdOrCram?: string | boolean, cram = false, planId = "") { this.reviewCoordinator.openReviewScope(scopeKindOrKey, scopeIdOrCram, cram, planId); }
     public openReviewWithEntry(scope: string, cram: boolean, entry?: { entryKind: EntryKind; sourceID: string; returnPoint: string }) { this.reviewCoordinator.openReviewWithEntry(scope, cram, entry); }
     public handleQuickAction(action: string): void { handleCardsQuickAction(this, action); } public registerLaunchpadEntry(): void { registerCardsLaunchpad(this); }
