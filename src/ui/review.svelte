@@ -20,6 +20,7 @@
         listDecksDualTrack,
         queryCardsDualTrack,
         summarizeV2OverviewDualTrack,
+        summarizeV2ConflictCardsSafe,
         getV2MigrationNotice,
         hasV2TransportAvailable,
         setV2CardFlag,
@@ -723,6 +724,8 @@
     let sessionQuizTotal = $state(0);
     let sessionQuizCorrect = $state(0);
     let sessionDone = $state(false);
+    /** 空队列时若 V2 存在未解决冲突卡片：记录数量用于空态解释（内核 startSession 不排入冲突卡）。 */
+    let conflictEmptySummary = $state<{ cards: number; due: number } | null>(null);
     // T07 结果页（docs/13 §9）：真实剩余到期（共享缓存，完成时读取；null=未取到不显示）
     let remainingDue = $state<number | null>(null);
     $effect(() => {
@@ -747,6 +750,7 @@
     let rateInFlight: Promise<void> | null = null;
     let loadSeq = 0;                // 卡面异步加载序号（AJ10：旧 DOM 不覆盖新卡）
     let queueSeq = 0;               // 队列请求序号（AQ-19：旧范围/旧重试响应不覆盖新队列）
+    let queueV2State: FlashcardV2State | null = null;
     let isDisposed = false;
     // AQ-13：题面呈现时刻（monotonic 按壁钟差），评分时按设置封顶后记入 revlog.dur
     let cardShownAt = 0;
@@ -2025,6 +2029,7 @@
         loading = true;
         errorMsg = "";
         syncWaitingMsg = "";
+        conflictEmptySummary = null;
         try {
             const kernelReviewedIDs = combineExcludedCardIDs(combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs), memoryBuriedCardIDs);
             let cards: QueueCard[] = [];
@@ -2034,6 +2039,7 @@
                 );
             } else {
                 const v2State = ctx.getV2State?.() ?? null;
+                queueV2State = v2State;
                 const v2Notice = getV2MigrationNotice(v2State);
                 if (v2Notice) {
                     showMessage(v2Notice, 4500, "info");
@@ -2258,6 +2264,19 @@
             }
             if (queue.length === 0) {
                 current = null;
+                // 总览按冲突感知口径计入待学、但内核 startSession 不排入未解决冲突的卡片：
+                // 空队列时读一次冲突摘要，供空态说明原因（不写库，不创建会话）。
+                if (!(cramActive || isCramMode) && queueV2State === "Active" && hasV2TransportAvailable()) {
+                    try {
+                        const conflict = await summarizeV2ConflictCardsSafe(queueV2State);
+                        if (seq !== queueSeq) return;
+                        if (conflict && conflict.conflictCards > 0) {
+                            conflictEmptySummary = { cards: conflict.conflictCards, due: conflict.conflictDueCount };
+                        }
+                    } catch {
+                        if (seq !== queueSeq) return;
+                    }
+                }
                 if (pendingRequeues.length > 0) {
                     // 延迟循环仍属于本场：先显示等待态，不能把本场提前广播为完成。
                     sessionDone = false;
@@ -4854,6 +4873,8 @@
             <ReviewReadyDashboard
                 {headScopeLabel}
                 {qualityExcludedCardIDs}
+                conflictCards={conflictEmptySummary?.cards ?? 0}
+                conflictDueCount={conflictEmptySummary?.due ?? 0}
                 bind:scopeKey
                 decks={presentedDecks}
                 {notebooks}

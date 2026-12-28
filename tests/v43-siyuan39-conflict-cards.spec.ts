@@ -12,6 +12,7 @@ import {
     listDecksDualTrack,
     probeV2CardBlock,
     queryCardsDualTrack,
+    summarizeV2ConflictCardsSafe,
     summarizeV2OverviewDualTrack,
 } from "../src/api/v2-adapter";
 import {
@@ -208,7 +209,20 @@ describe("v4.3 · 闪卡 0 张线上问题：3.9.0 冲突卡（hasUnresolvedConf
         expect(overview.dueCount).toBe(2);
         expect(overview.newCount).toBe(1);
         expect(overview.oldCount).toBe(1);
+        expect(overview.conflictCards).toBe(3);
+        expect(overview.conflictDueCount).toBe(2);
         expect(overview.perDeckSummary["rs-a"]).toMatchObject({ cards: 3, due: 2 });
+    });
+
+    it("[P0] 总览有冲突待学而内核会话不排冲突卡：摘要只读返回冲突/到期冲突数（不创建会话）", async () => {
+        const captured: Captured[] = [];
+        const now = Date.now();
+        installConflictKernelMock(captured, { now });
+
+        const summary = await summarizeV2ConflictCardsSafe("Active", now);
+        expect(summary).toEqual({ totalCards: 3, conflictCards: 3, conflictDueCount: 2 });
+        expect(captured.some((c) => c.url === "/api/flashcard/startSession")).toBe(false);
+        expect(captured.some((c) => c.url === "/api/flashcard/queryCards" && c.payload?.options?.includeConflicts === true)).toBe(true);
     });
 
     it("[P0] 复习到期队列双轨在冲突卡工作区仍能取到到期卡（不再被 overview 的 0 覆盖成空）", async () => {
