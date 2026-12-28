@@ -488,7 +488,7 @@
                     >
                         <option value="official">{text("studio.sourceOfficial", "📦 内置精选（离线立即可用）")}</option>
                         {#each customSources as cs (cs.id)}
-                            <option value={cs.url}>🌐 {cs.name}（需联网）</option>
+                            <option value={cs.url}>🌐 {cs.name}{text("c1254_cards_0267", "（需联网）")}</option>
                         {/each}
                     </select>
                 {/if}

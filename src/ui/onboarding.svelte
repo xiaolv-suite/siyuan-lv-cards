@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { showMessage } from "@/libs/notice";
+    import { tx } from "@/libs/i18n-tx";
     import { getNotebooks } from "@/api/siyuan";
     import { annotateNotebookOptions, type AnnotatedNotebookOption } from "@/libs/lv-encrypted-notebook";
     import { kernel38WriteBanner } from "@/core/encrypted-notebook";
@@ -128,7 +129,7 @@
 
     function openSamples() {
         if (sampleDocId) openSampleDoc(sampleDocId);
-        showMessage(t.onboardingSamplesTip ?? "已为您打开示例笔记！随时可点击顶栏小驴闪卡图标或按 Alt+K 开启复习", 4000, "info");
+        showMessage(t.onboardingSamplesTip ?? tx(t, "c1254_cards_0268", "已为您打开示例笔记！随时可点击顶栏小驴闪卡图标或按 Alt+K 开启复习"), 4000, "info");
         onClose();
     }
 

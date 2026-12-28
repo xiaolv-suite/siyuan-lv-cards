@@ -5,6 +5,7 @@
  */
 
 import { lvLog } from "@/libs/log";
+import { tx } from "@/libs/i18n-tx";
 import { attachCardSourceBacklink } from "../../block-attributes";
 import { fnv1a } from "./provenance";
 import { localDate } from "../../revlog";
@@ -187,12 +188,12 @@ export class AICardService {
             this.persistedAIDenyListSnapshot = cloneStore(next);
             lvLog("info", `[ai-deny] +${kind}:${id}`);
             const i18n = this.options.getI18n();
-            this.options.showNotice((i18n as any).aiWizard?.deniedToast ?? "已加入禁止外发名单", 3000, "info");
+            this.options.showNotice((i18n as any).aiWizard?.deniedToast ?? tx(i18n, "c1254_cards_0250", "已加入禁止外发名单"), 3000, "info");
         } catch {
             if (version === this.aiDenyMutationVersion) {
                 this.options.setAIDenyList(cloneStore(this.persistedAIDenyListSnapshot ?? previous));
             }
-            this.options.showNotice(this.options.getI18n().storageWriteFail ?? "写入失败", 6000, "error");
+            this.options.showNotice(this.options.getI18n().storageWriteFail ?? tx(this.options.getI18n(), "c1254_cards_0251", "写入失败"), 6000, "error");
         }
     }
 
@@ -522,7 +523,7 @@ export class AICardService {
 
             if (offlineDraft) {
                 this.options.showNotice(
-                    (i18n as any).aiWizard?.offlineDraftNotice ?? "AI 通道不可用，已生成离线草稿（非 AI 生成），请逐条核对",
+                    (i18n as any).aiWizard?.offlineDraftNotice ?? tx(i18n, "c1254_cards_0252", "AI 通道不可用，已生成离线草稿（非 AI 生成），请逐条核对"),
                     5000,
                     "info",
                 );

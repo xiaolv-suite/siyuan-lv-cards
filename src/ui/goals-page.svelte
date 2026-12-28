@@ -2,6 +2,7 @@
     // BI-1 学习目标页（Hub 懒加载 chunk）：只记录目标不强迫建卡。
     // 品质线对齐 inbox 页：LvPage 页头 + 行卡 + LvChip 状态 + LvEmpty + 破坏性确认。
     import { confirmDialog } from "@/libs/dialog";
+    import { tx } from "@/libs/i18n-tx";
     import LvPage from "./kit/LvPage.svelte";
     import LvEmpty from "./kit/LvEmpty.svelte";
     import LvChip from "./kit/LvChip.svelte";
@@ -71,8 +72,8 @@
     async function cancelEdit() {
         const current = JSON.stringify({ ...form, criteria: criteriaDraft });
         if (current !== editBaseline && !await lvConfirm({
-            title: t.discardTitle ?? "放弃未保存的修改",
-            content: t.discardConfirm ?? "当前填写内容尚未保存，确定退出吗？",
+            title: t.discardTitle ?? tx(t, "c1254_cards_0263", "放弃未保存的修改"),
+            content: t.discardConfirm ?? tx(t, "c1254_cards_0264", "当前填写内容尚未保存，确定退出吗？"),
         })) return;
         editing = false;
         formError = "";

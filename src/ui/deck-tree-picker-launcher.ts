@@ -18,6 +18,7 @@ import type { FlashcardV2State } from "@/api/v2-contract";
 import type { RiffDeck } from "@/api/riff";
 import type { DeckOrderMap, DeckParentMap } from "@/core/deck-tree";
 import { findActiveProtyleBlockElement } from "@/core/block-dom-utils";
+import { tx } from "@/libs/i18n-tx";
 
 /** 块图标/右键落点大小：遮挡入口用它代替整块 rect，避免高块把弹层顶出视口 */
 const COMPACT_ANCHOR_SIZE = 26;
@@ -153,7 +154,7 @@ export async function openOcclusionDeckFlow(plugin: any, blockID: string): Promi
         });
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        plugin?.showNotice?.(`卡组选择器打开失败：${message}`, 4000, "error");
+        plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0249", "卡组选择器打开失败：${message}", { message }), 4000, "error");
         return;
     }
     if (!picked) return;
