@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.54** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.55** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.54-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.55-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,18 +26,20 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.54 · 智能动态过滤牌组 R56 + 依赖维护 + 裸中文清零）
+## 🚀 本次更新要点（v2026.12.55 · 文档内伴生微复习浮窗 R57 P0）
 
-> 本版为 v2026.12.54 七仓统一发版之闪卡仓：新增 R56 P0 智能动态过滤牌组——只读规则 + 临时虚拟集 + 内核 normal 评分写回与撤销修订回写，不写内核 ReviewSet/Membership、不改用户 Markdown/IAL、不写正式会话续场快照；同时完成 Dependabot 依赖升级适配与全仓裸中文 193→0 清零。不改卡片 schema、复习排期规则、数据模型与预算 JSON（`bundle-budget.json` 未改）。
+> 本版为 v2026.12.55 统一发版之闪卡仓：新增 R57 P0 文档内伴生微复习浮窗——在活动文档右上角常驻只读到期徽章，点击以桌面右侧 360px 非模态抽屉 / 移动 390×844 约 72dvh bottom sheet 完成文内微复习；默认关闭，仅 V2 Active + `doc:<rootID>` normal 会话；不改用户 Markdown/IAL/ReviewSet/Membership/`sessionState`、不另起排程、不调 AI/外网。不改卡片 schema、复习排期规则、数据模型与预算 JSON（`bundle-budget.json` 未改）。
 
-- **R56 智能动态过滤牌组 P0**：首页「我的卡组」新增「智能牌组」入口（仅 V2 Active 且非原生引擎可用，原生/旧宿主置灰）；规则 DSL 支持卡组范围、逾期天数/卡片状态/遗忘次数/水蛭卡/标签/优先级、最逾期/最近到期/随机排序、上限 1–500 与快捷模板；弹层实时预览 300ms 防抖，拆分当前可复习 / 冲突排除 / 未到期·已暂停并给出冲突引导；开始复习以显式 `cardIDs` 走内核 `normal` 会话（临时虚拟集），评分写回原卡排期、撤销使用补偿修订回写 `stateRevisionID`，不创建/修改原生卡包，不改 Markdown/IAL 与会话续场快照；非空复习页头部显示「智能 · 规则名」，限额/冲突通知条、全冲突与今日额度用尽规则级空态齐备；完成 4 条件（桌面 1440×900 / 移动 390×844 × 浅/深）完整 CSS 34 张实拍验收。
-- **依赖升级适配（Dependabot #50）**：升级 11 项 devDependencies minor/patch（含 svelte 5.63 / vite 8.4 / vitest 5.1），为 smoke-dist 补齐浏览器 DOM 全局；不放宽测试与预算。
-- **裸中文 193→0（K1–K4）**：复习主界面、制卡/编辑/题型/挑战弹层、入口/核心服务/其他 UI 通知、bootstrap 通知与菜单四组共 34 文件 193 处裸中文迁入中英 i18n 词条（zh-CN / en 对齐，3939→4132 keys）；零新增。
-- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.54` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.54` tag CI Release 实际资产为准。
+- **默认关 + 只读入口**：`settings.docMicroReviewEnabled` 默认 `false`；关闭时隐藏入口、命令提示先开启；开启后仅在 V2 Active + transport + 活动文档 + 非加密/非只读时显示徽章（body portal，不注入编辑器 DOM），到期计数 500ms 去抖只读查询、200 封顶显示 `200+`，冲突卡 fail-closed 排除。
+- **桌面抽屉 / 移动 sheet**：桌面右侧 360px 非模态抽屉；移动 390×844 bottom sheet 约 72dvh、≥44px 触控、安全区、无 hover/拖拽；流程为显示题面 → 显示答案 → 四档自评（遵循 `ratingStyle` three/four）→ 下一张；支持跳过仅本场（标「本场跳过」、不改排期、无撤销）、unknown 评分回执锁卡 + 显式刷新解锁、限额/冲突透传提示、全冲突空态引导「管理闪卡 → 冲突」、交互题型「在完整复习中打开」深链。
+- **主/微互斥与存储边界**：主复习活跃时徽章/命令拦截并提示「主复习进行中」；微复习活跃时启动主复习阻塞提示「先完成或关闭微复习浮窗」，不自动杀会话、不自动刷新/恢复、不并发 `startSession`；关闭/切文档等待在途回执后 `abandoned`，完成用 `completed`；评分复用同一 revlog/打卡/事件/dueCache 链路，不写 `sessionState`、不改 Markdown/IAL/ReviewSet/Membership、不调 AI/外网。
+- **焦点 / Esc / 懒 chunk**：`lvSurfaceStack` 唯一 id、priority 300、幂等 pop；编辑器/输入框聚焦时 Esc 返回 `false`，关闭下一任务 `focus({preventScroll:true})` 回触发徽章；新增独立懒 chunk `micro`（`chunks/micro.js`/`css`，`publish.resources` 与 smoke-dist 同步），主包 gzip 304,362 B ≤ 314,206 B 棘轮。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`（4567 passed / 1 skipped）、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.55` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.55` tag CI Release 实际资产为准。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.54**：七仓统一发版：R56 智能动态过滤牌组（只读规则 + 临时虚拟集 + normal 评分写回/撤销修订回写）+ Dependabot #50 依赖适配 + 裸中文 193→0。
 - **v2026.12.53**：三仓热修：冲突卡待学口径一致 + 对齐思源 3.9.1 `conflictBlocked` 权威信号 + 「管理闪卡 → 冲突」引导。
 - **v2026.12.52**：维护+减债版：12 个高频界面文件裸中文再降 231 处（424→193）+ Dependabot Actions 依赖升级（npm dev 依赖组暂缓）。
 - **v2026.12.51**：八仓统一发版：移动端走查修复 + C1 裸中文清零 + 共享 `lv-kernel-mcp` / `lv-ui` 加固（390×844 桌面/移动深浅主题走查 0 异常）。
