@@ -5,9 +5,9 @@
 # Lv Cards
 ### Full-Lifecycle Local-First Flashcard Memory Engine for SiYuan
 
-**Current Version: v2026.12.51** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
+**Current Version: v2026.12.52** ｜ [📖 Official Docs](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [Changelog](./CHANGELOG.md) ｜ [中文](./README.md) ｜ [English](./README.en.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.51-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.52-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![SiYuan](https://img.shields.io/badge/SiYuan-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![Docs](https://img.shields.io/badge/Docs-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
 [![License: MIT](https://img.shields.io/github/license/xiaolv-suite/siyuan-lv-cards)](./LICENSE)
@@ -38,18 +38,18 @@ Lv Cards (`siyuan-lv-cards`) solves this by treating **SiYuan's native FSRS (Fre
 
 ---
 
-## 🚀 What's New in v2026.12.51 (Unified 8-Plugin Release: Mobile Walkthrough Fixes, C1 i18n Cleanup & Shared MCP/UI Hardening)
+## 🚀 What's New in v2026.12.52 (Maintenance & Debt-Reduction: 231 More Bare-Chinese Strings Cleared + Dependency Maintenance)
 
-> This v2026.12.51 unified eight-plugin release for Lv Cards removes mobile review-header clipping and hit-target overlap and stops settings from autofocusing on mobile/coarse pointers; completes the C1 bare-Chinese cleanup with audit follow-ups; syncs the shared `lv-kernel-mcp.ts` union `schema.type` validation and the `lv-ui.ts` timer type fix; and passes the 390×844 desktop/mobile light/dark walkthrough with 0 anomalies. Card schema, review scheduling, user Markdown, data model and budget JSON (`bundle-budget.json`) are unchanged.
+> This v2026.12.52 maintenance and debt-reduction release for Lv Cards migrates 231 bare-Chinese strings in 12 high-frequency UI files to zh/en i18n entries (static scan 424 → 193, target ≥200) and merges the Dependabot Actions dependency upgrades. Card schema, review scheduling, user Markdown, data model, budget JSON and the shared kit are unchanged.
 
-- **Mobile walkthrough fixes**: the 390px review top chrome is tighter, the question stem is no longer half-clipped, mobile hit-target clipping/overlap and keyboard priority are fixed; settings no longer autofocuses an input on open under mobile/coarse pointers, so the soft keyboard no longer shifts the layout.
-- **C1 bare-Chinese cleanup**: bare-Chinese strings in ReviewProgressHeader, deck-manager, question-attribute dialog and related modules now use zh/en i18n entries, with 1 BLOCKER + 1 HIGH + 4 MINOR audit fixes; i18n key parity and stop-gain gates pass.
-- **Shared kit hardening**: syncs the `lv-kernel-mcp.ts` union `schema.type` validation fix and the `lv-ui.ts` `timer: number | undefined` type hardening (projected kit copies and `.lv-kit.lock.json` stay in lockstep).
-- **Verification**: `pnpm check` (including `check:versions`), `check:docs-facts`, `check:tokens`, `check:i18n`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle`, `bazaar-check` `BAZAAR_GATE_OK` and the zero-anomaly 8-plugin walkthrough are recorded in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.51` tag CI Release.
+- **231 more bare-Chinese strings cleared**: all legacy hits (including notify messages) are zeroed in `maintenance-page`, `ai-wizard`, `ReviewActionModals`, `quick-card`, `misconception-panel`, `inbox-page`, `ReviewCramModal`, `ReviewDonePanel`, `ReviewDocumentCanvas`, `ReviewToolbar`, `stats-page` and `ReviewReadyDashboard`; 242 new bilingual `c1252_cards_*` keys (zh-CN / en aligned); static scan 424 → 193 with all other hits unchanged.
+- **Dependency upgrades**: the Dependabot Actions group is merged (`pnpm/action-setup` 6.1.0→6.1.1, `actions/setup-node` 7.1.0→7.2.0, `actions/upload-artifact` v4→v7); the npm dev-dependency group (happy-dom 21 / svelte 5.62 / vitest 5.1.2 / vite 8.4.4 etc.) is deferred because smoke-dist IIFE chunks report `Element is not defined`, pending a dedicated test-environment adaptation.
+- **Verification**: `pnpm check` (including `check:versions`), `check:docs-facts`, `check:tokens`, `check:governance`, full `pnpm test`, `pnpm build`+`smoke:dist`, `check:bundle`, `bazaar-release-preflight` and `release.py bazaar-check` results are recorded in `docs/CURRENT-STATUS.md`; release artifacts follow the actual `v2026.12.52` tag CI Release.
 
 <details>
 <summary>📜 Historical Release Notes Summary (click to expand / collapse)</summary>
 
+- **v2026.12.51**: Unified 8-plugin release: mobile walkthrough fixes + C1 i18n cleanup + shared `lv-kernel-mcp` / `lv-ui` hardening (390×844 desktop/mobile light/dark walkthrough with 0 anomalies).
 - **v2026.12.49**: Track 1: kernel MCP moved onto the shared `lv-kernel-mcp` runtime + Today's Decision Panel (F-07) and 7-Day Load Forecast (F-08) + 109 more bare-Chinese strings cleared + 3 HIGH / 6 MINOR audit fixes; keeps the create/rollback write-safety loop and 99/99 isolated SiYuan 3.9.1 E2E.
 - **v2026.12.48**: Track 0 stabilization batch: shared base slimming / live getDoc / kernel MCP wrapper + flashcard UI modernization and mobile fixes.
 - **v2026.12.43**: Wave 1 core-flow polish (Lv Cards): undo waits for the kernel receipt and handles `undoBlocked` honestly, in-review deck change, `repeatDue` waiting countdown and `learnAhead` early answering; syncs lv-kit 2026.12.43 shared base.
