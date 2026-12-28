@@ -590,7 +590,9 @@ export async function loadDueQueueDualTrack(params: {
             v2DynamicOptions: Array.isArray(sc?.dynamicOptions) ? sc.dynamicOptions : undefined,
             ...(repeatDue > 0 ? { v2RepeatDue: repeatDue } : {}),
             ...(item?.undoBlocked === true || (sc as any)?.undoBlocked === true ? { v2UndoBlocked: true } : {}),
-            ...(cleanCardIDs.length > 0 ? { v2SessionReviewSetID: "" } : {}),
+            // R57 探针：doc:<rootID> 会话的 session.ReviewSetID 为空；reviewCard 传卡片家卡组 / bogus 会被
+            // "review scope does not match the study session" 拒绝，传 ""（adapter 归一为 omitted）才通过。
+            ...(cleanCardIDs.length > 0 || scopeKey.startsWith("doc:") ? { v2SessionReviewSetID: "" } : {}),
         };
     };
 

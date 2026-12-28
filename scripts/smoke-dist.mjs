@@ -47,13 +47,14 @@ const checks = {
             "renderExamReportMarkdown", "buildDiagnosticsText", "createMaintenanceRepairStorage"]
             .every(key => typeof reg?.hub?.services?.[key] === "function"),
     review: (reg) => typeof reg?.review?.mount === "function",
+    micro: (reg) => typeof reg?.micro?.mount === "function",
     dialogs: (reg) =>
         typeof reg?.dialogs?.mountDialogComponent === "function" &&
         typeof reg?.dialogs?.createPaletteView === "function" &&
         typeof reg?.dialogs?.aiChat === "function" &&
         typeof reg?.dialogs?.components?.AIWizard === "function", // Svelte 5 组件=函数
 };
-for (const name of ["libs", "hub", "review", "dialogs"]) {
+for (const name of ["libs", "hub", "review", "micro", "dialogs"]) {
     const file = resolve(dist, "chunks", `${name}.js`);
     if (!existsSync(file)) { fail(`缺少 dist/chunks/${name}.js`); continue; }
     const hadRegistryBefore = !!win.__lvChunks?.[name];
@@ -71,8 +72,8 @@ for (const name of ["libs", "hub", "review", "dialogs"]) {
         fail(`dist/chunks/${name}.js 未按 __lvChunks.${name} 契约注册（整表覆盖回归？）`);
     }
 }
-if (checks.libs(win.__lvChunks, win) && checks.hub(win.__lvChunks) && checks.review(win.__lvChunks) && checks.dialogs(win.__lvChunks)) {
-    ok("libs + 三 UI chunk 注册共存（无整表覆盖；共享 kit 单份）");
+if (checks.libs(win.__lvChunks, win) && checks.hub(win.__lvChunks) && checks.review(win.__lvChunks) && checks.micro(win.__lvChunks) && checks.dialogs(win.__lvChunks)) {
+    ok("libs + 四 UI chunk（含 micro）注册共存（无整表覆盖；共享 kit 单份）");
 }
 
 // Exercise the production service boundary, which dev-mode component tests do not load.

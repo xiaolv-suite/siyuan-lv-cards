@@ -863,7 +863,7 @@
     const SECTION_KEYWORDS: Record<string, string[]> = {
         persona: ["personaSection", "personaManage", "personaActive", "personaImport", "极客", "应试", "轻量", "极简", "画像"],
         modules: ["modules", "gateway", "review", "stats", "topbarDirectReviewLabel", "topbarDirectReviewHint", "功能模块", "开关", "制卡", "消字", "挖空", "听写", "打字", "顶栏", "直达复习"],
-        studyRhythm: ["studyRhythm", "dailyNewTarget", "dailyReviewTarget", "checkinIntegration", "backlogDays", "exam", "examEnabled", "examDate", "reviewEngine", "节奏", "目标", "打卡", "积压", "考试", "复习引擎", "原生复习"],
+        studyRhythm: ["studyRhythm", "dailyNewTarget", "dailyReviewTarget", "checkinIntegration", "backlogDays", "exam", "examEnabled", "examDate", "reviewEngine", "docMicroReviewLabel", "docMicroReviewHint", "节奏", "目标", "打卡", "积压", "考试", "复习引擎", "原生复习", "微复习"],
         studyAnswer: ["studyAnswer", "ratingStyle", "ratingKeyScheme", "timeoutMode", "timeoutForget", "timeoutSeconds", "randomOrder", "burySiblings", "typingEnabled", "typingStrict", "dictationEnabled", "choiceEnabled", "mixedRotation", "requeueAgain", "answerTimeCapSec", "评分", "快捷键", "键盘", "人体工学", "超时", "防剧透", "兄弟卡", "打字", "听写", "选择题", "轮换", "封顶", "jkl"],
         studyVoice: ["studyVoice", "ttsEnabled", "ttsRate", "ttsVoice", "sfxEnabled", "sfxStyle", "语音", "朗读", "语速", "音效", "木鱼", "清音", "铃声"],
         studyNotify: ["studyNotify", "notifyDue", "dailyTipEnabled", "quietStart", "quietEnd", "reminderEnabled", "reminderTime", "提醒", "免打扰", "每日一语", "小贴士", "通知"],
@@ -899,6 +899,7 @@
             draft.backlogDays = defaults.backlogDays;
             draft.examEnabled = defaults.examEnabled;
             draft.examDate = defaults.examDate;
+            draft.docMicroReviewEnabled = defaults.docMicroReviewEnabled;
             showMessage(t.settings.resetStudyRhythmDone, 1500, "info");
         } else if (sectionId === "studyAnswer") {
             draft.ratingStyle = defaults.ratingStyle;
@@ -914,6 +915,7 @@
             draft.mixedRotation = defaults.mixedRotation;
             draft.requeueAgain = defaults.requeueAgain;
             draft.answerTimeCapSec = defaults.answerTimeCapSec;
+            draft.docMicroReviewEnabled = defaults.docMicroReviewEnabled;
             showMessage(t.settings.resetStudyAnswerDone, 1500, "info");
         } else if (sectionId === "studyVoice") {
             draft.ttsEnabled = defaults.ttsEnabled;
@@ -1803,6 +1805,9 @@
         </LvRow>
         <LvRow label={t.settings.hideMetaUntilAnswer} hint={t.settings.hideMetaHint}>
             <LvSwitch bind:checked={draft.hideMetaUntilAnswer} />
+        </LvRow>
+        <LvRow label={t.settings.docMicroReviewLabel ?? "文档内微复习浮窗"} hint={t.settings.docMicroReviewHint}>
+            <LvSwitch bind:checked={draft.docMicroReviewEnabled} />
         </LvRow>
         <LvRow label={t.settings.requeueAgain} hint={t.settings.requeueAgainHint}>
             <LvSwitch bind:checked={draft.requeueAgain} />

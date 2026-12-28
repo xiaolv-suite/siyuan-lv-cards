@@ -194,7 +194,7 @@ describe("LvCardsPlugin onDataChanged, unload revlog guard, launchpad idempotenc
                                 if (/^:root(?:\[|$|\s)/.test(p)) {
                                     leaked.push(p);
                                 } else if (p.includes(".lv-")) {
-                                    const isCardsExclusive = /(?:^|[\s>+~])(?:[a-zA-Z0-9_-]+)?(?:\[[^\]]+\])*(?:\.[a-zA-Z0-9_-]+)*(?::is\([^)]*\.lv-cards-root[^)]*\)|\.lv-cards-root|\.lv-cards-dialog|\.lv-cards-dialog-content|\.lv-bam|\.lv-card-badge-pill|\.lv-cards-menu-icon|\.lv-doc-card-badge-on|\.lv-cards-tooltip|\.lv-cards-attr-edit-btn|\.lv-attr-has-pill|\.lv-attr-has-ordinary-pill|\.lv-block-bam-open)/.test(p);
+                                    const isCardsExclusive = /(?:^|[\s>+~])(?:[a-zA-Z0-9_-]+)?(?:\[[^\]]+\])*(?:\.[a-zA-Z0-9_-]+)*(?::is\([^)]*\.lv-cards-root[^)]*\)|\.lv-cards-root|\.lv-cards-dialog|\.lv-cards-dialog-content|\.lv-bam|\.lv-card-badge-pill|\.lv-cards-menu-icon|\.lv-doc-micro-root|\.lv-doc-card-badge-on|\.lv-cards-tooltip|\.lv-cards-attr-edit-btn|\.lv-attr-has-pill|\.lv-attr-has-ordinary-pill|\.lv-block-bam-open)/.test(p);
                                     if (!isCardsExclusive) {
                                         leaked.push(p);
                                     }

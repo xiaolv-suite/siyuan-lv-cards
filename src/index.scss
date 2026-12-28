@@ -6,7 +6,7 @@
 
 // 令牌作用域严格收敛到小驴闪卡自身宿主容器，绝不污染全局 :root，
 // 防止与同装的小驴考试等生态插件的同名 --lv-* 变量发生跨仓碰撞与重排闪烁。
-$lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv-cards-dialog-content, .lv-source-preview-layer, .lv-hub-mobile-dialog, .lv-review-mobile-dialog, .lv-bam, .lv-card-badge-pill, .lv-cards-tooltip, .lv-peek-body, .lv-settings, .lv-quickcard, .lv-deckpicker, .lv-chal, .lv-marker, .lv-occed, .lv-onboarding, .lv-pair, .lv-deck-manager, .lv-ko, .lv-relations, .lv-marketplace-studio, .lv-misconception-panel, .lv-r54-workbench, .lv-doc-canvas-wrapper, .lv-aiwiz, .lv-dtp-portal, .lv-page)";
+$lv-cards-scope: ":is(.lv-cards-root, .lv-hub, .lv-review, .lv-cards-dialog, .lv-cards-dialog-content, .lv-source-preview-layer, .lv-hub-mobile-dialog, .lv-review-mobile-dialog, .lv-bam, .lv-card-badge-pill, .lv-cards-tooltip, .lv-peek-body, .lv-settings, .lv-quickcard, .lv-deckpicker, .lv-chal, .lv-marker, .lv-occed, .lv-onboarding, .lv-pair, .lv-deck-manager, .lv-ko, .lv-relations, .lv-marketplace-studio, .lv-misconception-panel, .lv-r54-workbench, .lv-doc-canvas-wrapper, .lv-aiwiz, .lv-dtp-portal, .lv-page, .lv-doc-micro-root)";
 // 规则作用域：严格收敛到小驴闪卡根容器与弹窗根容器，绝不向外泄露共享 .lv-* 类名污染小驴考试/人脉等兄弟插件
 $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
 
@@ -3894,4 +3894,75 @@ pre,
     .lv-cards-root .lv-today-deck .lv-eco { grid-column: 1; grid-row: 2; margin-left: 0; max-width: 100%; }
     .lv-cards-root .lv-today-deck .lv-today-deck-actions { grid-column: 2; grid-row: 2; align-self: center; }
     .lv-cards-root .lv-today-deck .lv-more-menu { top: auto; bottom: calc(100% + 4px); }
+}
+
+// =============================================================
+// R57 文档内伴生微复习：body portal 徽章（面板样式随 micro chunk）
+// =============================================================
+.lv-doc-micro-root {
+    pointer-events: none;
+
+    .lv-doc-micro-badge {
+        position: fixed;
+        pointer-events: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 36px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--lv-color-brand, #5e59cb) 26%, var(--lv-border, rgba(39, 38, 53, 0.12)));
+        background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb) 8%);
+        color: var(--lv-color-text, #272635);
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        box-shadow: var(--lv-shadow-2, 0 4px 12px rgba(20, 18, 40, 0.14));
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: transform 140ms ease, box-shadow 160ms ease, background-color 140ms ease, opacity 140ms ease;
+
+        &:hover {
+            transform: translateY(-1px);
+            background: color-mix(in srgb, var(--lv-color-surface, #fff) 84%, var(--lv-color-brand, #5e59cb) 16%);
+            box-shadow: var(--lv-shadow-3, 0 8px 20px rgba(20, 18, 40, 0.18));
+        }
+
+        &:active {
+            transform: translateY(0);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--lv-color-brand, #5e59cb);
+            outline-offset: 2px;
+        }
+    }
+
+    .lv-doc-micro-badge--busy {
+        opacity: 0.66;
+        cursor: default;
+
+        &:hover {
+            transform: none;
+            background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb) 8%);
+        }
+    }
+}
+
+@media (max-width: 640px) {
+    .lv-doc-micro-root .lv-doc-micro-badge {
+        min-height: 44px;
+        padding: 8px 14px;
+        font-size: 13px;
+    }
+}
+
+@media (hover: none) {
+    .lv-doc-micro-root .lv-doc-micro-badge:hover {
+        transform: none;
+        background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb) 8%);
+        box-shadow: var(--lv-shadow-2, 0 4px 12px rgba(20, 18, 40, 0.14));
+    }
 }

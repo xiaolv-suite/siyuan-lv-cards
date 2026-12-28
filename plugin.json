@@ -21,6 +21,8 @@
       "chunks/hub.css",
       "chunks/review.js",
       "chunks/review.css",
+      "chunks/micro.js",
+      "chunks/micro.css",
       "chunks/dialogs.js",
       "chunks/dialogs.css",
       "lv-kit-ai-hub.js",

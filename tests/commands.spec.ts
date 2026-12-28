@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { registerPluginCommands, REGISTERED_COMMAND_KEYS, type CommandHost } from "../src/bootstrap/commands";
 
 describe("registerPluginCommands 命令注册", () => {
-    it("正确注册全部 18 个命令且无遗漏（含块助手直达与动态看板）", () => {
+    it("正确注册全部 19 个命令且无遗漏（含块助手直达、动态看板与文档微复习）", () => {
         const registered: any[] = [];
         const mockHost: CommandHost = {
             addCommand: vi.fn(cmd => registered.push(cmd)),
@@ -25,6 +25,7 @@ describe("registerPluginCommands 命令注册", () => {
                 cmdDynamicBoard: "打开《闪卡动态看板与错题本》",
                 cmdSetCardQuestion: "设置闪卡问题 (免侵入属性问答)",
                 cmdBlockActionCenter: "打开块助手操作中心（当前块）",
+                cmdDocMicroReview: "文档内微复习：打开当前文档微复习浮窗",
             },
             openDashboard: vi.fn(),
             openReview: vi.fn(),
@@ -42,11 +43,12 @@ describe("registerPluginCommands 命令注册", () => {
             openDynamicBoard: vi.fn(),
             openCurrentBlockQuestionDialog: vi.fn(),
             openBlockActionCenter: vi.fn(),
+            openDocMicroReview: vi.fn(),
         };
 
         registerPluginCommands(mockHost);
 
-        expect(mockHost.addCommand).toHaveBeenCalledTimes(18);
+        expect(mockHost.addCommand).toHaveBeenCalledTimes(19);
         const keys = registered.map(c => c.langKey);
         expect(keys).toEqual([...REGISTERED_COMMAND_KEYS]);
 

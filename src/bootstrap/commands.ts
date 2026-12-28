@@ -19,6 +19,7 @@ export interface CommandHost {
     openAIWizard?: () => void;
     openRepairDrill: () => void;
     openPalette: () => void;
+    openDocMicroReview?: () => void | Promise<void>;
     copyDiagnostics: () => Promise<void>;
     openChallenge: () => Promise<void>;
     openMarkerCards: () => void;
@@ -63,6 +64,7 @@ export const REGISTERED_COMMAND_KEYS = [
     "openHelp",
     "sampleWorkspace",
     "dynamicBoard",
+    "microReviewCurrentDoc",
 ] as const;
 
 export type RegisteredCommandKey = typeof REGISTERED_COMMAND_KEYS[number];
@@ -239,4 +241,13 @@ export function registerPluginCommands(host: CommandHost): void {
     }
 
     if (host.repairLegacyExamCards) host.addCommand({ langKey: "repairLegacyExamCards", langText: host.i18n.cmdRepairLegacyExamCards, hotkey: "", callback: () => host.repairLegacyExamCards!() });
+
+    if (typeof host.openDocMicroReview === "function") {
+        host.addCommand({
+            langKey: "microReviewCurrentDoc",
+            langText: host.i18n.cmdDocMicroReview ?? "文档内微复习：打开当前文档微复习浮窗",
+            hotkey: "",
+            callback: () => host.openDocMicroReview!(),
+        });
+    }
 }

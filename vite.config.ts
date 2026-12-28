@@ -17,7 +17,7 @@ const buildTarget = env.VITE_BUILD_TARGET === "kernel" ? "kernel" : "app";
 // AT-17（v0.158.0）：UI chunk 构建模式——VITE_CHUNK=libs|hub|review|dialogs 时产出独立 IIFE
 // （window.__lvChunks 注册表 + siyuan 走 __lvSiyuan 全局），主包经 script 标签加载
 // （思源移动端加载器同款机制，无 eval/CSP 依赖）；未设置时为主包构建。
-const chunkTarget = ["libs", "hub", "review", "dialogs"].includes(env.VITE_CHUNK ?? "") ? env.VITE_CHUNK : "";
+const chunkTarget = ["libs", "hub", "review", "micro", "dialogs"].includes(env.VITE_CHUNK ?? "") ? env.VITE_CHUNK : "";
 
 // OPT-05/13：hub/review/dialogs 三个 UI chunk 都会内联同一套 lv-kit 底座。
 // 构建时把 kit 外置为 window.__lvLibs（由 chunks/libs.js 单份提供），
