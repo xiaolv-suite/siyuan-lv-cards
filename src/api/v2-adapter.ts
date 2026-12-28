@@ -43,6 +43,16 @@ import { parseRiffBlocksResponse } from "../core/superblock-card";
 import { batchGetBlockAttrs } from "./siyuan";
 import { SET_DUE_MANAGE_ACTION, buildSetDuePayload } from "../core/fsrs-helper";
 import { openTab } from "siyuan";
+import {
+    buildSmartDeckPreview,
+    compileSmartDeckQuery,
+    compileSmartDeckUserQuery,
+    expandSmartDeckDeckIDs,
+    shuffleSmartDeckIDs,
+    SMART_DECK_MAX_SCOPE_DECKS,
+    type SmartDeckPreview,
+    type SmartDeckRule,
+} from "../core/smart-deck";
 
 const V2_RATING_NAMES: Record<Rating, "again" | "hard" | "good" | "easy"> = {
     1: "again",
@@ -165,6 +175,8 @@ export interface DualTrackDueCard extends RiffDueCard {
     v2UndoBlocked?: boolean;
     /** 用户从等候页提前作答（reviewCard 需带 learnAhead:true）。 */
     v2LearnAhead?: boolean;
+    /** 显式 cardIDs 会话的真实作用域（为空串）：reviewCard 必须传它而不是 card.deckID，否则内核 scope 校验拒绝。 */
+    v2SessionReviewSetID?: string;
 }
 
 function extractV2FrontBackText(item: any, card: any): { v2Front?: string; v2Back?: string } {
@@ -340,6 +352,14 @@ export interface DualTrackDueResult {
      * （空队列 + conflictBlocked）。旧内核无此字段，调用方回退只读冲突摘要。
      */
     conflictBlocked?: boolean;
+    /** 3.9 startSession.presetDailyLimited：今日各卡组预设新卡/复习额度已限制本场张数。 */
+    presetDailyLimited?: boolean;
+    /** 3.9 startSession.migrationLimitConflict：迁移限额冲突标记（只读透传）。 */
+    migrationLimitConflict?: boolean;
+    /** R56 智能牌组预览快照（仅 loadSmartDeckDualTrack 返回）。 */
+    smartDeckPreview?: SmartDeckPreview;
+    /** R56：当前宿主/V2 状态不支持智能牌组（不降级假写回）。 */
+    smartDeckUnsupported?: boolean;
 }
 
 export async function loadDueQueueDualTrack(params: {
@@ -359,30 +379,44 @@ export async function loadDueQueueDualTrack(params: {
      * `reviewSetID`，导致「父组（子树）」与「同卡挂多组」的复习范围永远只有一组。
      */
     reviewSetIDs?: readonly string[];
+    /** R56 临时虚拟集：显式有序 cardIDs（不传 reviewSetID(s)，normal 模式）。 */
+    cardIDs?: readonly string[];
+    /** 可选会话时间基准（测试/预览与启动共用同一 now/日边界/会话 ID）。 */
+    now?: number;
+    reviewDayStart?: number;
+    reviewDayEnd?: number;
+    sessionID?: string;
 }): Promise<DualTrackDueResult> {
     const { v2State, scopeKey, reviewedIDs = [], isCram = false } = params;
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
         return riffMod.getRiffDueCardsForScope(scopeKey, reviewedIDs);
     }
 
-    const now = Date.now();
+    const now = params.now ?? Date.now();
     const startOfDay = new Date(now);
     startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = startOfDay.getTime() + 86_400_000;
-    const generatedSessionID = makeOpId();
+    const dayStartMs = params.reviewDayStart ?? startOfDay.getTime();
+    const dayEndMs = params.reviewDayEnd ?? (dayStartMs + 86_400_000);
+    const generatedSessionID = params.sessionID ?? makeOpId();
+    const cleanCardIDs = [...new Set((params.cardIDs ?? []).map((id) => String(id ?? "").trim()).filter(Boolean))];
 
     const payload: Record<string, unknown> = {
         operationID: makeOpId(),
         sessionID: generatedSessionID,
         now,
-        reviewDayStart: startOfDay.getTime(),
-        reviewDayEnd: endOfDay,
+        reviewDayStart: dayStartMs,
+        reviewDayEnd: dayEndMs,
         reviewMode: isCram ? "reinforcement" : "normal",
         includeBuried: params.includeBuried ?? isCram,
         includeSuspended: params.includeSuspended ?? false,
         includePaused: params.includePaused ?? isCram,
     };
-    if (scopeKey.startsWith("deck:") || (params.reviewSetIDs?.length ?? 0) > 0) {
+    if (cleanCardIDs.length > 0) {
+        // R56：显式 cardIDs 临时会话（normal），不建卡包/不传 reviewSetID(s)
+        payload.cardIDs = cleanCardIDs;
+        payload.newLimit = params.newLimit ?? cleanCardIDs.length;
+        payload.reviewLimit = params.reviewLimit ?? cleanCardIDs.length;
+    } else if (scopeKey.startsWith("deck:") || (params.reviewSetIDs?.length ?? 0) > 0) {
         const scopeDeckID = scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "";
         const ids = [...new Set([
             ...(params.reviewSetIDs ?? []),
@@ -445,6 +479,10 @@ export async function loadDueQueueDualTrack(params: {
     if (!sessionID) {
         return riffMod.getRiffDueCardsForScope(scopeKey, reviewedIDs);
     }
+    const presetDailyLimited = (sessionRes as any)?.presetDailyLimited === true
+        || (sessionRes as any)?.session?.presetDailyLimited === true;
+    const migrationLimitConflict = (sessionRes as any)?.migrationLimitConflict === true
+        || (sessionRes as any)?.session?.migrationLimitConflict === true;
     // 思源 3.9.1+：范围内匹配卡全被未解决冲突排除时，startSession 返回空队列 + conflictBlocked:true。
     // 这是权威信号，直接返回（不再多拉一次空 sessionQueue，也不回退 legacy riff）。
     const sessionConflictBlocked = (sessionRes as any)?.conflictBlocked === true
@@ -457,14 +495,16 @@ export async function loadDueQueueDualTrack(params: {
             unreviewedOldCardCount: 0,
             v2SessionID: sessionID,
             conflictBlocked: true,
+            ...(presetDailyLimited ? { presetDailyLimited: true } : {}),
+            ...(migrationLimitConflict ? { migrationLimitConflict: true } : {}),
         };
     }
 
     const queueRes = await getFlashcardSessionQueue({
         sessionID,
         now,
-        reviewDayStart: startOfDay.getTime(),
-        reviewDayEnd: endOfDay,
+        reviewDayStart: dayStartMs,
+        reviewDayEnd: dayEndMs,
     });
     const reviewedSet = new Set(reviewedIDs);
     const rawCards = Array.isArray(queueRes?.cards) ? queueRes.cards : [];
@@ -550,6 +590,7 @@ export async function loadDueQueueDualTrack(params: {
             v2DynamicOptions: Array.isArray(sc?.dynamicOptions) ? sc.dynamicOptions : undefined,
             ...(repeatDue > 0 ? { v2RepeatDue: repeatDue } : {}),
             ...(item?.undoBlocked === true || (sc as any)?.undoBlocked === true ? { v2UndoBlocked: true } : {}),
+            ...(cleanCardIDs.length > 0 ? { v2SessionReviewSetID: "" } : {}),
         };
     };
 
@@ -569,6 +610,8 @@ export async function loadDueQueueDualTrack(params: {
         ...(repeatDueCards.length > 0 ? { repeatDueCards } : {}),
         ...(blockedIDs.length > 0 ? { undoBlockedCardIDs: blockedIDs } : {}),
         ...(queueConflictBlocked ? { conflictBlocked: true } : {}),
+        ...(presetDailyLimited ? { presetDailyLimited: true } : {}),
+        ...(migrationLimitConflict ? { migrationLimitConflict: true } : {}),
     };
 }
 
@@ -621,7 +664,10 @@ export async function reviewCardDualTrack(params: {
         buryUntil: reviewDayEnd,
         durationMS: Math.max(0, Math.round(durationMs)),
         sessionID: card.v2SessionID || "",
-        reviewSetID: card.deckID || undefined,
+        // 显式 cardIDs 会话的 ReviewSetID 为空串：必须按会话作用域上报，不能拿卡片家卡组冒充（内核 scope 校验）。
+        reviewSetID: card.v2SessionReviewSetID !== undefined
+            ? (card.v2SessionReviewSetID || undefined)
+            : (card.deckID || undefined),
         reviewMode: isCram ? "reinforcement" : "normal",
         ...(params.learnAhead ? { learnAhead: true } : {}),
     });
@@ -638,20 +684,266 @@ export async function reviewCardDualTrack(params: {
     };
 }
 
-export async function undoReviewDualTrack(params: {
+export interface V2UndoReviewOutcome {
+    undone: boolean;
+    undoBlocked?: boolean;
+    /** 补偿修订产生的新 stateRevisionID：撤销后再评必须使用它，否则内核报 schedule changed。 */
+    nextStateRevisionID?: string;
+}
+
+export async function undoReviewDualTrackWithResult(params: {
     v2State?: FlashcardV2State | null;
     cardID: string;
     reviewEventID?: string;
-}): Promise<boolean> {
-    if (!isV2Active(params.v2State) || !params.reviewEventID || !hasV2TransportAvailable()) return false;
+}): Promise<V2UndoReviewOutcome> {
+    if (!isV2Active(params.v2State) || !params.reviewEventID || !hasV2TransportAvailable()) return { undone: false };
     const res = await undoFlashcardReview({
         operationID: makeOpId(),
         reviewEventID: params.reviewEventID,
         cardID: params.cardID,
         undoneAt: Date.now(),
     });
-    if ((res as any)?.undoBlocked === true) return false;
-    return true;
+    if ((res as any)?.undoBlocked === true) return { undone: false, undoBlocked: true };
+    const nextStateRevisionID = String(
+        (res as any)?.restoredState?.stateRevisionID
+        ?? (res as any)?.reviewState?.stateRevisionID
+        ?? (res as any)?.sessionCard?.stateRevisionID
+        ?? (res as any)?.stateRevisionID
+        ?? "",
+    ).trim();
+    return { undone: true, ...(nextStateRevisionID ? { nextStateRevisionID } : {}) };
+}
+
+export async function undoReviewDualTrack(params: {
+    v2State?: FlashcardV2State | null;
+    cardID: string;
+    reviewEventID?: string;
+}): Promise<boolean> {
+    const outcome = await undoReviewDualTrackWithResult(params);
+    return outcome.undone;
+}
+
+export interface SmartDeckPreviewOptions {
+    v2State?: FlashcardV2State | null;
+    rule: SmartDeckRule;
+    now?: number;
+    deckParentMap?: Record<string, string> | null;
+    latestKey?: string;
+}
+
+/**
+ * R56 智能牌组只读预览：把规则编译成 QueryAST，经 queryCards（全库）或 previewReviewSet（指定卡组）
+ * 只读扫描；返回可复习/冲突/未到期拆分与有序 cardIDs。绝不调用 startSession，不写库。
+ */
+export async function previewSmartDeckDualTrack(params: SmartDeckPreviewOptions): Promise<SmartDeckPreview | null> {
+    if (!isV2Active(params.v2State) || !hasV2TransportAvailable()) return null;
+    const now = params.now ?? Date.now();
+    const rule = params.rule;
+    const baseQuery = compileSmartDeckQuery(rule, now, { baseEligibility: true });
+    const userQuery = compileSmartDeckUserQuery(rule);
+    const scanLimit = 1000;
+    const sortDescending = rule.order === "dueDesc";
+    const lane = (suffix: string) => params.latestKey ? { latestKey: `${params.latestKey}:${suffix}`, retries: 0 } : undefined;
+    const deckIDs = expandSmartDeckDeckIDs(rule.scope, params.deckParentMap).slice(0, SMART_DECK_MAX_SCOPE_DECKS);
+    const candidates = new Map<string, { cardID: string; due: number; conflict: boolean }>();
+    let baseTotal = 0;
+    let userTotal = 0;
+    let truncated = false;
+
+    const collect = (rawItems: unknown) => {
+        if (!Array.isArray(rawItems)) return;
+        for (const raw of rawItems) {
+            const item = raw as any;
+            const card = item?.card ?? item;
+            const cardID = String(card?.id ?? item?.cardID ?? item?.id ?? "").trim();
+            if (!cardID) continue;
+            const rs = item?.reviewState ?? card?.reviewState ?? {};
+            const due = Number(rs?.due);
+            const conflict = item?.hasUnresolvedConflict === true || card?.hasUnresolvedConflict === true;
+            if (!candidates.has(cardID)) {
+                candidates.set(cardID, { cardID, due: Number.isFinite(due) ? due : now, conflict });
+            }
+        }
+    };
+
+    try {
+        if (deckIDs.length === 0) {
+            const baseOptions = {
+                now,
+                includeInactive: false,
+                includeSuspended: true,
+                includeBuried: true,
+                includePaused: true,
+                includeConflicts: true,
+                groupBySource: false,
+                limit: scanLimit,
+                offset: 0,
+                sortBy: "due",
+                sortDescending,
+                includeTotal: true,
+            };
+            const baseRes = await queryFlashcards({ query: baseQuery, options: baseOptions }, lane("base"));
+            const baseItems = Array.isArray(baseRes?.cards) ? baseRes.cards : [];
+            collect(baseItems);
+            const baseReported = Number(baseRes?.total);
+            baseTotal = Number.isFinite(baseReported) && baseReported >= 0 ? baseReported : baseItems.length;
+            truncated = baseItems.length >= scanLimit;
+
+            const userRes = await queryFlashcards({
+                query: userQuery,
+                options: {
+                    now,
+                    includeInactive: false,
+                    includeSuspended: true,
+                    includeBuried: true,
+                    includePaused: true,
+                    includeConflicts: true,
+                    groupBySource: false,
+                    limit: 1,
+                    offset: 0,
+                    includeTotal: true,
+                },
+            }, lane("total"));
+            const userReported = Number(userRes?.total);
+            userTotal = Number.isFinite(userReported) && userReported >= 0
+                ? userReported
+                : (Array.isArray(userRes?.cards) ? userRes.cards.length : 0);
+        } else {
+            for (const deckID of deckIDs) {
+                const baseRes = await previewFlashcardReviewSet({
+                    reviewSetID: deckID,
+                    query: baseQuery,
+                    options: {
+                        now,
+                        includeInactive: false,
+                        includeSuspended: true,
+                        includeBuried: true,
+                        includePaused: true,
+                        includeConflicts: true,
+                        groupBySource: false,
+                        limit: scanLimit,
+                        offset: 0,
+                        sortBy: "due",
+                        sortDescending,
+                        returnCards: true,
+                        includeTotal: true,
+                    },
+                }, lane(`base:${deckID}`));
+                const baseItems = Array.isArray(baseRes?.cards) ? baseRes.cards : [];
+                collect(baseItems);
+                const baseReported = Number(baseRes?.total);
+                baseTotal += Number.isFinite(baseReported) && baseReported >= 0 ? baseReported : baseItems.length;
+                if (baseItems.length >= scanLimit) truncated = true;
+
+                const userRes = await previewFlashcardReviewSet({
+                    reviewSetID: deckID,
+                    query: userQuery,
+                    options: {
+                        now,
+                        includeInactive: false,
+                        includeSuspended: true,
+                        includeBuried: true,
+                        includePaused: true,
+                        includeConflicts: true,
+                        groupBySource: false,
+                        limit: 1,
+                        offset: 0,
+                        returnCards: true,
+                        includeTotal: true,
+                    },
+                }, lane(`total:${deckID}`));
+                const userReported = Number(userRes?.total);
+                userTotal += Number.isFinite(userReported) && userReported >= 0
+                    ? userReported
+                    : (Array.isArray(userRes?.cards) ? userRes.cards.length : 0);
+            }
+        }
+    } catch (err) {
+        if (isStaleRequestError(err)) return null;
+        throw err;
+    }
+
+    return buildSmartDeckPreview({
+        rule,
+        now,
+        matchedTotal: userTotal,
+        baseTotal: Math.max(baseTotal, candidates.size),
+        candidates: [...candidates.values()],
+        truncated,
+    });
+}
+
+/**
+ * R56 智能牌组会话启动：重新预览 → 取有序 cardIDs（random 用会话 ID 作种子洗牌）→ 走
+ * loadDueQueueDualTrack 的显式 cardIDs + normal 分支；不创建/不修改 ReviewSet/Membership。
+ */
+export async function loadSmartDeckDualTrack(params: {
+    v2State?: FlashcardV2State | null;
+    rule: SmartDeckRule;
+    now?: number;
+    deckParentMap?: Record<string, string> | null;
+    sessionID?: string;
+    latestKey?: string;
+}): Promise<DualTrackDueResult> {
+    if (!isV2Active(params.v2State) || !hasV2TransportAvailable()) {
+        return {
+            cards: [],
+            unreviewedCount: 0,
+            unreviewedNewCardCount: 0,
+            unreviewedOldCardCount: 0,
+            smartDeckUnsupported: true,
+        };
+    }
+    const now = params.now ?? Date.now();
+    const startOfDay = new Date(now);
+    startOfDay.setHours(0, 0, 0, 0);
+    const dayStart = startOfDay.getTime();
+    const dayEnd = dayStart + 86_400_000;
+    const sessionID = params.sessionID ?? makeOpId();
+    const preview = await previewSmartDeckDualTrack({
+        v2State: params.v2State,
+        rule: params.rule,
+        now,
+        deckParentMap: params.deckParentMap,
+        latestKey: params.latestKey,
+    });
+    if (!preview) {
+        return {
+            cards: [],
+            unreviewedCount: 0,
+            unreviewedNewCardCount: 0,
+            unreviewedOldCardCount: 0,
+            smartDeckUnsupported: true,
+        };
+    }
+    let ids = preview.sessionCardIDs.slice(0, params.rule.limit);
+    if (params.rule.order === "random" && ids.length > 1) {
+        ids = shuffleSmartDeckIDs(ids, sessionID);
+    }
+    if (ids.length === 0) {
+        return {
+            cards: [],
+            unreviewedCount: 0,
+            unreviewedNewCardCount: 0,
+            unreviewedOldCardCount: 0,
+            conflictBlocked: preview.eligibleCount === 0 && preview.conflictCount > 0,
+            smartDeckPreview: preview,
+        };
+    }
+    const res = await loadDueQueueDualTrack({
+        v2State: params.v2State,
+        scopeKey: `smart:${params.rule.id}`,
+        reviewedIDs: [],
+        isCram: false,
+        cardIDs: ids,
+        newLimit: ids.length,
+        reviewLimit: ids.length,
+        now,
+        reviewDayStart: dayStart,
+        reviewDayEnd: dayEnd,
+        sessionID,
+    });
+    return { ...res, smartDeckPreview: preview };
 }
 
 export async function queryCardsDualTrack(params: {

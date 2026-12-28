@@ -5,6 +5,7 @@ import { MODULE_DEFS, MODULE_IDS, LEGACY_MODULE_IDS } from "./modules";
 import type { PersonaId } from "./personas";
 import { DEFAULT_LEECH_THRESHOLD } from "./revlog";
 import { normalizeDeckParentMap, normalizeDeckOrderMap, type DeckOrderMap, type DeckParentMap } from "./deck-tree";
+import { normalizeSmartDecks, type SmartDeckRule } from "./smart-deck";
 import { resolveSiyuanAiConfig } from "@/libs/lv-ai-router";
 
 /**
@@ -121,6 +122,8 @@ export interface LvCardsSettings {
     checkinItemId: string;
     /** 已存筛选（管理器命名收藏，M6） */
     savedFilters: { name: string; filter: string }[];
+    /** R56 智能动态过滤牌组规则（仅插件侧设置元数据；不改内核卡包/排程） */
+    smartDecks: SmartDeckRule[];
     /** 卡组树父子映射（deckID → parentDeckID）：空对象=全部平铺；仅插件侧元数据，不改思源原生卡组/卡片/复习记录 */
     deckParentMap: DeckParentMap;
     /** 卡组树同级排序（父 key（根层 ""）→ 有序子 deckID）：仅插件侧展示顺序，不改原生卡组 */
@@ -268,6 +271,7 @@ export function defaultSettings(): LvCardsSettings {
         examDate: "",
         checkinItemId: "",
         savedFilters: [],
+        smartDecks: [],
         deckParentMap: {},
         deckOrderMap: {},
         uiMode: "advanced",
@@ -397,6 +401,7 @@ export function normalizeSettings(raw: unknown): LvCardsSettings {
         reminderTime: toHHMM(obj.reminderTime, def.reminderTime),
         examDate: toDateStr(obj.examDate),
         savedFilters: toFilters(obj.savedFilters),
+        smartDecks: normalizeSmartDecks(obj.smartDecks),
         deckParentMap: normalizeDeckParentMap(obj.deckParentMap),
         deckOrderMap: normalizeDeckOrderMap(obj.deckOrderMap),
         ankiClientUrl: toStr(obj.ankiClientUrl, def.ankiClientUrl),

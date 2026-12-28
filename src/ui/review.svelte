@@ -11,8 +11,9 @@
     } from "@/api/riff";
     import {
         loadDueQueueDualTrack,
+        loadSmartDeckDualTrack,
         reviewCardDualTrack,
-        undoReviewDualTrack,
+        undoReviewDualTrackWithResult,
         skipV2SessionCardSafe,
         rescheduleV2CardsSafe,
         fetchV2RenderModelSafe,
@@ -135,6 +136,7 @@
     import { buildDocReadingResume, queryDocReviewRowsWithClosedFallback, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReadingResume, type DocReviewItem } from "@/core/document-review";
     import { consumeDocReviewIntent, type DocReviewResume } from "@/core/doc-review-intent";
     import { filterCramCards, CRAM_LEECH_THRESHOLD, type CramScope } from "@/core/cram-mode";
+    import type { SmartDeckPreview, SmartDeckRule } from "@/core/smart-deck";
     import { allTypeSampleCards, createOnboardingSampleCards } from "@/core/workspace-samples";
     import LvIcon from "./kit/LvIcon.svelte";
 
@@ -244,16 +246,39 @@
         encryptedNotebookBlockedText?: (result: { ok: boolean; names?: string[]; notebookIDs?: string[] }) => string;
         /** 旧版考试联动卡：预览→备份→确认修复当前卡（宿主未接线时不显示按钮） */
         repairLegacyExamCard?: (blockID: string) => Promise<{ ok: boolean; applied?: boolean; message?: string } | void>;
+        /** R56 智能牌组规则（来自插件设置，只读）；缺省时智能牌组入口不可用 */
+        getSmartDecks?: () => SmartDeckRule[];
+        /** R56 卡组父子映射（用于规则范围展开子卡组） */
+        getDeckParentMap?: () => Record<string, string>;
     }
 
-    let { ctx, initialScope = "all", initialCram = false, initialEntry = null }: {
+    let { ctx, initialScope = "all", initialCram = false, initialEntry = null, initialSmartDeckId = "" }: {
         ctx: ReviewCtx;
         initialScope?: string;
         initialCram?: boolean;
         /** BI-3：本次会话入口上下文（宿主记录并传入；重开恢复用） */
         initialEntry?: { entryKind: string; sourceID: string; scopeKey: string; returnPoint: string; createdAt: number } | null;
+        /** R56 智能牌组会话入口（传入规则 ID；缺省普通复习） */
+        initialSmartDeckId?: string;
     } = $props();
     const t = $derived(ctx.i18n);
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = ctx.i18n;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}|\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
+    // svelte-ignore state_referenced_locally
+    const initialSmartRule = initialSmartDeckId
+        // svelte-ignore state_referenced_locally
+        ? (ctx.getSmartDecks?.() ?? []).find((rule) => rule.id === initialSmartDeckId) ?? null
+        : null;
+    let smartDeckRule = $state<SmartDeckRule | null>(initialSmartRule);
+    // svelte-ignore state_referenced_locally
+    let smartDeckMissing = $state(Boolean(initialSmartDeckId) && !initialSmartRule);
+    let smartDeckPreview = $state<SmartDeckPreview | null>(null);
+    let smartDeckTrimNotice = $state<{ actual: number; eligible: number; presetDailyLimited: boolean } | null>(null);
     // BI-3：入口条状态（× 清除后本面板不再显示；记录本身归宿主管）
     // svelte-ignore state_referenced_locally
     let entryCtx = $state(initialEntry);
@@ -994,6 +1019,13 @@
     }
 
     function changeScope() {
+        // 用户主动切换范围：退出智能牌组会话，回到普通范围复习（不污染规则）。
+        if (smartDeckRule || smartDeckMissing) {
+            smartDeckRule = null;
+            smartDeckMissing = false;
+            smartDeckPreview = null;
+            smartDeckTrimNotice = null;
+        }
         // 延迟卡属于原范围；切换范围后丢弃，避免跨范围误出卡。
         clearPendingRequeues();
         recovery = null;
@@ -1051,7 +1083,8 @@
 
     /** 会话快照统一出口（AQ-2）：计数与 skip 集合的当前值即时落盘；Cram 突击快刷模式不污染正式每日快照 */
     function persistSession() {
-        if (cramActive) return;
+        // 智能牌组与 Cram 一样不写入每日正式续场快照，避免覆盖普通队列的续场进度。
+        if (cramActive || smartDeckRule) return;
         ctx.saveSessionState(createSessionSnapshot(
             sessionDate,
             reviewedIDs,
@@ -1165,7 +1198,53 @@
     const hasOverrides = $derived(Object.keys(sessionOverride).length > 0);
     /** R52 review 面 eyebrow：当前卡的卡组名优先，退回所选范围文案（不暴露原始 deckID） */
     const headScopeLabel = $derived.by(() => {
+        if (smartDeckRule) return `${tx("c1254_cards_0082", "智能")} · ${smartDeckRule.name}`;
         return resolveHeadScopeLabel(scopeKey, current?.deckID, decks, notebooks, t.review);
+    });
+    const smartDeckNoticeText = $derived.by(() => {
+        if (!smartDeckRule || loading || errorMsg) return "";
+        const parts: string[] = [];
+        const trim = smartDeckTrimNotice;
+        if (trim && (trim.presetDailyLimited || trim.actual < trim.eligible)) {
+            parts.push(tx("c1254_cards_0083", "受各卡组今日新卡/复习上限限制，本场实际可复习 ${actual} 张（规则可复习 ${eligible} 张）", {
+                actual: trim.actual,
+                eligible: trim.eligible,
+            }));
+        }
+        if (smartDeckPreview && smartDeckPreview.conflictCount > 0) {
+            parts.push(tx("c1254_cards_0084", "另有 ${n} 张因未解决同步冲突已跳过；请在思源「管理闪卡 → 冲突」处理后再刷新。", {
+                n: smartDeckPreview.conflictCount,
+            }));
+        }
+        return parts.join(" ");
+    });
+    const smartDeckEmptyCopy = $derived.by(() => {
+        const preview = smartDeckPreview;
+        const conflictCount = preview?.conflictCount ?? 0;
+        if (conflictBlockedByKernel || (preview && preview.eligibleCount === 0 && conflictCount > 0)) {
+            return {
+                title: tx("c1254_cards_0087", "规则匹配的 ${n} 张卡片存在未解决冲突，暂不能复习", { n: conflictCount || 1 }),
+                desc: tx("c1254_cards_0088", "未解决冲突的卡片不会被思源闪卡排入复习队列；请在思源「管理闪卡 → 冲突」中选择要保留的版本，然后点刷新继续。"),
+            };
+        }
+        if (preview && preview.eligibleCount > 0 && (smartDeckTrimNotice?.presetDailyLimited || smartDeckTrimNotice?.actual === 0)) {
+            return {
+                title: tx("c1254_cards_0089", "今日新卡/复习额度已用完"),
+                desc: tx("c1254_cards_0090", "规则可复习 ${eligible} 张，但各卡组今日上限已用尽；明日自动恢复，已完成的复习不受影响。", {
+                    eligible: preview.eligibleCount,
+                }),
+            };
+        }
+        const name = smartDeckRule?.name ?? "";
+        const matched = preview?.matchedTotal ?? 0;
+        const notDue = preview?.notDueCount ?? 0;
+        return {
+            title: tx("c1254_cards_0085", "智能牌组「${name}」暂无当前可复习卡片", { name }),
+            desc: tx("c1254_cards_0086", "规则命中 ${matched} 张，其中 ${notDue} 张未到期或已暂停/埋藏；到期后会自然进入本场。", {
+                matched,
+                notDue,
+            }),
+        };
     });
     /** BX-3：设置本场覆盖项（与全局同值时自动摘除，保持覆盖面最小；超时相关变更即时重启计时器） */
     function applyOverrides(overrides: Record<string, unknown>) {
@@ -2033,7 +2112,13 @@
         syncWaitingMsg = "";
         conflictEmptySummary = null;
         conflictBlockedByKernel = false;
+        smartDeckTrimNotice = null;
         try {
+            if (smartDeckMissing) {
+                errorMsg = tx("c1254_cards_0092", "智能牌组规则不存在或已删除");
+                smartDeckRule = null;
+                return false;
+            }
             const kernelReviewedIDs = combineExcludedCardIDs(combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs), memoryBuriedCardIDs);
             let cards: QueueCard[] = [];
             if ((cramActive || isCramMode) && cramSubsetCards !== null) {
@@ -2043,6 +2128,10 @@
             } else {
                 const v2State = ctx.getV2State?.() ?? null;
                 queueV2State = v2State;
+                const activeSmartRule = !(cramActive || isCramMode) ? smartDeckRule : null;
+                if (activeSmartRule && (v2State !== "Active" || !hasV2TransportAvailable())) {
+                    throw new Error(tx("c1254_cards_0003", "智能牌组需要思源 3.9+ 闪卡 V2 引擎"));
+                }
                 const v2Notice = getV2MigrationNotice(v2State);
                 if (v2Notice) {
                     showMessage(v2Notice, 4500, "info");
@@ -2059,9 +2148,16 @@
                     ...(forkedReviewSetIDs.length > 1 ? { reviewSetIDs: forkedReviewSetIDs } : {}),
                 } as Parameters<typeof loadDueQueueDualTrack>[0] & { reviewSetIDs?: string[] };
                 const data = await retryOnSyncLock(
-                    () => v2State === "Active"
-                        ? loadDueQueueDualTrack(dueRequest)
-                        : getRiffDueCardsForScope(scopeKey, kernelReviewedIDs),
+                    () => activeSmartRule
+                        ? loadSmartDeckDualTrack({
+                            v2State,
+                            rule: activeSmartRule,
+                            deckParentMap: ctx.getDeckParentMap?.() ?? parentMap ?? {},
+                            latestKey: `smart-deck:${activeSmartRule.id}`,
+                        })
+                        : v2State === "Active"
+                            ? loadDueQueueDualTrack(dueRequest)
+                            : getRiffDueCardsForScope(scopeKey, kernelReviewedIDs),
                     {
                         delaysMs: [1200, 2500],
                         isCancelled: () => seq !== queueSeq,
@@ -2080,6 +2176,18 @@
                     activeV2SessionID = String((data as any).v2SessionID);
                 }
                 conflictBlockedByKernel = (data as any)?.conflictBlocked === true;
+                if (activeSmartRule) {
+                    const smartData = data as any;
+                    if (smartData?.smartDeckUnsupported) {
+                        throw new Error(tx("c1254_cards_0003", "智能牌组需要思源 3.9+ 闪卡 V2 引擎"));
+                    }
+                    smartDeckPreview = smartData?.smartDeckPreview ?? null;
+                    smartDeckTrimNotice = {
+                        actual: (data.cards ?? []).length,
+                        eligible: smartDeckPreview?.eligibleCount ?? 0,
+                        presetDailyLimited: smartData?.presetDailyLimited === true,
+                    };
+                }
                 cards = data.cards ?? [];
                 if (v2State === "Active") {
                     const v2Data = data as any;
@@ -2271,7 +2379,7 @@
                 // 思源 3.9.1+：startSession 已返回权威信号 conflictBlocked=true，直接进入冲突空态，
                 // 跳过额外一趟 summarizeV2ConflictCardsSafe 全量只读查询（拿不到张数时看板显示标题+引导）。
                 // 老内核无该字段：回退只读冲突摘要来取得张数/到期数。
-                if (!(cramActive || isCramMode) && !conflictBlockedByKernel && queueV2State === "Active" && hasV2TransportAvailable()) {
+                if (!(cramActive || isCramMode) && !smartDeckRule && !conflictBlockedByKernel && queueV2State === "Active" && hasV2TransportAvailable()) {
                     try {
                         const conflict = await summarizeV2ConflictCardsSafe(queueV2State);
                         if (seq !== queueSeq) return;
@@ -2974,18 +3082,20 @@
             showMessage(t.review.undoBlocked, 3600, "error");
             return;
         }
+        let undoNextRevision = "";
         if (isV2Undo && snap.v2EventID && snap.current?.cardID) {
             // 先标记该 v2EventID 已被本次插件端撤销消费，杜绝 onV2ReviewUndone 收到广播后二次 rollbackRevlog
             ctx.markNativeEventHandled?.([`undo:${snap.v2EventID}`], snap.current.cardID);
             try {
-                const undone = await undoReviewDualTrack({
+                const outcome = await undoReviewDualTrackWithResult({
                     v2State: "Active",
                     cardID: snap.current.cardID,
                     reviewEventID: snap.v2EventID,
                 });
-                if (!undone) {
+                if (!outcome.undone) {
                     throw new Error(t.review.undoFailed);
                 }
+                undoNextRevision = outcome.nextStateRevisionID || "";
             } catch (e: any) {
                 // 必须等内核回执：失败/拒绝时保留历史栈与当前队列现场，不 rollbackRevlog、不恢复旧卡、不报成功
                 showMessage(friendlyError(e, t), 3600, "error");
@@ -3040,6 +3150,12 @@
         reviewedIDs = snap.reviewedIDs;
         sessionSkipped = snap.skippedIDs;
         current = snap.current;
+        // 内核撤销是补偿修订：回填撤销回执里的新 stateRevisionID，撤销后再评不会被旧版本拒绝。
+        if (undoNextRevision && current) {
+            (current as any).v2StateRevisionID = undoNextRevision;
+            const mapped = current.cardID ? sessionCardMap.get(current.cardID) : undefined;
+            if (mapped && mapped !== current) (mapped as any).v2StateRevisionID = undoNextRevision;
+        }
         showAnswer = false;
         cardHtml = snap.cardHtml;
         expectedText = snap.expectedText;
@@ -4342,8 +4458,8 @@
         if (prefBudget > 0) {
             setBudget(prefBudget);
         }
-        // 会话中断恢复（M3）：仅正式复习（非 Cram 突击快刷）恢复当日进度与已复习 ID
-        if (!cramActive) {
+        // 会话中断恢复（M3）：仅正式复习（非 Cram 突击快刷/非智能牌组）恢复当日进度与已复习 ID
+        if (!cramActive && !smartDeckRule) {
             const ss = ctx.getSessionState();
             const restored = restoreSessionProgress(ss, sessionDate);
             if (restored) {
@@ -4375,6 +4491,7 @@
             : getRiffDecks();
         deckLoader.then(d => {
             decks = d;
+            if (smartDeckRule) return;
             const totalSize = d.reduce((acc, x) => acc + (Number(x.size) || 0), 0);
             const curDeck = scopeKey.startsWith("deck:") ? d.find(x => x.id === scopeKey.slice(5)) : null;
             if (totalSize === 0 || (curDeck && curDeck.name === (t.onboardingDeckName ?? "示例卡组") && (Number(curDeck.size) || 0) === 0)) {
@@ -4788,6 +4905,9 @@
         onRecheckQuality={recheckQualityExcluded}
         onOpenMaintenance={() => ctx.openDashboard("maintenance")}
     />
+    {#if smartDeckRule && smartDeckNoticeText}
+        <div class="lv-notice lv-smart-deck-notice" role="status" data-testid="smart-deck-notice" style="margin:8px 12px 0;">{smartDeckNoticeText}</div>
+    {/if}
     {#if lastDocRatingUndo}
         <div
             role="status"
@@ -4874,6 +4994,21 @@
             </div>
         </div>
     {:else if emptyQueue}
+        {#if smartDeckRule}
+            <div class="lv-review-nonstage-scroll" data-testid="smart-deck-empty-state">
+                <div class="lv-center lv-ready-wrap">
+                    <div class="lv-ready-hub" style="max-width:560px;text-align:center;padding:var(--lv-sp-5);">
+                        <span class="lv-ready-eyebrow"><LvIcon name="target" size={13} /> {headScopeLabel}</span>
+                        <h2 class="lv-ready-title">{smartDeckEmptyCopy.title}</h2>
+                        <p class="lv-ready-desc">{smartDeckEmptyCopy.desc}</p>
+                        <div class="lv-ready-card-footer" style="justify-content:center;margin-top:var(--lv-sp-3);display:flex;gap:8px;flex-wrap:wrap;">
+                            <button type="button" class="b3-button b3-button--outline" onclick={() => void loadQueue()}>{tx("c1254_cards_0094", "刷新")}</button>
+                            <button type="button" class="b3-button lv-btn-primary" onclick={() => ctx.openDashboard()}>{tx("c1254_cards_0095", "返回首页")}</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        {:else}
         <div class="lv-review-nonstage-scroll">
             <ReviewReadyDashboard
                 {headScopeLabel}
@@ -4900,6 +5035,7 @@
                 onReturnHome={() => ctx.openDashboard()}
             />
         </div>
+        {/if}
     {:else if sessionDone || !current}
         <div class="lv-review-nonstage-scroll">
             <ReviewDonePanel
