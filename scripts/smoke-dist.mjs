@@ -28,6 +28,17 @@ if (!shell.includes("`/plugins/siyuan-lv-cards`")) {
 const win = new Window({ url: "http://127.0.0.1:6806/stage/build/app/index.html" });
 globalThis.window = win;
 globalThis.document = win.document;
+// happy-dom 的 Window 不会自动把 DOM 构造器挂到 Node globalThis；真实浏览器里
+// Svelte/Vite 5.62+/8.4+ 的 chunk 顶层会直接引用 Element 等全局。这里从同一 win 镜像全局，
+// 保持与浏览器一致的 DOM 实现（仅补测试沙箱，不改变 chunk 断言或业务行为）。
+for (const key of [
+    "Element", "HTMLElement", "SVGElement", "Node", "Text", "DocumentFragment",
+    "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver",
+]) {
+    const value = win[key];
+    if (value !== undefined) globalThis[key] = value;
+}
+if (typeof win.getComputedStyle === "function") globalThis.getComputedStyle = win.getComputedStyle.bind(win);
 globalThis.__lvSiyuan = {}; // chunk IIFE 的 siyuan 形参，注册阶段仅透传
 const checks = {
     libs: (reg, w) => Boolean(reg?.libs) && Boolean(w?.__lvLibs?.lvNoticeKit) && Boolean(w?.__lvLibs?.lvAiRouter),
