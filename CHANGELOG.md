@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.53 - 2026-12-28
+
+### 2026.12.53 · 热修（闪卡）：冲突卡待学口径一致 + 对齐思源 3.9.1 `conflictBlocked` + 「管理闪卡 → 冲突」引导
+> 承接 v2026.12.52。本版为 v2026.12.53 三仓热修（闪卡/拾遗/雷切）之闪卡仓：修复工作区存在未解决同步冲突卡片时「总览显示今日待学 N 张、进入复习却提示今日任务已完成」的口径不一致；对齐思源 3.9.1 `startSession conflictBlocked` 语义并引导到「管理闪卡 → 冲突」选择保留版本；不改卡片 schema、复习排期规则、用户 Markdown、数据模型、预算 JSON（`bundle-budget.json` 未改）与共享 kit，不自动删改冲突卡数据。
+
+- **冲突卡待学口径一致**：总览冲突兜底拆分 `conflictCards` / `conflictDueCount`；有未解决冲突时总览显示明确警示条（N 张冲突、其中 M 张本已到期），复习就绪页显示冲突空态说明，不再误报「今日复习任务已轻松搞定」；只读展示，不写库。
+- **对齐思源 3.9.1 `conflictBlocked`**：`loadDueQueueDualTrack` 解析 `startSession` / 会话队列响应 `conflictBlocked:true` 为权威信号，直接返回空队列 + 信号（3.9.1+ 跳过额外全量只读冲突摘要查询）；老内核无字段回退 `summarizeV2ConflictCardsSafe` 只读摘要；新增仅信号无张数空态文案。
+- **引导入口**：`dashboard.conflictBlockedNotice`、`review.readyConflictDesc` 改为明确引导在思源「管理闪卡 → 冲突」（en：Manage flashcards → Conflicts）中选择要保留的版本后再回来刷新；新增 `review.readyConflictBlockedTitle/Desc`；中英对齐。
+- **回归测试**：`tests/v43-siyuan39-conflict-cards.spec.ts` 10/10（3.9.1 startSession 信号不拉 getSessionQueue/queryCards、queue 形态信号、老内核不伪造字段、文案与接线断言）。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.53` tag CI Release 实际资产为准。
+- **本地构建（2026-12-28）**：`package.zip` 2511643 B / SHA-256 `7f3da6f5a89be4b3617d6a799b4e5ff5926e3ba9412d4a716396768139ab5e13`（`package.zip.sha256` 已回填本地真值，格式 `<hex>  package.zip`；沿用历史两阶段契约，发版后按 Linux Release 实际资产回写）；`dist/index.js` 941385 B（gzip 297804 B）、`dist/index.css` 143560 B、`dist/kernel.js` 81848 B、`dist/plugin.json` 2717 B（version 2026.12.53）；`check:bundle` PASS（297804 ≤ 314206，余 16402 B）。
+
 ## v2026.12.52 - 2026-12-28
 
 ### 2026.12.52 · 维护与减债版（闪卡）：裸中文再降 231 处 + 依赖维护
