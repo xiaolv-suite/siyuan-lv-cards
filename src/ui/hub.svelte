@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount, tick } from "svelte";
+    import { tx } from "@/libs/i18n-tx";
     import { fade } from "svelte/transition";
     import LvTabs from "./kit/LvTabs.svelte";
     import LvIcon, { type LvIconName } from "./kit/LvIcon.svelte";
@@ -909,7 +910,7 @@
                         <div style="padding: var(--lv-sp-5); text-align: center;">
                             <div class="lv-card2" style="max-width: 480px; margin: 40px auto; padding: var(--lv-sp-5)">
                                 <div style="font-size: var(--lv-type-title-size); font-weight: var(--lv-fw-bold); margin-bottom: var(--lv-sp-2)">{i18n.hubTabInbox ?? "材料收件箱"}</div>
-                                <p style="color: var(--lv-color-text-muted); font-size: var(--lv-type-body-size); margin-bottom: var(--lv-sp-4)">材料收件箱模块当前已停用。</p>
+                                <p style="color: var(--lv-color-text-muted); font-size: var(--lv-type-body-size); margin-bottom: var(--lv-sp-4)">{tx(i18n, "c1254_cards_0261", "材料收件箱模块当前已停用。")}</p>
                                 <button class="b3-button lv-btn-primary" onclick={openFullSettings}>{i18n.hubSettingsOpen ?? "打开设置开启模块"}</button>
                             </div>
                         </div>
@@ -940,7 +941,7 @@
                         <div style="padding: var(--lv-sp-5); text-align: center;">
                             <div class="lv-card2" style="max-width: 480px; margin: 40px auto; padding: var(--lv-sp-5)">
                                 <div style="font-size: var(--lv-type-title-size); font-weight: var(--lv-fw-bold); margin-bottom: var(--lv-sp-2)">{i18n.hubTabExam ?? "考试冲刺"}</div>
-                                <p style="color: var(--lv-color-text-muted); font-size: var(--lv-type-body-size); margin-bottom: var(--lv-sp-4)">考试计划模块当前已停用。</p>
+                                <p style="color: var(--lv-color-text-muted); font-size: var(--lv-type-body-size); margin-bottom: var(--lv-sp-4)">{tx(i18n, "c1254_cards_0262", "考试计划模块当前已停用。")}</p>
                                 <button class="b3-button lv-btn-primary" onclick={openFullSettings}>{i18n.hubSettingsOpen ?? "打开设置开启模块"}</button>
                             </div>
                         </div>

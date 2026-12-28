@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
+    import { tx } from "@/libs/i18n-tx";
     import type { App } from "siyuan";
     import { getRiffDecks, getRiffCards, type RiffDeck } from "@/api/riff";
     import { listDecksDualTrack, summarizeV2OverviewDualTrack, getV2MigrationNotice, hasV2TransportAvailable, fetchV2CardBlockIDs, fetchV2StatisticsSafe, queryCardsDualTrack } from "@/api/v2-adapter";
@@ -217,7 +218,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         const text = next === "native"
             ? "复习引擎已切换到「思源 3.9 原生复习」：评分会回流小驴统计与打卡，不重复记账"
             : "复习引擎已切换到「小驴沉浸工作台」";
-        showMessage(persisted ? text : `${text}（设置未能保存，请重试）`, persisted ? 2400 : 3600, "info");
+        showMessage(persisted ? text : text + tx(t, "c1254_cards_0253", "（设置未能保存，请重试）"), persisted ? 2400 : 3600, "info");
     }
 
     /**
@@ -418,14 +419,14 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
 
     async function discardSessionPrompt() {
         const ok = await lvConfirm({
-            title: t.dashboard?.resumeBannerResetTitle ?? "重置本场进度",
-            content: t.dashboard?.resumeBannerResetContent ?? "确定放弃今天未完成的本次复习会话进度吗？已提交的复习卡片和遗忘曲线不会丢失，仅重置本场的未完成卡池。",
+            title: t.dashboard?.resumeBannerResetTitle ?? tx(t, "c1254_cards_0254", "重置本场进度"),
+            content: t.dashboard?.resumeBannerResetContent ?? tx(t, "c1254_cards_0255", "确定放弃今天未完成的本次复习会话进度吗？已提交的复习卡片和遗忘曲线不会丢失，仅重置本场的未完成卡池。"),
         });
         if (ok) {
             ctx.clearSessionState?.();
             sessLive = false;
             sessReps = 0;
-            showMessage(t.dashboard?.resumeBannerResetDone ?? "已重置复习会话进度", 2000, "info");
+            showMessage(t.dashboard?.resumeBannerResetDone ?? tx(t, "c1254_cards_0256", "已重置复习会话进度"), 2000, "info");
         }
     }
 
@@ -806,7 +807,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 {#if hasExamBridge}
                     <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => openExamModuleSafely("practice")} title="打开小驴考试做题练习台">
                         <LvIcon name="graduation" size={12} />
-                        <span>考试台</span>
+                        <span>{tx(t, "c1254_cards_0257", "考试台")}</span>
                     </button>
                 {/if}
                 <button type="button" class="b3-button b3-button--small lv-btn-primary" onclick={() => ctx.openHubTab?.("learning")}>
@@ -849,7 +850,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             <div class="lv-first-use-actions">
                 {#if ctx.openHubTab}
                 <button class="b3-button lv-btn-primary" onclick={() => ctx.openHubTab?.("marketplace")}>
-                    <LvIcon name="star" size={14} /> 前往卡组集市一键导入刷卡
+                    <LvIcon name="star" size={14} /> {tx(t, "c1254_cards_0258", "前往卡组集市一键导入刷卡")}
                 </button>
                 {/if}
                 {#if ctx.openQuickCard}
@@ -989,7 +990,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                             onclick={() => startReview()}
                         >
                             <LvIcon name="cards" size={13} />
-                            <span>自由复习</span>
+                            <span>{tx(t, "c1254_cards_0259", "自由复习")}</span>
                         </button>
                         {/if}
                         {#if moduleOn("create")}
@@ -999,7 +1000,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                             onclick={() => ctx.openQuickCard ? ctx.openQuickCard() : ctx.openHubTab?.("authoring")}
                         >
                             <LvIcon name="plus" size={13} />
-                            <span>制作新卡</span>
+                            <span>{tx(t, "c1254_cards_0260", "制作新卡")}</span>
                         </button>
                         {/if}
                     {/if}

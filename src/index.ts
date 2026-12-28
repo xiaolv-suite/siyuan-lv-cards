@@ -1,4 +1,5 @@
 import "./index.scss";
+import { tx } from "@/libs/i18n-tx";
 import { Plugin, type subMenu } from "siyuan";
 import * as siyuanNamespace from "siyuan";
 if (typeof window !== "undefined") { (window as any).__lvSiyuan = siyuanNamespace; (globalThis as any).__lvSiyuan = siyuanNamespace; }
@@ -406,7 +407,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         const readOnlyTier1 = this.storageCoordinator.getReadOnlySlots();
         if (readOnlyTier1.length > 0) {
             this.showNotice(
-                `读取本地存储失败（${readOnlyTier1.join(", ")}），已锁定只读防止覆盖原始数据`,
+                tx(this.i18n, "c1254_cards_0243", "读取本地存储失败（${keys}），已锁定只读防止覆盖原始数据", { keys: readOnlyTier1.join(", ") }),
                 5000,
                 "error",
             );
@@ -548,7 +549,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             const picked = resolveTargetNotebook(usable, targetID);
             if (picked) return picked;
             if (targetID) {
-                this.showNotice("目标笔记本不可用，请重新选择", 4000, "error");
+                this.showNotice(tx(this.i18n, "c1254_cards_0244", "目标笔记本不可用，请重新选择"), 4000, "error");
             }
         } catch {
             // 列表读取失败：退化为「无目标笔记本」，本周不写、下周补
@@ -771,7 +772,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                         this.noteNativeColdStart();
                         return;
                     }
-                    this.showNotice("当前内核不支持打开原生复习面板，已回退到小驴工作台复习", 3200, "info");
+                    this.showNotice(tx(this.i18n, "c1254_cards_0245", "当前内核不支持打开原生复习面板，已回退到小驴工作台复习"), 3200, "info");
                 } else {
                     // 「全部范围」不能直接把空范围交给内核：3.9 实测 startSession 在无 reviewSetIDs 时
                     // 直接返回 `flashcard entity was not found: scheduler preset []`（面板空白）。
@@ -781,11 +782,11 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 }
             } else if (launch.reason === "unsupported-scope") {
                 // 原生面板没有笔记本/单卡范围，硬送会静默变全库复习：留在工作台并说明原因
-                this.showNotice("原生复习暂不支持按笔记本或单卡范围，已用工作台复习", 3000, "info");
+                this.showNotice(tx(this.i18n, "c1254_cards_0246", "原生复习暂不支持按笔记本或单卡范围，已用工作台复习"), 3000, "info");
             } else if (launch.reason === "mobile") {
                 // A5-2（发版前 P1）：移动端没有思源原生复习面板，设置里选了「思源原生」也会静默回退，
                 // 用户会以为开关没生效。这里明确说明回退与原因（桌面端才生效）。
-                this.showNotice("移动端没有思源原生复习面板，已用小驴工作台复习（「思源原生」引擎仅桌面端生效）", 3600, "info");
+                this.showNotice(tx(this.i18n, "c1254_cards_0247", "移动端没有思源原生复习面板，已用小驴工作台复习（「思源原生」引擎仅桌面端生效）"), 3600, "info");
             }
         }
         const tab = openPluginTab(this, type, data);
@@ -828,9 +829,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 this.noteNativeColdStart("review-set-union");
                 return;
             }
-            this.showNotice("当前内核不支持打开原生复习面板，已回退到小驴工作台复习", 3200, "info");
+            this.showNotice(tx(this.i18n, "c1254_cards_0245", "当前内核不支持打开原生复习面板，已回退到小驴工作台复习"), 3200, "info");
         } else {
-            this.showNotice("原生复习需要至少一个复习集；当前没有可用复习集，已用工作台复习", 3600, "info");
+            this.showNotice(tx(this.i18n, "c1254_cards_0248", "原生复习需要至少一个复习集；当前没有可用复习集，已用工作台复习"), 3600, "info");
         }
         openPluginTab(this, TAB_REVIEW, { scope: "all", cram: reviewMode === "practice" });
     }
@@ -962,7 +963,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         const usable = list.filter(nb => nb?.id && !isEncryptedNotebookBlocked(nb as any)).map(nb => ({ id: String(nb.id), name: String(nb.name ?? "") }));
         const picked = resolveTargetNotebook(usable, targetID);
         if (!picked && targetID) {
-            this.showNotice("目标笔记本不可用，请重新选择", 4000, "error");
+            this.showNotice(tx(this.i18n, "c1254_cards_0244", "目标笔记本不可用，请重新选择"), 4000, "error");
         }
         return picked;
     }

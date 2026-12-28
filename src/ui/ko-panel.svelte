@@ -5,6 +5,7 @@
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
     import LvSwitch from "./kit/LvSwitch.svelte";
+    import { tx } from "@/libs/i18n-tx";
 
     let { fact, instances, deriving = false, t, ontoggle, onremove, onderive, onrevise }: {
         fact: string;
@@ -74,8 +75,8 @@
 
     async function removeInstance(cardID: string) {
         if (actionBusy) return;
-        const message = t.review.ko.removeInstanceConfirm ?? "确定移除此卡片实例？只会移除知识对象关联，不会删除卡片。";
-        if (!await lvConfirm({ title: t.review.ko.removeInstanceTitle ?? "移除卡片实例", content: message })) return;
+        const message = t.review.ko.removeInstanceConfirm ?? tx(t, "c1254_cards_0266", "确定移除此卡片实例？只会移除知识对象关联，不会删除卡片。");
+        if (!await lvConfirm({ title: t.review.ko.removeInstanceTitle ?? tx(t, "c1254_cards_0265", "移除卡片实例"), content: message })) return;
         await runAction(cardID, () => Promise.resolve(onremove(cardID)));
     }
 

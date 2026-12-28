@@ -4,6 +4,7 @@
     import LvError from "./kit/LvError.svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
+    import { tx } from "@/libs/i18n-tx";
 
     let { entityId, relations, t, onadd, onremove }: {
         /** 当前实体 id（块 ID） */
@@ -80,8 +81,8 @@
 
     async function remove(relation: { from: string; to: string; type: string }) {
         if (busy) return;
-        const message = t.relations.removeConfirm ?? "确定删除这条关系？此操作不可撤销。";
-        if (!await lvConfirm({ title: t.relations.removeTitle ?? "删除关系", content: message })) return;
+        const message = t.relations.removeConfirm ?? tx(t, "c1254_cards_0270", "确定删除这条关系？此操作不可撤销。");
+        if (!await lvConfirm({ title: t.relations.removeTitle ?? tx(t, "c1254_cards_0269", "删除关系"), content: message })) return;
         void runAction(() => Promise.resolve(onremove(relation.from, relation.to, relation.type)));
     }
 </script>
