@@ -82,7 +82,13 @@ export function parseMediaManifest(entries: ZipEntry[]): { media: string[]; issu
     try {
         const parsed = JSON.parse(new TextDecoder().decode(manifest.data)) as Record<string, string>;
         const keys = Object.keys(parsed).sort((a, b) => Number(a) - Number(b));
-        return { media: keys.map(k => String(parsed[k])) };
+        const missing = keys.filter(k => !entries.some(e => e.name === k));
+        return {
+            media: keys.map(k => String(parsed[k])),
+            ...(missing.length
+                ? { issue: `media 清单引用的条目缺失：${missing.map(k => `${k}(${String(parsed[k])})`).join("、")}` }
+                : {}),
+        };
     } catch {
         return { media: [], issue: "media 清单不是合法 JSON（包损坏）" };
     }
@@ -228,15 +234,29 @@ export function mapCardRow(row: Record<string, unknown>, guidByNoteId: Map<strin
     return { card, issue };
 }
 
-const COLLECTION_RE = /^collection\.anki2(1)?$/;
+const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd] as const;
+const ZSTD_UNSUPPORTED_MESSAGE = "暂不支持 Anki 2.1.50+ zstd 新格式（collection.anki21b），请在 Anki 导出时勾选「兼容旧版」";
+
+function isZstdFramed(data: Uint8Array | undefined): boolean {
+    return Boolean(data && data.length >= ZSTD_MAGIC.length && ZSTD_MAGIC.every((b, i) => data[i] === b));
+}
 
 /** 解析 .apkg/.colpkg：包结构 + media 清单 + 经适配器映射 notes/cards/models/revlog */
 export function parseAnkiPackage(pkgBytes: Uint8Array, openSqlite: (dbBytes: Uint8Array) => SqliteAdapter): AnkiPackage {
     const { entries, unsupported } = readZipEntries(pkgBytes);
+    // Anki 2.1.50+ 新格式（collection.anki21b / zstd media）不支持解码：必须在选择 collection
+    // 与解析 media 之前明确 fail-closed，绝不落到 collection.anki2 占位库或误报坏 JSON。
+    const hasZstdFormat = unsupported.includes("collection.anki21b")
+        || entries.some(e => e.name === "collection.anki21b" || isZstdFramed(e.data));
+    if (hasZstdFormat) throw new Error(ZSTD_UNSUPPORTED_MESSAGE);
+
     const issues: string[] = unsupported.map(n => `条目 ${n} 使用了不支持的压缩方法，已跳过`);
-    const collection = entries.find(e => COLLECTION_RE.test(e.name));
+    // 现代 .apkg 会同时带 collection.anki2（旧版占位）与 collection.anki21（真库）：优先新版。
+    const collection = entries.find(e => e.name === "collection.anki21")
+        ?? entries.find(e => e.name === "collection.anki2");
     if (!collection) throw new Error("apkg: 未找到 collection.anki2/anki21（不是 Anki 导出包）");
-    const kind: "apkg" | "colpkg" = collection.name === "collection.anki21" ? "colpkg" : "apkg";
+    // 有旧版占位 anki2 的现代 .apkg 不能因选了 anki21 就被判成 colpkg；仅 anki21（无占位）沿用旧识别。
+    const kind: "apkg" | "colpkg" = entries.some(e => e.name === "collection.anki2") ? "apkg" : "colpkg";
 
     const { media, issue: mediaIssue } = parseMediaManifest(entries);
     if (mediaIssue) issues.push(mediaIssue);

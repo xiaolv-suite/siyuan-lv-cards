@@ -9,7 +9,7 @@
 export const MEDIA_REF_KINDS = ["image", "audio"] as const;
 export type MediaRefKind = (typeof MEDIA_REF_KINDS)[number];
 
-export const MEDIA_REF_SYNTAXES = ["markdown", "html", "anki"] as const;
+export const MEDIA_REF_SYNTAXES = ["markdown", "html", "anki", "placeholder"] as const;
 export type MediaRefSyntax = (typeof MEDIA_REF_SYNTAXES)[number];
 
 /** 一个已经过滤掉外链并完成路径归一化的媒体引用。 */
@@ -154,6 +154,16 @@ function findCandidates(input: string): Candidate[] {
         const raw = (match[1] ?? "").trim();
         const rawStart = (match.index ?? 0) + match[0].indexOf(match[1] ?? "");
         pushCandidate(out, "audio", "anki", raw, rawStart);
+    }
+
+    // Anki 导入生成的媒体占位符（anki-clean）：[图片: name] / [音频: name]；
+    // 导出时也必须据此收集媒体与回写引用，否则导入→导出会静默丢媒体。
+    const placeholder = /\[(图片|音频)\s*[:：]\s*([^\]\n]+)\]/g;
+    for (const match of input.matchAll(placeholder)) {
+        const rawToken = match[2] ?? "";
+        const raw = rawToken.trim();
+        const rawStart = (match.index ?? 0) + match[0].indexOf(rawToken) + Math.max(0, rawToken.indexOf(raw));
+        pushCandidate(out, match[1] === "音频" ? "audio" : "image", "placeholder", raw, rawStart);
     }
 
     return out.sort((a, b) => a.index - b.index);

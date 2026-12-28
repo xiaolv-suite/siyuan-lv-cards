@@ -323,6 +323,7 @@ const MARKDOWN_IMAGE_RE = /!\[([^\]]*)\]\(([^)]*)\)/g;
 const HTML_MEDIA_TAG_RE = /<(img|audio)\b[^>]*>/gi;
 const HTML_SRC_ATTR_RE = /(\ssrc\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const ANKI_SOUND_RE = /\[sound\s*:\s*([^\]]+)\]/gi;
+const PLACEHOLDER_MEDIA_RE = /\[(图片|音频)\s*[:：]\s*([^\]\n]+)\]/g;
 
 /** 取资源引用的基名：去括号/查询串/片段/反斜杠，返回最后一段。 */
 function mediaBaseName(raw: string): string {
@@ -403,6 +404,13 @@ function rewriteMediaRefs(text: string, index: Map<string, string>): RewriteOutc
     output = output.replace(ANKI_SOUND_RE, (whole, rawTarget: string) => {
         const resolved = resolveMediaName(rawTarget, index, issues);
         return resolved ? `[sound:${resolved}]` : whole;
+    });
+
+    // Anki 导入占位符 → Anki 原生引用（回读时 anki-clean 会再还原成占位符）。
+    output = output.replace(PLACEHOLDER_MEDIA_RE, (whole, kind: string, rawTarget: string) => {
+        const resolved = resolveMediaName(rawTarget, index, issues);
+        if (!resolved) return whole;
+        return kind === "音频" ? `[sound:${resolved}]` : `<img src="${resolved}">`;
     });
 
     return { text: output, issues };
