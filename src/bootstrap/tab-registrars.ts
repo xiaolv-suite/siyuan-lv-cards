@@ -7,6 +7,7 @@
  */
 
 import { lvSnapshotVault, showMessage } from "@/libs/notice";
+import { tx } from "@/libs/i18n-tx";
 import { withPreMigrationSnapshot } from "@/libs/lv-en-wire";
 import { getBlockDOM, sqlQuery, probeAssetRefs, getBlockDocMap, getDocTitles, setBlockAttrs, getBlockKramdown } from "@/api/siyuan";
 import { buildLeechAttrs, parseIalAttrs } from "@/core/block-attributes";
@@ -315,7 +316,7 @@ export function buildHubMountProps(
                             { i18n: plugin.i18n },
                         );
                         if (!egress.ok) {
-                            showMessage(egress.message || "该来源不允许外发，已阻断本次 AI 请求", 3500, "error");
+                            showMessage(egress.message || tx(plugin.i18n, "c1254_cards_0302", "该来源不允许外发，已阻断本次 AI 请求"), 3500, "error");
                             return;
                         }
                     } catch {

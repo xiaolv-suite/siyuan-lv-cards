@@ -30,6 +30,7 @@ import { localDate } from "@/core/revlog";
 import { createTtsSession, type TtsSession } from "@/core/review-audio";
 import { simpleDialog, svelteDialog } from "@/libs/dialog";
 import { lvLog } from "@/libs/log";
+import { tx } from "@/libs/i18n-tx";
 import { pickDeckWithTree } from "@/ui/deck-tree-picker-launcher";
 
 // WO-13 能力模块（均为纯逻辑 + 依赖注入；此处只做真实数据装配）
@@ -211,7 +212,7 @@ export async function openPluginAnkiExport(plugin: any): Promise<void> {
     try {
         decks = await listDeckChoices(plugin);
     } catch (error) {
-        plugin?.showNotice?.(`读取卡组失败：${readableExportError(error)}`, 3600, "error");
+        plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0281", "读取卡组失败：${error}", { error: readableExportError(error) }), 3600, "error");
         return;
     }
 
@@ -343,12 +344,12 @@ export async function openPluginAnkiExport(plugin: any): Promise<void> {
                     ...result.issues.slice(0, 6),
                 ].filter(Boolean).join("\n");
                 setStatus(summary);
-                plugin?.showNotice?.(`Anki 卡包已导出：${result.stats.notes} 张`, 3200, "info");
+                plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0282", "Anki 卡包已导出：${count} 张", { count: result.stats.notes }), 3200, "info");
             } catch (error) {
                 const message = readableExportError(error);
                 setStatus(`导出失败：${message}`);
                 lvLog("error", `[wo13] anki export failed: ${message}`);
-                plugin?.showNotice?.(`导出失败：${message}`, 4200, "error");
+                plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0283", "导出失败：${message}", { message }), 4200, "error");
             } finally {
                 busy = false;
                 run.disabled = false;
@@ -368,7 +369,7 @@ export async function openPluginPrintSheet(plugin: any): Promise<void> {
     try {
         decks = await listDeckChoices(plugin);
     } catch (error) {
-        plugin?.showNotice?.(`读取卡组失败：${readableExportError(error)}`, 3600, "error");
+        plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0281", "读取卡组失败：${error}", { error: readableExportError(error) }), 3600, "error");
         return;
     }
 
@@ -491,7 +492,7 @@ export async function openPluginPrintSheet(plugin: any): Promise<void> {
             } catch (error) {
                 const message = readableExportError(error);
                 setStatus(`导出失败：${message}`);
-                plugin?.showNotice?.(`导出失败：${message}`, 4200, "error");
+                plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0283", "导出失败：${message}", { message }), 4200, "error");
             } finally {
                 busy = false;
                 runMd.disabled = false;
@@ -724,7 +725,7 @@ export async function openPluginTemplateEditor(plugin: any, component?: any): Pr
     try {
         const pool = await loadTemplatePool();
         if (pool.schemas.length === 0 && pool.templates.length === 0) {
-            plugin?.showNotice?.("当前知识库还没有 V2 卡模板实体（3.9 原生卡才支持）", 3600, "info");
+            plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0284", "当前知识库还没有 V2 卡模板实体（3.9 原生卡才支持）"), 3600, "info");
             return;
         }
         const target = await pickTemplateTarget(pool);
@@ -773,7 +774,7 @@ export async function openPluginTemplateEditor(plugin: any, component?: any): Pr
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         lvLog("error", `[wo13] template editor failed: ${message}`);
-        plugin?.showNotice?.(`打开模板设计器失败：${message}`, 4200, "error");
+        plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0285", "打开模板设计器失败：${message}", { message }), 4200, "error");
     }
 }
 
@@ -959,7 +960,7 @@ export async function openPluginExternalImport(plugin: any): Promise<void> {
                 setStatus(`已导入 ${blockIDs.length} 张 → 「${picked.deckName}」\n导入文档：${docID}`);
                 importBtn.disabled = true;
                 parseBtn.disabled = false;
-                plugin?.showNotice?.(`已导入 ${blockIDs.length} 张到「${picked.deckName}」`, 3200, "info");
+                plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0286", "已导入 ${count} 张到「${deck}」", { count: blockIDs.length, deck: picked.deckName }), 3200, "info");
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 setStatus(`导入失败：${message}`, "error");

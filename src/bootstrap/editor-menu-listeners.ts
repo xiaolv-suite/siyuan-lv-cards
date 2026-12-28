@@ -12,6 +12,7 @@ import { isBlockFlashcardExcluded } from "@/core/block-attributes";
 import { resolveCardSourceSync } from "@/core/card-source";
 import { isBlockElementReadOnly } from "@/core/editor-qa-service";
 import { openOcclusionDeckFlow } from "@/ui/deck-tree-picker-launcher";
+import { tx } from "@/libs/i18n-tx";
 
 export function createEditorMenuListeners(plugin: any) {
     const encryptedBlockedLabel = () => plugin.i18n?.encryptedNotebookMenuLabel
@@ -36,22 +37,22 @@ export function createEditorMenuListeners(plugin: any) {
             }
             if (encrypted && !encrypted.ok) {
                 plugin.showNotice(plugin.encryptedNotebookBlockedText?.(encrypted)
-                    || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。", 3400, "error");
+                    || tx(plugin.i18n, "c1254_cards_0278", "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。"), 3400, "error");
                 return;
             }
             await setBlockAttrs(docId, buildDocInitialAttrs());
-            plugin.showNotice(plugin.i18n.menuAddDocReviewSuccess ?? "✦ 已加入整篇文档温故排期", 2500, "info");
+            plugin.showNotice(plugin.i18n.menuAddDocReviewSuccess ?? tx(plugin.i18n, "c1254_cards_0295", "✦ 已加入整篇文档温故排期"), 2500, "info");
         } catch (e) {
-            plugin.showNotice("加入文档温故排期失败：" + (e instanceof Error ? e.message : e), 3000, "error");
+            plugin.showNotice(tx(plugin.i18n, "c1254_cards_0296", "加入文档温故排期失败：${error}", { error: e instanceof Error ? e.message : String(e) }), 3000, "error");
         }
     };
 
     const removeDocFromReview = async (docId: string) => {
         try {
             await setBlockAttrs(docId, buildDocRemoveAttrs());
-            plugin.showNotice(plugin.i18n.menuRemoveDocReviewSuccess ?? "已移出文档温故排期", 2500, "info");
+            plugin.showNotice(plugin.i18n.menuRemoveDocReviewSuccess ?? tx(plugin.i18n, "c1254_cards_0297", "已移出文档温故排期"), 2500, "info");
         } catch (e) {
-            plugin.showNotice("移出文档温故排期失败：" + (e instanceof Error ? e.message : e), 3000, "error");
+            plugin.showNotice(tx(plugin.i18n, "c1254_cards_0298", "移出文档温故排期失败：${error}", { error: e instanceof Error ? e.message : String(e) }), 3000, "error");
         }
     };
 

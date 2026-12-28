@@ -9,6 +9,7 @@ import {
     bindMobileVisualViewport,
 } from "@/libs/dialog";
 import { lvLog, lvLogDump } from "@/libs/log";
+import { tx } from "@/libs/i18n-tx";
 import {
     getNotebooks,
     createDocWithMd,
@@ -430,6 +431,8 @@ export interface CardReceiptPorts {
     undo: (target: CardReceiptTarget) => Promise<void>;
     notify?: (message: string, level: "info" | "error") => void;
     onChange?: (state: CardReceiptSnapshot) => void;
+    /** 宿主词条（缺失/测试时回退中文兜底） */
+    i18n?: any;
 }
 
 /**
@@ -499,7 +502,7 @@ export class CardReceiptController {
             await this.ports.locate(this.target);
             return true;
         } catch (e: any) {
-            this.ports.notify?.(e?.message || "无法定位原块", "error");
+            this.ports.notify?.(e?.message || tx(this.ports.i18n, "c1254_cards_0271", "无法定位原块"), "error");
             return false;
         } finally {
             this.busy = false;
@@ -516,7 +519,7 @@ export class CardReceiptController {
             await this.ports.tryNow(this.target);
             return true;
         } catch (e: any) {
-            this.ports.notify?.(e?.message || "试刷失败", "error");
+            this.ports.notify?.(e?.message || tx(this.ports.i18n, "c1254_cards_0272", "试刷失败"), "error");
             return false;
         } finally {
             this.busy = false;
@@ -528,7 +531,7 @@ export class CardReceiptController {
     async undo(): Promise<boolean> {
         if (this.closed || this.busy) return false;
         if (!this.canUndo) {
-            this.ports.notify?.("撤销窗口已结束（8 秒）", "info");
+            this.ports.notify?.(tx(this.ports.i18n, "c1254_cards_0273", "撤销窗口已结束（8 秒）"), "info");
             this.close();
             return false;
         }
@@ -540,7 +543,7 @@ export class CardReceiptController {
             return true;
         } catch (e: any) {
             failed = true;
-            this.ports.notify?.(e?.message || "撤销失败，请稍后重试", "error");
+            this.ports.notify?.(e?.message || tx(this.ports.i18n, "c1254_cards_0274", "撤销失败，请稍后重试"), "error");
             return false;
         } finally {
             this.busy = false;
@@ -688,7 +691,7 @@ export async function tryJustCreatedCard(plugin: any, target: CardReceiptTarget)
     }
     if (typeof plugin?.openReviewTab === "function") {
         plugin.openReviewTab({ cram: true });
-        plugin.showNotice?.("已进入突击模式试刷（不写复习记录、不影响排期）", 2600, "info");
+        plugin.showNotice?.(tx(plugin?.i18n, "c1254_cards_0275", "已进入突击模式试刷（不写复习记录、不影响排期）"), 2600, "info");
         return "legacy";
     }
     return "unavailable";
@@ -1000,11 +1003,11 @@ export function showCardReceipt(plugin: any, target: CardReceiptTarget): CardRec
         cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
         locate: async (t) => {
             const ok = await openBlockById(t.blockID, t.docID).catch(() => false);
-            if (!ok) showMessage("无法定位原块（可能已被移动或删除），卡片仍在卡组中", 3000, "info");
+            if (!ok) showMessage(tx(plugin?.i18n, "c1254_cards_0276", "无法定位原块（可能已被移动或删除），卡片仍在卡组中"), 3000, "info");
         },
         tryNow: async (t) => {
             const mode = await tryJustCreatedCard(plugin, t);
-            if (mode === "unavailable") showMessage("卡片索引尚未就绪，稍后可在卡组中直接试刷", 3000, "info");
+            if (mode === "unavailable") showMessage(tx(plugin?.i18n, "c1254_cards_0277", "卡片索引尚未就绪，稍后可在卡组中直接试刷"), 3000, "info");
         },
         undo: async (t) => {
             const res = await undoJustCreatedCard(plugin, t);
@@ -1017,6 +1020,7 @@ export function showCardReceipt(plugin: any, target: CardReceiptTarget): CardRec
             showMessage(toast, 2400, "info");
         },
         notify: (message, level) => showMessage(message, level === "error" ? 3200 : 2400, level),
+        i18n: plugin?.i18n,
         onChange: (state) => {
             view?.update(state);
             if (!state.closed) return;
@@ -1129,7 +1133,7 @@ export async function openPluginQuickCardFromSelection(plugin: any, blockID: str
     }
     if (encrypted && !encrypted.ok) {
         plugin.showNotice(plugin.encryptedNotebookBlockedText?.(encrypted)
-            || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。", 3400, "error");
+            || tx(plugin.i18n, "c1254_cards_0278", "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。"), 3400, "error");
         return;
     }
     try {
@@ -1370,7 +1374,7 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                                 h.exportAllBackupBundle(stores as Record<string, unknown>, todayDate());
                             }).catch((e: any) => {
                                 lvLog("error", `exportBackup failed: ${e instanceof Error ? e.message : String(e)}`);
-                                plugin.showNotice(plugin.i18n.backupExportFail ?? "备份导出失败", 3000, "error");
+                                plugin.showNotice(plugin.i18n.backupExportFail ?? tx(plugin.i18n, "c1254_cards_0279", "备份导出失败"), 3000, "error");
                             });
                         },
                         restore: (text: string) => plugin.sessionService.restoreBackupFromFile(text),
@@ -2155,7 +2159,7 @@ export async function openOrCreateDynamicBoardDoc(plugin: any): Promise<string> 
         throw new Error(plugin.i18n.quickCardFail);
     }
     plugin.openSiYuanTarget(docID);
-    plugin.showNotice((plugin.i18n as any).dynamicBoardOpened ?? "已打开《闪卡动态看板与错题本》", 2500, "info");
+    plugin.showNotice((plugin.i18n as any).dynamicBoardOpened ?? tx(plugin.i18n, "c1254_cards_0280", "已打开《闪卡动态看板与错题本》"), 2500, "info");
     return docID;
 }
 

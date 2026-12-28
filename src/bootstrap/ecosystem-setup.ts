@@ -16,6 +16,7 @@ import {
     type LvSearchResultItem,
 } from "@/libs/notice";
 import { lvLog } from "@/libs/log";
+import { tx } from "@/libs/i18n-tx";
 import { localDate, calcStreak } from "@/core/revlog";
 import { rollDateIfNeeded } from "@/core/suspend-today";
 import { cachedDueCount, getDueCardsDualTrack, invalidateDueCache, addRiffCards, enrollCardsDualTrack } from "@/api/due-shared";
@@ -480,7 +481,7 @@ export function handleCardsQuickAction(plugin: any, action: string): void {
     } else if (act.includes("重新计算") || act.includes("曲线") || act.includes("排期") || act.includes("fsrs")) {
         invalidateDueCache();
         plugin.refreshDueBadge();
-        plugin.showNotice("已重新计算卡片遗忘曲线排期与待复习卡池", 2500, "info");
+        plugin.showNotice(tx(plugin.i18n, "c1254_cards_0299", "已重新计算卡片遗忘曲线排期与待复习卡池"), 2500, "info");
     } else if (act.includes("水蛭")) {
         plugin.openTabOf(TAB_DASHBOARD, { tab: "maintenance" });
     } else if (act.includes("牌组") || act.includes("卡组") || act.includes("卡包")) {
@@ -693,7 +694,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
             try {
                 text = result && plugin.encryptedNotebookBlockedText?.(result);
             } catch {}
-            plugin.showNotice(text || "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。", 3400, "error");
+            plugin.showNotice(text || tx(plugin.i18n, "c1254_cards_0278", "加密笔记本暂不支持闪卡制卡、入组、文档温故与复习。请改用普通笔记本。"), 3400, "error");
             return true;
         };
         const writable = (s: any) => !s?.isDocument && !s?.isReadOnly;
@@ -797,7 +798,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
                 isAvailable: (s: any) => writable(s) && Boolean(s?.hasText || s?.hasImage),
                 execute: async (_blockID: string, _snap: any, _batchIDs: string[] | undefined, ids: string[]) => {
                     await plugin.addInboxItems(ids);
-                    plugin.showNotice(`已将 ${ids.length} 个内容块收入闪卡材料收件箱`, 2200, "info");
+                    plugin.showNotice(tx(plugin.i18n, "c1254_cards_0300", "已将 ${count} 个内容块收入闪卡材料收件箱", { count: ids.length }), 2200, "info");
                 },
             },
         ];
