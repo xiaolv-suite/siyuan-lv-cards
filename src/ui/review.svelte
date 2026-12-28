@@ -868,7 +868,7 @@
     async function toggleNativeFlagCurrent(): Promise<void> {        const card = current;
         if (!card || nativeFlagBusy) return;
         if (!isV2ActiveCard()) {
-            showMessage("原生旗标只在思源 3.9 闪卡（V2 Active）下可用", 2600, "info");
+            showMessage(tx("c1254_cards_0110", "原生旗标只在思源 3.9 闪卡（V2 Active）下可用"), 2600, "info");
             return;
         }
         nativeFlagBusy = true;
@@ -877,7 +877,7 @@
             await setV2CardFlag([card.cardID], next ? 1 : 0);
             if (next) nativeFlaggedByPlugin.add(card.cardID);
             else nativeFlaggedByPlugin.delete(card.cardID);
-            showMessage(next ? "已打思源原生旗标 1" : "已清除原生旗标", 1800, "info");
+            showMessage(next ? tx("c1254_cards_0111", "已打思源原生旗标 1") : tx("c1254_cards_0112", "已清除原生旗标"), 1800, "info");
         } catch (e: any) {
             showMessage(friendlyError(e, t), 2600, "error");
         } finally {
@@ -890,7 +890,7 @@
         const card = current;
         if (!card) return;
         if (!isV2ActiveCard()) {
-            showMessage("稍后编辑标记只在思源 3.9 闪卡（V2 Active）下可用", 2600, "info");
+            showMessage(tx("c1254_cards_0113", "稍后编辑标记只在思源 3.9 闪卡（V2 Active）下可用"), 2600, "info");
             return;
         }
         const note = String(currentRiffTitle || "").trim() || "复习时标记：稍后回原文修订";
@@ -901,7 +901,7 @@
                 note: note.slice(0, 80),
                 changedAt: Date.now(),
             });
-            showMessage("已标记稍后编辑（原生稍后修订清单可见）", 2000, "info");
+            showMessage(tx("c1254_cards_0114", "已标记稍后编辑（原生稍后修订清单可见）"), 2000, "info");
         } catch (e: any) {
             showMessage(friendlyError(e, t), 2600, "error");
         }
@@ -1385,7 +1385,7 @@
         setOverride("cardFontScale", next);
         const text = formatFontScalePercent(next);
         announce(`字号已调整至 ${text}`, "polite");
-        showMessage(`${t.review.fontScaleTitle ?? "卡面字号"}: ${text}`, 1200, "info");
+        showMessage(tx("c1254_cards_0115", "卡面字号") + ": " + text, 1200, "info");
     }
 
     function toggleMarkIssue() {
@@ -1448,14 +1448,14 @@
     function openCanvasInEditor(canvasId?: string) {
         const id = resolveEditorNavigationBlockId(canvasId, current?.blockID);
         if (!id) {
-            showMessage(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除", 2500, "info");
+            showMessage(tx("c1254_cards_0116", "原笔记块不存在或已被删除"), 2500, "info");
             return;
         }
         suspendStopwatch();
         if (zenMode) {
             zenMode = false;
         }
-        showMessage(t.review?.canvasEditOpen ?? "已在思源编辑器中打开画布进行编辑，保存后切回闪卡即可自动同步", 3000, "info");
+        showMessage(tx("c1254_cards_0117", "已在思源编辑器中打开画布进行编辑，保存后切回闪卡即可自动同步"), 3000, "info");
         try {
             if (ctx.isMobile && canOpenMobileFile()) {
                 disarmReviewHistory(true);
@@ -1492,7 +1492,7 @@
         // hPath 回退面包屑可能给出 heading-1 这类展示 ID；预览必须落到可解析的真实块。
         const id = resolved && isSiyuanBlockId(resolved) ? resolved : current?.blockID;
         if (!id) {
-            showMessage(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除", 2500, "info");
+            showMessage(tx("c1254_cards_0116", "原笔记块不存在或已被删除"), 2500, "info");
             return;
         }
         sourcePreviewBlockId = id;
@@ -1571,7 +1571,7 @@
         const docNodeId = currentBreadcrumbs?.nodes.find(node => node.type === "doc")?.targetId ?? "";
         const id = resolveSourceBesideBlockId(targetId, docNodeId, current?.blockID);
         if (!id) {
-            showMessage(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除", 2500, "info");
+            showMessage(tx("c1254_cards_0116", "原笔记块不存在或已被删除"), 2500, "info");
             return;
         }
         if (ctx.isMobile) {
@@ -2100,7 +2100,7 @@
             }
             if (blocked) {
                 showMessage(ctx.encryptedNotebookBlockedText?.({ ok: false, notebookIDs: [notebookID], names: [] })
-                    ?? (t?.encryptedNotebookBlocked ?? "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"), 3600, "error");
+                    ?? tx("c1254_cards_0118", "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"), 3600, "error");
                 scopeKey = "all";
                 ctx.onScopePersist(scopeKey);
             }
@@ -2489,9 +2489,9 @@
                 reviewPopHandler = undefined;
                 if (sessionDone || !current) return;
                 const rawMsg = t.review?.backConfirm;
-                const confirmMsg = typeof rawMsg === "function" ? rawMsg() : (rawMsg ?? "复习进行中，退出将计入本次已复习卡片");
+                const confirmMsg = typeof rawMsg === "function" ? rawMsg() : (rawMsg ?? tx("c1254_cards_0119", "复习进行中，退出将计入本次已复习卡片"));
                 const confirmed = await lvConfirm({
-                    title: t.review?.backConfirmTitle ?? "退出复习",
+                    title: tx("c1254_cards_0120", "退出复习"),
                     content: confirmMsg,
                 });
                 if (confirmed) {
@@ -2642,7 +2642,7 @@
                 cardMemo = memoAttrs.memo;
                 showMemoEditor = false;
             }
-            showMessage(t.review.memoSavedToast ?? "助记便签已保存，下次复习时将提醒你", 2500, "info");
+            showMessage(tx("c1254_cards_0121", "助记便签已保存，下次复习时将提醒你"), 2500, "info");
         } catch (e: any) {
             if (isDisposed) return;
             showMessage(friendlyError(e, t), 4000, "error");
@@ -2697,8 +2697,8 @@
             });
             if (isDisposed) return;
             showMessage(isExternalExamSource
-                ? "✓ 已取消闪卡；考试题目、答案与解析已保留"
-                : "✓ 已取消制卡，笔记正文完整保留", 3000, "info");
+                ? tx("c1254_cards_0122", "✓ 已取消闪卡；考试题目、答案与解析已保留")
+                : tx("c1254_cards_0123", "✓ 已取消制卡，笔记正文完整保留"), 3000, "info");
             purgeRemovedCardState(card.cardID, card.blockID);
             showRetireModal = false;
             showDeleteModal = false;
@@ -2724,7 +2724,7 @@
         if (!current || isCardActionBusy(submitting, rescheduleBusy, dismissBusy, retireBusy, deleteBusy)) return;
         if (isExternalExamSource) {
             showDeleteModal = false;
-            showMessage("该题块来自小驴考试，闪卡不能物理删除；请在考试题库中删除", 4000, "error");
+            showMessage(tx("c1254_cards_0124", "该题块来自小驴考试，闪卡不能物理删除；请在考试题库中删除"), 4000, "error");
             return;
         }
         const card = current;
@@ -2736,7 +2736,7 @@
                 invalidateCache: invalidateDueCache,
             });
             if (isDisposed) return;
-            showMessage("🗑️ 已物理删除该笔记块及正文", 3000, "info");
+            showMessage(tx("c1254_cards_0125", "🗑️ 已物理删除该笔记块及正文"), 3000, "info");
             purgeRemovedCardState(card.cardID, card.blockID);
             showRetireModal = false;
             showDeleteModal = false;
@@ -3051,7 +3051,7 @@
         if (top && top.snapshotSeq === snap.snapshotSeq) {
             undoHistory();
         } else {
-            showMessage("已有后续作答，请按 P/Q 逐级撤销", 2000, "info");
+            showMessage(tx("c1254_cards_0126", "已有后续作答，请按 P/Q 逐级撤销"), 2000, "info");
         }
     }
 
@@ -3124,10 +3124,10 @@
                     await batchSetRiffCardsDueTime([{ id: snap.current.cardID, due: snap.preDue }]);
                     invalidateDueCache();
                 } catch {
-                    showMessage("本地记录已回退，但内核排期未能恢复（可手动改期）", 3600, "info");
+                    showMessage(tx("c1254_cards_0127", "本地记录已回退，但内核排期未能恢复（可手动改期）"), 3600, "info");
                 }
             } else {
-                showMessage("本地记录已回退；旧版内核不支持撤销排期，这张卡的 FSRS 排期仍是评分后的结果", 4000, "info");
+                showMessage(tx("c1254_cards_0128", "本地记录已回退；旧版内核不支持撤销排期，这张卡的 FSRS 排期仍是评分后的结果"), 4000, "info");
             }
         }
         if (snap.dismissedBlockID && siyuanApi.setBlockAttrs) {
@@ -3186,7 +3186,7 @@
     /** SK3：评分入口锁——在途期间的重复点击/回车复用同一 Promise，不产生第二次内核写入。 */
     function rate(rating: Rating, force = false): Promise<void> {
         if (unknownReceiptLocked) {
-            showMessage("评分回执未知：本卡已锁定，请先刷新队列核对状态后再评", 2600, "info");
+            showMessage(tx("c1254_cards_0129", "评分回执未知：本卡已锁定，请先刷新队列核对状态后再评"), 2600, "info");
             return Promise.resolve();
         }
         if (rateInFlight) {
@@ -3206,7 +3206,7 @@
         // SK3：写回执已落定的卡只允许经撤销后再评；若上一笔本地记账失败而卡面未及切走，
         // 这里必须拦住第二次内核评分，防止同卡双计。强化重现卡（lvRequeue）只本地推进，不受此限。
         if (shouldBlockRepeatRate(card.cardID, reviewedIDs, Boolean(card.lvRequeue || card.v2RepeatDue || card.v2LearnAhead))) {
-            showMessage("本卡已记分，请刷新队列继续", 2200, "info");
+            showMessage(tx("c1254_cards_0130", "本卡已记分，请刷新队列继续"), 2200, "info");
             return;
         }
         if (!canRateCurrentCard(Boolean(card), sessionPaused, showAnswer, force, actionBusy)) {
@@ -3309,8 +3309,8 @@
                     if (!presentationShouldSuppressNotification()) {
                         showMessage(
                             evicted > 0
-                                ? `已自动埋藏 ${v2Res.buriedSiblingIDs.length} 张同源兄弟卡（本场队列已剔除 ${evicted} 张）`
-                                : `已自动埋藏 ${v2Res.buriedSiblingIDs.length} 张同源兄弟卡`,
+                                ? tx("c1254_cards_0131", "已自动埋藏 ${n} 张同源兄弟卡（本场队列已剔除 ${evicted} 张）", { n: v2Res.buriedSiblingIDs.length, evicted })
+                                : tx("c1254_cards_0132", "已自动埋藏 ${n} 张同源兄弟卡", { n: v2Res.buriedSiblingIDs.length }),
                             2600,
                             "info",
                         );
@@ -3386,7 +3386,7 @@
             const forgotCardID = rating === 1 ? card.cardID : null;
             const forgotBlockID = rating === 1 ? card.blockID : null;
             if (localRecordFailed) {
-                showMessage("评分已在内核生效，但本地明细写入失败；本卡不会重复计分", 4200, "error");
+                showMessage(tx("c1254_cards_0133", "评分已在内核生效，但本地明细写入失败；本卡不会重复计分"), 4200, "error");
             }
             await next();
             // BJ-4：遗忘后显示错误原因标注（旁路增强，不阻塞下一张）。
@@ -3598,7 +3598,7 @@
     function openInEditor(targetId?: string) {
         const id = resolveEditorNavigationBlockId(targetId, current?.blockID);
         if (!id) {
-            showMessage(t.review?.sourceNotFound ?? "原笔记块不存在或已被删除", 2500, "info");
+            showMessage(tx("c1254_cards_0116", "原笔记块不存在或已被删除"), 2500, "info");
             return;
         }
         if (zenMode) {
@@ -3791,7 +3791,7 @@
         answerCache.delete(blockID);
         await loadBlockDOM(blockID);
         resumeStopwatch();
-        showMessage("已原地更新卡片并刷新卡面 ✓", 1800, "info");
+        showMessage(tx("c1254_cards_0134", "已原地更新卡片并刷新卡面 ✓"), 1800, "info");
         return true;
     }
 
@@ -3948,7 +3948,7 @@
                 break;
             case "toggle-zen":
                 zenMode = !zenMode;
-                showMessage(zenMode ? "已开启沉浸专注模式 (按 z 退出)" : "已退出专注模式", 1500, "info");
+                showMessage(zenMode ? tx("c1254_cards_0135", "已开启沉浸专注模式 (按 z 退出)") : tx("c1254_cards_0136", "已退出专注模式"), 1500, "info");
                 break;
             case "toggle-star":
                 toggleStarCurrent();
@@ -4277,7 +4277,7 @@
             notebooks = nbs;
             const targetNb = nbs.find(n => /(🐴\s*)?小驴(生态|空间|闪卡|管家)/.test(n.name || "")) ?? nbs[0];
             if (!targetNb) {
-                showMessage(t.onboardingNoNotebook ?? "请先在思源中打开一个笔记本", 2800, "error");
+                showMessage(tx("c1254_cards_0137", "请先在思源中打开一个笔记本"), 2800, "error");
                 return false;
             }
             // 3.9 双轨：示例卡也要按当前 V2 状态走原生高级卡源，否则示例库在 V2 下变成孤立的 V1 卡
@@ -4297,7 +4297,7 @@
                 }
             }
             await loadQueue();
-            showMessage(`已为您生成 ${allTypeSampleCards().length} 张全类型内置示例闪卡 ✓`, 2600, "info");
+            showMessage(tx("c1254_cards_0138", "已为您生成 ${n} 张全类型内置示例闪卡 ✓", { n: allTypeSampleCards().length }), 2600, "info");
             return true;
         } catch (e: any) {
             showMessage(friendlyError(e, t), 3200, "error");
@@ -4324,7 +4324,7 @@
         }
         if (emptyQueue) {
             exitCramSession({ reload: false });
-            showMessage("当前暂无可刷闪卡，可前往「卡组集市」导入精选卡组", 2800, "info");
+            showMessage(tx("c1254_cards_0139", "当前暂无可刷闪卡，可前往「卡组集市」导入精选卡组"), 2800, "info");
         }
     }
 
@@ -4333,7 +4333,7 @@
             .filter(c => forgottenCardIDs.has(c.cardID))
             .map(c => ({ ...c, lvRequeue: undefined }));
         if (forgottenCards.length === 0) {
-            showMessage("本场暂无可强化的遗忘卡", 2000, "info");
+            showMessage(tx("c1254_cards_0140", "本场暂无可强化的遗忘卡"), 2000, "info");
             return;
         }
         resetCramSessionState({ keepSubset: true });
@@ -4346,7 +4346,7 @@
             .filter(c => isCardStarred(c) || sessionStarredCardIDs.has(c.cardID))
             .map(c => ({ ...c, lvRequeue: undefined }));
         if (starredCards.length === 0) {
-            showMessage("本场暂无可专项练习的星标卡", 2000, "info");
+            showMessage(tx("c1254_cards_0141", "本场暂无可专项练习的星标卡"), 2000, "info");
             return;
         }
         resetCramSessionState({ keepSubset: true });
@@ -4649,7 +4649,7 @@
             }
         } catch (e) {
             if (isDisposed || seq !== docReviewSeq) return;
-            showMessage("加载文档温故队列失败：" + friendlyError(e, t), 3000, "error");
+            showMessage(tx("c1254_cards_0142", "加载文档温故队列失败：") + friendlyError(e, t), 3000, "error");
         }
     }
 
@@ -4666,7 +4666,7 @@
             }
             if (encrypted && !encrypted.ok) {
                 showMessage(ctx.encryptedNotebookBlockedText?.(encrypted)
-                    ?? (t?.encryptedNotebookBlocked ?? "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"), 3600, "error");
+                    ?? tx("c1254_cards_0118", "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"), 3600, "error");
                 return;
             }
             const nextAttrs = buildDocReviewAttrs(rating, item);
@@ -4684,7 +4684,7 @@
                 docRatingUndoTimer = null;
                 lastDocRatingUndo = null;
             }, 8000);
-            showMessage(t?.docReviewDoneUndoToast ?? "文档温故进度已更新（8 秒内可撤销）", 2200, "info");
+            showMessage(tx("c1254_cards_0143", "文档温故进度已更新（8 秒内可撤销）"), 2200, "info");
             docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
             currentDocReviewItem = docReviewQueue[0] ?? null;
             syncDocReadingResume(currentDocReviewItem);
@@ -4724,7 +4724,7 @@
         const item = currentDocReviewItem;
         try {
             await siyuanApi.setBlockAttrs(item.docId, buildDocSnoozeAttrs(item, days));
-            showMessage("已延期 " + days + " 天", 2000, "info");
+            showMessage(tx("c1254_cards_0144", "已延期 ${days} 天", { days }), 2000, "info");
             docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
             currentDocReviewItem = docReviewQueue[0] ?? null;
             syncDocReadingResume(currentDocReviewItem);
@@ -4741,7 +4741,7 @@
         const item = currentDocReviewItem;
         try {
             await siyuanApi.setBlockAttrs(item.docId, buildDocRemoveAttrs());
-            showMessage(t?.menuRemoveDocReviewSuccess ?? "已移出文档温故排期", 2000, "info");
+            showMessage(tx("c1254_cards_0145", "已移出文档温故排期"), 2000, "info");
             docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
             currentDocReviewItem = docReviewQueue[0] ?? null;
             syncDocReadingResume(currentDocReviewItem);
@@ -4850,7 +4850,7 @@
 >
     <!-- R57 复习顶栏：独立复习页签缺少 Hub 外壳时的固定返回路径（完成屏也可见；手机端整合 44x44px 关闭钮） -->
         {#if privacyActive}
-            <div class="lv-privacy-badge" role="status" data-testid="review-privacy-badge">🛡 演示私密模式：来源与卡组名已脱敏</div>
+            <div class="lv-privacy-badge" role="status" data-testid="review-privacy-badge">{tx("c1254_cards_0146", "🛡 演示私密模式：来源与卡组名已脱敏")}</div>
         {/if}
         <div class="lv-review-topbar">
             <button type="button" class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => { disarmReviewHistory(); ctx.openDashboard(); }} title={t.review?.returnHome ?? "返回闪卡主页"}>
@@ -4978,16 +4978,16 @@
             <div class="lv-center lv-ready-wrap" role="region" aria-label="突击模式空态" data-testid="cram-empty-state">
                 <div class="lv-ready-hub" style="max-width: 520px; text-align: center; padding: var(--lv-sp-5);">
                     <div class="lv-ready-title-group" style="align-items: center;">
-                        <span class="lv-ready-eyebrow"><LvIcon name="zap" size={13} /> 突击快刷 · {headScopeLabel}</span>
-                        <h2 class="lv-ready-title">当前突击筛选条件下暂无匹配卡片</h2>
-                        <p class="lv-ready-desc">当前范围内没有符合当前突击条件（{cramScope === "leech" ? "水蛭卡" : cramScope === "weekDue" ? "本周到期" : "当前筛选"}）的卡片，正式复习队列与进度均保持完好。</p>
+                        <span class="lv-ready-eyebrow"><LvIcon name="zap" size={13} /> {tx("c1254_cards_0147", "突击快刷")} · {headScopeLabel}</span>
+                        <h2 class="lv-ready-title">{tx("c1254_cards_0148", "当前突击筛选条件下暂无匹配卡片")}</h2>
+                        <p class="lv-ready-desc">{tx("c1254_cards_0149", "当前范围内没有符合当前突击条件（${scope}）的卡片，正式复习队列与进度均保持完好。", { scope: cramScope === "leech" ? tx("c1254_cards_0150", "水蛭卡") : cramScope === "weekDue" ? tx("c1254_cards_0151", "本周到期") : tx("c1254_cards_0152", "当前筛选") })}</p>
                     </div>
                     <div class="lv-ready-card-footer" style="justify-content: center; margin-top: var(--lv-sp-3);">
                         <button type="button" class="b3-button b3-button--outline" onclick={openCramModal} data-testid="cram-empty-filter-btn">
-                            <LvIcon name="zap" size={14} /> 调整突击筛选
+                            <LvIcon name="zap" size={14} /> {tx("c1254_cards_0153", "调整突击筛选")}
                         </button>
                         <button type="button" class="b3-button lv-btn-primary" onclick={() => exitCramSession()} data-testid="cram-empty-exit-btn">
-                            <LvIcon name="home" size={14} /> 退出突击模式
+                            <LvIcon name="home" size={14} /> {tx("c1254_cards_0154", "退出突击模式")}
                         </button>
                     </div>
                 </div>
@@ -5283,6 +5283,7 @@
                             bind:occlHidden
                             bind:activeGroup={occlActiveGroup}
                             showAnswer={showAnswer || isPeekingAnswer}
+                            {tx}
                         />
                         {#if !showAnswer}
                             <ReviewRescheduleModal
@@ -5344,11 +5345,11 @@
                                 <span class="lv-memory-item">{memoryStatus.stateLabel}</span>
                                 {#if memoryStatus.stabilityText}
                                     <span class="lv-memory-sep" aria-hidden="true">·</span>
-                                    <span class="lv-memory-item">稳定度 {memoryStatus.stabilityText}</span>
+                                    <span class="lv-memory-item">{tx("c1254_cards_0155", "稳定度")} {memoryStatus.stabilityText}</span>
                                 {/if}
                                 {#if memoryStatus.difficultyText}
                                     <span class="lv-memory-sep" aria-hidden="true">·</span>
-                                    <span class="lv-memory-item">难度 {memoryStatus.difficultyText}</span>
+                                    <span class="lv-memory-item">{tx("c1254_cards_0156", "难度")} {memoryStatus.difficultyText}</span>
                                 {/if}
                                 <span class="lv-memory-sep" aria-hidden="true">·</span>
                                 <span class="lv-memory-item">{memoryStatus.riskLabel}</span>

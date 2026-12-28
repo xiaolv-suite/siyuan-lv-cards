@@ -45,6 +45,14 @@
         onSwipeUndo?: () => void;
     } = $props();
 
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}|\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
+
     let barTouchStartX = 0;
     let barTouchStartY = 0;
     let swipeHintText = $state("");
@@ -101,7 +109,7 @@
         {#if swipeHintText}
             <span class="lv-gesture-feedback">{swipeHintText}</span>
         {:else}
-            <span>← 左滑跳过{#if canUndo && onSwipeUndo} · 右滑撤销 →{/if}</span>
+            <span>{tx("c1254_cards_0161", "← 左滑跳过")}{#if canUndo && onSwipeUndo} · {tx("c1254_cards_0162", "右滑撤销 →")}{/if}</span>
         {/if}
     </div>
 {/if}

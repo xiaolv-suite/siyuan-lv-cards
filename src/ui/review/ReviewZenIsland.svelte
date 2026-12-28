@@ -18,6 +18,14 @@
         onOpenMemo: () => void;
         onExitZen: () => void;
     } = $props();
+
+    const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
+        let cur: any = t;
+        for (const part of String(key || "").split(".")) cur = cur && typeof cur === "object" ? cur[part] : undefined;
+        let value = typeof cur === "string" && cur ? cur : fallback;
+        if (params) for (const [name, val] of Object.entries(params)) value = value.replace(new RegExp(`\\$\\{${name}\\}|\\{${name}\\}`, "g"), String(val));
+        return value;
+    });
 </script>
 
 <div class="lv-zen-island" role="toolbar" aria-label="专注模式工具栏">
@@ -68,7 +76,7 @@
         aria-keyshortcuts="z"
         onclick={(e) => { e.stopPropagation(); onExitZen(); }}
     >
-        <span>退出专注 (z)</span>
+        <span>{tx("c1254_cards_0166", "退出专注 (z)")}</span>
     </button>
 </div>
 

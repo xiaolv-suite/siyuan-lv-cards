@@ -36,7 +36,7 @@ describe("WO-09 P1 修复：原生 bury 载荷字段与示例卡数量文案", (
         expect(review).not.toContain("13 张");
         expect(dashboard).not.toContain("13 张");
 
-        expect(review).toContain("已为您生成 ${allTypeSampleCards().length} 张全类型内置示例闪卡");
+        expect(review).toContain('tx("c1254_cards_0138", "已为您生成 ${n} 张全类型内置示例闪卡 ✓", { n: allTypeSampleCards().length })');
         expect(dashboard).toContain("一键生成内置示例闪卡（${allTypeSampleCards().length} 张）");
     });
 });

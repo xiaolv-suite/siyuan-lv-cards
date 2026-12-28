@@ -881,6 +881,6 @@ describe("LV-UX-11 防丢稿守卫与温故撤销 i18n 键", () => {
         const src = readFileSync(resolve(process.cwd(), "src/ui/review.svelte"), "utf8");
         expect(zh.docReviewDoneUndoToast).toContain("8 秒内可撤销");
         expect(en.docReviewDoneUndoToast).toContain("8 seconds");
-        expect(src).toContain("docReviewDoneUndoToast");
+        expect(src).toContain("c1254_cards_0143");
     });
 });
