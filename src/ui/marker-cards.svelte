@@ -14,6 +14,8 @@
         dualFormat?: "triple-colon" | "double-question";
     }
 
+    import { tx } from "@/libs/i18n-tx";
+
     let { i18n, items, onCreate, onClose }: {
         i18n: any;
         items: MarkerItem[];
@@ -111,11 +113,11 @@
             <span>
                 {t.markerHint.replace("${n}", String(items.length))}
                 {#if totalCards !== items.length}
-                    <span class="ft__smaller ft__on-surface"> · 双向卡按正反两张计，预计共 {totalCards} 张</span>
+                    <span class="ft__smaller ft__on-surface">{tx(t, "c1254_cards_0232", "· 双向卡按正反两张计，预计共 {n} 张", { n: totalCards })}</span>
                 {/if}
             </span>
             {#if warnItemCount > 0}
-                <span class="lv-chip2 lv-chip2--warn" style="margin-left: 6px" title="部分条目存在过长、多问或答案泄漏，仍可直接制卡，也可先精简">{warnItemCount} 条可学性提醒</span>
+                <span class="lv-chip2 lv-chip2--warn" style="margin-left: 6px" title="部分条目存在过长、多问或答案泄漏，仍可直接制卡，也可先精简">{tx(t, "c1254_cards_0233", "{n} 条可学性提醒", { n: warnItemCount })}</span>
             {/if}
         </div>
         {#if items.length > 0}
@@ -126,7 +128,7 @@
                         class="b3-button b3-button--small b3-button--outline lv-btn-tool"
                         onclick={pickCleanOnly}
                     >
-                        <span>只选良构项</span>
+                        <span>{tx(t, "c1254_cards_0234", "只选良构项")}</span>
                     </button>
                 {/if}
                 <button
@@ -164,7 +166,7 @@
                 <input type="checkbox" class="lv-check" checked={picked.has(it.blockID)} onchange={() => toggle(it.blockID)} />
                 <span class="lv-chip2 lv-chip2--default lv-marker-kind">{it.kind === "qa" ? t.markerKindQa : t.markerKindWhole}</span>
                 {#if it.reversed}
-                    <span class="lv-chip2 lv-chip2--primary lv-marker-kind" title="`:::` / `??` 双向卡：一次生成正反两张独立排期卡">双向 · 2 张</span>
+                    <span class="lv-chip2 lv-chip2--primary lv-marker-kind" title="`:::` / `??` 双向卡：一次生成正反两张独立排期卡">{tx(t, "c1254_cards_0235", "双向 · 2 张")}</span>
                 {/if}
                 <span class="lv-marker-text" title={it.kind === "qa" ? `${it.front} :: ${it.back}` : it.front}>
                     {it.kind === "qa" ? `${it.front} → ${it.back}` : it.front}

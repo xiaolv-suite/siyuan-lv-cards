@@ -4,6 +4,7 @@
      * 验收硬性要求：差异先于写入可见；取消/拒绝保留原卡；纯前端流转，不产生评分/外发。 */
     import { charDiff } from "@/core/field-diff";
     import { checkMinimumInformationPrinciple } from "@/core/incremental-learning";
+    import { tx } from "@/libs/i18n-tx";
 
     let { t, original, onsave, oncancel }: {
         t: any;
@@ -82,7 +83,7 @@
             aria-keyshortcuts="Control+h Meta+h"
             onclick={wrapSelectionWithCloze}
         >
-            == 挖空 ==
+            {tx(t, "c1254_cards_0242", "== 挖空 ==")}
         </button>
     </div>
     <div class="lv-editor-body">

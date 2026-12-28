@@ -38,6 +38,7 @@
         }
         return ((globalThis as any).__lvCardsPlugin?.flashcardV2?.state ?? null) as FlashcardV2State | null;
     }
+    import { tx } from "@/libs/i18n-tx";
     const t = $derived(i18n);
 
     let phase = $state<"loading" | "running" | "done" | "notEnough" | "error">("loading");
@@ -261,8 +262,8 @@
         exiting = true;
         try {
             if (phase === "running" && !await lvConfirm({
-                title: t.pairing.exitTitle ?? "退出配对",
-                content: t.pairing.exitConfirm ?? "当前配对进度不会保存，确定退出吗？",
+                title: t.pairing.exitTitle ?? tx(t, "c1254_cards_0236", "退出配对"),
+                content: t.pairing.exitConfirm ?? tx(t, "c1254_cards_0237", "当前配对进度不会保存，确定退出吗？"),
             })) return;
             onExit();
         } finally {
@@ -290,7 +291,7 @@
                         onchange={(e) => { selectedDeckId = e.currentTarget.value; void load(); }}
                         aria-label="切换卡组范围"
                     >
-                        <option value="">全部到期卡片</option>
+                        <option value="">{tx(t, "c1254_cards_0238", "全部到期卡片")}</option>
                         {#each deckOptions as d (d.id)}
                             <option value={d.id}>{d.label} ({d.size ?? 0})</option>
                         {/each}
@@ -311,7 +312,7 @@
                             onchange={(e) => { selectedDeckId = e.currentTarget.value; void load(); }}
                             aria-label="选择挑战卡组"
                         >
-                            <option value="">全部到期卡片</option>
+                            <option value="">{tx(t, "c1254_cards_0238", "全部到期卡片")}</option>
                             {#each deckOptions as d (d.id)}
                                 <option value={d.id}>{d.label} ({d.size ?? 0})</option>
                             {/each}
@@ -335,7 +336,7 @@
                     aria-label="切换卡组范围"
                     title="选择配对挑战卡组范围"
                 >
-                    <option value="">全部到期卡片</option>
+                    <option value="">{tx(t, "c1254_cards_0238", "全部到期卡片")}</option>
                     {#each deckOptions as d (d.id)}
                         <option value={d.id}>{d.label} ({d.size ?? 0})</option>
                     {/each}

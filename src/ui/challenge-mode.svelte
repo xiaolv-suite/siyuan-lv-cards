@@ -9,6 +9,7 @@
     import LvIcon from "./kit/LvIcon.svelte";
     import { lvConfirm } from "./kit/lvConfirm";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
+    import { tx } from "@/libs/i18n-tx";
 
     let { i18n, onExit, getV2State }: { i18n: any; onExit: () => void; getV2State?: () => FlashcardV2State | null } = $props();
     let rootEl = $state<HTMLElement | null>(null);
@@ -171,8 +172,8 @@
 
     async function requestFinish() {
         if (phase === "running" && !await lvConfirm({
-            title: t.challenge.stopTitle ?? "结束挑战",
-            content: t.challenge.stopConfirm ?? "当前挑战进度不会保存，确定结束吗？",
+            title: t.challenge.stopTitle ?? tx(t, "c1254_cards_0223", "结束挑战"),
+            content: t.challenge.stopConfirm ?? tx(t, "c1254_cards_0224", "当前挑战进度不会保存，确定结束吗？"),
         })) return;
         finish();
     }
@@ -222,7 +223,7 @@
                     class:b3-button--outline={durationSec !== 60}
                     onclick={() => setDuration(60)}
                 >
-                    60秒 (1分钟)
+                    {tx(t, "c1254_cards_0225", "60秒 (1分钟)")}
                 </button>
                 <button
                     type="button"
@@ -231,7 +232,7 @@
                     class:b3-button--outline={durationSec !== 180}
                     onclick={() => setDuration(180)}
                 >
-                    180秒 (3分钟)
+                    {tx(t, "c1254_cards_0226", "180秒 (3分钟)")}
                 </button>
                 <button
                     type="button"
@@ -240,7 +241,7 @@
                     class:b3-button--outline={durationSec !== 300}
                     onclick={() => setDuration(300)}
                 >
-                    300秒 (5分钟)
+                    {tx(t, "c1254_cards_0227", "300秒 (5分钟)")}
                 </button>
             </div>
             <button class="b3-button lv-btn-primary" onclick={start}>{t.challenge.start} <LvKbd k="Space" /></button>

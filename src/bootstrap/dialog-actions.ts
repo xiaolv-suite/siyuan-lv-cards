@@ -96,7 +96,7 @@ export async function openPluginFormulaDualTool(plugin: any, mode: "formula" | "
         svelteDialog({
             title: mode === "dual" ? (plugin?.i18n?.formulaDualTitleDual ?? "双向双卡（::: / ??）") : (plugin?.i18n?.formulaDualTitleFormula ?? "公式局部挖空"),
             component: Comp,
-            props: { initialMode: mode === "dual" ? "dual" : "formula" },
+            props: { initialMode: mode === "dual" ? "dual" : "formula", t: plugin?.i18n ?? {} },
             width: "min(760px, 94vw)",
         });
     } catch (e) {
