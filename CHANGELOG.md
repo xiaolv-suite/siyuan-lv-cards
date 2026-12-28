@@ -10,7 +10,8 @@
 - **依赖升级适配（Dependabot #50，#77）**：升级 11 项 devDependencies minor/patch（含 svelte 5.63 / vite 8.4 / vitest 5.1）；为 smoke-dist 补齐浏览器 DOM 全局；不放宽测试与预算。
 - **裸中文清零 193→0（K1–K4，#79–#82）**：复习主界面及子组件（52）、制卡/编辑/题型/挑战弹层（75）、入口/核心服务/其他 UI 通知（26）、bootstrap 通知与菜单（40）共 34 文件 193 处迁入中英 i18n 词条（3939→4132 keys，zh-CN / en 对齐）；零新增。
 - **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.54` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.54` tag CI Release 实际资产为准。
-- **本地构建（2026-12-28）**：`package.zip` 2561336 B / SHA-256 `c1a64372ce8ea1906b81026dae57c18490e155bf10cc606cef6e65fc8e670943`（`package.zip.sha256` 已回填本地真值，格式 `<hex>  package.zip`；沿用历史两阶段契约，发版后按 Linux Release 实际资产回写）；`dist/index.js` 951409 B（gzip 300306 B）、`dist/index.css` 143560 B、`dist/kernel.js` 81756 B、`dist/plugin.json` 2717 B（version 2026.12.54）；`check:bundle` PASS（300306 ≤ 314206，余 13900 B）。
+- **本地构建（2026-12-28）**：`package.zip` 2561336 B / SHA-256 `c1a64372ce8ea1906b81026dae57c18490e155bf10cc606cef6e65fc8e670943`（本地快照留档；本地两阶段回填时为 `<hex>  package.zip`；Release 实际资产见下行并已回写 `package.zip.sha256`）；`dist/index.js` 951409 B（gzip 300306 B）、`dist/index.css` 143560 B、`dist/kernel.js` 81756 B、`dist/plugin.json` 2717 B（version 2026.12.54）；`check:bundle` PASS（300306 ≤ 314206，余 13900 B）。
+- **发布回执**：v2026.12.54 已由 tag CI 发布 GitHub Release（release id 501165002，published 2026-12-28T16:41:21Z）；Linux CI 构建 `package.zip` 2561337 B / SHA-256 `f55a9d22688b850c6196a45dee75d47c077084bc663519661deaf173fc041a59`（本地 Windows 构建 2561336 B / SHA-256 `c1a64372ce8ea1906b81026dae57c18490e155bf10cc606cef6e65fc8e670943`，字节数差 1 B、散列不同，以 Release 为准）；`package.zip.sha256` 资产 78 B / asset SHA-256 `0726db325b946ed47c53dabb799c824518ea21d7ad088bd5a6c4bc1c87b7b7ee`，已按 Release 实际资产回写。
 
 ## v2026.12.53 - 2026-12-28
 
