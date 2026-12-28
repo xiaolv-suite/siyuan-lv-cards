@@ -31,6 +31,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     import { lvConfirm } from "./kit/lvConfirm";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
     import TodayLoadPlan from "./today-load-plan.svelte";
+    import SmartDeckDialog from "./SmartDeckDialog.svelte";
+    import type { SmartDeckRule } from "@/core/smart-deck";
     import { buildTodayLoadSummary, buildWeekLoadPlan, buildWeekLoadPlanFromV2Stats, countOverdueCards, type WeekLoadPlan } from "@/core/weekly-load-plan";
     import type { ForecastCardInput } from "@/core/forecast";
 
@@ -47,9 +49,13 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         getV2State?: () => FlashcardV2State | null;
         getV2SourceBlockIDs?: () => ReadonlySet<string> | undefined;
         getDailyTargets: () => { new: number; review: number };
-        openReview: (options?: { scope?: string; cram?: boolean }) => void;
+        openReview: (options?: { scope?: string; cram?: boolean; smartDeckId?: string }) => void;
         /** 启动指定卡包/范围复习 */
         openReviewScope?: (scopeKey: string, cram?: boolean) => void;
+        /** R56 智能牌组规则与保存（宿主设置持久化；缺省时入口隐藏） */
+        getSmartDecks?: () => SmartDeckRule[];
+        saveSmartDecks?: (rules: SmartDeckRule[]) => Promise<void> | void;
+        getDeckParentMap?: () => Record<string, string>;
         /** 空库时的直接制卡入口；与上手引导并列，避免新用户只能先看说明。 */
         openQuickCard?: () => void;
         openManagerDeck?: (deckID: string, deckName: string) => void;
@@ -113,6 +119,13 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     const moduleOn = (id: string) => !ctx.modules || ctx.modules[id] !== false;
 
     let loading = $state(true);
+    let smartDeckRules = $state<SmartDeckRule[]>([]);
+    let smartDeckV2State = $state<FlashcardV2State | null>(null);
+    let showSmartDeckDialog = $state(false);
+    const txSmart = $derived.by(() => (key: string, fallback: string): string => {
+        const value = t && typeof t === "object" ? (t as Record<string, unknown>)[key] : undefined;
+        return typeof value === "string" && value ? value : fallback;
+    });
     let decks: RiffDeck[] = $state([]);
     let pinnedDeckIds = $state<string[]>(loadPinnedDeckIds());
     let showAllEmptyDecks = $state(false);
@@ -560,6 +573,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         ctx.onDueCount?.(null);
         try {
             const v2State = ctx.getV2Status?.()?.state ?? null;
+            smartDeckV2State = v2State ?? ctx.getV2State?.() ?? null;
+            smartDeckRules = ctx.getSmartDecks?.() ?? [];
             const v2MigNotice = getV2MigrationNotice(v2State);
             if (v2MigNotice && !errorMsg) {
                 // 非阻断提示：迁移分歧/准备态明确告知用户
@@ -678,6 +693,8 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     onMount(() => {
         const unsubPrivacy = subscribePresentationPrivacy(() => { privacyRev += 1; });
         reviewEngine = readReviewEngine();
+        smartDeckRules = ctx.getSmartDecks?.() ?? [];
+        smartDeckV2State = ctx.getV2State?.() ?? ctx.getV2Status?.()?.state ?? null;
         refresh();
         const scheduleDayBoundary = () => {
             const now = new Date();
@@ -1158,6 +1175,24 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                         >
                             <LvIcon name="zap" size={13} /> <span>{t.dashboard.cramAll}</span>
                         </button>
+                        <button
+                            type="button"
+                            class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                            disabled={!(smartDeckV2State === "Active" && reviewEngine !== "native")}
+                            title={smartDeckV2State !== "Active"
+                                ? txSmart("c1254_cards_0003", "智能牌组需要思源 3.9+ 闪卡 V2 引擎")
+                                : reviewEngine === "native"
+                                    ? txSmart("c1254_cards_0004", "当前为思源原生复习引擎，请切换为小驴沉浸工作台后使用智能牌组")
+                                    : txSmart("c1254_cards_0002", "按规则创建临时复习集，不移动卡片；评分正常写入记忆排期")}
+                            onclick={() => {
+                                smartDeckRules = ctx.getSmartDecks?.() ?? [];
+                                smartDeckV2State = ctx.getV2State?.() ?? ctx.getV2Status?.()?.state ?? null;
+                                showSmartDeckDialog = true;
+                            }}
+                            data-testid="dashboard-smart-decks-btn"
+                        >
+                            <LvIcon name="target" size={13} /> <span>{txSmart("c1254_cards_0001", "智能牌组")}</span>
+                        </button>
                         <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => ctx.openHubTab?.("decks")}>
                             <LvIcon name="cards" size={13} /> <span>{t.hubTabDecks ?? "卡组管理"}</span>
                         </button>
@@ -1330,6 +1365,26 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     {/if}
         {/if}
 </LvPage>
+
+{#if showSmartDeckDialog}
+    <SmartDeckDialog
+        t={t}
+        v2State={smartDeckV2State}
+        reviewEngine={reviewEngine}
+        decks={decks}
+        rules={smartDeckRules}
+        deckParentMap={ctx.getDeckParentMap?.() ?? {}}
+        onSave={async (nextRules) => {
+            await ctx.saveSmartDecks?.(nextRules);
+            smartDeckRules = nextRules;
+        }}
+        onStart={(rule) => {
+            showSmartDeckDialog = false;
+            ctx.openReview({ smartDeckId: rule.id });
+        }}
+        onClose={() => (showSmartDeckDialog = false)}
+    />
+{/if}
 
 <style lang="scss">
     .lv-exam-banner {

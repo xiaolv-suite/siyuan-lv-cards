@@ -30,6 +30,7 @@ import { buildMisconceptionClusters, type CardConceptContext } from "@/core/misc
 import { isSuspended } from "@/core/suspend-today";
 import { isContextFresh, removeContext, type EntryKind } from "@/core/entry-context";
 import { normalizeSettings, hasSiyuanAiApiKey } from "@/core/settings";
+import { normalizeSmartDecks } from "@/core/smart-deck";
 import { cardsAiCallConfig, resolveCardsAiEligibility } from "@/core/ai/governance/route";
 import { checkAiEgressAllowed } from "@/core/ai-egress-guard";
 import { normalizeDeckOrderMap, normalizeDeckParentMap } from "@/core/deck-tree";
@@ -276,7 +277,15 @@ export function buildHubMountProps(
                 await plugin.suspendTodayMutations.unsuspend(ids);
                 return plugin.suspendToday.cardIDs.length;
             },
-            openReview: (options?: { scope?: string; cram?: boolean }) => plugin.openTabOf(TAB_REVIEW, options),
+            getSmartDecks: () => plugin.settings.smartDecks ?? [],
+            saveSmartDecks: async (rules: import("@/core/smart-deck").SmartDeckRule[]) => {
+                plugin.settings.smartDecks = normalizeSmartDecks(rules);
+                const saveNow = (plugin as any).saveSettingsNow;
+                if (typeof saveNow === "function") await saveNow.call(plugin);
+                else (plugin as any).saveSettingsSoon?.();
+            },
+            getDeckParentMap: () => plugin.settings.deckParentMap ?? ({} as Record<string, string>),
+            openReview: (options?: { scope?: string; cram?: boolean; smartDeckId?: string }) => plugin.openTabOf(TAB_REVIEW, options),
             openReviewScope: (scopeKey: string, cram?: boolean) => plugin.openTabOf(TAB_REVIEW, { scope: scopeKey, cram: Boolean(cram) }),
             ...(plugin.openDeckPicker ? {
                 openDeckPicker: () => plugin.openDeckPicker?.([], {
@@ -933,6 +942,7 @@ export function buildReviewMountProps(
     return {
         initialScope: (data?.scope as string) ?? plugin.settings.lastReviewScope,
         initialCram: data?.cram === true,
+        initialSmartDeckId: typeof data?.smartDeckId === "string" ? data.smartDeckId : "",
         initialEntry: ((): { entryKind: EntryKind; sourceID: string; scopeKey: string; returnPoint: string; createdAt: number } | null => {
             const direct = data?.entry as { entryKind: EntryKind; sourceID: string; returnPoint: string } | undefined;
             if (direct?.sourceID) {
@@ -947,6 +957,8 @@ export function buildReviewMountProps(
             i18n: plugin.i18n,
             app: plugin.app,
             getV2State: () => plugin.flashcardV2?.state ?? null,
+            getSmartDecks: () => plugin.settings.smartDecks ?? [],
+            getDeckParentMap: () => plugin.settings.deckParentMap ?? ({} as Record<string, string>),
             checkEncryptedNotebook: (notebookID: string) =>
                 typeof (plugin as any).checkEncryptedNotebook === "function"
                     ? (plugin as any).checkEncryptedNotebook(notebookID)
