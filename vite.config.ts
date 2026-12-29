@@ -43,10 +43,34 @@ function resolveSharedKitGlobal(id: string): string | undefined {
     return SHARED_KIT_GLOBALS[base];
 }
 
+function resolveReleaseZipMtime(): Date {
+    const envEpoch = Number.parseInt(process.env.SOURCE_DATE_EPOCH || "", 10);
+    if (Number.isFinite(envEpoch) && envEpoch > 0) return new Date(envEpoch * 1000);
+    const calver = /^(\d{4})\.(\d{1,2})\.(\d{1,3})(?:$|[.-])/.exec(String(pluginManifest.version || ""));
+    if (calver) {
+        // CalVer 第三段是发版序号而非日期：锚定发版月最后一日 12:00 UTC，
+        // 超月天数按 DOS 2 秒精度单调递增，绝不跨月溢出（2026.12.61 -> 2026-12-31T12:01:00Z）。
+        const year = Number(calver[1]);
+        const month = Number(calver[2]);
+        const patch = Number(calver[3]);
+        if (year >= 2000 && month >= 1 && month <= 12 && patch >= 0) {
+            const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+            if (patch <= lastDay) {
+                return new Date(Date.UTC(year, month - 1, Math.max(1, patch), 12, 0, 0));
+            }
+            const extraSeconds = (patch - lastDay) * 2;
+            return new Date(Date.UTC(year, month - 1, lastDay, 12, 0, 0) + extraSeconds * 1000);
+        }
+    }
+    return new Date(Date.UTC(2026, 0, 1, 12, 0, 0));
+}
+
 const outputDir = isDev ? "dev" : "dist";
 const pluginManifest = JSON.parse(readFileSync(resolve(import.meta.dirname, "plugin.json"), "utf8"));
-// 同版本号热更也必须换 chunk 缓存键：构建指纹在版本号后追加本次构建时间戳。
-const buildFingerprint = `${pluginManifest.version}-${Date.now().toString(36)}`;
+const RELEASE_ZIP_MTIME = resolveReleaseZipMtime();
+// Wave 4：构建指纹改用确定性 release mtime（不再用 Date.now），
+// 同版本连续构建/跨 OS 产出相同 __LV_BUILD_ID__，package.zip 才能逐字节可复现。
+const buildFingerprint = `${pluginManifest.version}-${Math.floor(RELEASE_ZIP_MTIME.getTime() / 1000).toString(36)}`;
 const packageImageTargets = [
     ["icon", "icon.png"],
     ["preview", "preview.png"],
@@ -73,7 +97,7 @@ function deterministicZipPack(options: { inDir: string; outDir: string; outFileN
                 });
                 const JSZip = req(jszipPath);
                 const zip = new JSZip();
-                const FIXED_DATE = new Date("2026-01-01T00:00:00.000Z");
+                const FIXED_DATE = RELEASE_ZIP_MTIME;
 
                 function addDir(dir: string, zipFolder: any) {
                     const entries = readdirSync(dir).sort();
