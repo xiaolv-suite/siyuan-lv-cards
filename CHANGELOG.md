@@ -9,6 +9,7 @@
 - **F7 撤销批次严格守卫（PR #90）**：`isDueBatch` 的 `createdAt` / `beforeDue` / `afterDue` 改严格 `typeof === "number" && Number.isFinite(...)`，与 `invertDueBatch` 口径一致；`null`/`boolean`/`"1000"`/空串/NaN/Infinity 拒收；`tests/wo10-fsrs-helper.spec.ts` 参数化覆盖拒收、合法通过、`pruneDueBatches` 过滤坏批次与 `invertDueBatch` 往返。
 - **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`（4,578 passed / 1 skipped）、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.56` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.56` tag CI Release 实际资产为准。
 - **本地构建（2026-12-29，Windows）**：`package.zip` 2633660 B / SHA-256 `ccf772b997a7df84e6c1bcebb44fd4044e7e32d5bc47800fb7b7266f7f19d3c9`（本地两阶段回填 `package.zip.sha256`，格式 `<hex>  package.zip`；Release 实际资产以 tag CI 为准并回写）；`dist/index.js` 963063 B（gzip 304439 B）、`dist/index.css` 145384 B、`dist/kernel.js` 81756 B、`dist/plugin.json` 2768 B（version 2026.12.56）；`check:bundle` PASS（304439 ≤ 314206，余 9,767 B）。
+- **发布回执**：v2026.12.56 已由 tag CI 发布 GitHub Release（release id 501752555，published 2026-12-29T02:14:26Z）；Linux CI 构建 `package.zip` 2633660 B / SHA-256 `4ff06d29c590dbf8d65eb97ad0289411ad596eca54dc0ea2df7efe05cfde84d2`（本地 Windows 构建 2633660 B / SHA-256 `ccf772b997a7df84e6c1bcebb44fd4044e7e32d5bc47800fb7b7266f7f19d3c9`，字节数相同、散列不同，以 Release 为准）；`package.zip.sha256` 资产 78 B / asset SHA-256 `3e50e5bacf5a3e62fc3cd948bf8056e09704f633095e5be9b78ceb7ebbe7efa0`，已按 Release 实际资产回写。
 
 ## v2026.12.55 - 2026-12-29
 
