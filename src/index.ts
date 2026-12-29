@@ -9,10 +9,8 @@ import {
     SOURCE_HEALTH_DATA, AI_KILL_SWITCH_DATA, TIER1_STORE_KEYS, TIER2_STORE_KEYS, ALL_STORE_KEYS,
 } from "@/bootstrap/storage-keys";
 import { TAB_DASHBOARD, TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars"; import type { TabHostPlugin } from "@/bootstrap/tab-host";
-import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback, loadDialogsModule } from "@/bootstrap/chunk-loaders";
+import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback, loadDialogsModule, loadEditorQaModule, loadDialogExtrasModule } from "@/bootstrap/chunk-loaders";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
-import { setupEditorQaIntegration, openPluginBlockActionCenter, openPluginCardQuestionDialog, openPluginActiveBlockQuestionDialog, openPluginActiveBlockActionCenter, makePluginClozeCard, openPluginOcclusionEditor, makePluginSuperblockCard, makePluginMergedAttrQaCard, removePluginCardsFromDeck } from "@/bootstrap/editor-qa-init";
-import { openPluginSettingsDialog, openPluginDeckPicker, openPluginQuickCard, openPluginQuickCardFromSelection, openPluginOnboarding, openPluginPalette, openPluginAIWizard, openPluginMarkerCards, openPluginFormulaDualTool, openPluginChallenge, openPluginPairing, openPluginRepairDrill, openPluginHelpDoc, createSampleWorkspace, openOrCreateDynamicBoardDoc, copyDiagnostics, reportDialogOpenFailure, destroyCardReceipt } from "@/bootstrap/dialog-actions";
 // WO-13：双向导出 / 模板设计器 / 外部导入（只读导出 + V2 实体写入，绝不改用户 Markdown）
 // 低频动作已随 dialogs chunk 懒加载（主包瘦身）；入口经 chunk-loaders 取同一实现。
 import { createBadgeReminderService, type BadgeReminderService } from "@/bootstrap/badge-reminder-service"; import { createSessionLifecycleService, type SessionLifecycleService } from "@/bootstrap/session-lifecycle";
@@ -60,6 +58,50 @@ import { clearCardsBridgeCallerProof, initCardsBridgeCallerProof } from "@/core/
 function safePerfMark(name: string): void { if (typeof performance !== "undefined" && typeof performance.mark === "function") { try { performance.mark(name); } catch {} } }
 function safePerfMeasure(name: string, startMark: string, endMark: string): void { if (typeof performance !== "undefined" && typeof performance.measure === "function") { try { performance.measure(name, startMark, endMark); } catch {} } }
 function cloneStore<T>(v: T): T { return JSON.parse(JSON.stringify(v)); }
+
+// T-W1-03：editor-qa / dialog-extras 为低频懒 chunk；主包只保留加载器与薄转发，不静态内联实现。
+type EditorQaModule = Awaited<ReturnType<typeof loadEditorQaModule>>;
+type DialogExtrasModule = Awaited<ReturnType<typeof loadDialogExtrasModule>>;
+let editorQaModulePromise: Promise<EditorQaModule> | null = null;
+let dialogExtrasModulePromise: Promise<DialogExtrasModule> | null = null;
+let dialogExtrasModuleLoaded: DialogExtrasModule | null = null;
+function ensureEditorQaModule(): Promise<EditorQaModule> {
+    if (!editorQaModulePromise) {
+        editorQaModulePromise = loadEditorQaModule().catch((err) => { editorQaModulePromise = null; throw err; });
+    }
+    return editorQaModulePromise;
+}
+function ensureDialogExtrasModule(): Promise<DialogExtrasModule> {
+    if (dialogExtrasModuleLoaded) return Promise.resolve(dialogExtrasModuleLoaded);
+    if (!dialogExtrasModulePromise) {
+        dialogExtrasModulePromise = loadDialogExtrasModule().then((mod) => {
+            dialogExtrasModuleLoaded = mod;
+            return mod;
+        }).catch((err) => { dialogExtrasModulePromise = null; throw err; });
+    }
+    return dialogExtrasModulePromise;
+}
+function loadedDialogExtrasModule(): DialogExtrasModule | null {
+    if (dialogExtrasModuleLoaded) return dialogExtrasModuleLoaded;
+    if (typeof window !== "undefined") {
+        const mod = (window as unknown as { __lvChunks?: Record<string, unknown> }).__lvChunks?.["dialog-extras"];
+        if (mod) {
+            dialogExtrasModuleLoaded = mod as DialogExtrasModule;
+            return dialogExtrasModuleLoaded;
+        }
+    }
+    return null;
+}
+async function reportDialogOpenFailureLazy(plugin: any, title: string, err: unknown): Promise<void> {
+    const loaded = loadedDialogExtrasModule();
+    if (loaded) { loaded.reportDialogOpenFailure(plugin, title, err); return; }
+    try {
+        const mod = await ensureDialogExtrasModule();
+        mod.reportDialogOpenFailure(plugin, title, err);
+    } catch (loadErr) {
+        lvLog("error", `[dialog-extras] report failed (${title}): ${loadErr instanceof Error ? loadErr.message : String(loadErr)}`);
+    }
+}
 
 /**
  * WO-11：一次「打开复习」的引擎分流结果。
@@ -200,7 +242,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public suspendToday: SuspendTodayData = { date: "", cardIDs: [] }; public killSwitch: AIKillSwitchData = emptyKillSwitch();
     public examPlans: ExamPlansData = { version: 1, plans: [] }; public readonly examPlansSourceID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     public examPlansSequence = 0; public cachedExamLinkage: { name: string; days: number; source: string } | null = null;
-    public isEditorQaServiceStarted = false; public editorQaService?: { dispose: () => void };
+    public isEditorQaServiceStarted = false; private editorQaInitGeneration = 0; public editorQaService?: { dispose: () => void };
     /** 3.9 插件卡型是否注册成功（验收断言 / 启动日志用；<3.9 恒 false） */
     public nativeTypesRegistered = false;
     public aiBatches: AIBatchesData = { version: 1, batches: [] }; public aiJobs: AIJobsData = emptyAIJobs();
@@ -368,6 +410,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         this.isUnloaded = false;
         this.autoOnboardingTriggered = false;
         this.isEditorQaServiceStarted = false;
+        this.editorQaInitGeneration += 1;
         if (this.disposerRegistry.isDisposed) {
             this.disposerRegistry = createDisposerRegistry();
             this.initLifecycleDisposers();
@@ -609,13 +652,18 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         const unloadStart = Date.now();
         this.isUnloading = true;
         // 制卡回执条自带 8s timeout 与 250ms 轮询，卸载时必须显式销毁，避免 interval 带出插件生命周期。
-        destroyCardReceipt();
+        const receiptExtras = loadedDialogExtrasModule();
+        if (receiptExtras) receiptExtras.destroyCardReceipt();
+        else if (process.env.DEV_MODE || process.env.NODE_ENV === "test") {
+            void ensureDialogExtrasModule().then((m) => m.destroyCardReceipt()).catch(() => {});
+        }
         clearCardsBridgeCallerProof(this);
         this.storageCoordinator.incrementLoadGeneration();
         this.cancelTier2Schedule();
         if (this.v2DetectTimer) { clearTimeout(this.v2DetectTimer); this.v2DetectTimer = null; }
         if (this.editorQaService) { this.editorQaService.dispose(); this.editorQaService = undefined; }
         this.isEditorQaServiceStarted = false;
+        this.editorQaInitGeneration += 1;
         if (this.settingsSaveTimer) { clearTimeout(this.settingsSaveTimer); this.settingsSaveTimer = null; await this.saveSettingsNow(); }
         let revlogFlushError: unknown = null;
         if (this.saveRevlogTimer || this.sessionService?.hasPendingRevlogWrites?.()) {
@@ -907,23 +955,28 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public async openSettingsDialog(onSaved?: () => void, initialSection?: "imports") {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openSettingsDialog failed: ${err}`); });
-        return openPluginSettingsDialog(this, onSaved, initialSection);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginSettingsDialog(this, onSaved, initialSection);
     }
     public async openDeckPicker(blockIDs: string[], opts: { skipAdd?: boolean; decks?: any[] | null; onPicked?: (deckID: string, deckName?: string) => void | Promise<void> } = {}) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openDeckPicker failed: ${err}`); });
-        return openPluginDeckPicker(this, blockIDs, opts);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginDeckPicker(this, blockIDs, opts);
     }
     public async openQuickCard(prefillQ = "") {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openQuickCard failed: ${err}`); });
-        return openPluginQuickCard(this, prefillQ);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginQuickCard(this, prefillQ);
     }
     public async openQuickCardFromSelection(blockID: string, selectionText: string) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openQuickCardFromSelection failed: ${err}`); });
-        return openPluginQuickCardFromSelection(this, blockID, selectionText);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginQuickCardFromSelection(this, blockID, selectionText);
     }
     public async openOnboarding() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openOnboarding failed: ${err}`); });
-        return openPluginOnboarding(this);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginOnboarding(this);
     }
     public async openHubMobileDialog(tab?: string | Record<string, unknown>) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openHubMobileDialog failed: ${err}`); });
@@ -1218,47 +1271,58 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         this.showNotice(String(this.i18n.presentationPrivacyTipActive), 3500, "info");
         this.presentationPrivacyController.enter("screen-sharing");
     }
-    public openOrCreateDynamicBoardDoc(): Promise<string> { return openOrCreateDynamicBoardDoc(this); }
-    public openCardQuestionDialog(blockID?: string) { return openPluginCardQuestionDialog(this, blockID); }
-    public openActiveBlockQuestionDialog() { openPluginActiveBlockQuestionDialog(this); }
-    public openActiveBlockActionCenter() { openPluginActiveBlockActionCenter(this); }
-    public openBlockActionCenter(b: string, a: HTMLElement) { return openPluginBlockActionCenter(this, b, a); }
-    public makeClozeCard(b: string, r?: Range | null, t?: string, batchIDs?: string[]) { return makePluginClozeCard(this, b, r, t, batchIDs); }
-    public openOcclusionEditor(b: string, d: string) { return openPluginOcclusionEditor(this, b, d); }
-    public makeSuperblockCard(b?: string, batchIDs?: string[]) { return makePluginSuperblockCard(this, b, batchIDs); }
-    public mergeAttrQaCard(b?: string, batchIDs?: string[]) { return makePluginMergedAttrQaCard(this, b, batchIDs); }
-    public removeCardsFromDeck(ids: string[], deckID?: string) { return removePluginCardsFromDeck(this, ids, deckID); }
+    public async openOrCreateDynamicBoardDoc(): Promise<string> { const mod = await ensureDialogExtrasModule(); return mod.openOrCreateDynamicBoardDoc(this); }
+    public async openCardQuestionDialog(blockID?: string) { const mod = await ensureEditorQaModule(); return mod.openPluginCardQuestionDialog(this, blockID); }
+    public openActiveBlockQuestionDialog() {
+        void ensureEditorQaModule().then((mod) => mod.openPluginActiveBlockQuestionDialog(this)).catch((err) => this.reportDialogOpenFailure("openActiveBlockQuestionDialog", err));
+    }
+    public openActiveBlockActionCenter() {
+        void ensureEditorQaModule().then((mod) => mod.openPluginActiveBlockActionCenter(this)).catch((err) => this.reportDialogOpenFailure("openActiveBlockActionCenter", err));
+    }
+    public async openBlockActionCenter(b: string, a: HTMLElement) { const mod = await ensureEditorQaModule(); return mod.openPluginBlockActionCenter(this, b, a); }
+    public async makeClozeCard(b: string, r?: Range | null, t?: string, batchIDs?: string[]) { const mod = await ensureEditorQaModule(); return mod.makePluginClozeCard(this, b, r, t, batchIDs); }
+    public async openOcclusionEditor(b: string, d: string) { const mod = await ensureEditorQaModule(); return mod.openPluginOcclusionEditor(this, b, d); }
+    public async makeSuperblockCard(b?: string, batchIDs?: string[]) { const mod = await ensureEditorQaModule(); return mod.makePluginSuperblockCard(this, b, batchIDs); }
+    public async mergeAttrQaCard(b?: string, batchIDs?: string[]) { const mod = await ensureEditorQaModule(); return mod.makePluginMergedAttrQaCard(this, b, batchIDs); }
+    public async removeCardsFromDeck(ids: string[], deckID?: string) { const mod = await ensureEditorQaModule(); return mod.removePluginCardsFromDeck(this, ids, deckID); }
     public addDocToReview(id: string) { return this.editorMenuListeners?.addDocToReview(id); }
     public removeDocFromReview(id: string) { return this.editorMenuListeners?.removeDocFromReview(id); }
-    public openAIWizard(s = "", c?: () => void) {
+    public async openAIWizard(s = "", c?: () => void) {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openAIWizard failed: ${err}`); });
-        return openPluginAIWizard(this, s, c);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginAIWizard(this, s, c);
     }
     /**
      * WO-12：打开「制卡增强」面板（公式局部挖空 / ::: 双向双卡）。
      * 只允许 shell 侧调用：hub chunk 没有 dialogs chunk 的弹窗挂载器。
      */
-    public openFormulaDualTool(mode: "formula" | "dual" = "formula") {
-        return openPluginFormulaDualTool(this, mode);
+    public async openFormulaDualTool(mode: "formula" | "dual" = "formula") {
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginFormulaDualTool(this, mode);
     }
 
-    public openMarkerCards() {
+    public async openMarkerCards() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openMarkerCards failed: ${err}`); });
-        return openPluginMarkerCards(this);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginMarkerCards(this);
     }
-    public openChallenge() {
+    public async openChallenge() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openChallenge failed: ${err}`); });
-        return openPluginChallenge(this);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginChallenge(this);
     }
-    public openPairing() {
+    public async openPairing() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openPairing failed: ${err}`); });
-        return openPluginPairing(this);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginPairing(this);
     }
-    public openRepairDrill() {
+    public async openRepairDrill() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openRepairDrill failed: ${err}`); });
-        return openPluginRepairDrill(this);
+        const mod = await ensureDialogExtrasModule();
+        return mod.openPluginRepairDrill(this);
     }
-    public openHelpDoc() { return openPluginHelpDoc(this); } public createSampleWorkspace() { return createSampleWorkspace(this); }
+    public async openHelpDoc() { const mod = await ensureDialogExtrasModule(); return mod.openPluginHelpDoc(this); }
+    public async createSampleWorkspace() { const mod = await ensureDialogExtrasModule(); return mod.createSampleWorkspace(this); }
     // WO-13：命令面板入口（不与 tab 生命周期耦合；数据读取在 export-actions 内完成）
     public openAnkiExport() { return this.runDialogsExportAction("anki-export", "openAnkiExport"); }
     public openPrintSheet() { return this.runDialogsExportAction("print-sheet", "openPrintSheet"); }
@@ -1271,16 +1335,19 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             if (typeof action !== "function") throw new Error(`lv dialogs chunk missing action: ${key}`);
             await action(this);
         } catch (e) {
-            reportDialogOpenFailure(this, kind, e);
+            await reportDialogOpenFailureLazy(this, kind, e);
         }
     }
-    public copyDiagnostics() {
+    public async copyDiagnostics() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on copyDiagnostics failed: ${err}`); });
-        return copyDiagnostics(this);
+        const mod = await ensureDialogExtrasModule();
+        return mod.copyDiagnostics(this);
     }
-    public openPalette() {
+    public async openPalette() {
         void this.ensureTier2Loaded().catch((err) => { lvLog("warn", `[storage] ensureTier2Loaded on openPalette failed: ${err}`); });
-        return openPluginPalette(this);
+        const mod = await ensureDialogExtrasModule();
+        if (this.isUnloading || this.isUnloaded) return;
+        return mod.openPluginPalette(this);
     }
     public showTopbarMenu(menu: subMenu) {
         appendPluginTopbarMenuItems(buildPluginTopbarMenuProps(this), menu as any);
@@ -1309,9 +1376,22 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public initEditorQaService(): void {
         if (this.isEditorQaServiceStarted) return;
         this.isEditorQaServiceStarted = true;
-        this.editorQaService = setupEditorQaIntegration(this);
+        const generation = ++this.editorQaInitGeneration;
+        void ensureEditorQaModule().then((mod) => {
+            if (!this.isEditorQaServiceStarted || generation !== this.editorQaInitGeneration || this.isUnloading || this.isUnloaded) return;
+            this.editorQaService = mod.setupEditorQaIntegration(this);
+            if (!this.isEditorQaServiceStarted || this.isUnloading || this.isUnloaded) {
+                this.editorQaService?.dispose?.();
+                this.editorQaService = undefined;
+            }
+        }).catch((err) => {
+            if (generation === this.editorQaInitGeneration) this.isEditorQaServiceStarted = false;
+            lvLog("warn", `[editor-qa] lazy chunk init failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
     }
-    public reportDialogOpenFailure(title: string, err: unknown) { reportDialogOpenFailure(this, title, err); }
+    public reportDialogOpenFailure(title: string, err: unknown) {
+        void reportDialogOpenFailureLazy(this, title, err);
+    }
     public getRevlogBlockIndex(): { reviewedSet: Set<string>; lapsesMap: Record<string, number> } {
         return getPluginRevlogBlockIndex(this);
     }

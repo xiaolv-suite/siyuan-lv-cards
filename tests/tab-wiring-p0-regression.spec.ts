@@ -143,6 +143,9 @@ vi.mock("@/bootstrap/chunk-loaders", () => ({
     loadRepairDrill: vi.fn(async () => function DummyDrill() {}),
     loadQuestionAttrDialog: vi.fn(async () => function DummyQAttr() {}),
     loadOcclusionEditor: vi.fn(async () => function DummyOcclusion() {}),
+    loadDialogsModule: vi.fn(async () => ({})),
+    loadEditorQaModule: vi.fn(async () => ({ setupEditorQaIntegration: vi.fn(() => ({ dispose: vi.fn() })) })),
+    loadDialogExtrasModule: vi.fn(async () => await import("@/bootstrap/dialog-actions")),
 }));
 
 // 本用例只验 tab 接线：批量修复的 EN-03 快照在 kit 侧有独立用例，这里以透传桩隔离容灾底座。

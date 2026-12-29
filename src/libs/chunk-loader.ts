@@ -9,13 +9,20 @@
 // 必须根绝对：桌面端页面位于 /stage/build/app/ 下，相对路径会解析成
 // /stage/build/app/plugins/…（内核 404，v0.185.0 真机空白实证）；内核对 /plugins/* 全端同源服务
 const BASE = `/plugins/siyuan-lv-cards`;
-/** libs=共享 kit 底座；hub/review/micro=挂载器形态 {mount}；dialogs=组件注册表+挂载器安装（形态随 chunk 约定） */
-export type ChunkName = "libs" | "hub" | "review" | "micro" | "dialogs";
+/** libs=共享 kit 底座；hub/review/micro=挂载器形态 {mount}；dialogs=组件注册表+挂载器安装；
+ * editor-qa/dialog-extras=低频编辑器问答与对话框动作模块（纯 IIFE 函数表）。 */
+export type ChunkName = "libs" | "hub" | "review" | "micro" | "dialogs" | "editor-qa" | "dialog-extras";
+
+/** 无独立样式产物的纯 JS 懒 chunk：loader 不注入 <link>，避免请求不存在的 css。 */
+const NON_CSS_CHUNKS = new Set<ChunkName>(["editor-qa", "dialog-extras"]);
 
 export interface ChunkMount {
     /** 挂载组件；返回句柄供 tab destroy 调用 */
     mount(target: HTMLElement, props: Record<string, unknown>): { destroy(): void };
 }
+
+export type EditorQaChunkModule = typeof import("@/bootstrap/editor-qa-init");
+export type DialogExtrasChunkModule = typeof import("@/bootstrap/dialog-actions");
 
 export interface HubChunkModule extends ChunkMount {
     services: any;
@@ -44,6 +51,8 @@ export interface ChunkModuleMap {
     review: ReviewChunkModule;
     micro: MicroChunkModule;
     dialogs: DialogsChunkModule;
+    "editor-qa": EditorQaChunkModule;
+    "dialog-extras": DialogExtrasChunkModule;
 }
 
 declare global {
@@ -154,7 +163,7 @@ export function loadChunk<T extends ChunkName>(name: T): Promise<ChunkModuleMap[
             typeof __LV_VERSION__ !== "undefined" ? __LV_VERSION__ : undefined,
         );
         await injectScript(name, version);
-        if (name !== "libs") injectCss(name, version);
+        if (name !== "libs" && !NON_CSS_CHUNKS.has(name)) injectCss(name, version);
         const reg = typeof window !== "undefined" ? window.__lvChunks : undefined;
         const mod = reg?.[name];
         if (!mod || typeof mod !== "object") {

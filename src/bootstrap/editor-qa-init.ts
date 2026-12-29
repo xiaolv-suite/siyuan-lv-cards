@@ -8,7 +8,7 @@
  */
 
 import { isBlockElementReadOnly, isCardEditorBlock } from "@/core/editor-qa-service";
-import { loadQuestionAttrDialog, loadOcclusionEditor, loadSuperblockCardDialog, loadClozeMarkDialog } from "@/bootstrap/chunk-loaders";
+import { loadQuestionAttrDialog, loadOcclusionEditor, loadSuperblockCardDialog, loadClozeMarkDialog, loadDialogExtrasModule } from "@/bootstrap/chunk-loaders";
 import { lvBlockAssistant } from "@/libs/notice";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor, resolveCompactBlockAnchor } from "@/core/block-dom-utils";
 import { lvLog } from "@/libs/log";
@@ -68,6 +68,35 @@ function qaText(plugin: any, key: string, vars?: Record<string, string | number>
 
 export { parseRiffBlocksResponse };
 
+/** T-W1-03：合并写入/入组失败后的补偿回滚也失败时必须显式上抛，禁止空 catch 静默。 */
+export class RollbackError extends Error {
+    readonly originalCause: unknown;
+    readonly rollbackCause: unknown;
+    constructor(action: string, originalError: unknown, rollbackError: unknown) {
+        const originalMsg = originalError instanceof Error ? originalError.message : String(originalError ?? "未知错误");
+        const rollbackMsg = rollbackError instanceof Error ? rollbackError.message : String(rollbackError ?? "未知错误");
+        super(`${action}失败且回滚未完成（原错误：${originalMsg}；回滚错误：${rollbackMsg}）`);
+        this.name = "RollbackError";
+        this.originalCause = originalError;
+        this.rollbackCause = rollbackError;
+    }
+}
+
+export async function rollbackMergedBlock(
+    firstId: string,
+    originalTargetMarkdown: string | null | undefined,
+    restorePatch: Record<string, string | null>,
+    originalError: unknown,
+    action: string,
+): Promise<void> {
+    try {
+        if (originalTargetMarkdown) await updateBlock("markdown", originalTargetMarkdown, firstId);
+        if (Object.keys(restorePatch).length > 0) await setBlockAttrs(firstId, restorePatch);
+    } catch (rollbackError) {
+        throw new RollbackError(action, originalError, rollbackError);
+    }
+}
+
 /**
  * 全链路统一制卡回执（8 秒撤销 + 定位原块 + 立即试刷）。
  * 懒加载 dialog-actions，避免把对话框 chunk 拖进外壳；挂载失败只记诊断，不回滚已建成的卡。
@@ -78,7 +107,7 @@ function showCreatedCardReceipt(
     target: { blockID: string; deckID?: string; blockIDs?: string[]; deleteBlockOnUndo?: boolean },
 ): void {
     if (!target.blockID) return;
-    void import("@/bootstrap/dialog-actions")
+    void loadDialogExtrasModule()
         .then(m => m.showCardReceipt?.(plugin, target))
         .catch((e: any) => lvLog("warn", `[receipt] mount failed: ${e?.message || e}`));
 }
@@ -1219,7 +1248,7 @@ export async function makePluginClozeCard(
             };
             const openPicker = typeof plugin?.openDeckPicker === "function"
                 ? (ids: string[], opts: any) => plugin.openDeckPicker(ids, opts)
-                : (ids: string[], opts: any) => import("@/bootstrap/dialog-actions").then(m => m.openPluginDeckPicker(plugin, ids, opts));
+                : (ids: string[], opts: any) => loadDialogExtrasModule().then(m => m.openPluginDeckPicker(plugin, ids, opts));
             void Promise.resolve(openPicker([], {
                 skipAdd: true,
                 decks,
@@ -1391,10 +1420,7 @@ export async function makePluginClozeCard(
                 await setBlockAttrs(firstId, { ...stalePatch, [ATTR_LV_CARD_TYPE]: "cloze" });
                 await flushTransaction().catch(() => {});
             } catch (writeErr: any) {
-                try {
-                    if (originalTargetMarkdown) await updateBlock("markdown", originalTargetMarkdown, firstId);
-                    if (Object.keys(restorePatch).length > 0) await setBlockAttrs(firstId, restorePatch);
-                } catch {}
+                await rollbackMergedBlock(firstId, originalTargetMarkdown, restorePatch, writeErr, "写入挖空超级块");
                 const msg = writeErr?.message || "写入挖空超级块失败";
                 plugin.showNotice(msg, 3500, "error");
                 return { ok: false, reason: msg };
@@ -1403,10 +1429,7 @@ export async function makePluginClozeCard(
             try {
                 await enrollClozeBlock(firstId, deck, wasAlreadyV2);
             } catch (enrollErr: any) {
-                try {
-                    if (originalTargetMarkdown) await updateBlock("markdown", originalTargetMarkdown, firstId);
-                    if (Object.keys(restorePatch).length > 0) await setBlockAttrs(firstId, restorePatch);
-                } catch {}
+                await rollbackMergedBlock(firstId, originalTargetMarkdown, restorePatch, enrollErr, "挖空超级块入组");
                 const msg = formatRiffCardEntryError(enrollErr, plugin.i18n ?? {}, enrollErr?.message || "挖空超级块入组失败");
                 plugin.showNotice(msg, 3500, "error");
                 return { ok: false, reason: msg };
@@ -1840,7 +1863,7 @@ export async function makePluginSuperblockCard(
             };
             const openPicker = typeof plugin?.openDeckPicker === "function"
                 ? (ids: string[], opts: any) => plugin.openDeckPicker(ids, opts)
-                : (ids: string[], opts: any) => import("@/bootstrap/dialog-actions").then(m => m.openPluginDeckPicker(plugin, ids, opts));
+                : (ids: string[], opts: any) => loadDialogExtrasModule().then(m => m.openPluginDeckPicker(plugin, ids, opts));
 
             void Promise.resolve(openPicker([], {
                 skipAdd: true,
@@ -2010,10 +2033,7 @@ export async function makePluginSuperblockCard(
                 await setBlockAttrs(firstId, { ...stalePatch, [ATTR_LV_CARD_TYPE]: "superblock" });
                 await flushTransaction().catch(() => {});
             } catch (writeErr: any) {
-                try {
-                    if (originalTargetMarkdown) await updateBlock("markdown", originalTargetMarkdown, firstId);
-                    if (Object.keys(restorePatch).length > 0) await setBlockAttrs(firstId, restorePatch);
-                } catch {}
+                await rollbackMergedBlock(firstId, originalTargetMarkdown, restorePatch, writeErr, "写入超级块");
                 const msg = writeErr?.message || "写入超级块失败";
                 plugin.showNotice(msg, 3500, "error");
                 return { ok: false, reason: msg };
@@ -2023,10 +2043,7 @@ export async function makePluginSuperblockCard(
                 await enrollAndVerifyBlock(firstId, deck, wasAlreadyV2);
             } catch (enrollErr: any) {
                 // 写入已改首块但入组失败：立即尝试将首块回滚为原正文与原属性，且严禁删除 restIds！
-                try {
-                    if (originalTargetMarkdown) await updateBlock("markdown", originalTargetMarkdown, firstId);
-                    if (Object.keys(restorePatch).length > 0) await setBlockAttrs(firstId, restorePatch);
-                } catch {}
+                await rollbackMergedBlock(firstId, originalTargetMarkdown, restorePatch, enrollErr, "超级块入组");
                 const msg = formatRiffCardEntryError(enrollErr, plugin.i18n ?? {}, enrollErr?.message || "超级块入组失败");
                 plugin.showNotice(msg, 3500, "error");
                 return { ok: false, reason: msg };

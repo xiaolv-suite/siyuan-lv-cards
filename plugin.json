@@ -25,6 +25,8 @@
       "chunks/micro.css",
       "chunks/dialogs.js",
       "chunks/dialogs.css",
+      "chunks/editor-qa.js",
+      "chunks/dialog-extras.js",
       "lv-kit-ai-hub.js",
       "lv-kit-ba-store.js",
       "lv-kit-compass.js",
