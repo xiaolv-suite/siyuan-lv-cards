@@ -26,17 +26,20 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.56 · Anki 导入导出往返加固与撤销批次严格守卫）
+## 🚀 本次更新要点（v2026.12.57 · 同步写盘降频、分包减负与跨端 Anki 解压）
 
-> 本版为 2026.12.56 统一发版之闪卡仓：修复 Anki 双 collection / zstd 新格式 / 多模板静默丢卡 / cloze 往返 / 媒体占位符 / media 清单缺项 / 单字段非完形共 7 项导入导出缺陷；并为撤销批次 `isDueBatch` 补严格数值守卫（拒绝 null/boolean/数字字符串，避免坏批次静默丢卡）。不改卡片 schema、复习排期规则、数据模型、预算 JSON（`bundle-budget.json` 未改）与共享 kit；MEM-CARDS-01 经核查为 Svelte 5 模板 clone-source 缓存（非卸载泄漏），按裁定留待 12.57 架构/工具线处理。
+> 本版为 2026.12.57 统一发版之闪卡仓：引入稳定键序序列化哈希短路与装载基线注入，启动/静置 60 秒无变更同步写盘归零，滚动保存与相同阅读断点去抖/短路；拆分 `editor-qa` / `dialog-extras` 低频懒分包、预算门禁改读 `bundle-budget.json` 单一事实源并解耦文档版本硬锁；Anki `.apkg` 增加跨平台异步 `DecompressionStream("deflate-raw")` 解压路径并保留桌面 `node:zlib` 兼容；同步 Wave 1b 共享 lv-kit（vault 60min/内容哈希、compass 迁出 petal、encrypted-notebook fail-closed、`lv-ui` strict:false 修复）、`scripts/check-redlines.mjs` 与 CI Node 24/eco 对齐。不改用户 Markdown、卡片 schema、复习排期规则与预算上限。
 
-- **Anki 往返 7 项修复（PR #89）**：双 collection 优先 `collection.anki21` 真库（有 `anki2` 占位仍判 `apkg`）；`collection.anki21b` 与 zstd 魔数入口 fail-closed 明确报错、不落占位卡；3+ 模板/多卡明确 loss 不再静默丢卡；cloze 导出回读去掉背面 `==…==` 定界符并保留答案正文；媒体占位符 `[图片: …]`/`[音频: …]` 与 Anki `<img>`/`[sound:]` 双向桥接；media manifest 引用的缺失 zip 条目写入 issues；单字段非完形给出清晰 loss。
-- **F7 撤销批次严格守卫（PR #90）**：`isDueBatch` 的 `createdAt` / `beforeDue` / `afterDue` 改为 `typeof === "number" && Number.isFinite(...)`，与 `invertDueBatch` 口径一致；`null`/`true`/`false`/`"1000"` 等可被 `Number()` 强转的值一律拒收，避免撤销静默丢卡；补参数化回归（含 prune 过滤坏批次与 invert 往返）。
-- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`（4,578 passed / 1 skipped）、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.56` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.56` tag CI Release 实际资产为准。
+- **同步写盘降频（T-W1-12）**：`stable-serialize.ts` 稳定键序序列化；`PersistQueue` / `StorageCoordinator` 在写入链内按内容哈希短路（同内容跳过、前笔失败仍重试），Tier1/Tier2 装载后注入基线；manager 视图保存 180ms→400ms（叠加 1.2s 设置防抖）；相同阅读断点重复保存短路。启动 + `onLayoutReady` 静置 60s 无变更 `saveData` = 0。
+- **主包与分包减负（T-W1-03）**：`editor-qa` / `dialog-extras` 独立懒分包，显式 `RollbackError`；`check-governance` 预算改单源读取 `bundle-budget.json`，8 份文档解耦版本号硬锁；主包 gzip 275,040 B（棘轮余 39,166 B，守住 >35KB 硬目标）。
+- **Anki 跨端解压**：新增 `inflateRawAsync` / `readZipEntriesAsync` / `parseAnkiPackageAsync`，优先 node:zlib，无 require 时走 `DecompressionStream("deflate-raw")`；保留既有同步 API 与 12.56 往返修复。
+- **共享底座同步（Wave 1b）**：lv-kit vault 60min+真变更哈希、compass 迁内存/localStorage ≤50KB、encrypted-notebook fail-closed 投影、`lv-ui` strict:false 修复；原样同步 `check-redlines.mjs`（未抬基线），CI 统一 Node `"24"` 并显式执行 ecosystem-reliability / bazaar preflight。
+- **验证口径**：`pnpm check`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`pnpm check:governance`、`pnpm check:docs-facts`、`pnpm check:i18n`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.57` tag CI Release 为准。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.56**：统一发版（闪卡）：Anki 导入导出 7 项往返修复（双 collection 优先真库、zstd/anki21b fail-closed、多模板/媒体占位符/媒体清单/单字段非完形 loss、cloze 往返）+ F7 撤销批次 `isDueBatch` 严格数值守卫；MEM-CARDS-01 核定 Svelte 5 模板 clone-source 缓存，留待 12.57 架构线。
 - **v2026.12.55**：R57 文档内伴生微复习浮窗 P0——默认关闭，活动文档右上角只读到期徽章 500ms 去抖/200 封顶；桌面右侧 360px 非模态抽屉 / 移动 390×844 约 72dvh bottom sheet；显示题面→答案→四档自评→下一张；主/微互斥、unknown 回执锁卡、不写 Markdown/IAL/ReviewSet/Membership/`sessionState`；独立 `micro` 懒分包；i18n 4178 keys。
 - **v2026.12.54**：七仓统一发版：R56 智能动态过滤牌组（只读规则 + 临时虚拟集 + normal 评分写回/撤销修订回写）+ Dependabot #50 依赖适配 + 裸中文 193→0。
 - **v2026.12.53**：三仓热修：冲突卡待学口径一致 + 对齐思源 3.9.1 `conflictBlocked` 权威信号 + 「管理闪卡 → 冲突」引导。

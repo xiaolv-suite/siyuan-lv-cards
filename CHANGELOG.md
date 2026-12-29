@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.57 - 2026-12-29
+
+### 2026.12.57 · 统一发版（闪卡）：同步写盘降频、分包减负与跨端 Anki 解压
+> 本版为 v2026.12.57 统一发版之闪卡仓：同步写盘降频（稳定键序内容哈希短路 + 装载基线注入；启动静置 60s 无变更写盘归零；视图保存 400ms 合并；相同阅读断点短路）；`editor-qa` / `dialog-extras` 懒分包与预算单源/文档版本解耦；Anki 跨端异步 `DecompressionStream("deflate-raw")` 解压并保留桌面 `node:zlib`；同步 Wave 1b 共享 lv-kit（vault 60min/内容哈希、compass 迁出 petal、encrypted-notebook fail-closed、`lv-ui` 修复）、`check-redlines.mjs` 与 CI 对齐。不改用户 Markdown、卡片 schema、复习排期规则与预算 JSON 上限。
+
+- **同步写盘降频（T-W1-12）**：`src/libs/stable-serialize.ts` 稳定键序序列化；`src/libs/persist.ts` 增加 `seed` 基线与写入链内容哈希短路；`src/core/storage-coordinator.ts` / `storage-setup.ts` 增加 `rememberPersisted`；`storage-loader.ts` 在 Tier1/Tier2 装载后注入基线；`manager.svelte` 视图保存合并 180→400ms；`incremental-learning.ts` 相同阅读断点重复保存跳过；`tests/wave1-cards-sync-throttle.spec.ts` 覆盖静置 60s 零 `saveData`、未变更短路与变化写盘。
+- **分包减负与门禁单源（T-W1-03）**：拆出 `editor-qa` / `dialog-extras` 独立懒分包与显式 `RollbackError`；`scripts/check-governance.mjs` 预算改读 `bundle-budget.json` 取 `min(hard, ratchet)`；8 份文档版本号硬锁解耦。
+- **Anki 跨端异步解压**：`src/core/anki-package.ts` 新增 `inflateRawAsync` / `readZipEntriesAsync` / `parseAnkiPackageAsync`，无 require 时使用 `DecompressionStream("deflate-raw")`（桌面仍优先 node:zlib）；保留同步 API 与 12.56 往返修复；`tests/anki-package.spec.ts` 新增跨端/桌面优先/parse 一致回归。
+- **共享底座与 CI（Wave 1b）**：同步 lv-kit vault 60min/内容哈希、compass 迁内存+localStorage ≤50KB、encrypted-notebook fail-closed 投影、`lv-ui` strict:false 修复；原样同步 `scripts/check-redlines.mjs`；`ci.yml` / `linux-zip-preflight.yml` 统一 Node `"24"`、显式 eco 与 bazaar preflight；更新 `tests/encrypted-notebook.spec.ts` 适配 fail-closed 语义。
+- **本地构建（2026-12-29，Windows，v2026.12.57 发版准备）**：`package.zip` 2719803 B / SHA-256 `e88fbc5658626609c43abd524c15f974474654961d37850f6dac4df59f8e1227`；`dist/index.js` 858222 B（gzip 275053 B，棘轮 314206 B 余 39153 B）、`dist/index.css` 145384 B、`dist/chunks/editor-qa.js` 176202 B、`dist/chunks/dialog-extras.js` 198210 B、`dist/kernel.js` 81756 B（version 2026.12.57）；`check:bundle` PASS；全量 `pnpm test` 4591 passed / 1 skipped；`node scripts/check-redlines.mjs` exit 0；`pnpm test:ecosystem:reliability` 81/81。
+- **验证口径**：`pnpm check`、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`、`pnpm build`+`smoke:dist`、`check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81、`bazaar-release-preflight` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.57` tag CI Release 为准。
+
+
 ## v2026.12.56 - 2026-12-29
 
 ### 2026.12.56 · 统一发版（闪卡）：Anki 导入导出往返加固 + F7 撤销批次严格守卫
