@@ -26,19 +26,21 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.60 · Wave 2 Anki zstd 懒包、错误可读化与共享底座）
+## 🚀 本次更新要点（v2026.12.61 · Wave 3 架构治本：分片防覆、Anki DEFLATE、FSRS Worker 与 review 拆解）
 
-> 本版为 2026.12.60 统一发版之闪卡仓：新增独立 `anki-zstd` 懒分包（纯 JS `fzstd`）支持 Anki 2.1.50+ `collection.anki21b` 与 zstd `media`，主包 gzip 保持不涨；新增 3 份自造脱敏 `.apkg` 回归夹具；用户可见错误统一 `sanitizeLvUserError`；onboarding 校正为 24 张全类型示例卡并清零英文残中，新增文档微复习轻量开启提示；同步 Wave 2 Stage B 共享 lv-kit（36 项 lock，含 6 个新 core 原语）；保持 `readme.default=README.md`、MCP/SRS 关键词与 CI 发布溯源切片。不改用户 Markdown、卡片 schema、复习排期规则与预算 JSON 上限。
+> 本版为 2026.12.61 统一发版之闪卡仓（Wave 3 架构治本）：高频写入 petal JSON 全面接入按设备分片的 LWW 合并（多端并发 0 整包覆写）；Anki `.apkg` 导出升级 `DEFLATE` 压缩并验证导出/导入往返一致；FSRS 参数优化器迁入 Web Worker（无 Worker/CSP 环境安全回退时间切片，主线程单步 `<16ms`）；`review.svelte` 拆出 5 个内聚 hooks 并接入共享 `requestScope`/`timerScope`；同步 Wave 3 Stage B 共享 `lv-kit`（42 项锁 + 红线棘轮 0 违规）。不改用户 Markdown、卡片 schema、复习排期规则与预算 JSON 上限。
 
-- **Anki 2.1.50+ zstd 懒分包（T-W2-06）**：新增 `anki-zstd` 独立懒分包（`fzstd` 纯 JS、无 CSS link，按需加载）支持 `collection.anki21b` 与 zstd `media`；同步路径优先已加载 chunk / 宿主 `node:zlib.zstdDecompressSync`，异步无 `require` 默认走懒包 + `DecompressionStream`；损坏 zstd fail-closed；主包 gzip 275,052 B（较 12.57 基线 +0 B）。
-- **自造脱敏 `.apkg` 回归**：`tests/fixtures/anki/` 提供 legacy / modern anki21 / zstd anki21b 三份纯合成夹具（空 revlog、无外部版权包），新增同步 + 浏览器无 `require` 异步真导入回归。
-- **错误可读化与 onboarding/i18n**：用户可见路径统一 `sanitizeLvUserError` 脱敏，源码裸 `String(e)` 拼接归零；onboarding 源文案「13 类」校正为 24 张全类型示例卡，`en.json` 4 处残中清零（4,179 键中英对齐、en 0 CJK）；onboarding 与 `docs/21-用户上手指南.md` 增加文档微复习轻量开启提示。
-- **Stage B 共享底座（generated=36）**：同步 lv-kit 投影与发布分包，新增 `lv-concurrency`、`lv-ime`、`lv-kernel-readonly`、`lv-lunar`、`lv-storage-layers`、`lv-sync-safe-persist` 6 个 core 原语，ABI 210；原样同步新版 `check-redlines.mjs`；收敛回归适配 N=1 轻壳契约。
-- **CI/元数据切片**：`readme.default` 切回 `README.md`（保留 en 映射），补 MCP/SRS 等关键词；`upload-artifact` 锁 40 位 SHA、`setup-node` 注释修正 v7.2.0；`release-provenance.mjs`、`run-provenance: true` 与附加发布资产到位。
-- **验证口径**：`pnpm check`、`check:i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.60` tag CI Release 为准。
+- **高频 petal JSON 分片防多端覆写（T-W3-05）**：新增 `petal-shards.ts`，对 `inbox`、`error-tags`、`exam-plans`、`incremental-reading-queue`、`incremental-reading-positions` 五类高频槽位按设备落盘至 `petal-shards/<slot>--<deviceId>.json`（实体级 LWW + tombstone 合并，自动折叠 `sync-conflict` 副本），双端并发回归 0 整包覆写。
+- **Anki 导出 `DEFLATE` 压缩**：`anki-export.ts` 升级 `DEFLATE`（method=8）压缩（不可压缩条目自动回落 `STORED`），`anki-package.ts` 扩展 `inflateRawAsync` 跨端解压，`.apkg` 导出体积显著下降且往返 100% 一致。
+- **FSRS 优化器 Web Worker + `<16ms` 回退**：抽出零依赖 `fsrs-constants.ts` 与内置 Blob Worker（`fsrs-optimizer-worker.ts`），维护页接入 `fitFsrsWeightsAsync` + `requestScope`；无 Worker 或受 CSP 限制时自动回落至时间切片调度（单步 `<16ms`）。
+- **`review.svelte` 拆 hooks + 共享异步域**：抽出 5 个控制器 hooks 至 `src/ui/review/hooks/`（`review.svelte` 5,849 → 5,104 行，−745 行），以共享 `lv-async-scope.ts` 的 7 条 `requestScope()` 车道与 `timerScope()` 统一治理异步竞态与退出清理。
+- **Wave 3 Stage B 共享底座（generated=42）**：同步 `.lv-kit.lock.json` 42 项生成资产、6 个新 core 原语（`lv-async-scope` / `lv-batch-write` / `lv-boundary-schema` / `lv-bounded-log` / `lv-host-readonly` / `lv-window-bus`）与 `scripts/check-redlines.mjs` + `scripts/important-baseline.json`（`!important` 669/669、`position:fixed` 23/23，0 违规）。
+- **验证口径**：`pnpm check`、`check-i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.61` tag CI Release 为准。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
+
+- **v2026.12.60**：Wave 2 统一发版——新增独立 `anki-zstd` 懒分包（纯 JS `fzstd`）支持 Anki 2.1.50+ `collection.anki21b` 与 zstd `media`（主包 gzip 不涨）、3 份自造脱敏 `.apkg` 夹具、用户可见错误统一 `sanitizeLvUserError`、onboarding 24 张示例卡校正与 en 残中清零、文档微复习轻量提示、Wave 2 Stage B 共享底座（36 项锁）与 CI 发布溯源切片。
 
 - **v2026.12.57**：同步写盘降频（稳定键序内容哈希短路 + 装载基线，静置 60s 零写盘）、`editor-qa`/`dialog-extras` 懒分包与预算单源、Anki 跨端异步 `DecompressionStream("deflate-raw")` 解压、Wave 1b 共享 lv-kit/`check-redlines.mjs`/CI 对齐。
 - **v2026.12.56**：统一发版（闪卡）：Anki 导入导出 7 项往返修复（双 collection 优先真库、zstd/anki21b fail-closed、多模板/媒体占位符/媒体清单/单字段非完形 loss、cloze 往返）+ F7 撤销批次 `isDueBatch` 严格数值守卫；MEM-CARDS-01 核定 Svelte 5 模板 clone-source 缓存，留待 12.57 架构线。
