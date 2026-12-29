@@ -1,5 +1,19 @@
 # Changelog
 
+## v2026.12.60 - 2026-12-29
+
+### 2026.12.60 · 统一发版（闪卡）：Anki zstd 懒包、错误可读化与共享底座
+
+> 本版为 v2026.12.60 统一发版之闪卡仓：新增独立 `anki-zstd` 懒分包（`fzstd` 纯 JS 解压）支持 Anki 2.1.50+ `collection.anki21b` 与 zstd `media`，主包 gzip 保持不涨（275,052 B）；新增 3 份自造脱敏 `.apkg` 回归夹具（legacy / modern anki21 / zstd anki21b）；用户可见错误统一 `sanitizeLvUserError` 可读脱敏；onboarding 源文案校正为 24 张全类型示例卡并清零英文残中，新增文档微复习轻量开启提示；同步 Wave 2 Stage B 共享 lv-kit（`.lv-kit.lock.json generated=36`，含 6 个新 core 原语）；保持 `readme.default=README.md`、MCP/SRS 关键词、upload-artifact 40 位 SHA 与 run-provenance/附加发布资产。不改用户 Markdown、卡片 schema、复习排期规则与预算 JSON 上限。
+
+- **Anki 2.1.50+ zstd 懒分包（T-W2-06）**：新增 `src/chunks/anki-zstd.ts`（`fzstd` 纯 JS 解压、独立 IIFE 无 CSS link，按需 `loadChunk("anki-zstd")`）；`parseAnkiPackage` / `parseAnkiPackageAsync` 支持 `collection.anki21b` 与 zstd `media`，同步路径优先已加载 chunk 或宿主 `node:zlib.zstdDecompressSync`，异步无 `require` 默认走懒包 + `DecompressionStream`；损坏 zstd fail-closed 并校验解压结果；`settings.svelte` 导入切到 `parseAnkiPackageAsync`；主包 gzip 275,053→275,052 B（+0 B）。
+- **自造脱敏 `.apkg` 回归**：`tests/fixtures/anki/{legacy-basic,modern-anki21,zstd-anki21b}.apkg` 全部合成内容/空 revlog、无外部版权包；`tests/wave2-cards-1260.spec.ts` 覆盖同步与无 `require` 异步全链解析。
+- **错误可读化与 onboarding/i18n**：用户可见路径（UI 错误态、通知、导入/导出、诊断、维护）统一复用 `sanitizeLvUserError`，源码裸 `String(e)` 拼接归零；onboarding 词典源文案由「13 类」校正为 24 张全类型示例卡，`en.json` 4 处残中清零（4,179 键中英对齐、en 0 CJK）；onboarding 第 3 步与 `docs/21-用户上手指南.md` 增加文档微复习默认关闭/按需开启提示。
+- **Stage B 共享底座（generated=36）**：同步 `lv-notice-kit`、`lv-encrypted-notebook`、共享校验回归、9 个发布分包/UI 投影与 `.lv-kit.lock.json`；新增 `lv-concurrency`、`lv-ime`、`lv-kernel-readonly`、`lv-lunar`、`lv-storage-layers`、`lv-sync-safe-persist` 6 个 core 原语，ABI 210、kit 1.0.0；原样同步新版 `check-redlines.mjs`；收敛回归适配 N=1 轻壳契约（改走 N≥2 场景）。
+- **CI/元数据切片**：`plugin.json` `readme.default` 由 `README.en.md` 切回 `README.md`（保留 en/en-US/en_US 映射），关键词补 MCP/SRS/cloze/OCR/AI 制卡等；`linux-zip-preflight.yml` 锁 `upload-artifact` 40 位 SHA、修正 `setup-node` 注释 v7.2.0；原样复制 `release-provenance.mjs`、`release.yml` 启用 `run-provenance: true` 与 `extra-release-assets`。
+- **本地构建（2026-12-29，Windows，v2026.12.60 发版准备）**：`package.zip` 2782476 B / SHA-256 `c1f6dff93fe26556492936ffe5d8b0cfdccd311340afb1cba500145baa0666b5`（本地 Windows 快照；按 topic158 契约临时回填 tracked `package.zip.sha256` 为同值两空格 sidecar，发布后由 Release 实际资产回写）；`dist/index.js` 858392 B（gzip 275636 B，棘轮 314206 B 余 38570 B，hard 340000 B 余 64364 B）、`dist/index.css` 145384 B、`dist/kernel.js` 254205 B、`dist/plugin.json` 2955 B（version 2026.12.60）、`dist/chunks/anki-zstd.js` 7188 B（gzip 3504 B）；`pnpm check` PASS（versions 2026.12.60）、`check-i18n` 4179 keys / 1022 refs、`check:docs-facts` PASS、`check:governance` PASS、`node scripts/check-redlines.mjs` exit 0、`pnpm build` PASS（smoke-dist 八 chunk 契约全过）、`pnpm run check:bundle` PASS（275636 ≤ 314206）。
+- **验证口径**：`pnpm check`、`check:i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81、`bazaar-release-preflight --tag v2026.12.60` 与 devkit `bazaar-check --version 2026.12.60` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.60` tag CI Release 为准。
+
 ## v2026.12.57 - 2026-12-29
 
 ### 2026.12.57 · 统一发版（闪卡）：同步写盘降频、分包减负与跨端 Anki 解压
