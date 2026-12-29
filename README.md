@@ -8,9 +8,9 @@
 
 让思源笔记成为记得住、用得上、找得到、改得动、负担得起、带得走的长期知识资产
 
-**当前版本：v2026.12.55** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
+**当前版本：v2026.12.56** ｜ [📖 官网文档](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇) ｜ [English Documentation](README.en.md) ｜ [更新日志](CHANGELOG.md)
 
-[![Release](https://img.shields.io/badge/release-v2026.12.55-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
+[![Release](https://img.shields.io/badge/release-v2026.12.56-blue.svg)](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)
 [![思源笔记](https://img.shields.io/badge/思源笔记-%3E%3D%203.8.4-brightgreen.svg)](https://b3log.org/siyuan)
 [![算法引擎](https://img.shields.io/badge/算法-内核原生%20FSRS-blueviolet.svg)](https://github.com/open-spaced-repetition/fsrs4anki)
 [![Docs](https://img.shields.io/badge/官网文档-docs.68298100.xyz-5e59cb)](https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇)
@@ -26,19 +26,18 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.55 · 文档内伴生微复习浮窗 R57 P0）
+## 🚀 本次更新要点（v2026.12.56 · Anki 导入导出往返加固与撤销批次严格守卫）
 
-> 本版为 v2026.12.55 统一发版之闪卡仓：新增 R57 P0 文档内伴生微复习浮窗——在活动文档右上角常驻只读到期徽章，点击以桌面右侧 360px 非模态抽屉 / 移动 390×844 约 72dvh bottom sheet 完成文内微复习；默认关闭，仅 V2 Active + `doc:<rootID>` normal 会话；不改用户 Markdown/IAL/ReviewSet/Membership/`sessionState`、不另起排程、不调 AI/外网。不改卡片 schema、复习排期规则、数据模型与预算 JSON（`bundle-budget.json` 未改）。
+> 本版为 2026.12.56 统一发版之闪卡仓：修复 Anki 双 collection / zstd 新格式 / 多模板静默丢卡 / cloze 往返 / 媒体占位符 / media 清单缺项 / 单字段非完形共 7 项导入导出缺陷；并为撤销批次 `isDueBatch` 补严格数值守卫（拒绝 null/boolean/数字字符串，避免坏批次静默丢卡）。不改卡片 schema、复习排期规则、数据模型、预算 JSON（`bundle-budget.json` 未改）与共享 kit；MEM-CARDS-01 经核查为 Svelte 5 模板 clone-source 缓存（非卸载泄漏），按裁定留待 12.57 架构/工具线处理。
 
-- **默认关 + 只读入口**：`settings.docMicroReviewEnabled` 默认 `false`；关闭时隐藏入口、命令提示先开启；开启后仅在 V2 Active + transport + 活动文档 + 非加密/非只读时显示徽章（body portal，不注入编辑器 DOM），到期计数 500ms 去抖只读查询、200 封顶显示 `200+`，冲突卡 fail-closed 排除。
-- **桌面抽屉 / 移动 sheet**：桌面右侧 360px 非模态抽屉；移动 390×844 bottom sheet 约 72dvh、≥44px 触控、安全区、无 hover/拖拽；流程为显示题面 → 显示答案 → 四档自评（遵循 `ratingStyle` three/four）→ 下一张；支持跳过仅本场（标「本场跳过」、不改排期、无撤销）、unknown 评分回执锁卡 + 显式刷新解锁、限额/冲突透传提示、全冲突空态引导「管理闪卡 → 冲突」、交互题型「在完整复习中打开」深链。
-- **主/微互斥与存储边界**：主复习活跃时徽章/命令拦截并提示「主复习进行中」；微复习活跃时启动主复习阻塞提示「先完成或关闭微复习浮窗」，不自动杀会话、不自动刷新/恢复、不并发 `startSession`；关闭/切文档等待在途回执后 `abandoned`，完成用 `completed`；评分复用同一 revlog/打卡/事件/dueCache 链路，不写 `sessionState`、不改 Markdown/IAL/ReviewSet/Membership、不调 AI/外网。
-- **焦点 / Esc / 懒 chunk**：`lvSurfaceStack` 唯一 id、priority 300、幂等 pop；编辑器/输入框聚焦时 Esc 返回 `false`，关闭下一任务 `focus({preventScroll:true})` 回触发徽章；新增独立懒 chunk `micro`（`chunks/micro.js`/`css`，`publish.resources` 与 smoke-dist 同步），主包 gzip 304,362 B ≤ 314,206 B 棘轮。
-- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`（4567 passed / 1 skipped）、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.55` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.55` tag CI Release 实际资产为准。
+- **Anki 往返 7 项修复（PR #89）**：双 collection 优先 `collection.anki21` 真库（有 `anki2` 占位仍判 `apkg`）；`collection.anki21b` 与 zstd 魔数入口 fail-closed 明确报错、不落占位卡；3+ 模板/多卡明确 loss 不再静默丢卡；cloze 导出回读去掉背面 `==…==` 定界符并保留答案正文；媒体占位符 `[图片: …]`/`[音频: …]` 与 Anki `<img>`/`[sound:]` 双向桥接；media manifest 引用的缺失 zip 条目写入 issues；单字段非完形给出清晰 loss。
+- **F7 撤销批次严格守卫（PR #90）**：`isDueBatch` 的 `createdAt` / `beforeDue` / `afterDue` 改为 `typeof === "number" && Number.isFinite(...)`，与 `invertDueBatch` 口径一致；`null`/`true`/`false`/`"1000"` 等可被 `Number()` 强转的值一律拒收，避免撤销静默丢卡；补参数化回归（含 prune 过滤坏批次与 invert 往返）。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`（4,578 passed / 1 skipped）、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.56` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.56` tag CI Release 实际资产为准。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.55**：R57 文档内伴生微复习浮窗 P0——默认关闭，活动文档右上角只读到期徽章 500ms 去抖/200 封顶；桌面右侧 360px 非模态抽屉 / 移动 390×844 约 72dvh bottom sheet；显示题面→答案→四档自评→下一张；主/微互斥、unknown 回执锁卡、不写 Markdown/IAL/ReviewSet/Membership/`sessionState`；独立 `micro` 懒分包；i18n 4178 keys。
 - **v2026.12.54**：七仓统一发版：R56 智能动态过滤牌组（只读规则 + 临时虚拟集 + normal 评分写回/撤销修订回写）+ Dependabot #50 依赖适配 + 裸中文 193→0。
 - **v2026.12.53**：三仓热修：冲突卡待学口径一致 + 对齐思源 3.9.1 `conflictBlocked` 权威信号 + 「管理闪卡 → 冲突」引导。
 - **v2026.12.52**：维护+减债版：12 个高频界面文件裸中文再降 231 处（424→193）+ Dependabot Actions 依赖升级（npm dev 依赖组暂缓）。

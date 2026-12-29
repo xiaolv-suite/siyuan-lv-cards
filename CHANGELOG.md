@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.56 - 2026-12-29
+
+### 2026.12.56 · 统一发版（闪卡）：Anki 导入导出往返加固 + F7 撤销批次严格守卫
+> 本版为 v2026.12.56 统一发版之闪卡仓：修复 Anki 导入导出 7 项往返缺陷（双 collection 优先真库、zstd/anki21b fail-closed、多模板丢卡显式化、cloze 往返、媒体占位符桥接、media 清单缺项、单字段非完形 loss），并收紧撤销批次 `isDueBatch` 的数值校验避免坏批次静默丢卡；MEM-CARDS-01 经核查为 Svelte 5 模板 clone-source 缓存（非 review 卸载泄漏），按裁定留待 12.57 架构/工具线。不改卡片 schema、复习排期规则、数据模型、预算 JSON（`bundle-budget.json` 未改）与共享 kit。
+
+- **Anki 往返 7 项修复（PR #89）**：`collection.anki21` 优先于 `collection.anki2` 占位（现代包仍判 `apkg`）；`collection.anki21b` / zstd 魔数在任何条目入口 fail-closed 抛明确错误且不落占位卡；3+ 模板/多卡给明确 loss 不再静默丢卡；cloze 导出背面去 `==…==` 保留答案正文、回读可导入；媒体占位符 `[图片: …]`/`[音频: …]` 与 `<img>`/`[sound:]` 双向桥接并收集；media manifest 缺 zip 条目记入 issues；单字段非完形给清晰 loss。内联合成回归 9 项，无外部夹具入库。
+- **F7 撤销批次严格守卫（PR #90）**：`isDueBatch` 的 `createdAt` / `beforeDue` / `afterDue` 改严格 `typeof === "number" && Number.isFinite(...)`，与 `invertDueBatch` 口径一致；`null`/`boolean`/`"1000"`/空串/NaN/Infinity 拒收；`tests/wo10-fsrs-helper.spec.ts` 参数化覆盖拒收、合法通过、`pruneDueBatches` 过滤坏批次与 `invertDueBatch` 往返。
+- **验证口径**：`pnpm check`（含 `check:versions`）、`check:docs-facts`、`check:tokens`、`check:governance`、`check-i18n`、全量 `pnpm test`（4,578 passed / 1 skipped）、`pnpm build`+`smoke:dist`、`check:bundle`、`bazaar-release-preflight --tag v2026.12.56` 与 `release.py bazaar-check` 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.56` tag CI Release 实际资产为准。
+- **本地构建（2026-12-29，Windows）**：`package.zip` 2633660 B / SHA-256 `ccf772b997a7df84e6c1bcebb44fd4044e7e32d5bc47800fb7b7266f7f19d3c9`（本地两阶段回填 `package.zip.sha256`，格式 `<hex>  package.zip`；Release 实际资产以 tag CI 为准并回写）；`dist/index.js` 963063 B（gzip 304439 B）、`dist/index.css` 145384 B、`dist/kernel.js` 81756 B、`dist/plugin.json` 2768 B（version 2026.12.56）；`check:bundle` PASS（304439 ≤ 314206，余 9,767 B）。
+
 ## v2026.12.55 - 2026-12-29
 
 ### 2026.12.55 · 统一发版（闪卡）：R57 文档内伴生微复习浮窗 P0
