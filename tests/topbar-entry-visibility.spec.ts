@@ -139,6 +139,19 @@ describe("顶栏直达复习入口显隐（P2-2 回归）", () => {
             topBarElement: el,
             onClick: () => {},
         });
+        // Stage B（Wave 2 A1）：N=1 为隐形轻壳不收敛；收敛回归需 N>=2 才触发顶栏收敛。
+        const el2 = document.createElement("div");
+        el2.id = "plugin_siyuan-home:topbar-home";
+        el2.className = "toolbar__item";
+        toolbar.appendChild(el2);
+        const unregisterSecond = lvLaunchpad.register({
+            id: "siyuan-home",
+            name: "管家",
+            fullName: "小驴管家",
+            svgIcon: "icon",
+            topBarElement: el2,
+            onClick: () => {},
+        });
         const integrationHost: TopbarHost = {
             ...host,
             addTopBar: () => el,
@@ -170,6 +183,7 @@ describe("顶栏直达复习入口显隐（P2-2 回归）", () => {
         } finally {
             try { restoreTopBarConvergence(); } catch {}
             try { unregister(); } catch {}
+            try { unregisterSecond(); } catch {}
             setLvEcosystemToggles({ launchpad: true });
             resetLaunchpadRegistryForTesting();
         }
