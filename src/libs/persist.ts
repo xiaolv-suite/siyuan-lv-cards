@@ -2,8 +2,11 @@
  * 统一持久化队列（AQ-4）：插件私有数据的 saveData 调用全部经过这里——
  * - 同 key 串行（前一笔完成后才写下一笔，故障注入不会用旧数据覆盖先写数据）；
  * - 有限重试（默认 2 次尝试 + 退避），重试耗尽才上报失败；
+ * - 序列化内容哈希短路：与上次已落盘内容相同则跳过同步写盘（可用 seed 注入启动基线）；
  * - 可观测：ok/fail 计数、最近成功时间、最近错误，诊断可导出；失败回调由宿主提示用户。
  */
+
+import { stableSerialize } from "@/libs/stable-serialize";
 
 export interface PersistStats {
     key: string;
@@ -31,6 +34,8 @@ export interface PersistQueue {
      * 用于提交按钮/恢复任务等可能被重复触发的写操作。
      */
     saveOnce(key: string, operationId: string, data: unknown): Promise<void>;
+    /** 注入已落盘基线（启动装载后调用），使无变更写入短路 */
+    seed(key: string, data: unknown): void;
     /** 等待全部在途写入完成（卸载前冲刷；上限 deadlineMs 防止无限等待） */
     waitAll(deadlineMs?: number): Promise<boolean>;
     stats(): PersistStats[];
@@ -61,6 +66,7 @@ export function createPersist(impl: (key: string, data: unknown) => Promise<void
     const attempts = Math.max(1, opts.attempts ?? 2);
     const retryDelayMs = Math.max(0, opts.retryDelayMs ?? 500);
     const chains = new Map<string, Promise<void>>();
+    const persistedHashes = new Map<string, string>();
     const operations = new Map<string, Promise<void>>();
     const MAX_IDEMPOTENCY_KEYS = 1024;
     const statsMap = new Map<string, PersistStats>();
@@ -71,6 +77,10 @@ export function createPersist(impl: (key: string, data: unknown) => Promise<void
             statsMap.set(key, s);
         }
         return s;
+    };
+
+    const hashOf = (data: unknown): string => {
+        try { return stableSerialize(data); } catch { return String(data); }
     };
 
     async function attempt(key: string, data: unknown): Promise<void> {
@@ -104,12 +114,16 @@ export function createPersist(impl: (key: string, data: unknown) => Promise<void
     return {
         save(key: string, data: unknown): Promise<void> {
             const payload = snapshot(data);
+            const payloadHash = hashOf(payload);
+            const write = async (): Promise<void> => {
+                // 在链条内比较：前一笔已成功时，后一笔相同内容直接短路；前一笔失败则重试。
+                if (persistedHashes.get(key) === payloadHash) return;
+                await attempt(key, payload);
+                persistedHashes.set(key, payloadHash);
+            };
             // 同 key 串行：本笔在前一笔 settle 后执行，且不被前一笔的失败阻断
             const prev = chains.get(key) ?? Promise.resolve();
-            const next = prev.then(
-                () => attempt(key, payload),
-                () => attempt(key, payload),
-            );
+            const next = prev.then(write, write);
             // 链条吞掉拒绝（由 save 的调用方拿到拒绝），保持链条可继续
             const chain = next.catch(() => { /* 失败已在 stats/onFail 记录 */ });
             chains.set(key, chain);
@@ -140,6 +154,9 @@ export function createPersist(impl: (key: string, data: unknown) => Promise<void
                 if (operations.get(id) === pending) operations.delete(id);
             });
             return pending;
+        },
+        seed(key: string, data: unknown): void {
+            persistedHashes.set(key, hashOf(snapshot(data)));
         },
         async waitAll(deadlineMs = 3000): Promise<boolean> {
             const all = Promise.all([...chains.values()]).then(() => true);

@@ -1291,6 +1291,16 @@ export function createProgressiveReadingStore(deps: ProgressiveReadingStoreDeps)
             const previous = positionsData.positions[docId];
             const saved = saveReadingPosition(positionsData, input, now());
             if (!saved) return null;
+            // 内容未变的重复断点（同一滚动比例/页码/块）不触发落盘，降低阅读/复习滚动写盘频率。
+            if (previous
+                && previous.kind === saved.kind
+                && previous.page === saved.page
+                && previous.totalPages === saved.totalPages
+                && previous.blockId === saved.blockId
+                && previous.scrollRatio === saved.scrollRatio) {
+                positionsData.positions[docId] = previous;
+                return previous;
+            }
             deps.onPositionsChanged?.();
             const snapshot = cloneJson(positionsData);
             positionsChain = positionsChain.catch(() => undefined).then(async () => {

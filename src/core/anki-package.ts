@@ -14,7 +14,7 @@
  * 导致浏览器构建虽然能加载，但遇到常见的 deflate ZIP 条目时才在运行期崩溃。
  * 通过宿主注入的 require 延迟获取 zlib，浏览器包仍可安全加载，桌面端保持同步解析。
  */
-function inflateRaw(bytes: Uint8Array): Uint8Array {
+export function inflateRaw(bytes: Uint8Array): Uint8Array {
     const req = (globalThis as Record<string, unknown>).require;
     if (typeof req !== "function") {
         throw new Error("apkg: 当前环境不支持 deflate 解压（需要思源桌面版）");
@@ -26,6 +26,60 @@ function inflateRaw(bytes: Uint8Array): Uint8Array {
         throw new Error("apkg: 宿主缺少 node:zlib.inflateRawSync");
     }
     return new Uint8Array(zlib.inflateRawSync(bytes));
+}
+
+/**
+ * 跨端异步解压：优先保留桌面 node:zlib 同步能力；无 require 或 zlib 不可用时退化到
+ * Web 标准 DecompressionStream("deflate-raw")（移动端/浏览器渲染端可用）。
+ */
+export async function inflateRawAsync(bytes: Uint8Array): Promise<Uint8Array> {
+    const req = (globalThis as Record<string, unknown>).require;
+    if (typeof req === "function") {
+        try {
+            const zlib = (req as (name: string) => unknown)("node:zlib") as {
+                inflateRawSync?: (input: Uint8Array) => Uint8Array;
+            };
+            if (typeof zlib?.inflateRawSync === "function") {
+                return new Uint8Array(zlib.inflateRawSync(bytes));
+            }
+        } catch {
+            // 宿主 require 失败时继续走 DecompressionStream 跨端路径
+        }
+    }
+    const DecompressionStreamCtor = (globalThis as unknown as {
+        DecompressionStream?: new (format: string) => {
+            readable: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array | ArrayBuffer }> } };
+            writable: { getWriter(): { write(chunk: Uint8Array): Promise<void>; close(): Promise<void> } };
+        };
+    }).DecompressionStream;
+    if (typeof DecompressionStreamCtor === "function") {
+        try {
+            const stream = new DecompressionStreamCtor("deflate-raw");
+            const reader = stream.readable.getReader();
+            const chunks: Uint8Array[] = [];
+            let total = 0;
+            const readAll = (async () => {
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    const chunk = value instanceof Uint8Array ? value : new Uint8Array(value ?? new ArrayBuffer(0));
+                    chunks.push(chunk);
+                    total += chunk.length;
+                }
+            })();
+            const writer = stream.writable.getWriter();
+            await writer.write(bytes);
+            await writer.close();
+            await readAll;
+            const out = new Uint8Array(total);
+            let offset = 0;
+            for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+            return out;
+        } catch (err) {
+            throw new Error(`apkg: DecompressionStream(deflate-raw) 解压失败：${err instanceof Error ? err.message : String(err)}`);
+        }
+    }
+    throw new Error("apkg: 当前环境不支持 deflate 解压（需要 node:zlib 或 DecompressionStream('deflate-raw')）");
 }
 
 // ---------- ZIP 读取 ----------
@@ -67,6 +121,45 @@ export function readZipEntries(bytes: Uint8Array): { entries: ZipEntry[]; unsupp
             entries.push({ name, data: bytes.slice(dataStart, dataStart + compSize) });
         } else if (method === 8) {
             entries.push({ name, data: inflateRaw(bytes.subarray(dataStart, dataStart + compSize)) });
+        } else {
+            unsupported.push(name);
+        }
+        off += 46 + nameLen + extraLen + commentLen;
+    }
+    return { entries, unsupported };
+}
+
+/** 跨端异步版 ZIP 解包：deflate 经 inflateRawAsync（桌面 node:zlib → Web DecompressionStream）。 */
+export async function readZipEntriesAsync(bytes: Uint8Array): Promise<{ entries: ZipEntry[]; unsupported: string[] }> {
+    const u16 = (o: number) => bytes[o]! | (bytes[o + 1]! << 8);
+    const u32 = (o: number) => (bytes[o]! | (bytes[o + 1]! << 8) | (bytes[o + 2]! << 16) | (bytes[o + 3]! << 24)) >>> 0;
+    let eocd = -1;
+    const minEocd = Math.max(0, bytes.length - 22 - 65535);
+    for (let i = bytes.length - 22; i >= minEocd; i--) {
+        if (u32(i) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("apkg: ZIP 结束记录未找到（不是有效的 .apkg/.colpkg 文件）");
+    const count = u16(eocd + 10);
+    let off = u32(eocd + 16);
+    const entries: ZipEntry[] = [];
+    const unsupported: string[] = [];
+    const decoder = new TextDecoder();
+    for (let i = 0; i < count; i++) {
+        if (off + 46 > bytes.length || u32(off) !== 0x02014b50) throw new Error("apkg: 中央目录损坏");
+        const method = u16(off + 10);
+        const compSize = u32(off + 20);
+        const nameLen = u16(off + 28);
+        const extraLen = u16(off + 30);
+        const commentLen = u16(off + 32);
+        const lho = u32(off + 42);
+        const name = decoder.decode(bytes.subarray(off + 46, off + 46 + nameLen));
+        const lNameLen = u16(lho + 26);
+        const lExtraLen = u16(lho + 28);
+        const dataStart = lho + 30 + lNameLen + lExtraLen;
+        if (method === 0) {
+            entries.push({ name, data: bytes.slice(dataStart, dataStart + compSize) });
+        } else if (method === 8) {
+            entries.push({ name, data: await inflateRawAsync(bytes.subarray(dataStart, dataStart + compSize)) });
         } else {
             unsupported.push(name);
         }
@@ -241,9 +334,7 @@ function isZstdFramed(data: Uint8Array | undefined): boolean {
     return Boolean(data && data.length >= ZSTD_MAGIC.length && ZSTD_MAGIC.every((b, i) => data[i] === b));
 }
 
-/** 解析 .apkg/.colpkg：包结构 + media 清单 + 经适配器映射 notes/cards/models/revlog */
-export function parseAnkiPackage(pkgBytes: Uint8Array, openSqlite: (dbBytes: Uint8Array) => SqliteAdapter): AnkiPackage {
-    const { entries, unsupported } = readZipEntries(pkgBytes);
+function parseAnkiEntries(entries: ZipEntry[], unsupported: string[], openSqlite: (dbBytes: Uint8Array) => SqliteAdapter): AnkiPackage {
     // Anki 2.1.50+ 新格式（collection.anki21b / zstd media）不支持解码：必须在选择 collection
     // 与解析 media 之前明确 fail-closed，绝不落到 collection.anki2 占位库或误报坏 JSON。
     const hasZstdFormat = unsupported.includes("collection.anki21b")
@@ -323,4 +414,16 @@ export function parseAnkiPackage(pkgBytes: Uint8Array, openSqlite: (dbBytes: Uin
     }
 
     return { kind, models, decks, notes, cards, revlogCount, media, issues };
+}
+
+/** 解析 .apkg/.colpkg（同步：桌面 node:zlib 路径）：包结构 + media 清单 + 经适配器映射 notes/cards/models/revlog */
+export function parseAnkiPackage(pkgBytes: Uint8Array, openSqlite: (dbBytes: Uint8Array) => SqliteAdapter): AnkiPackage {
+    const { entries, unsupported } = readZipEntries(pkgBytes);
+    return parseAnkiEntries(entries, unsupported, openSqlite);
+}
+
+/** 解析 .apkg/.colpkg（跨端异步：node:zlib → DecompressionStream("deflate-raw")） */
+export async function parseAnkiPackageAsync(pkgBytes: Uint8Array, openSqlite: (dbBytes: Uint8Array) => SqliteAdapter): Promise<AnkiPackage> {
+    const { entries, unsupported } = await readZipEntriesAsync(pkgBytes);
+    return parseAnkiEntries(entries, unsupported, openSqlite);
 }

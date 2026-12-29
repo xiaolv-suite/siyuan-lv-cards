@@ -92,6 +92,7 @@ export function setupStorageInfrastructure(plugin: any) {
         loadData: (k) => plugin.loadData(k),
         saveData: (k, d) => persist.save(k, d),
         saveOnce: (k, id, d) => persist.saveOnce(k, id, d),
+        rememberPersisted: (k, d) => persist.seed(k, d),
         applyTier1Stores: (l) => plugin.applyTier1Stores(l),
         applyTier2Stores: (l) => plugin.applyTier2Stores(l),
         reloadLocalStoresBounded: (k, opts) => plugin.reloadLocalStoresBounded(k, opts),

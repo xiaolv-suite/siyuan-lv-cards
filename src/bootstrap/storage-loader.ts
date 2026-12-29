@@ -71,6 +71,15 @@ function createEmptyRepairJournal() {
 
 const todayDate = () => localDate(Date.now());
 
+/** 记录当前装载后的持久化基线：未变更的后续保存由 PersistQueue/StorageCoordinator 哈希短路跳过。 */
+function seedPersisted(plugin: any, key: string, data: unknown): void {
+    if (typeof plugin?.storageCoordinator?.rememberPersisted === "function") {
+        plugin.storageCoordinator.rememberPersisted(key, data);
+    } else if (typeof plugin?.persist?.seed === "function") {
+        plugin.persist.seed(key, data);
+    }
+}
+
 export function isExplicitNotFoundError(err: unknown): boolean {
     if (!err || typeof err !== "object") {
         const msg = String(err ?? "").toLowerCase();
@@ -283,6 +292,19 @@ export async function applyTier1PluginStores(
     if (!plugin.persistedRevlogSnapshot) {
         plugin.persistedRevlogSnapshot = cloneStore(plugin.revlog);
     }
+    // 启动基线：settings 按实际落盘形态（剥离密钥 + configured flags）注入；其余 Tier 1 槽位按归一化态注入。
+    const seededSettings = stripSecretsForStorage(settings, { boundFields });
+    for (const field of preservedConfiguredFields) {
+        if (field === "aiKey") seededSettings.aiKeyConfigured = true;
+        else if (field === "aiFallbackKey") seededSettings.aiFallbackKeyConfigured = true;
+        else seededSettings.ankiClientKeyConfigured = true;
+    }
+    seedPersisted(plugin, SETTINGS_DATA, seededSettings);
+    if (loaded[REVLOG_DATA] !== undefined && loaded[REVLOG_DATA] !== null) {
+        seedPersisted(plugin, REVLOG_DATA, loaded[REVLOG_DATA]);
+    }
+    seedPersisted(plugin, SUSPEND_TODAY_DATA, plugin.suspendToday);
+    seedPersisted(plugin, EXAM_PLANS_DATA, plugin.examPlans);
 }
 
 /**
@@ -350,6 +372,29 @@ export async function applyTier2PluginStores(
 
     // WO-09：渐进阅读队列与阅读断点（独立槽位；hydrate 不写盘，并安装跨分片断点桥）
     hydrateProgressiveReading(plugin, loaded);
+
+    // Tier 2 启动基线：归一化后的槽位内容视为已落盘，后续无变更写入直接短路。
+    const seededTier2: Record<string, unknown> = {
+        [AI_KILL_SWITCH_DATA]: plugin.killSwitch,
+        [SESSION_STATE_DATA]: plugin.sessionState,
+        [KNOWLEDGE_OBJECTS_DATA]: plugin.knowledgeObjects,
+        [CARD_RELATIONS_DATA]: plugin.cardRelations,
+        [ERROR_TAGS_DATA]: plugin.errorTags,
+        [INBOX_DATA]: plugin.inbox,
+        [LEARNING_GOALS_DATA]: plugin.learningGoals,
+        [ENTRY_CONTEXTS_DATA]: plugin.entryContexts,
+        [CONTENT_LIFECYCLES_DATA]: plugin.contentLifecycles,
+        [SOURCE_HEALTH_DATA]: plugin.sourceHealth,
+        [ANKI_LEDGER_DATA]: plugin.ankiLedger,
+        [CONTENT_VERSIONS_DATA]: plugin.contentVersions,
+        [AI_DENY_LIST_DATA]: plugin.aiDenyList,
+        [AI_COST_LEDGER_DATA]: plugin.costLedger,
+        [OB_LEDGER_DATA]: plugin.obLedger,
+        [MAINTENANCE_REPAIR_JOURNAL_DATA]: plugin.repairJournal,
+        [AI_BATCHES_DATA]: plugin.aiBatches,
+        [AI_JOBS_DATA]: plugin.aiJobs,
+    };
+    for (const [key, value] of Object.entries(seededTier2)) seedPersisted(plugin, key, value);
 }
 
 /**

@@ -1,6 +1,6 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
-import { parseAnkiPackage, parseMediaManifest, readZipEntries } from "../src/core/anki-package";
+import { inflateRawAsync, parseAnkiPackage, parseAnkiPackageAsync, parseMediaManifest, readZipEntries, readZipEntriesAsync } from "../src/core/anki-package";
 import { buildAnki2DbBytes, buildApkg, bytesOf, crc32, makeZip, nodeSqliteAdapter } from "./helpers/anki-fixture";
 
 /**
@@ -81,6 +81,42 @@ describe("readZipEntries", () => {
         try {
             expect(() => readZipEntries(makeDeflateZip("payload.txt", enc("payload"))))
                 .toThrow(/不支持 deflate|需要思源桌面版/);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("异步跨端路径：无 require 时经 DecompressionStream('deflate-raw') 解压", async () => {
+        vi.stubGlobal("require", undefined);
+        try {
+            const data = enc("cross-platform deflate payload");
+            const { entries, unsupported } = await readZipEntriesAsync(makeDeflateZip("payload.txt", data));
+            expect(unsupported).toEqual([]);
+            expect(entries[0]).toMatchObject({ name: "payload.txt", data });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("异步路径保留桌面 node:zlib 优先兼容", async () => {
+        vi.stubGlobal("require", (name: string) => name === "node:zlib" ? { inflateRawSync } : {});
+        try {
+            const data = enc("desktop async zlib");
+            const out = await inflateRawAsync(new Uint8Array(deflateRawSync(data)));
+            expect(out).toEqual(data);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("parseAnkiPackageAsync 跨端解析结果与同步一致", async () => {
+        vi.stubGlobal("require", undefined);
+        try {
+            const pkg = buildApkg(buildAnki2DbBytes([NOTE_A], [{ nid: 1700000000000 }]), {}, []);
+            const asyncPkg = await parseAnkiPackageAsync(pkg, nodeSqliteAdapter);
+            expect(asyncPkg.notes).toHaveLength(1);
+            expect(asyncPkg.notes[0].guid).toBe("guidA");
+            expect(asyncPkg.media).toEqual([]);
         } finally {
             vi.unstubAllGlobals();
         }
