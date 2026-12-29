@@ -30,3 +30,4 @@ jobs:
       build-command: pnpm build
       bundle-budget-command: pnpm run check:bundle && node scripts/check-governance.mjs
       test-command: pnpm test -- --run
+      post-test-commands: pnpm test:ecosystem:reliability
