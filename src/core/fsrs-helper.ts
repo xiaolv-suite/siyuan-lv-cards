@@ -347,13 +347,15 @@ export function isDueBatch(value: unknown): value is DueBatch {
     if (batch.version !== 1) return false;
     if (typeof batch.id !== "string" || !batch.id) return false;
     if (batch.kind !== "peak" && batch.kind !== "light" && batch.kind !== "sibling") return false;
-    if (!Number.isFinite(Number(batch.createdAt))) return false;
+    if (typeof batch.createdAt !== "number" || !Number.isFinite(batch.createdAt)) return false;
     if (!Array.isArray(batch.entries) || batch.entries.length === 0) return false;
     return batch.entries.every(entry => Boolean(entry)
         && typeof entry.cardID === "string"
         && entry.cardID.length > 0
-        && Number.isFinite(Number(entry.beforeDue))
-        && Number.isFinite(Number(entry.afterDue)));
+        && typeof entry.beforeDue === "number"
+        && Number.isFinite(entry.beforeDue)
+        && typeof entry.afterDue === "number"
+        && Number.isFinite(entry.afterDue));
 }
 
 // ------------- ① 负荷削峰 -------------
