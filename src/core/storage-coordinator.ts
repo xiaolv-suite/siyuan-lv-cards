@@ -9,6 +9,7 @@
  */
 
 import { lvLog } from "@/libs/log";
+import { stableSerialize } from "@/libs/stable-serialize";
 import { withExternalIntakeLock } from "@/libs/external-intake-lock";
 import { readPluginJsonFile, writePluginJsonFile } from "@/api/plugin-json-file";
 import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
@@ -50,6 +51,8 @@ export interface StorageCoordinatorOptions {
     discardPendingTimers?: () => void;
     hasPendingTimers?: () => boolean;
     loadHubServices?: () => Promise<any>;
+    /** 已落盘基线注入（委托给 PersistQueue.seed；启动装载/恢复后调用） */
+    rememberPersisted?: (key: string, data: unknown) => void;
     /**
      * Revlog 分片存储（测试注入或宿主复用同一实例）。
      * 未提供时按 pluginName + loadData/saveData 自建：真实思源走内核 /api/file 直读直写，
@@ -70,6 +73,8 @@ export class StorageCoordinator {
 
     /** 在途写操作链条字典，按 key 串行聚合 */
     private readonly saveChains = new Map<string, Promise<void>>();
+    /** 每槽最近成功落盘（或启动装载）内容哈希：相同内容跳过 saveData */
+    private readonly persistedHashes = new Map<string, string>();
     /** 标识当前是否正处于 flush 排空周期中 */
     private isFlushing = false;
     /** Tier 1 读取失败的只读保护槽位（key -> 失败原因），阻断以空默认值覆写原数据 */
@@ -80,6 +85,16 @@ export class StorageCoordinator {
     constructor(options: StorageCoordinatorOptions) {
         this.options = options;
         this.pluginName = options.pluginName || "siyuan-lv-cards";
+    }
+
+    private hashOf(data: unknown): string {
+        try { return stableSerialize(data); } catch { return String(data); }
+    }
+
+    /** 记录某槽当前磁盘内容基线（启动装载后），供后续无变更写入短路。 */
+    public rememberPersisted(key: string, data: unknown): void {
+        this.persistedHashes.set(key, this.hashOf(data));
+        this.options.rememberPersisted?.(key, data);
     }
 
     public get isTier2Ready(): boolean {
@@ -243,10 +258,13 @@ export class StorageCoordinator {
      */
     public queueSave(key: string, data: unknown): Promise<void> {
         const prev = this.saveChains.get(key) || Promise.resolve();
-        const currentSave = prev.then(
-            () => this.options.saveData(key, data),
-            () => this.options.saveData(key, data),
-        );
+        const write = async (): Promise<void> => {
+            const payloadHash = this.hashOf(data);
+            if (this.persistedHashes.get(key) === payloadHash) return;
+            await this.options.saveData(key, data);
+            this.persistedHashes.set(key, payloadHash);
+        };
+        const currentSave = prev.then(write, write);
 
         this.saveChains.set(key, currentSave);
 
@@ -277,10 +295,14 @@ export class StorageCoordinator {
         }
         const opKey = `${key}:${operationId}`;
         const prev = this.saveChains.get(opKey) || Promise.resolve();
-        const currentSave = prev.then(
-            () => (this.options.saveOnce ? this.options.saveOnce(key, operationId, data) : this.options.saveData(key, data)),
-            () => (this.options.saveOnce ? this.options.saveOnce(key, operationId, data) : this.options.saveData(key, data)),
-        );
+        const write = async (): Promise<void> => {
+            const payloadHash = this.hashOf(data);
+            if (this.persistedHashes.get(key) === payloadHash) return;
+            if (this.options.saveOnce) await this.options.saveOnce(key, operationId, data);
+            else await this.options.saveData(key, data);
+            this.persistedHashes.set(key, payloadHash);
+        };
+        const currentSave = prev.then(write, write);
 
         this.saveChains.set(opKey, currentSave);
         currentSave

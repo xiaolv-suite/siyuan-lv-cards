@@ -1648,12 +1648,13 @@
     function scheduleViewSave() {
         if (disposed) return;
         if (viewSaveTimer) clearTimeout(viewSaveTimer);
+        // 滚动/焦点切换高频触发：400ms 合并窗口 + saveSettingsSoon 防抖，避免每个滚动停点都写同步盘。
         viewSaveTimer = setTimeout(() => {
             viewSaveTimer = null;
             if (!disposed && viewReady) {
                 ctx.view?.save(serializeView());
             }
-        }, 180);
+        }, 400);
     }
 
     function capturePageScroll(event: Event) {
