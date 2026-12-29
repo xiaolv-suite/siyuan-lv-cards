@@ -229,7 +229,7 @@ describe("settings import workflow", () => {
         const ctx = makeCtx();
         const settingsBefore = JSON.stringify(ctx.settings);
         const view = render(Settings, { ctx });
-        const parseAnki = vi.spyOn(ankiPackage, "parseAnkiPackage");
+        const parseAnki = vi.spyOn(ankiPackage, "parseAnkiPackageAsync");
         const parseLvCards = vi.spyOn(lvCardsPackage, "parseLvCardsPackage");
         const planObsidian = vi.spyOn(obsidianImport, "planObsidianImport");
         const pickers = [
@@ -338,7 +338,7 @@ describe("settings import workflow", () => {
         // 2) Anki .apkg >64 张卡导入
         mocks.addCards.mockClear();
         vi.mocked(sqlQuery).mockClear();
-        vi.spyOn(ankiPackage, "parseAnkiPackage").mockReturnValue({
+        vi.spyOn(ankiPackage, "parseAnkiPackageAsync").mockResolvedValue({
             kind: "apkg",
             models: [{ id: "1", name: "Basic", fieldNames: ["Front", "Back"], templateNames: ["Card 1"] }],
             decks: [{ id: "10", name: "LargeAnki" }],

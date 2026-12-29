@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount } from "svelte";
     import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault } from "@/libs/notice";
     import { describeCardsAiRoute, isLocalAiEndpoint, resolveCardsAiEligibility } from "@/core/ai-route";
@@ -34,7 +35,7 @@
     import type { FlashcardV2State } from "@/api/v2-contract";
     import * as dueSharedApi from "@/api/due-shared";
     import { addRiffCards, formatRiffCardEntryError } from "@/api/due-shared";
-    import { parseAnkiPackage } from "@/core/anki-package";
+    import { parseAnkiPackageAsync } from "@/core/anki-package";
     import { buildImportPreview } from "@/core/anki-preview";
     import { composeImportMarkdown, pairImportedBlocks, partitionNew, normalizeLedger, mergeLedger } from "@/core/anki-import";
     import { validateFlashcardMarkdown } from "@/core/flashcard-quality";
@@ -439,7 +440,7 @@
             }
             obStatus = { kind: "info", text: (t.settings.obImportDone || "已导入 ${ok} 张（文件内去重 ${dup}）").replace("${ok}", String(added)).replace("${dup}", String(plan.duplicates)).replace("${skip}", String(already.length)) };
         } catch (e: any) {
-            const detail = formatRiffCardEntryError(e, t, e?.message ?? String(e));
+            const detail = formatRiffCardEntryError(e, t, sanitizeLvUserError(e));
             obStatus = { kind: "warn", text: (t.settings.obImportFail || "导入失败：${m}").replace("${m}", detail) };
         } finally {
             obBusy = false;
@@ -708,7 +709,7 @@
             const message = err instanceof LvCardsImportError
                 ? (err.code === "incomplete-deck" ? t.settings.lvcardsImportIncomplete
                     : err.code === "enrollment-mismatch" ? t.settings.lvcardsImportEnrollmentMismatch : t.settings.lvcardsImportMismatch)
-                : formatRiffCardEntryError(err, t, err?.message ?? String(err));
+                : formatRiffCardEntryError(err, t, sanitizeLvUserError(err));
             lvcardsStatus = {
                 kind: "warn",
                 text: t.settings.lvcardsImportFail.replace("${m}", message)
@@ -740,7 +741,7 @@
             let closeDb: (() => void) | null = null;
             let pkg;
             try {
-                pkg = parseAnkiPackage(bytes, (dbBytes) => {
+                pkg = await parseAnkiPackageAsync(bytes, (dbBytes) => {
                     const h = openSqliteFile(dbBytes);
                     closeDb = h.close;
                     return h.adapter;
@@ -840,7 +841,7 @@
                 ankiLosses = preview.losses.map((l) => `[${l.guid}] ${l.reason}`);
             }
         } catch (e) {
-            const detail = formatRiffCardEntryError(e, t, e instanceof Error ? e.message : String(e));
+            const detail = formatRiffCardEntryError(e, t, sanitizeLvUserError(e));
             ankiStatus = { kind: "error", text: (t.settings.ankiImportFail || "导入失败").replace("${m}", detail) };
         } finally {
             ankiBusy = false;
@@ -1016,7 +1017,7 @@
             notebookError = "";
         } catch (e) {
             if (seq === notebookRequestSeq) {
-                const reason = e instanceof Error ? e.message : String(e);
+                const reason = sanitizeLvUserError(e);
                 notebookError = `${t.settings.targetNotebookLoadFail ?? "读取笔记本失败"}: ${reason}`;
             }
         } finally {
@@ -1102,7 +1103,7 @@
             const effectiveKey = draft.ankiClientKey || (clearSecrets.ankiClientKey ? "" : (ctx.resolveSecret?.("ankiClientKey") ?? ""));
             ankiLabel = await ctx.testAnkiClient(draft.ankiClientUrl, effectiveKey);
         } catch (e: any) {
-            ankiLabel = `${t.settings.ankiTestFail ?? "Connection failed"}: ${e?.message ?? String(e)}`;
+            ankiLabel = `${t.settings.ankiTestFail ?? "Connection failed"}: ${sanitizeLvUserError(e)}`;
         } finally {
             ankiTestBusy = false;
         }
@@ -1177,7 +1178,7 @@
             if (seq !== aiTestSeq || ctrl.signal.aborted || isAICanceled(e)) {
                 return;
             }
-            aiTestResult = { ok: false, msg: `连接失败: ${e?.message ?? String(e)}` };
+            aiTestResult = { ok: false, msg: `连接失败: ${sanitizeLvUserError(e)}` };
         } finally {
             if (seq === aiTestSeq) {
                 aiTestCtrl = null;
@@ -1375,7 +1376,7 @@
             v2Status = `${t.settings.redetectOk ?? "探测完成"}：${next}${unchanged}`;
             showMessage(v2Status, 2600, "info");
         } catch (e: any) {
-            const reason = e?.message ?? String(e);
+            const reason = sanitizeLvUserError(e);
             v2Status = `${t.settings.redetectFail ?? "探测失败，请重试"}${reason ? `：${reason}` : ""}`;
             v2StatusKind = "error";
             showMessage(v2Status, 4000, "error");
@@ -1443,7 +1444,7 @@
             const text = await file.text();
             await ctx.backup.restore(text);
         } catch (e: any) {
-            showMessage(e?.message ?? String(e), 4000, "error");
+            showMessage(sanitizeLvUserError(e), 4000, "error");
         } finally {
             backupBusy = false;
         }

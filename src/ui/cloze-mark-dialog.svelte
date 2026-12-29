@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import DeckTreePicker from "./deck-tree-picker.svelte";
@@ -154,7 +155,7 @@
                 onClose();
             }
         } catch (err: any) {
-            const msg = err?.message ?? String(err) ?? "挖空制卡失败";
+            const msg = sanitizeLvUserError(err) ?? "挖空制卡失败";
             errorMsg = msg;
             showMessage(msg, 3200, "error");
         } finally {

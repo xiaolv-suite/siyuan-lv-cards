@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, untrack } from "svelte";
     import { scale } from "svelte/transition";
     import * as dueSharedApi from "@/api/due-shared";
@@ -211,7 +212,7 @@
             phase = "running";
         } catch (e: any) {
             if (disposed || generation !== loadGeneration) return;
-            errorMsg = e?.message ?? String(e);
+            errorMsg = sanitizeLvUserError(e);
             phase = "error";
         } finally {
             if (generation === loadGeneration) {

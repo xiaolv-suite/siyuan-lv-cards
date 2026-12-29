@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 小驴闪卡 25 槽持久化存储批量装载器（Storage Loader）
  *
@@ -119,7 +120,7 @@ export async function readAllPluginStores(
                 }
                 return raw;
             } catch (e) {
-                lvLog("error", `load ${key} failed: ${e instanceof Error ? e.message : String(e)}`);
+                lvLog("error", `load ${key} failed: ${sanitizeLvUserError(e)}`);
                 if (!isExplicitNotFoundError(e)) {
                     onSlotReadError?.(key, e);
                 }

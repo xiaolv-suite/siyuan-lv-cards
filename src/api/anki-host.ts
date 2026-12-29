@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * Anki 导入宿主适配层（M3 UI 接线）。
  * 职责：探测渲染端 node:sqlite 与 node:zlib 可用性（不可用给出可读原因），并提供打开临时库的适配器。
@@ -28,7 +29,7 @@ export function detectSqlite(): HostSqliteProbe {
         }
         return { available: true };
     } catch (e) {
-        return { available: false, reason: `Anki 宿主能力加载失败：${String(e).slice(0, 80)}` };
+        return { available: false, reason: `Anki 宿主能力加载失败：${sanitizeLvUserError(e).slice(0, 80)}` };
     }
 }
 

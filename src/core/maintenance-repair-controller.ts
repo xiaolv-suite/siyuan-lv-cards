@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import {
     appendRepairJournalEntry, applyBatchRepair, confirmBatchRepair, rollbackBatchRepair,
     updateRepairJournalEntryStatus, previewBatchRepair,
@@ -49,12 +50,12 @@ export function createMaintenanceRepairController(host: RepairControllerHost) {
                 await compensate();
             } catch (recoveryError) {
                 host.logError?.(`repair journal and compensation failed: ${String(recoveryError)}`);
-                throw new Error(`repair journal save failed; recovery incomplete: ${String(error)}; ${String(recoveryError)}`);
+                throw new Error(`repair journal save failed; recovery incomplete: ${sanitizeLvUserError(error)}; ${String(recoveryError)}`);
             }
             host.setJournal(previous);
             try { await host.saveJournal(previous); }
             catch (recoveryError) { host.logError?.(`repair journal recovery save failed: ${String(recoveryError)}`); }
-            throw new Error(`repair journal save failed; card changes restored: ${String(error)}`);
+            throw new Error(`repair journal save failed; card changes restored: ${sanitizeLvUserError(error)}`);
         }
     }
 

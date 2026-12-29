@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 3.9 原生插件卡型（`plugin.registerFlashcardType`）装配层。
  *
@@ -250,13 +251,13 @@ export async function openPluginTypeEditor(ctx: FlashcardPluginEditContext & { t
                     sourceID,
                     updatedAt: Date.now(),
                 }).catch(err => {
-                    lvLog("warn", `[plugin-types] reconcile after edit skipped: ${err instanceof Error ? err.message : String(err)}`);
+                    lvLog("warn", `[plugin-types] reconcile after edit skipped: ${sanitizeLvUserError(err)}`);
                 });
                 dialog.destroy();
                 showMessage(tx(hostI18n(), "c1254_cards_0290", "已保存，下次显示该卡时生效"), 3000);
             } catch (err) {
                 save.disabled = false;
-                const message = err instanceof Error ? err.message : String(err);
+                const message = sanitizeLvUserError(err);
                 showMessage(tx(hostI18n(), "c1254_cards_0291", "保存失败：${message}", { message }), 6000, "error");
             }
         })();
@@ -371,13 +372,13 @@ export function setupPluginFlashcardTypes(plugin: PluginTypesSetupHost | null | 
         try {
             domainOK = setupDomainFlashcardTypes(plugin);
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = sanitizeLvUserError(err);
             lvLog("error", `[plugin-types] domain card types registration failed: ${message}`);
         }
         lvLog("info", `[plugin-types] registered ${LV_PLUGIN_TYPE_NAMES.length} core + ${domainOK ? "3" : "0"} domain flashcard types`);
         return true;
     } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = sanitizeLvUserError(err);
         lvLog("error", `[plugin-types] registration failed: ${message}`);
         showMessage(tx(plugin?.i18n ?? setupHostI18n, "c1254_cards_0294", "小驴卡型注册失败：${message}", { message }), 8000, "error");
         return false;

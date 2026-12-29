@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 统一卡组树浮层启动器（WO-07 收口）。
  *
@@ -153,7 +154,7 @@ export async function openOcclusionDeckFlow(plugin: any, blockID: string): Promi
             i18n: plugin?.i18n,
         });
     } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = sanitizeLvUserError(err);
         plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0249", "卡组选择器打开失败：${message}", { message }), 4000, "error");
         return;
     }

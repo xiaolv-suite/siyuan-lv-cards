@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * WO-13 轨 D 装配层：把 {@link createDomainCardTypeRegistrations} 的三类域卡型
  * （听写 / 手写 / 代码填空）真正接到 3.9 宿主上，并提供唯一编辑入口。
@@ -72,7 +73,7 @@ function newOperationID(): string {
 }
 
 function errorMessage(err: unknown): string {
-    return err instanceof Error ? err.message : String(err);
+    return sanitizeLvUserError(err);
 }
 
 // ---------------------------------------------------------------------------

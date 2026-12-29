@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     // BI-4 材料筛选收件箱子页（Hub 懒加载 chunk，不占主包预算）。
     // 品质线对齐 manager 页：LvPage 页头 + LvSegmented 筛选 + 毛玻璃批量条（LvChip 计数）
     // + 行级 LvSkeleton 标题加载 + LvEmpty 空态 + LvLive 读屏播报 + 破坏性操作 confirmDialog
@@ -362,7 +363,7 @@
         try {
             await inbox.openSource(blockID);
         } catch (e) {
-            const detail = e instanceof Error ? e.message : String(e);
+            const detail = sanitizeLvUserError(e);
             sourceError = (t.openFailed ?? "打开来源失败：${error}，请重试").replace("${error}", detail);
             sourceErrorId = blockID;
             showMessage(sourceError, 3500, "error");

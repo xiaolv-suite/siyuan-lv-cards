@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount, tick } from "svelte";
     import { type RiffDeck } from "@/api/riff";
     import { searchDocs, type DocSearchHit } from "@/api/siyuan";
@@ -787,7 +788,7 @@
             }
         } catch (e: any) {
             if (disposed) return;
-            errorMsg = e?.message ?? String(e);
+            errorMsg = sanitizeLvUserError(e);
         } finally {
             if (!disposed) busy = false;
         }
@@ -826,7 +827,7 @@
         } catch (e: any) {
             if (disposed) return;
             deckRefreshGate.markDirty();
-            deckLoadError = e?.message ?? String(e);
+            deckLoadError = sanitizeLvUserError(e);
         } finally {
             if (!disposed) deckLoadBusy = false;
         }
@@ -1183,7 +1184,7 @@
             }
         } catch (e: any) {
             if (disposed) return;
-            errorMsg = e?.message ?? String(e);
+            errorMsg = sanitizeLvUserError(e);
         } finally {
             if (!disposed) busy = false;
         }

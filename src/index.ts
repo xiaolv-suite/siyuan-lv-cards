@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import "./index.scss";
 import { tx } from "@/libs/i18n-tx";
 import { Plugin, type subMenu } from "siyuan";
@@ -467,7 +468,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         try {
             this.nativeTypesRegistered = setupPluginFlashcardTypes(this);
         } catch (err) {
-            lvLog("error", `[plugin-types] setup failed: ${err instanceof Error ? err.message : String(err)}`);
+            lvLog("error", `[plugin-types] setup failed: ${sanitizeLvUserError(err)}`);
             this.nativeTypesRegistered = false;
         }
         this.bindExamPlansSync();
@@ -487,7 +488,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         try {
             applyBlockActionPreferences(this.settings?.blockActionPreferences);
         } catch (e) {
-            lvLog("warn", `[block-actions] preference sync skipped: ${e instanceof Error ? e.message : String(e)}`);
+            lvLog("warn", `[block-actions] preference sync skipped: ${sanitizeLvUserError(e)}`);
         }
     }
 
@@ -584,7 +585,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 saveSettingsSoon: () => this.saveSettingsSoon(),
             });
         } catch (e) {
-            lvLog("warn", `[weekly-report] write skipped: ${e instanceof Error ? e.message : String(e)}`);
+            lvLog("warn", `[weekly-report] write skipped: ${sanitizeLvUserError(e)}`);
             return null;
         }
     }
@@ -671,7 +672,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                 await this.sessionService.flushRevlogSave({ syncMeta: true });
             } catch (err) {
                 revlogFlushError = err;
-                lvLog("warn", `[unload] revlog shard flush failed (pending queue retained): ${err instanceof Error ? err.message : String(err)}`);
+                lvLog("warn", `[unload] revlog shard flush failed (pending queue retained): ${sanitizeLvUserError(err)}`);
             }
         }
         this.unbindMcpCardsSync();
@@ -688,7 +689,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             await this.storageCoordinator.flush();
             lvLog("info", "[unload] storage flush done: " + (Date.now() - unloadStart) + "ms");
         } catch (err) {
-            lvLog("warn", `[unload] storage flush failed: ${err instanceof Error ? err.message : String(err)}`);
+            lvLog("warn", `[unload] storage flush failed: ${sanitizeLvUserError(err)}`);
         }
         if (revlogFlushError) {
             throw revlogFlushError;
@@ -738,7 +739,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     async saveKnowledgeObjects() { await this.ensureTier2Loaded(); return this.storageCoordinator.save(KNOWLEDGE_OBJECTS_DATA, this.knowledgeObjects); }
     async saveCardRelations() { await this.ensureTier2Loaded(); return this.storageCoordinator.save(CARD_RELATIONS_DATA, this.cardRelations); }
     tagErrorReason(cardID: string, reason: ErrorReason, blockID?: string) {
-        void this.ensureTier2Loaded().catch((e) => lvLog("warn", String(e)));
+        void this.ensureTier2Loaded().catch((e) => lvLog("warn", sanitizeLvUserError(e)));
         tagPluginErrorReason(this, cardID, reason, blockID);
     }
     async saveInbox() { await this.ensureTier2Loaded(); return this.storageCoordinator.save(INBOX_DATA, this.inbox); }
@@ -1010,7 +1011,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             const current = lvLaunchpad.getItems().find((it: any) => it.id === "siyuan-lv-cards")?.state;
             if (current !== target) lvLaunchpad.setPluginState("siyuan-lv-cards", target);
         } catch (e) {
-            lvLog("warn", `[topbar] sync launchpad pin failed: ${e instanceof Error ? e.message : String(e)}`);
+            lvLog("warn", `[topbar] sync launchpad pin failed: ${sanitizeLvUserError(e)}`);
         }
     }
     public ensureTopBarElement(): HTMLElement | null { return this.topbarController?.getElement() || null; }
@@ -1386,7 +1387,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             }
         }).catch((err) => {
             if (generation === this.editorQaInitGeneration) this.isEditorQaServiceStarted = false;
-            lvLog("warn", `[editor-qa] lazy chunk init failed: ${err instanceof Error ? err.message : String(err)}`);
+            lvLog("warn", `[editor-qa] lazy chunk init failed: ${sanitizeLvUserError(err)}`);
         });
     }
     public reportDialogOpenFailure(title: string, err: unknown) {

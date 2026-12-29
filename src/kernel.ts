@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import type * as kernel from "siyuan/kernel";
 import {
     EXAM_PLANS_CHANGED_EVENT,
@@ -37,7 +38,7 @@ api.plugin.lifecycle.onload = async () => {
         const toolName = typeof registered?.name === "string" ? registered.name : "lv_cards";
         await api.logger.info(`[${api.plugin.name}] MCP capability registered: ${toolName}`);
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = sanitizeLvUserError(error);
         await (api.logger.warn ?? api.logger.info)?.(`[${api.plugin.name}] MCP capability registration failed: ${message}`);
     }
 };

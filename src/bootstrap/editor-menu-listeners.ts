@@ -6,7 +6,7 @@
 import { setBlockAttrs, getBlockAttrs } from "@/api/siyuan";
 import { buildDocInitialAttrs, buildDocRemoveAttrs } from "@/core/document-review";
 import { extractBlockIDs, computeBlockMenuItems, addBlockMenuItems, BLOCK_MENU_ICON_CLASS } from "@/bootstrap/block-menu";
-import { openBlockTypeMorphPicker, morphBlockTypeTo } from "@/libs/lv-notice-kit";
+import { openBlockTypeMorphPicker, morphBlockTypeTo, sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor, createVirtualBlockAnchor, resolveCompactBlockAnchor } from "@/core/block-dom-utils";
 import { isBlockFlashcardExcluded } from "@/core/block-attributes";
 import { resolveCardSourceSync } from "@/core/card-source";
@@ -43,7 +43,7 @@ export function createEditorMenuListeners(plugin: any) {
             await setBlockAttrs(docId, buildDocInitialAttrs());
             plugin.showNotice(plugin.i18n.menuAddDocReviewSuccess ?? tx(plugin.i18n, "c1254_cards_0295", "✦ 已加入整篇文档温故排期"), 2500, "info");
         } catch (e) {
-            plugin.showNotice(tx(plugin.i18n, "c1254_cards_0296", "加入文档温故排期失败：${error}", { error: e instanceof Error ? e.message : String(e) }), 3000, "error");
+            plugin.showNotice(tx(plugin.i18n, "c1254_cards_0296", "加入文档温故排期失败：${error}", { error: sanitizeLvUserError(e) }), 3000, "error");
         }
     };
 
@@ -52,7 +52,7 @@ export function createEditorMenuListeners(plugin: any) {
             await setBlockAttrs(docId, buildDocRemoveAttrs());
             plugin.showNotice(plugin.i18n.menuRemoveDocReviewSuccess ?? tx(plugin.i18n, "c1254_cards_0297", "已移出文档温故排期"), 2500, "info");
         } catch (e) {
-            plugin.showNotice(tx(plugin.i18n, "c1254_cards_0298", "移出文档温故排期失败：${error}", { error: e instanceof Error ? e.message : String(e) }), 3000, "error");
+            plugin.showNotice(tx(plugin.i18n, "c1254_cards_0298", "移出文档温故排期失败：${error}", { error: sanitizeLvUserError(e) }), 3000, "error");
         }
     };
 

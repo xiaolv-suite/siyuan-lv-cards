@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 闪卡复习会话与状态机生命周期调度器（Session Lifecycle）
  * 统管 Revlog 读写追加、定时防抖排空、WebSocket 过滤同步、灾备恢复与多端重载。
@@ -156,7 +157,7 @@ export class SessionLifecycleService {
             this.scheduleShardCompaction();
             return res.report;
         } catch (err) {
-            lvLog("warn", `[revlog-shards] hydrate failed, fallback to normalized revlog: ${err instanceof Error ? err.message : String(err)}`);
+            lvLog("warn", `[revlog-shards] hydrate failed, fallback to normalized revlog: ${sanitizeLvUserError(err)}`);
             return null;
         }
     }
@@ -549,7 +550,7 @@ export class SessionLifecycleService {
                     lvLog("info", `[checkin] rollback event not confirmed (${outcome.state}${outcome.message ? `: ${outcome.message}` : ""})`);
                 }
             }).catch((err) => {
-                lvLog("info", `[checkin] rollback event bridge error: ${err instanceof Error ? err.message : String(err)}`);
+                lvLog("info", `[checkin] rollback event bridge error: ${sanitizeLvUserError(err)}`);
             });
         } catch {
             // 旁路
@@ -722,7 +723,7 @@ export class SessionLifecycleService {
             } catch {}
             lvLog("info", "[sync] reloaded stores");
         } catch (e) {
-            lvLog("error", `[sync] reload failed: ${e instanceof Error ? e.message : String(e)}`);
+            lvLog("error", `[sync] reload failed: ${sanitizeLvUserError(e)}`);
         } finally {
             this.plugin.reloadInFlight = false;
             if (this.plugin.reloadQueued && !this.plugin.isUnloading) {
@@ -763,7 +764,7 @@ export class SessionLifecycleService {
             this.plugin.showNotice(this.plugin.i18n.settingsSaved, 2000, "info");
             lvLog("info", `[revlog-shards] cleared ${purged.removedKeys.length + purged.emptiedKeys.length} shard file(s)`);
         } catch (err) {
-            lvLog("error", `[revlog-shards] clear failed: ${err instanceof Error ? err.message : String(err)}`);
+            lvLog("error", `[revlog-shards] clear failed: ${sanitizeLvUserError(err)}`);
             if (version === this.plugin.revlogMutationVersion) {
                 this.plugin.revlog = cloneStore(this.plugin.persistedRevlogSnapshot ?? previous);
                 this.plugin.refreshDueBadge();

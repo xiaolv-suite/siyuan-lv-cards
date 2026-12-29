@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     /**
      * T10 修卡演练（docs/13 §12，starline help 面）：独立样例上的五步修卡练习。
      * 纪律：固定公开样例、零网络（"固定 AI 改法"不发请求）、零数据写入、
@@ -88,7 +89,7 @@
             revealed = false;
             showMessage(tx(t, "c1254_cards_0240", "已成功导入个人真实水蛭卡案例，开始 5 步救治演练！"), 2500, "info");
         } catch (e: any) {
-            showMessage(tx(t, "c1254_cards_0241", "导入失败：${err}", { err: e?.message ?? String(e) }), 3000, "error");
+            showMessage(tx(t, "c1254_cards_0241", "导入失败：${err}", { err: sanitizeLvUserError(e) }), 3000, "error");
         } finally {
             importing = false;
         }

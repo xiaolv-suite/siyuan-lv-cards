@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /** Independent kernel file I/O. Never treats Plugin.loadData's cache as disk proof. */
 export class PluginFileError extends Error {
     constructor(message: string, readonly outcome: "not-sent" | "unknown") { super(message); this.name = "PluginFileError"; }
@@ -25,7 +26,7 @@ export async function readPluginJsonFile(plugin: string, key: string, fetcher: t
         if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid private JSON document");
         if (typeof value.code === "number" && value.code !== 0 && "data" in value) throw new Error(`Kernel rejected private JSON read (code=${value.code})`);
         return value;
-    } catch (error) { throw new PluginFileError(error instanceof Error ? error.message : String(error), "not-sent"); }
+    } catch (error) { throw new PluginFileError(sanitizeLvUserError(error), "not-sent"); }
     finally { clearTimeout(timer); }
 }
 
@@ -33,7 +34,7 @@ export async function writePluginJsonFile(plugin: string, key: string, value: un
     const path = filePath(plugin, key);
     let serialized: string;
     try { serialized = JSON.stringify(value); if (!serialized) throw new Error("Invalid JSON payload"); }
-    catch (error) { throw new PluginFileError(String(error), "not-sent"); }
+    catch (error) { throw new PluginFileError(sanitizeLvUserError(error), "not-sent"); }
     const body = new FormData();
     body.append("path", path); body.append("isDir", "false"); body.append("modTime", String(Date.now()));
     body.append("file", new Blob([serialized], { type: "application/json" }), key);
@@ -44,6 +45,6 @@ export async function writePluginJsonFile(plugin: string, key: string, value: un
         if (!response.ok || receipt?.code !== 0) throw new Error(`File write rejected (${response.status}, code=${String(receipt?.code)})`);
         const readback = await readPluginJsonFile(plugin, key, fetcher);
         if (JSON.stringify(readback) !== serialized) throw new Error("Independent file readback differs");
-    } catch (error) { throw new PluginFileError(error instanceof Error ? error.message : String(error), "unknown"); }
+    } catch (error) { throw new PluginFileError(sanitizeLvUserError(error), "unknown"); }
     finally { clearTimeout(timer); }
 }

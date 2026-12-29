@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 宿主领域委托控制器（Host Delegates）
  *
@@ -115,7 +116,7 @@ export function getProgressiveReadingStore(plugin: TabRegistrarHost): Progressiv
             try {
                 cb();
             } catch (error) {
-                lvLog("warn", `[progressive-reading] listener failed: ${error instanceof Error ? error.message : String(error)}`);
+                lvLog("warn", `[progressive-reading] listener failed: ${sanitizeLvUserError(error)}`);
             }
         }
     };
@@ -191,7 +192,7 @@ export function installProgressiveIngestListener(plugin: TabRegistrarHost): () =
                 ...(Array.isArray(detail.tags) ? { tags: detail.tags as string[] } : {}),
             }).accepted);
         } catch (error) {
-            lvLog("warn", `[progressive-reading] queue ingest failed: ${error instanceof Error ? error.message : String(error)}`);
+            lvLog("warn", `[progressive-reading] queue ingest failed: ${sanitizeLvUserError(error)}`);
         }
     };
     window.addEventListener("lv-cards:incremental-extract", handler);
@@ -278,7 +279,7 @@ export function getHostDelegates(plugin: TabRegistrarHost): HostDelegates {
                 const notice = createExamPlansChangedNotice(plugin.examPlansSourceID, ++plugin.examPlansSequence);
                 await plugin.kernel.rpc.call[EXAM_PLANS_PUBLISH_RPC](notice);
             },
-            (error) => lvLog("warn", `[exam-plans-sync] notification failed: ${error instanceof Error ? error.message : String(error)}`),
+            (error) => lvLog("warn", `[exam-plans-sync] notification failed: ${sanitizeLvUserError(error)}`),
         );
 
     const subscribeExamPlans = (cb: () => void): (() => void) => {
@@ -493,7 +494,7 @@ export function getHostDelegates(plugin: TabRegistrarHost): HostDelegates {
             progressiveStore.mutateQueueSync((queue) => markProgressivePromoted(queue, id, receipt.data.blockID));
             return { ok: true, blockID: receipt.data.blockID };
         } catch (error) {
-            return { ok: false, message: error instanceof Error ? error.message : String(error) };
+            return { ok: false, message: sanitizeLvUserError(error) };
         }
     };
 

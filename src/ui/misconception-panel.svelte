@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import LvSection from "./kit/LvSection.svelte";
     import LvChip from "./kit/LvChip.svelte";
@@ -76,7 +77,7 @@
             URL.revokeObjectURL(url);
             showMessage(t.downloaded ?? tx("c1252_cards_0240", "剪贴板不可用，已下载误解报告 (.md)"), 2400, "info");
         } catch (err) {
-            showMessage((t.exportFailed ?? tx("c1252_cards_0241", "导出误解报告失败：")) + (err instanceof Error ? err.message : String(err)), 3000, "error");
+            showMessage((t.exportFailed ?? tx("c1252_cards_0241", "导出误解报告失败：")) + (sanitizeLvUserError(err)), 3000, "error");
         }
     }
 
@@ -137,7 +138,7 @@
                 campState = loaded.state;
                 if (loaded.issues.length > 0) campError = loaded.issues.join("；");
             } catch (e) {
-                campError = e instanceof Error ? e.message : String(e);
+                campError = sanitizeLvUserError(e);
             } finally {
                 campReady = true;
             }
@@ -155,7 +156,7 @@
             campState = await saveCamp(campStore, next);
             if (message) campInfo = message;
         } catch (e) {
-            campError = `错题营写盘失败：${e instanceof Error ? e.message : String(e)}`;
+            campError = `错题营写盘失败：${sanitizeLvUserError(e)}`;
         }
     }
 
@@ -186,7 +187,7 @@
                 campError = "打开原生复习窗失败：需要 SiYuan 3.9 原生闪卡（V2）";
             }
         } catch (e) {
-            campError = e instanceof Error ? e.message : String(e);
+            campError = sanitizeLvUserError(e);
         } finally {
             campBusy = false;
         }

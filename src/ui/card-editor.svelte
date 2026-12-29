@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     /** BX-2 W2（v0.162.0）：卡片人工编辑 + 写前差异预览（Kit 级，props 注入可测）。
      * 单字段=块 markdown 整体（三字段级 diff 待字段↔块映射设计定稿后接入 BX-9）。
      * 验收硬性要求：差异先于写入可见；取消/拒绝保留原卡；纯前端流转，不产生评分/外发。 */
@@ -65,7 +66,7 @@
             else if (!ok) errMsg = t.editor.saveFail;
         } catch (error) {
             // 宿主写入回调可能直接抛出网络/内核错误；保持编辑现场并给出可重试的同一保存入口。
-            const reason = error instanceof Error ? error.message : String(error);
+            const reason = sanitizeLvUserError(error);
             errMsg = reason ? `${t.editor.saveFail}：${reason}` : t.editor.saveFail;
         } finally {
             saving = false;

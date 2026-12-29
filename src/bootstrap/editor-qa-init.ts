@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 编辑器问答装饰与闪卡业务中枢集成（Editor QA & Flashcard Actions）
  *
@@ -1743,7 +1744,7 @@ export async function removePluginCardsFromDeck(
         }
         return { success: true, removedCount: result.removedCount };
     } catch (e: any) {
-        const msg = formatRiffCardEntryError(e, plugin.i18n, e?.message ?? String(e));
+        const msg = formatRiffCardEntryError(e, plugin.i18n, sanitizeLvUserError(e));
         plugin.showNotice(msg, 3000, "error");
         return { success: false, removedCount: 0, error: msg };
     }

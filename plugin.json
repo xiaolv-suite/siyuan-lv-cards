@@ -27,6 +27,7 @@
       "chunks/dialogs.css",
       "chunks/editor-qa.js",
       "chunks/dialog-extras.js",
+      "chunks/anki-zstd.js",
       "lv-kit-ai-hub.js",
       "lv-kit-ba-store.js",
       "lv-kit-compass.js",
@@ -69,7 +70,7 @@
     "en": "A local-first, full-lifecycle flashcard learning platform for SiYuan: capture, understand, create, practice, review, apply, maintain and connect knowledge with AI and the native FSRS scheduler."
   },
   "readme": {
-    "default": "README.en.md",
+    "default": "README.md",
     "zh-CN": "README.md",
     "zh_CN": "README.md",
     "en-US": "README.en.md",
@@ -93,6 +94,13 @@
     "Agent",
     "statistics",
     "统计",
-    "记忆"
+    "记忆",
+    "MCP",
+    "SRS",
+    "cloze",
+    "OCR",
+    "AI 制卡",
+    "knowledge base",
+    "memory"
   ]
 }

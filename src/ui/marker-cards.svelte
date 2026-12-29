@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     /** 标记符制卡预览（M2·FR4）：勾选扫描结果 → 确认制卡（:: 问答新建块，？整块直加） */
     import { inspectCardLearnability } from "@/core/flashcard-quality";
     import LvKbd from "./kit/LvKbd.svelte";
@@ -52,7 +53,7 @@
             await onCreate(list);
             onClose?.();
         } catch (e) {
-            errorMsg = e instanceof Error ? e.message : String(e);
+            errorMsg = sanitizeLvUserError(e);
         } finally {
             busy = false;
         }

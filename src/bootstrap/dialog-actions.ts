@@ -25,7 +25,7 @@ import {
 import { getAllEditor } from "siyuan";
 import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError, invalidateDueCache } from "@/api/due-shared";
 import { notifyBatchCardCreation, showMessage } from "@/libs/notice";
-import { safeNodeContains, openBlockById, lvSurfaceStack } from "@/libs/lv-notice-kit";
+import { safeNodeContains, openBlockById, lvSurfaceStack, sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import { resolveReceiptZ, reserveSiyuanZ } from "@/libs/layer-z";
 import { getRiffCardsByBlockIDs } from "@/api/riff";
 import { validateCardEntry } from "@/core/card-entry-gate";
@@ -107,7 +107,7 @@ export async function openPluginFormulaDualTool(plugin: any, mode: "formula" | "
 }
 
 export function reportDialogOpenFailure(plugin: any, kind: string, error: unknown): void {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = sanitizeLvUserError(error);
     lvLog("error", `[dialog] ${kind} open failed: ${detail}`);
     const prefix = plugin.i18n.chunkLoadFailedDetail;
     plugin.showNotice(`${prefix}\n${detail}`, 4000, "error");
@@ -1373,7 +1373,7 @@ export async function openPluginSettingsDialog(plugin: any, onSaved?: () => void
                             ]).then(([stores, h]) => {
                                 h.exportAllBackupBundle(stores as Record<string, unknown>, todayDate());
                             }).catch((e: any) => {
-                                lvLog("error", `exportBackup failed: ${e instanceof Error ? e.message : String(e)}`);
+                                lvLog("error", `exportBackup failed: ${sanitizeLvUserError(e)}`);
                                 plugin.showNotice(plugin.i18n.backupExportFail ?? tx(plugin.i18n, "c1254_cards_0279", "备份导出失败"), 3000, "error");
                             });
                         },
@@ -1992,7 +1992,7 @@ export async function openPluginMarkerCards(plugin: any): Promise<void> {
                             if (otherIds.length > 0) await enroll(otherIds);
                         } catch (error) {
                             for (const id of appendedIDs.splice(0)) await deleteBlock(id).catch(() => {});
-                            const detail = error instanceof Error ? error.message : String(error);
+                            const detail = sanitizeLvUserError(error);
                             const scope = dualIds.length > 0 ? `双向双卡${dualIds.length}块` : `块${qaIds.length}个`;
                             throw new Error(`标记制卡入组失败（decks=${deckID}，${scope}）：${detail}`);
                         }
@@ -2107,7 +2107,7 @@ export async function openPluginHelpDoc(plugin: any): Promise<void> {
         }
         plugin.openSiYuanTarget(docID);
     } catch (e: any) {
-        plugin.showNotice(e?.message ?? String(e), 3000, "error");
+        plugin.showNotice(sanitizeLvUserError(e), 3000, "error");
     }
 }
 
@@ -2134,7 +2134,7 @@ export async function createSampleWorkspace(plugin: any): Promise<void> {
         plugin.showNotice(msg, 2500, "info");
         plugin.openSiYuanTarget(res.docID);
     } catch (e: any) {
-        plugin.showNotice(e?.message ?? String(e), 3000, "error");
+        plugin.showNotice(sanitizeLvUserError(e), 3000, "error");
     } finally {
         sampleWsBusyHosts.delete(plugin);
     }

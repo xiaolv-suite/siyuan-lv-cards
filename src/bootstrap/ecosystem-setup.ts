@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 小驴全生态互联与协议集成器（Ecosystem Setup）
  * 统管小驴罗盘、穿透搜索、全生态灾备、跨插件自动化（错题联动/拾遗联动/雷切联邦）与对外窗口桥。
@@ -63,7 +64,7 @@ function registerRaikiriHomeModuleGuarded(options: RaikiriHomeModuleOptions): ()
                     lvLog("info", "[raikiri] 首页小组件已退役，跳过注册（本次会话不再重试）");
                     return;
                 }
-                lvLog("warn", `[raikiri] 首页小组件异步注册失败: ${error instanceof Error ? error.message : String(error)}`);
+                lvLog("warn", `[raikiri] 首页小组件异步注册失败: ${sanitizeLvUserError(error)}`);
             });
         }
     } catch (error) {
@@ -72,7 +73,7 @@ function registerRaikiriHomeModuleGuarded(options: RaikiriHomeModuleOptions): ()
             lvLog("info", "[raikiri] 首页小组件已退役，跳过注册（本次会话不再重试）");
             return () => {};
         }
-        lvLog("warn", `[raikiri] 首页小组件注册失败: ${error instanceof Error ? error.message : String(error)}`);
+        lvLog("warn", `[raikiri] 首页小组件注册失败: ${sanitizeLvUserError(error)}`);
         return () => {};
     }
     return () => {
@@ -83,7 +84,7 @@ function registerRaikiriHomeModuleGuarded(options: RaikiriHomeModuleOptions): ()
             off();
         } catch (error) {
             if (!isHomeSurfaceRetired(error)) {
-                lvLog("warn", `[raikiri] 首页小组件注销失败: ${error instanceof Error ? error.message : String(error)}`);
+                lvLog("warn", `[raikiri] 首页小组件注销失败: ${sanitizeLvUserError(error)}`);
             }
         }
     };
@@ -123,7 +124,7 @@ export async function retryTransientKernel<T>(fn: () => Promise<T>, maxRetries =
             return await fn();
         } catch (err) {
             lastErr = err;
-            const detail = err instanceof Error ? err.message : String(err);
+            const detail = sanitizeLvUserError(err);
             if (attempt >= maxRetries || !isTransientKernelError(detail)) throw err;
             await new Promise<void>((resolve) => setTimeout(resolve, baseDelayMs * (attempt + 1)));
         }
@@ -312,7 +313,7 @@ async function runCreateCardFromWrongQuestion(plugin: any, payload: any): Promis
         notifyBatchCardCreation(`已自动将考试错题转化为闪卡入库`);
         return true;
     } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
+        const detail = sanitizeLvUserError(err);
         lvLog("warn", `[lvAutomation] createCardFromWrongQuestion failed: ${detail}`);
         try {
             lvNotify.silent({

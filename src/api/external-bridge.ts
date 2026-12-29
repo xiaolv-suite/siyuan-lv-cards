@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 小驴闪卡对外服务桥 v1（window.xiaolvCards / window.lvCards）
  * 遵循小驴生态跨插件契约：
@@ -187,7 +188,7 @@ const wrap = async <T>(code: string, fn: () => Promise<T> | T): Promise<ActionRe
     try {
         return { ok: true, data: await fn() };
     } catch (e: any) {
-        return { ok: false, code, message: e?.message ?? String(e) };
+        return { ok: false, code, message: sanitizeLvUserError(e) };
     }
 };
 
@@ -218,7 +219,7 @@ export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
                 if (!receipt?.ok) return receipt?.ok === false ? receipt : { ok: false, code: "extract-failed", message: "Extract was not accepted" };
                 if (!receipt.data.createdBlockID || receipt.data.kind !== "extract" || receipt.data.enrolled !== false) return { ok: false, code: "write-unknown", message: "Extract receipt is not verifiable", details: receipt.data };
                 return receipt;
-            } catch (error) { return { ok: false, code: "write-unknown", message: String(error) }; }
+            } catch (error) { return { ok: false, code: "write-unknown", message: sanitizeLvUserError(error) }; }
         },
         createCard: async (options) => {
             if (!host.createCard) return { ok: false, code: "not-supported", message: "Atomic card creation is not supported" };
@@ -240,7 +241,7 @@ export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
                 if (!receipt?.ok) return receipt?.ok === false ? receipt : { ok: false, code: "create-card-failed", message: "Atomic card was not created" };
                 if (!receipt.data.createdBlockID || receipt.data.kind !== "atomic" || !receipt.data.enrolled) return { ok: false, code: "write-unknown", message: "Atomic card receipt is not verifiable", details: receipt.data };
                 return receipt;
-            } catch (error) { return { ok: false, code: "write-unknown", message: String(error) }; }
+            } catch (error) { return { ok: false, code: "write-unknown", message: sanitizeLvUserError(error) }; }
         },
         generateDailyTaskMarkdown: (opts?: { customPrefix?: string }) => {
             return wrap("daily-task-failed", async () => {

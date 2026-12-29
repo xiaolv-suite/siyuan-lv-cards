@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount, tick } from "svelte";
     import { tx } from "@/libs/i18n-tx";
     import { fade } from "svelte/transition";
@@ -315,7 +316,7 @@
         try {
             ExamComp = (await import("./exam-page.svelte")).default;
         } catch (e: any) {
-            examError = e?.message ?? String(e);
+            examError = sanitizeLvUserError(e);
         }
     }
     $effect(() => {
@@ -334,7 +335,7 @@
         try {
             InboxComp = (await import("./inbox-page.svelte")).default;
         } catch (e: any) {
-            inboxError = e?.message ?? String(e);
+            inboxError = sanitizeLvUserError(e);
         }
     }
     $effect(() => {
@@ -352,7 +353,7 @@
         try {
             LearningComp = (await import("./learning-page.svelte")).default;
         } catch (e: any) {
-            learningError = e?.message ?? String(e);
+            learningError = sanitizeLvUserError(e);
         }
     }
     $effect(() => {
@@ -370,7 +371,7 @@
         try {
             MaintComp = (await import("./maintenance-page.svelte")).default;
         } catch (e: any) {
-            maintError = e?.message ?? String(e);
+            maintError = sanitizeLvUserError(e);
         }
     }
     $effect(() => {

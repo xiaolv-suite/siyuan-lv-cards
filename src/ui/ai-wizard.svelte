@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount } from "svelte";
     import { fade } from "svelte/transition";
     import { showMessage } from "@/libs/notice";
@@ -164,7 +165,7 @@
                 showMessage(tx("aiSwitchFailed", "切换失败，请稍后重试"), 2400, "error");
             }
         } catch (e: any) {
-            showMessage(tx("aiSwitchFailed", "切换失败，请稍后重试") + "：" + (e?.message ?? String(e)), 3000, "error");
+            showMessage(tx("aiSwitchFailed", "切换失败，请稍后重试") + "：" + (sanitizeLvUserError(e)), 3000, "error");
         } finally {
             switchingAiMode = false;
         }

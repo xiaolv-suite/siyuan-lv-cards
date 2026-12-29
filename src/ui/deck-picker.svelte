@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import { type RiffDeck } from "@/api/riff";
     import { createReviewSetOrRiffDeck, listDecksDualTrack } from "@/api/v2-adapter";
@@ -158,7 +159,7 @@
             }
             expandedIDs = nextExpanded;
         } catch (e: any) {
-            loadError = e?.message ?? String(e);
+            loadError = sanitizeLvUserError(e);
         } finally {
             loading = false;
         }
@@ -206,7 +207,7 @@
                 onClose();
             }
         } catch (e: any) {
-            errorMsg = e?.message ?? String(e);
+            errorMsg = sanitizeLvUserError(e);
         } finally {
             busy = false;
         }

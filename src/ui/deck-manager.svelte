@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import { showMessage, lvSurfaceStack } from "@/libs/notice";
     import {
@@ -509,9 +510,9 @@
                 newChildParentId = "";
                 newChildName = "";
                 await loadDecks();
-                errorMsg = `子卡组「${name}」已创建，但分组保存失败：${e?.message ?? String(e)}`;
+                errorMsg = `子卡组「${name}」已创建，但分组保存失败：${sanitizeLvUserError(e)}`;
             } else {
-                errorMsg = `新建子卡组失败：${e?.message ?? String(e)}`;
+                errorMsg = `新建子卡组失败：${sanitizeLvUserError(e)}`;
             }
         } finally {
             busy = false;
@@ -683,7 +684,7 @@
             }
         } catch (e: any) {
             if (seq !== loadDecksSeq) return;
-            errorMsg = e?.message ?? String(e);
+            errorMsg = sanitizeLvUserError(e);
         } finally {
             if (seq === loadDecksSeq) {
                 loading = false;
@@ -788,7 +789,7 @@
                 }
             }
         } catch (e: any) {
-            errorMsg = `扫描存量卡组失败：${e?.message ?? String(e)}`;
+            errorMsg = `扫描存量卡组失败：${sanitizeLvUserError(e)}`;
         } finally {
             scanning = false;
         }
@@ -833,7 +834,7 @@
             await loadDecks();
             emitDeckListChanged("import", res.deckID ?? "");
         } catch (e: any) {
-            errorMsg = `接入卡组失败：${e?.message ?? String(e)}`;
+            errorMsg = `接入卡组失败：${sanitizeLvUserError(e)}`;
         } finally {
             busy = false;
         }
@@ -871,7 +872,7 @@
             await loadDecks();
             emitDeckListChanged("import");
         } catch (e: any) {
-            errorMsg = `批量接入失败：${e?.message ?? String(e)}`;
+            errorMsg = `批量接入失败：${sanitizeLvUserError(e)}`;
         } finally {
             busy = false;
         }
@@ -904,7 +905,7 @@
             await loadDecks();
             emitDeckListChanged("create");
         } catch (e: any) {
-            errorMsg = `创建卡组失败：${e?.message ?? String(e)}`;
+            errorMsg = `创建卡组失败：${sanitizeLvUserError(e)}`;
         } finally {
             busy = false;
         }
@@ -931,7 +932,7 @@
             await loadDecks();
             emitDeckListChanged("rename", deckID);
         } catch (e: any) {
-            errorMsg = `重命名失败：${e?.message ?? String(e)}`;
+            errorMsg = `重命名失败：${sanitizeLvUserError(e)}`;
         } finally {
             busy = false;
         }
@@ -979,7 +980,7 @@
             await syncParentMapToDecks();
             emitDeckListChanged("delete", deck.id);
         } catch (e: any) {
-            errorMsg = `解散卡组失败：${e?.message ?? String(e)}`;
+            errorMsg = `解散卡组失败：${sanitizeLvUserError(e)}`;
         } finally {
             busy = false;
         }
@@ -1033,7 +1034,7 @@
             await syncParentMapToDecks();
             emitDeckListChanged("merge", sourceDeckId);
         } catch (e: any) {
-            errorMsg = `合并卡组失败：${e?.message ?? String(e)}`;
+            errorMsg = `合并卡组失败：${sanitizeLvUserError(e)}`;
         } finally {
             busy = false;
         }
@@ -1072,7 +1073,7 @@
             await syncParentMapToDecks();
             emitDeckListChanged("delete");
         } catch (e: any) {
-            errorMsg = `清理空卡组失败：${e?.message ?? String(e)}`;
+            errorMsg = `清理空卡组失败：${sanitizeLvUserError(e)}`;
         } finally {
             busy = false;
         }

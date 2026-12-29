@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 12.41 未匹配旧版考试卡「人工确认 / 重同步」宿主。
  *
@@ -304,7 +305,7 @@ export async function applyLegacyExamManualRepair(plugin: any, input: LegacyManu
         if (result.conflicts.length > 0) return { ok: false, applied: false, error: "conflict", conflicts: result.conflicts };
         return { ok: false, applied: false, error: "apply-failed", failed: result.failed };
     } catch (error) {
-        return { ok: false, applied: false, error: "apply-failed", failed: [{ blockId, message: error instanceof Error ? error.message : String(error) }] };
+        return { ok: false, applied: false, error: "apply-failed", failed: [{ blockId, message: sanitizeLvUserError(error) }] };
     }
 }
 
@@ -343,7 +344,7 @@ export async function rollbackLegacyExamManualRepair(plugin: any, recordId?: str
                 removed: false,
             };
     } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        return { ok: false, error: sanitizeLvUserError(error) };
     }
 }
 
