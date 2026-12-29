@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * WO-13 轨 D：听写 / 手写 / 代码填空 三类「领域卡型」（3.9 原生 `plugin:*` 卡型）。
  *
@@ -1082,7 +1083,7 @@ function validateDomainRegistrations(registrations: readonly FlashcardPluginType
                 issues.push(`${typeName}.normalize 自检未产出非空 textFallback`);
             }
         } catch (err) {
-            issues.push(`${typeName}.normalize 自检抛错：${err instanceof Error ? err.message : String(err)}`);
+            issues.push(`${typeName}.normalize 自检抛错：${sanitizeLvUserError(err)}`);
         }
     }
     return issues;
@@ -1115,7 +1116,7 @@ export function registerDomainCardTypes(
             if (typeof handle === "function") disposers.push(handle as () => void);
             registered.push(registration.typeName as DomainCardTypeName);
         } catch (err) {
-            failures.push(`${registration.typeName}: ${err instanceof Error ? err.message : String(err)}`);
+            failures.push(`${registration.typeName}: ${sanitizeLvUserError(err)}`);
         }
     }
     if (failures.length > 0) {

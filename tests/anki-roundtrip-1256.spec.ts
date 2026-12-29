@@ -81,7 +81,7 @@ describe("B-ANKI-01/02/06 包格式", () => {
         expect(pkg.cards.map((c) => c.noteGuid)).toEqual(["real-guid"]);
     });
 
-    it("B-ANKI-02：collection.anki21b / zstd 魔数明确 fail-closed，且不打开占位库", () => {
+    it("B-ANKI-02：损坏 zstd 数据明确 fail-closed，且不打开占位库", () => {
         const zstd = new Uint8Array([0x28, 0xb5, 0x2f, 0xfd, 0, 1, 2, 3]);
         const open = vi.fn(nodeSqliteAdapter);
         expect(() => parseAnkiPackage(
@@ -92,7 +92,7 @@ describe("B-ANKI-01/02/06 包格式", () => {
                 { name: "media", data: zstd },
             ]),
             open,
-        )).toThrow(/暂不支持 Anki 2\.1\.50\+ zstd 新格式（collection\.anki21b）/);
+        )).toThrow(/zstd 解压失败/);
         expect(open).not.toHaveBeenCalled();
 
         const db = buildAnki2DbBytes([{ guid: "g-media-zstd", flds: "问\x1f答" }]);
@@ -102,7 +102,7 @@ describe("B-ANKI-01/02/06 包格式", () => {
                 { name: "media", data: zstd },
             ]),
             nodeSqliteAdapter,
-        )).toThrow(/暂不支持 Anki 2\.1\.50\+ zstd 新格式/);
+        )).toThrow(/zstd 解压失败/);
     });
 
     it("B-ANKI-06：media manifest 引用的 zip 条目缺失 → 写入 issues", () => {

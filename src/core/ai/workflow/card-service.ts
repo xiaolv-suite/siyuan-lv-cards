@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * AI 服务与任务管线中枢（AICardService）
  * 集中管理 AI 作业状态机、批次持久化、熔断守卫、月度预算、来源禁用名单及候选卡片原子提交。
@@ -637,7 +638,7 @@ export class AICardService {
         } catch (e) {
             job = transitionJob(job, isAICanceled(e)
                 ? { type: "CANCEL" }
-                : { type: "GENERATE_FAIL", error: e instanceof Error ? e.message : String(e) }).job;
+                : { type: "GENERATE_FAIL", error: sanitizeLvUserError(e) }).job;
             this.upsertAIJob(job);
             const failedJobSnapshot = cloneStore(this.options.getAIJobs());
             const failedJobVersion = this.aiJobsMutationVersion;

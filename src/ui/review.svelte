@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount, tick } from "svelte";
     import { rafThrottle } from "@/libs/throttle";
     import { openTab } from "siyuan";
@@ -662,7 +663,7 @@
                 sourceID,
                 updatedAt: Date.now(),
             }).catch((err) => {
-                lvLog("warn", `[coach-repair] 卡源已写入但 reconcile 失败（下次打开该卡时会自愈）：${err instanceof Error ? err.message : String(err)}`);
+                lvLog("warn", `[coach-repair] 卡源已写入但 reconcile 失败（下次打开该卡时会自愈）：${sanitizeLvUserError(err)}`);
             });
         },
     };
@@ -1954,7 +1955,7 @@
                 faceError = friendlyError(e, t);
             } else {
                 // 刷新失败（已有卡面）：保留旧内容，仅记诊断
-                lvLog("warn", "card DOM refresh failed: " + (e instanceof Error ? e.message : e));
+                lvLog("warn", "card DOM refresh failed: " + (sanitizeLvUserError(e)));
             }
         }
     }
@@ -3411,7 +3412,7 @@
             // 已落定操作不得被后续本地异常改写成 unknown/rejected（否则状态机会误判）。
             if (!writeSucceeded) {
                 const outcome = classifyRatingWriteError(e);
-                settleRateOp(ratingOpStream, rateOpId, outcome, { errorMessage: e instanceof Error ? e.message : String(e) });
+                settleRateOp(ratingOpStream, rateOpId, outcome, { errorMessage: sanitizeLvUserError(e) });
                 popReviewHistory(history);
                 if (outcome === "unknown") {
                     // topic#150 LV-B-10 / LV-A-01：回执未知即锁定该卡，阻止按钮/快捷键再次触发第二次内核写入

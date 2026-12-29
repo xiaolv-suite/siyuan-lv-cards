@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import { showMessage } from "@/libs/notice";
     import { tx } from "@/libs/i18n-tx";
@@ -27,9 +28,8 @@
 
     /**
      * 存量 i18n 文案仍写着「13 类卡面 / 13 类示例卡」：渲染时按示例库实际条数归一为
-     * 「${N} 张全类型示例卡」。示例卡是卡片，数量词用「张」，不再用「类」——
-     * 否则会被读成「N 种卡型」（实际卡型只有 12 大类，24 是张数）。
-     * 不新增 i18n 键，也不让界面数字与示例卡清单对不上。
+     * 「${N} 张全类型示例卡」。zh-CN/en 词典源文案已统一为实际张数（24 张全类型示例卡），
+     * 此兼容映射只兜底旧版自定义词典，避免界面数字与示例卡清单对不上。
      */
     function sampleCopy(text: unknown, fallback: string): string {
         const base = String(text ?? "").trim() || fallback;
@@ -80,7 +80,7 @@
             }
         } catch (e: any) {
             nbId = "";
-            notebookError = e?.message ?? String(e);
+            notebookError = sanitizeLvUserError(e);
         } finally {
             notebookLoading = false;
         }
@@ -116,7 +116,7 @@
             sampleDocId = (await createSampleCards(nbId)) ?? "";
             step = 3;
         } catch (e: any) {
-            errorMsg = formatRiffCardEntryError(e, t, e?.message ?? String(e));
+            errorMsg = formatRiffCardEntryError(e, t, sanitizeLvUserError(e));
         } finally {
             busy = false;
         }
@@ -265,6 +265,7 @@
     {:else}
         <LvSection title={t.onboardingDoneTitle}>
             <div class="ft__on-surface lv-ob-done-desc">{t.onboardingDoneDesc}</div>
+            <div class="ft__smaller ft__on-surface lv-ob-doc-micro-hint">{t.onboardingDocMicroHint}</div>
             <div class="fn__flex" style="justify-content: flex-end; gap: var(--lv-sp-2); margin-top: var(--lv-sp-3)">
                 <button class="b3-button b3-button--outline lv-btn-tool" onclick={openHelpAndClose}><LvIcon name="question" size={12} /> <span>{t.onboardingHelp}</span></button>
                 {#if sampleDocId}
@@ -317,6 +318,12 @@
         text-wrap: pretty;
         line-height: var(--lv-lh-relaxed);
         margin: var(--lv-sp-2) 0;
+    }
+    .lv-ob-doc-micro-hint {
+        max-width: 48em;
+        line-height: var(--lv-lh-body);
+        margin: 0 0 var(--lv-sp-2);
+        opacity: 0.78;
     }
     .lv-ob-head {
         display: flex;

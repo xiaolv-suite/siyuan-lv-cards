@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * SiYuan 3.9 原生插件卡型（`plugin.registerFlashcardType`）契约 + 小驴三类一等公民卡源。
  *
@@ -1133,7 +1134,7 @@ export function registerLvFlashcardTypes(
             const handle = host.registerFlashcardType(registration);
             if (typeof handle === "function") disposers.push(handle as () => void);
         } catch (err) {
-            failures.push(`${registration.typeName}: ${err instanceof Error ? err.message : String(err)}`);
+            failures.push(`${registration.typeName}: ${sanitizeLvUserError(err)}`);
         }
     }
     if (failures.length > 0) {

@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * AT-4 due 共享缓存实例（进程级单例）：badge 心跳、总览刷新、挑战/配对进场、
  * 每日提醒等轻量读取统一走这里；复习会话的 loadQueue 带本场 reviewedIDs 且逐卡变化，
@@ -269,7 +270,7 @@ const isRiffCardEntryGateError = (error: unknown): error is RiffCardEntryGateErr
     || (error instanceof Error && error.name === "RiffCardEntryGateError" && Array.isArray((error as RiffCardEntryGateError).decisions));
 
 export const formatRiffCardEntryError = (error: unknown, i18n: Record<string, any>, fallback?: string): string => {
-    if (!isRiffCardEntryGateError(error)) return error instanceof Error ? error.message : String(error);
+    if (!isRiffCardEntryGateError(error)) return sanitizeLvUserError(error);
     const first = error.decisions[0];
     const key = riffCardEntryIssueKey(first?.issue);
     if (first?.issue === "excluded-source") {

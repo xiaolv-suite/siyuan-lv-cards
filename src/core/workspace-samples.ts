@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 示例卡与示例工作区生成引擎（AR-4）
  * 包含新手引导示例卡（Onboarding Samples）与独立示例工作区（Sample Workspace）的创建、
@@ -580,7 +581,7 @@ export async function enrollSampleBlocksByKind(
                 result.byChannel.existing += 1;
                 result.joined += 1;
             } catch (err) {
-                const message = err instanceof Error ? err.message : String(err);
+                const message = sanitizeLvUserError(err);
                 result.failed += 1;
                 result.skipped.push({ blockID: id, kind: block.kind, reason: message });
             }
@@ -607,7 +608,7 @@ export async function enrollSampleBlocksByKind(
                     result.joined += 1;
                 } catch (err) {
                     // 内联 SVG / Canvas 没有 assetID：原生遮挡卡只能绑图片资源，如实报不可建
-                    const message = err instanceof Error ? err.message : String(err);
+                    const message = sanitizeLvUserError(err);
                     result.byChannel.unsupported += 1;
                     result.failed += 1;
                     result.skipped.push({ blockID: id, kind: block.kind, reason: message });
@@ -661,7 +662,7 @@ export async function enrollSampleBlocksByKind(
             result.joined += 1;
             result.cards += created.cardIDs.length;
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = sanitizeLvUserError(err);
             result.failed += 1;
             result.skipped.push({ blockID: id, kind: block.kind, reason: message });
         }
@@ -672,7 +673,7 @@ export async function enrollSampleBlocksByKind(
             await attemptWithIndexRetry(() => deps.quickEnroll(deckID, quickIDs));
             result.cards += quickIDs.length;
         } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = sanitizeLvUserError(err);
             result.joined -= quickIDs.length;
             result.byChannel.quick = 0;
             result.failed += quickIDs.length;

@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * WO-13 装配层：Anki `.apkg` 导出 / Markdown 打印复习卷 / CardSchema-Template 设计器 /
  * RemNote·Readwise 导入。
@@ -201,7 +202,7 @@ function readableExportError(error: unknown): string {
         if (error.code === "incomplete-deck") return "分页数据自相矛盾，已中止导出（避免导出残缺卡片）";
         return "读取卡片失败";
     }
-    return error instanceof Error ? error.message : String(error);
+    return sanitizeLvUserError(error);
 }
 
 // ---------------------------------------------------------------------------
@@ -552,7 +553,7 @@ async function loadTemplatePool(): Promise<LoadedTemplatePool> {
         ]);
     } catch (error) {
         // 不吞：把真正原因（超时 / 内核错误 / 仍被顶掉）原样带出去
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = sanitizeLvUserError(error);
         throw new Error(`读取 V2 卡模板实体失败：${detail}`);
     }
     const revisions: LoadedTemplatePool["revisions"] = new Map();
@@ -774,7 +775,7 @@ export async function openPluginTemplateEditor(plugin: any, component?: any): Pr
             callback: stopTts,
         });
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = sanitizeLvUserError(error);
         lvLog("error", `[wo13] template editor failed: ${message}`);
         plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0285", "打开模板设计器失败：${message}", { message }), 4200, "error");
     }
@@ -905,7 +906,7 @@ export async function openPluginExternalImport(plugin: any): Promise<void> {
                     result.errors.length > 8 ? `…另有 ${result.errors.length - 8} 条错误（导入后可在导入文档里核对）` : "",
                 ].filter(Boolean).join("\n"));
             } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
+                const message = sanitizeLvUserError(error);
                 setStatus(`解析失败：${message}`, "error");
             } finally {
                 busy = false;
@@ -964,7 +965,7 @@ export async function openPluginExternalImport(plugin: any): Promise<void> {
                 parseBtn.disabled = false;
                 plugin?.showNotice?.(tx(plugin?.i18n, "c1254_cards_0286", "已导入 ${count} 张到「${deck}」", { count: blockIDs.length, deck: picked.deckName }), 3200, "info");
             } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
+                const message = sanitizeLvUserError(error);
                 setStatus(`导入失败：${message}`, "error");
                 lvLog("error", `[wo13] external import failed: ${message}`);
             } finally {

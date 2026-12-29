@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import {
@@ -115,7 +116,7 @@
             }
         } catch (e) {
             if (seq !== catalogSeq) return;
-            catalogError = String(e instanceof Error ? e.message : e);
+            catalogError = sanitizeLvUserError(e);
         } finally {
             if (seq === catalogSeq) {
                 loadingCatalog = false;
@@ -186,7 +187,7 @@
                 showMessage(text("studio.installFail", "入库失败：{reason}", {reason: res.error || "未知原因"}), 3500, "error");
             }
         } catch (e) {
-            showMessage(text("studio.installError", "入库发生异常：{reason}", {reason: String(e instanceof Error ? e.message : e)}), 3500, "error");
+            showMessage(text("studio.installError", "入库发生异常：{reason}", {reason: sanitizeLvUserError(e)}), 3500, "error");
         } finally {
             installingId = null;
         }
@@ -200,7 +201,7 @@
             downloadBlobFile(jsonStr, `${item.title}.lvcards`);
             showMessage(text("studio.exported", "已导出《{title}》闪卡分享包 (.lvcards) ✓", {title: item.title}), 2800, "info");
         } catch (e) {
-            showMessage(text("studio.exportFail", "导出闪卡包失败：{reason}", {reason: String(e instanceof Error ? e.message : e)}), 3500, "error");
+            showMessage(text("studio.exportFail", "导出闪卡包失败：{reason}", {reason: sanitizeLvUserError(e)}), 3500, "error");
         }
     }
 
@@ -212,7 +213,7 @@
             downloadBlobFile(jsonStr, "lvcards-export.lvcards");
             showMessage(text("studio.cartExported", "已将闪卡篮中 {n} 张卡片导出为 .lvcards 分享包 ✓", {n: cart.length}), 3000, "info");
         } catch (e) {
-            showMessage(text("studio.exportFail", "导出闪卡包失败：{reason}", {reason: String(e instanceof Error ? e.message : e)}), 3500, "error");
+            showMessage(text("studio.exportFail", "导出闪卡包失败：{reason}", {reason: sanitizeLvUserError(e)}), 3500, "error");
         }
     }
 
@@ -250,7 +251,7 @@
                 showMessage(text("studio.installFail", "入库失败：{reason}", {reason: res.error || "未知原因"}), 3500, "error");
             }
         } catch (e) {
-            showMessage(text("studio.installError", "入库发生异常：{reason}", {reason: String(e instanceof Error ? e.message : e)}), 3500, "error");
+            showMessage(text("studio.installError", "入库发生异常：{reason}", {reason: sanitizeLvUserError(e)}), 3500, "error");
         } finally {
             installingId = null;
         }

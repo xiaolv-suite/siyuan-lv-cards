@@ -3910,8 +3910,8 @@
   "cardTypeBadgeChoice": "单选",
   "cardTypeBadgeMulti": "多选",
   "cardTypeBadgeJudge": "判断",
-  "onboardingCreatingSamples": "正在为您创建全类型示例卡组（13 类卡面）…",
-  "onboardingOneClickHint": "点击任一画像，自动创建「示例卡组」（含问答 / 挖空 / 选择题 / 判断题 / 填空 / 公式等 13 类示例卡）并进入完成页。",
+  "onboardingCreatingSamples": "正在为您创建全类型示例卡组（24 张全类型示例卡）…",
+  "onboardingOneClickHint": "点击任一画像，自动创建「示例卡组」（含 24 张全类型示例卡，覆盖问答 / 挖空 / 属性问答 / 客观题 / 超级块 / 阶梯 / 图片遮挡等卡型）并进入完成页。",
   "onboardingAdvancedPick": "自定义示例存放的笔记本",
   "onboardingSkipToApp": "跳过示例，直接开始使用",
   "hubTabDecks": "卡组管理",
@@ -4826,5 +4826,6 @@
     "openMaintenance": "打开闪卡管理",
     "interactiveUnsupported": "该卡片为交互题型，请到完整复习中作答。"
   },
-  "cmdDocMicroReview": "文档内微复习：打开当前文档微复习浮窗"
+  "cmdDocMicroReview": "文档内微复习：打开当前文档微复习浮窗",
+  "onboardingDocMicroHint": "小提示：文档内微复习默认关闭，可在「设置 → 文档内微复习浮窗」按需开启；开启后活动文档右上角会出现到期徽章。"
 }

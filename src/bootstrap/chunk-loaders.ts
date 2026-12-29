@@ -1,9 +1,10 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * AT-17 / v0.185.1: 独立 IIFE Chunks 动态装配器（Chunk Loaders）
  * 统管 hub / review / dialogs 三大 chunk 的动态 script 注入、组件加载与失败兜底。
  */
 
-import { loadChunk, invalidateChunk, type ChunkMount, type EditorQaChunkModule, type DialogExtrasChunkModule } from "@/libs/chunk-loader";
+import { loadChunk, invalidateChunk, type ChunkMount, type EditorQaChunkModule, type DialogExtrasChunkModule, type AnkiZstdChunkModule } from "@/libs/chunk-loader";
 import { setDialogMounter } from "@/libs/dialog";
 import type { HubServices } from "@/core/hub-services";
 import * as siyuanNamespace from "siyuan";
@@ -150,6 +151,13 @@ export function loadDialogExtrasModule(): Promise<DialogExtrasChunkModule> {
         : loadChunk("dialog-extras");
 }
 
+/** T-W2-06：Anki zstd 解压懒 chunk；dev/test 走同源模块，生产注入 chunks/anki-zstd.js。 */
+export function loadAnkiZstdModule(): Promise<AnkiZstdChunkModule> {
+    return (process.env.DEV_MODE || process.env.NODE_ENV === "test")
+        ? import("@/chunks/anki-zstd").then(m => m.ankiZstd)
+        : loadChunk("anki-zstd");
+}
+
 export function mountChunkFallback(el: HTMLElement, i18n: Record<string, any>, err: unknown): void {
     el.textContent = "";
     const box = document.createElement("div");
@@ -158,7 +166,7 @@ export function mountChunkFallback(el: HTMLElement, i18n: Record<string, any>, e
     title.textContent = `⚠️ ${i18n.chunkLoadFailedTitle}`;
     const detail = document.createElement("div");
     detail.style.cssText = "font-size:12px;opacity:.65;word-break:break-all;white-space:pre-line;";
-    detail.textContent = `${i18n.chunkLoadFailedDetail}\n${err instanceof Error ? err.message : String(err)}`;
+    detail.textContent = `${i18n.chunkLoadFailedDetail}\n${sanitizeLvUserError(err)}`;
     box.append(title, detail);
     el.appendChild(box);
 }

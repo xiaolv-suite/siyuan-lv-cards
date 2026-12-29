@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * Anki .apkg/.colpkg 解析器（M1 纯模块，docs/39 §3 立项批准）。
  *
@@ -76,10 +77,98 @@ export async function inflateRawAsync(bytes: Uint8Array): Promise<Uint8Array> {
             for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
             return out;
         } catch (err) {
-            throw new Error(`apkg: DecompressionStream(deflate-raw) 解压失败：${err instanceof Error ? err.message : String(err)}`);
+            throw new Error(`apkg: DecompressionStream(deflate-raw) 解压失败：${sanitizeLvUserError(err)}`);
         }
     }
     throw new Error("apkg: 当前环境不支持 deflate 解压（需要 node:zlib 或 DecompressionStream('deflate-raw')）");
+}
+
+// T-W2-06：Anki 2.1.50+ anki21b 与新版 media 使用 zstd 压缩。同步路径优先复用已加载的
+// anki-zstd 懒 chunk 或宿主 node:zlib；异步路径默认按需加载 anki-zstd 懒 chunk（fzstd 纯 JS，
+// 浏览器可用），保证 fzstd 永不进入主包。
+export type AnkiZstdDecoder = (data: Uint8Array) => Uint8Array | Promise<Uint8Array>;
+
+function zstdDecompressSync(data: Uint8Array): Uint8Array {
+    const pre = typeof window !== "undefined"
+        ? (window as unknown as { __lvChunks?: { "anki-zstd"?: { decompress?: (b: Uint8Array) => Uint8Array } } }).__lvChunks?.["anki-zstd"]
+        : undefined;
+    if (typeof pre?.decompress === "function") {
+        try {
+            return new Uint8Array(pre.decompress(data));
+        } catch {
+            throw new Error("apkg: zstd 解压失败（collection.anki21b/media 数据损坏）");
+        }
+    }
+    const req = (globalThis as Record<string, unknown>).require;
+    if (typeof req === "function") {
+        let zlib: { zstdDecompressSync?: (input: Uint8Array) => Uint8Array } | null = null;
+        try {
+            zlib = (req as (name: string) => unknown)("node:zlib") as { zstdDecompressSync?: (input: Uint8Array) => Uint8Array };
+        } catch {
+            zlib = null;
+        }
+        if (typeof zlib?.zstdDecompressSync === "function") {
+            try {
+                return new Uint8Array(zlib.zstdDecompressSync(data));
+            } catch {
+                throw new Error("apkg: zstd 解压失败（collection.anki21b/media 数据损坏）");
+            }
+        }
+    }
+    const proc = (globalThis as unknown as { process?: { getBuiltinModule?: (id: string) => any } }).process;
+    const getBuiltin = proc?.getBuiltinModule;
+    let builtin: { zstdDecompressSync?: (input: Uint8Array) => Uint8Array } | null = null;
+    if (typeof getBuiltin === "function") {
+        try { builtin = getBuiltin("node:zlib"); } catch { builtin = null; }
+    }
+    if (typeof builtin?.zstdDecompressSync === "function") {
+        try {
+            return new Uint8Array(builtin.zstdDecompressSync(data));
+        } catch {
+            throw new Error("apkg: zstd 解压失败（collection.anki21b/media 数据损坏）");
+        }
+    }
+    throw new Error("apkg: 当前环境不支持 zstd 解压（Anki 2.1.50+ collection.anki21b），请使用跨端异步导入");
+}
+
+async function zstdDecompressAsync(data: Uint8Array, decoder?: AnkiZstdDecoder): Promise<Uint8Array> {
+    try {
+        if (decoder) return await decoder(data);
+        const loaders = await import("@/bootstrap/chunk-loaders");
+        const mod = await loaders.loadAnkiZstdModule();
+        return mod.decompress(data);
+    } catch (err) {
+        if (err instanceof Error && /zstd 解压失败|不支持 zstd/.test(err.message)) throw err;
+        throw new Error("apkg: zstd 解压失败（collection.anki21b/media 数据损坏或懒分包不可用）");
+    }
+}
+
+function needsZstdDecode(entry: ZipEntry): boolean {
+    return (entry.name === "collection.anki21b" || entry.name === "media") && isZstdFramed(entry.data);
+}
+
+function validateZstdDecoded(entry: ZipEntry, data: Uint8Array): ZipEntry {
+    const sqliteHeader = "SQLite format 3\0";
+    const isSqlite = data.length >= sqliteHeader.length
+        && Array.from(sqliteHeader).every((ch, i) => data[i] === ch.charCodeAt(0));
+    if (data.length === 0 || (entry.name === "collection.anki21b" && !isSqlite)) {
+        throw new Error(`apkg: zstd 解压失败（${entry.name} 数据损坏或为空）`);
+    }
+    return { name: entry.name, data };
+}
+
+function hydrateZstdEntriesSync(entries: ZipEntry[]): ZipEntry[] {
+    return entries.map(entry => needsZstdDecode(entry) ? validateZstdDecoded(entry, zstdDecompressSync(entry.data)) : entry);
+}
+
+async function hydrateZstdEntriesAsync(entries: ZipEntry[], decoder?: AnkiZstdDecoder): Promise<ZipEntry[]> {
+    const out: ZipEntry[] = [];
+    for (const entry of entries) {
+        out.push(needsZstdDecode(entry)
+            ? validateZstdDecoded(entry, await zstdDecompressAsync(entry.data, decoder))
+            : entry);
+    }
+    return out;
 }
 
 // ---------- ZIP 读取 ----------
@@ -328,22 +417,21 @@ export function mapCardRow(row: Record<string, unknown>, guidByNoteId: Map<strin
 }
 
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd] as const;
-const ZSTD_UNSUPPORTED_MESSAGE = "暂不支持 Anki 2.1.50+ zstd 新格式（collection.anki21b），请在 Anki 导出时勾选「兼容旧版」";
 
 function isZstdFramed(data: Uint8Array | undefined): boolean {
     return Boolean(data && data.length >= ZSTD_MAGIC.length && ZSTD_MAGIC.every((b, i) => data[i] === b));
 }
 
 function parseAnkiEntries(entries: ZipEntry[], unsupported: string[], openSqlite: (dbBytes: Uint8Array) => SqliteAdapter): AnkiPackage {
-    // Anki 2.1.50+ 新格式（collection.anki21b / zstd media）不支持解码：必须在选择 collection
-    // 与解析 media 之前明确 fail-closed，绝不落到 collection.anki2 占位库或误报坏 JSON。
+    // 仍有未解压的 zstd 数据（未走同步解码器/异步懒包）时 fail-closed，绝不落到占位库或误报坏 JSON。
     const hasZstdFormat = unsupported.includes("collection.anki21b")
-        || entries.some(e => e.name === "collection.anki21b" || isZstdFramed(e.data));
-    if (hasZstdFormat) throw new Error(ZSTD_UNSUPPORTED_MESSAGE);
+        || entries.some(e => (e.name === "collection.anki21b" || e.name === "media") && isZstdFramed(e.data));
+    if (hasZstdFormat) throw new Error("apkg: collection.anki21b/media 仍为未解压的 zstd 数据，请使用异步导入或加载 anki-zstd 懒分包");
 
     const issues: string[] = unsupported.map(n => `条目 ${n} 使用了不支持的压缩方法，已跳过`);
-    // 现代 .apkg 会同时带 collection.anki2（旧版占位）与 collection.anki21（真库）：优先新版。
-    const collection = entries.find(e => e.name === "collection.anki21")
+    // 现代 .apkg 会同时带 collection.anki2（旧版占位）与 collection.anki21/anki21b（真库）：优先新版。
+    const collection = entries.find(e => e.name === "collection.anki21b")
+        ?? entries.find(e => e.name === "collection.anki21")
         ?? entries.find(e => e.name === "collection.anki2");
     if (!collection) throw new Error("apkg: 未找到 collection.anki2/anki21（不是 Anki 导出包）");
     // 有旧版占位 anki2 的现代 .apkg 不能因选了 anki21 就被判成 colpkg；仅 anki21（无占位）沿用旧识别。
@@ -363,7 +451,7 @@ function parseAnkiEntries(entries: ZipEntry[], unsupported: string[], openSqlite
         models = parsed.models;
         issuesIn(parsed);
     } catch (e) {
-        issues.push(`col 表读取失败：${e instanceof Error ? e.message : String(e)}`);
+        issues.push(`col 表读取失败：${sanitizeLvUserError(e)}`);
     }
     let decks: AnkiDeck[] = [];
     try {
@@ -389,7 +477,7 @@ function parseAnkiEntries(entries: ZipEntry[], unsupported: string[], openSqlite
             issuesIn(r);
         }
     } catch (e) {
-        issues.push(`notes 表读取失败：${e instanceof Error ? e.message : String(e)}`);
+        issues.push(`notes 表读取失败：${sanitizeLvUserError(e)}`);
     }
 
     // cards
@@ -401,7 +489,7 @@ function parseAnkiEntries(entries: ZipEntry[], unsupported: string[], openSqlite
             issuesIn(r);
         }
     } catch (e) {
-        issues.push(`cards 表读取失败：${e instanceof Error ? e.message : String(e)}`);
+        issues.push(`cards 表读取失败：${sanitizeLvUserError(e)}`);
     }
 
     // revlog：M1 只取计数（历史展示不冒充本插件调度，ADR-3）
@@ -416,14 +504,18 @@ function parseAnkiEntries(entries: ZipEntry[], unsupported: string[], openSqlite
     return { kind, models, decks, notes, cards, revlogCount, media, issues };
 }
 
-/** 解析 .apkg/.colpkg（同步：桌面 node:zlib 路径）：包结构 + media 清单 + 经适配器映射 notes/cards/models/revlog */
+/** 解析 .apkg/.colpkg（同步：桌面 node:zlib/zstd 路径）：支持旧版与 anki21b zstd */ 
 export function parseAnkiPackage(pkgBytes: Uint8Array, openSqlite: (dbBytes: Uint8Array) => SqliteAdapter): AnkiPackage {
     const { entries, unsupported } = readZipEntries(pkgBytes);
-    return parseAnkiEntries(entries, unsupported, openSqlite);
+    return parseAnkiEntries(hydrateZstdEntriesSync(entries), unsupported, openSqlite);
 }
 
-/** 解析 .apkg/.colpkg（跨端异步：node:zlib → DecompressionStream("deflate-raw")） */
-export async function parseAnkiPackageAsync(pkgBytes: Uint8Array, openSqlite: (dbBytes: Uint8Array) => SqliteAdapter): Promise<AnkiPackage> {
+/** 解析 .apkg/.colpkg（跨端异步：deflate 走 node:zlib → DecompressionStream；anki21b/media 走 anki-zstd 懒包） */
+export async function parseAnkiPackageAsync(
+    pkgBytes: Uint8Array,
+    openSqlite: (dbBytes: Uint8Array) => SqliteAdapter,
+    decodeZstd?: AnkiZstdDecoder,
+): Promise<AnkiPackage> {
     const { entries, unsupported } = await readZipEntriesAsync(pkgBytes);
-    return parseAnkiEntries(entries, unsupported, openSqlite);
+    return parseAnkiEntries(await hydrateZstdEntriesAsync(entries, decodeZstd), unsupported, openSqlite);
 }

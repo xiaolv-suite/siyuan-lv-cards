@@ -17,7 +17,7 @@ import { isEncryptedNotebookBlocked } from "@/core/encrypted-notebook";
 import { runDualTrackSource } from "@/core/maintenance-v2-sources";
 import { getNotebooks, createDocWithMd, appendBlock, setBlockAttrs, findDocIDByHPath } from "@/api/siyuan";
 import { lvLog } from "@/libs/log";
-import { withDocLock } from "@/libs/lv-notice-kit";
+import { withDocLock, sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import { applyPackageCardMetadata } from "./lvcards-import";
 
 export interface CustomMarketplaceSource {
@@ -108,7 +108,7 @@ export async function fetchMarketplaceCatalog(
   } catch (e) {
     return {
       catalog: DEFAULT_MARKETPLACE_CATALOG,
-      error: `拉取订阅源发生异常：${String(e instanceof Error ? e.message : e)}`,
+      error: `拉取订阅源发生异常：${sanitizeLvUserError(e)}`,
     };
   }
 }
@@ -180,7 +180,7 @@ export async function installMarketplaceItemToDeck(
     v2Active: v2Ready,
     v2: () => listDecksDualTrack(v2State),
     v1: () => getRiffDecks(),
-    onFallback: (error) => lvLog("warn", `[marketplace] deck lookup degraded to riff: ${error instanceof Error ? error.message : String(error)}`),
+    onFallback: (error) => lvLog("warn", `[marketplace] deck lookup degraded to riff: ${sanitizeLvUserError(error)}`),
   }));
   // 新建卡组不吞错：V2 Active 下建失败必须让用户看到，绝不静默改建 Riff 卡组制造分歧。
   const _createRiffDeck = deps.createRiffDeck ?? ((name: string) => (
@@ -291,7 +291,7 @@ export async function installMarketplaceItemToDeck(
     return {
       success: false,
       count: 0,
-      error: String(err instanceof Error ? err.message : err),
+      error: sanitizeLvUserError(err),
     };
   }
 }

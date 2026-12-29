@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 移动端全屏弹窗控制器（MobileDialogController）
  *
@@ -127,7 +128,7 @@ export class MobileDialogController {
         void this.options.ensureTier2Loaded().catch((err) => {
             lvLog(
                 "warn",
-                `[storage] ensureTier2Loaded on openHubMobileDialog failed: ${err instanceof Error ? err.message : String(err)}`,
+                `[storage] ensureTier2Loaded on openHubMobileDialog failed: ${sanitizeLvUserError(err)}`,
             );
         });
 
@@ -234,7 +235,7 @@ export class MobileDialogController {
         void this.options.ensureTier2Loaded().catch((err) => {
             lvLog(
                 "warn",
-                `[storage] ensureTier2Loaded on openReviewMobileDialog failed: ${err instanceof Error ? err.message : String(err)}`,
+                `[storage] ensureTier2Loaded on openReviewMobileDialog failed: ${sanitizeLvUserError(err)}`,
             );
         });
 

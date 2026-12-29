@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount } from "svelte";
     import LvPage from "./kit/LvPage.svelte";
     import LvEmpty from "./kit/LvEmpty.svelte";
@@ -63,7 +64,7 @@
             if (typeof left !== "number") await refresh();
         } catch (e) {
             if (!disposed) {
-                const detail = e instanceof Error ? e.message : String(e);
+                const detail = sanitizeLvUserError(e);
                 restoreSuspendedError = (t.restoreSuspendedFailed ?? "恢复失败：${error}").replace("${error}", detail);
             }
         } finally {
@@ -84,7 +85,7 @@
             if (disposed || seq !== requestSeq) return;
             snapshot = next;
         } catch (e) {
-            if (!disposed && seq === requestSeq) error = e instanceof Error ? e.message : String(e);
+            if (!disposed && seq === requestSeq) error = sanitizeLvUserError(e);
         } finally {
             if (!disposed && seq === requestSeq) loading = false;
         }

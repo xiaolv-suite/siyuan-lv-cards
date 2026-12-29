@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * Anki 导出宿主适配层（WO-13）。
  *
@@ -33,7 +34,7 @@ export function detectAnkiExportHost(): AnkiExportHostProbe {
         }
         return { available: true };
     } catch (error) {
-        return { available: false, reason: `Anki 导出宿主能力加载失败：${String(error).slice(0, 120)}` };
+        return { available: false, reason: `Anki 导出宿主能力加载失败：${sanitizeLvUserError(error).slice(0, 120)}` };
     }
 }
 

@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 小驴闪卡 · Revlog 按设备写月分片存储与无损迁移引擎 (Wave 1B)
  *
@@ -559,7 +560,7 @@ export async function restoreRevlogFromBackupSnapshot(
         raw = (await storage.readJson(bakKey)) as Partial<RevlogBackupSnapshot> | null;
     } catch (err) {
         // 分片文件被截断/手改成坏 JSON：包装为可诊断的备份无效错误，不把 SyntaxError 抛给启动链路。
-        throw new Error(`[REVLOG-BAK-INVALID] Backup snapshot "${bakKey}" is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+        throw new Error(`[REVLOG-BAK-INVALID] Backup snapshot "${bakKey}" is not valid JSON: ${sanitizeLvUserError(err)}`);
     }
     if (!raw || raw.schema !== "revlog-bak-v1" || !raw.data || typeof raw.sha256 !== "string") {
         throw new Error(`[REVLOG-BAK-INVALID] Backup snapshot "${bakKey}" missing or invalid`);

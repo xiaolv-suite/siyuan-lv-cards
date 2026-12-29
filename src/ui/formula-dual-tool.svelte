@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     /**
      * WO-12 ① 制卡增强工具面板（维护页入口 → svelteDialog）。
      *
@@ -75,7 +76,7 @@
                 infoMsg = describeDualCardPlan(dualPlan);
             }
         } catch (e) {
-            errorMsg = e instanceof Error ? e.message : String(e);
+            errorMsg = sanitizeLvUserError(e);
         }
     }
 
@@ -146,7 +147,7 @@
             infoMsg = `已生成原生${formulaPlan.mode === "cloze" ? "挖空" : "打字"}卡：${result.cardIDs.length} 张（派生块在「${DERIVED_DOC_HPATH}」）`;
             formulaPlan = null;
         } catch (e) {
-            errorMsg = e instanceof Error ? e.message : String(e);
+            errorMsg = sanitizeLvUserError(e);
         } finally {
             busy = false;
         }
@@ -178,7 +179,7 @@
             infoMsg = `已生成 ${result.cards.length} 张独立排期的原生卡（正/反各一，派生块在「${DERIVED_DOC_HPATH}」）`;
             dualPlan = null;
         } catch (e) {
-            errorMsg = e instanceof Error ? e.message : String(e);
+            errorMsg = sanitizeLvUserError(e);
         } finally {
             busy = false;
         }

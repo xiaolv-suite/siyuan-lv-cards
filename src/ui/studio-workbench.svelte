@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     type StudioSource = { label: string; content: string; docId?: string; nbId?: string; inboxId?: string };
@@ -131,7 +132,7 @@
                 quickCardMount = view.mount ?? null;
             } catch (e: any) {
                 if (disposed) return;
-                error = e?.message ?? String(e);
+                error = sanitizeLvUserError(e);
             } finally {
                 if (!disposed) loading = false;
             }
@@ -160,7 +161,7 @@
             wizardRun++;
         } catch (e: any) {
             if (disposed) return;
-            error = e?.message ?? String(e);
+            error = sanitizeLvUserError(e);
         } finally {
             if (!disposed) loading = false;
         }
@@ -185,7 +186,7 @@
             pendingRecoveryJobId = "";
         } catch (e: any) {
             if (disposed) return;
-            error = e?.message ?? String(e);
+            error = sanitizeLvUserError(e);
         } finally {
             if (!disposed) loading = false;
         }

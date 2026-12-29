@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount, tick } from "svelte";
     import type {
         LegacyManualExamFields,
@@ -113,7 +114,7 @@
         try {
             snapshot = await actions.scan();
         } catch (error) {
-            setBanner("error", error instanceof Error ? error.message : String(error));
+            setBanner("error", sanitizeLvUserError(error));
         } finally {
             loading = false;
         }
@@ -154,7 +155,7 @@
                 ? tx("legacyManualKeepSaved", "已标记保留原样（仅本地标记，未写入笔记）")
                 : tx("legacyManualUnkeepSaved", "已撤销保留标记"));
         } catch (error) {
-            setBanner("error", error instanceof Error ? error.message : String(error));
+            setBanner("error", sanitizeLvUserError(error));
         } finally {
             busy = "";
         }
@@ -173,7 +174,7 @@
             }
             sourceList = result.sources;
         } catch (error) {
-            setBanner("error", error instanceof Error ? error.message : String(error));
+            setBanner("error", sanitizeLvUserError(error));
         } finally {
             busy = "";
         }
@@ -227,7 +228,7 @@
             preview = result;
             setBanner("info", tx("legacyManualPreviewReady", "预检通过：确认下方修复前后内容后再点击确认修复（尚未写入）"));
         } catch (error) {
-            setBanner("error", error instanceof Error ? error.message : String(error));
+            setBanner("error", sanitizeLvUserError(error));
         } finally {
             busy = "";
         }
@@ -253,7 +254,7 @@
             selectedId = "";
             await scan();
         } catch (error) {
-            setBanner("error", error instanceof Error ? error.message : String(error));
+            setBanner("error", sanitizeLvUserError(error));
         } finally {
             busy = "";
         }
@@ -284,7 +285,7 @@
             preview = null;
             await scan();
         } catch (error) {
-            setBanner("error", error instanceof Error ? error.message : String(error));
+            setBanner("error", sanitizeLvUserError(error));
         } finally {
             busy = "";
         }
@@ -304,7 +305,7 @@
             preview = null;
             await scan();
         } catch (error) {
-            setBanner("error", error instanceof Error ? error.message : String(error));
+            setBanner("error", sanitizeLvUserError(error));
         } finally {
             busy = "";
         }
@@ -320,7 +321,7 @@
             preview = null;
             await scan();
         } catch (error) {
-            setBanner("error", error instanceof Error ? error.message : String(error));
+            setBanner("error", sanitizeLvUserError(error));
         } finally {
             busy = "";
         }

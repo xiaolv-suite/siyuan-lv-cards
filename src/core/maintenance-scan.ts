@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 export interface MaintenanceScanPage {
     blocks?: { id?: unknown }[];
     total?: number;
@@ -62,7 +63,7 @@ export async function scanAllMaintenanceCardIds(
         try {
             data = await fetchPage(page, pageSize);
         } catch (error) {
-            return { ids, error: error instanceof Error ? error.message : String(error) };
+            return { ids, error: sanitizeLvUserError(error) };
         }
 
         const currentIds = pageIds(data);

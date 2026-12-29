@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount } from "svelte";
     import { getBlockAttrs, getBlockDOM, setBlockAttrs } from "@/api/siyuan";
     import { rafThrottle } from "@/libs/throttle";
@@ -283,7 +284,7 @@
                 }
             }
         } catch (e: any) {
-            if (!disposed && seq === loadSeq) errorMsg = e?.message ?? String(e);
+            if (!disposed && seq === loadSeq) errorMsg = sanitizeLvUserError(e);
         } finally {
             if (!disposed && seq === loadSeq) loading = false;
         }
@@ -352,7 +353,7 @@
             onClose();
         } catch (e: any) {
             // 入组/V2 原生卡源失败：不关窗、不清框，就地在画布上方提示后重试
-            saveError = e?.message ?? String(e);
+            saveError = sanitizeLvUserError(e);
         } finally {
             busy = false;
         }

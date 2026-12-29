@@ -61,8 +61,9 @@ const checks = {
         typeof reg?.["dialog-extras"]?.openPluginSettingsDialog === "function" &&
         typeof reg?.["dialog-extras"]?.openPluginQuickCard === "function" &&
         typeof reg?.["dialog-extras"]?.copyDiagnostics === "function",
+    "anki-zstd": (reg) => typeof reg?.["anki-zstd"]?.decompress === "function",
 };
-for (const name of ["libs", "hub", "review", "micro", "dialogs", "editor-qa", "dialog-extras"]) {
+for (const name of ["libs", "hub", "review", "micro", "dialogs", "editor-qa", "dialog-extras", "anki-zstd"]) {
     const file = resolve(dist, "chunks", `${name}.js`);
     if (!existsSync(file)) { fail(`缺少 dist/chunks/${name}.js`); continue; }
     const hadRegistryBefore = !!win.__lvChunks?.[name];
@@ -80,8 +81,8 @@ for (const name of ["libs", "hub", "review", "micro", "dialogs", "editor-qa", "d
         fail(`dist/chunks/${name}.js 未按 __lvChunks.${name} 契约注册（整表覆盖回归？）`);
     }
 }
-if (checks.libs(win.__lvChunks, win) && checks.hub(win.__lvChunks) && checks.review(win.__lvChunks) && checks.micro(win.__lvChunks) && checks.dialogs(win.__lvChunks) && checks["editor-qa"](win.__lvChunks) && checks["dialog-extras"](win.__lvChunks)) {
-    ok("libs + 六 UI/动作 chunk（含 micro、editor-qa、dialog-extras）注册共存（无整表覆盖；共享 kit 单份）");
+if (checks.libs(win.__lvChunks, win) && checks.hub(win.__lvChunks) && checks.review(win.__lvChunks) && checks.micro(win.__lvChunks) && checks.dialogs(win.__lvChunks) && checks["editor-qa"](win.__lvChunks) && checks["dialog-extras"](win.__lvChunks) && checks["anki-zstd"](win.__lvChunks)) {
+    ok("libs + 七 UI/动作 chunk（含 micro、editor-qa、dialog-extras、anki-zstd）注册共存（无整表覆盖；共享 kit 单份）");
 }
 
 // Exercise the production service boundary, which dev-mode component tests do not load.

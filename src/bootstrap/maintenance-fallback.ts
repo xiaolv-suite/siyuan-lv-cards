@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 维护修复与来源健康降级兜底器（Maintenance Fallback）
  */
@@ -46,7 +47,7 @@ export async function probeExistingCardBlocks(blockIDs: string[]): Promise<{ blo
             const probe = await probeCardsByBlocks(cleanIDs);
             return { blocks: cleanIDs.filter(id => (probe.byBlock.get(id)?.length ?? 0) > 0).map(id => ({ id })) };
         },
-        onFallback: (error) => lvLog("warn", `[v2-probe] card source probe degraded to riff: ${error instanceof Error ? error.message : String(error)}`),
+        onFallback: (error) => lvLog("warn", `[v2-probe] card source probe degraded to riff: ${sanitizeLvUserError(error)}`),
     });
 }
 
@@ -182,7 +183,7 @@ export async function reconcilePluginSourceHealthForScan(
             }
         });
     } catch (error) {
-        lvLog("warn", `[source-health] scan reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
+        lvLog("warn", `[source-health] scan reconcile failed: ${sanitizeLvUserError(error)}`);
     }
 }
 

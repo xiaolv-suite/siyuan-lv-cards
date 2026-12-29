@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 旧版考试联动卡修复（纯逻辑，无 DOM / 无 IO 依赖，便于夹具测试）。
  *
@@ -602,7 +603,7 @@ export async function applyLegacyExamRepair(
         } catch (error) {
             result.failed.push({
                 blockId: item.blockId,
-                message: error instanceof Error ? error.message : String(error),
+                message: sanitizeLvUserError(error),
             });
         }
     }
@@ -673,7 +674,7 @@ export async function applyLegacyExamRepair(
             }
             result.failed.push({
                 blockId: item.blockId,
-                message: (error instanceof Error ? error.message : String(error))
+                message: (sanitizeLvUserError(error))
                     + (restored ? "" : "（自动回滚未完成，可使用撤销修复恢复）"),
             });
         }
@@ -799,7 +800,7 @@ export async function rollbackLegacyExamRepair(
         } catch (error) {
             result.failed.push({
                 blockId: entry.blockId,
-                message: error instanceof Error ? error.message : String(error),
+                message: sanitizeLvUserError(error),
             });
         }
     }

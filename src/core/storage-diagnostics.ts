@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 本地私有存储体检与外部连接探测引擎（Storage Diagnostics）
  * 集中管理各模块 JSON 存储体检行统计与 AnkiConnect 联通性探测格式化。
@@ -74,6 +75,6 @@ export async function probeAnkiConnection(
         const version = await fetchVersion(url, key);
         return `${i18n.ankiTestOk ?? "连接成功"} (v${version})`;
     } catch (e: any) {
-        return `${i18n.ankiTestFail}: ${e?.message ?? String(e)}`;
+        return `${i18n.ankiTestFail}: ${sanitizeLvUserError(e)}`;
     }
 }

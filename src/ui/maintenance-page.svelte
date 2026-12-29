@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     // BI-25 维护债务队列（Hub 懒加载子页）：卡面无效/重复/泄漏/过长/待审核只读诊断。
     // 「暂缓今日」=今日不学（可逆，次日恢复，不改变 due 语义）；「打开来源」回原文档。
     import { onDestroy, onMount } from "svelte";
@@ -185,7 +186,7 @@
         } catch (e) {
             if (seq === v2InvalidSeq) {
                 v2Invalid = null;
-                v2InvalidError = e instanceof Error ? e.message : String(e);
+                v2InvalidError = sanitizeLvUserError(e);
             }
         } finally {
             if (seq === v2InvalidSeq) v2InvalidBusy = false;
@@ -338,7 +339,7 @@
             repairPreview = await maintenance.previewRepair(proposals);
         } catch (e) {
             repairPreview = null;
-            repairError = e instanceof Error ? e.message : String(e);
+            repairError = sanitizeLvUserError(e);
         } finally {
             repairBusy = false;
         }
@@ -359,7 +360,7 @@
             refreshLastRepair();
             await runScan();
         } catch (e) {
-            rollbackError = e instanceof Error ? e.message : String(e);
+            rollbackError = sanitizeLvUserError(e);
         } finally {
             rollbackBusy = false;
         }
@@ -380,7 +381,7 @@
             refreshLastRepair();
             await runScan();
         } catch (e) {
-            repairError = e instanceof Error ? e.message : String(e);
+            repairError = sanitizeLvUserError(e);
         } finally {
             repairBusy = false;
         }
@@ -413,7 +414,7 @@
             }
             live = t.scanned;
         } catch (e: any) {
-            if (seq === scanSeq) errorMsg = e?.message ?? String(e);
+            if (seq === scanSeq) errorMsg = sanitizeLvUserError(e);
         } finally {
             if (seq === scanSeq) scanning = false;
         }
@@ -436,7 +437,7 @@
             failedAction = null;
         } catch (e) {
             failedAction = action;
-            const detail = e instanceof Error ? e.message : String(e);
+            const detail = sanitizeLvUserError(e);
             actionError = t.actionFailed.replace("${error}", detail);
         } finally {
             pendingAction = null;
@@ -517,7 +518,7 @@
         try {
             await maintenance.openSource(blockID);
         } catch (e) {
-            const detail = e instanceof Error ? e.message : String(e);
+            const detail = sanitizeLvUserError(e);
             sourceError = t.openFailed.replace("${error}", detail);
             sourceErrorId = blockID;
         } finally {
@@ -539,7 +540,7 @@
             historyExpanded = true;
             live = repairText("sourceHealthUpdated", "来源健康基线已更新");
         } catch (e) {
-            const detail = e instanceof Error ? e.message : String(e);
+            const detail = sanitizeLvUserError(e);
             sourceHealthError = repairText("sourceHealthUpdateFailed", "更新来源健康基线失败：${error}").replace("${error}", detail);
             sourceHealthErrorId = blockID;
         } finally {
@@ -685,7 +686,7 @@
             ].filter(Boolean).join(" · ");
             live = graphInfo;
         } catch (e) {
-            graphError = e instanceof Error ? e.message : String(e);
+            graphError = sanitizeLvUserError(e);
         } finally {
             graphBusy = false;
         }
@@ -698,7 +699,7 @@
         try {
             request = buildDiffusionReviewRequest(graphResult, mode);
         } catch (e) {
-            graphError = e instanceof Error ? e.message : String(e);
+            graphError = sanitizeLvUserError(e);
             return;
         }
         if (mode === "native") {
@@ -775,7 +776,7 @@
             ].join(" · ");
             live = fsrsInfo;
         } catch (e) {
-            fsrsError = e instanceof Error ? e.message : String(e);
+            fsrsError = sanitizeLvUserError(e);
         } finally {
             fsrsBusy = false;
         }
@@ -849,7 +850,7 @@
             if (!fsrsPresetID && fsrsPresets.length > 0) fsrsPresetID = fsrsPresets[0].id;
             if (fsrsPresets.length === 0) fsrsError = "没有读到 3.9 原生调度预设（需要 V2 原生闪卡）";
         } catch (e) {
-            fsrsError = e instanceof Error ? e.message : String(e);
+            fsrsError = sanitizeLvUserError(e);
         }
     }
 
@@ -863,7 +864,7 @@
             fsrsPreview = previewFsrsWeightWrite(current, fsrsFit.weights, fsrsPresetID);
             if (fsrsPreview.action === "skip") fsrsApplyMsg = "与当前预设权重一致，无需写入（幂等跳过）";
         } catch (e) {
-            fsrsError = e instanceof Error ? e.message : String(e);
+            fsrsError = sanitizeLvUserError(e);
         }
     }
 
@@ -900,7 +901,7 @@
                 fsrsError = fsrsApplyMsg;
             }
         } catch (e) {
-            fsrsError = e instanceof Error ? e.message : String(e);
+            fsrsError = sanitizeLvUserError(e);
         } finally {
             fsrsBusy = false;
         }
@@ -919,7 +920,7 @@
         try {
             await host(mode);
         } catch (e) {
-            showMessage(tx("c1252_cards_0230", "制卡工具打开失败：${p1}", { p1: e instanceof Error ? e.message : String(e) }), 3200, "error");
+            showMessage(tx("c1252_cards_0230", "制卡工具打开失败：${p1}", { p1: sanitizeLvUserError(e) }), 3200, "error");
         }
     }
 
@@ -945,7 +946,7 @@
             aiInfo = typeof text === "string" && text.trim() ? text.trim() : "AI 诊断已完成（未返回摘要）";
             live = aiInfo;
         } catch (e) {
-            aiInfo = `AI 诊断失败：${e instanceof Error ? e.message : String(e)}`;
+            aiInfo = `AI 诊断失败：${sanitizeLvUserError(e)}`;
         } finally {
             aiBusyKind = "";
         }

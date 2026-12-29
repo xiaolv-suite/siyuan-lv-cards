@@ -2,7 +2,7 @@ import { computeBadgeDescriptor } from "@/core/badge-reminder";
 import { cachedDueCount } from "@/api/due-shared";
 import type { FlashcardV2State } from "@/api/v2-contract";
 import { lvLog } from "@/libs/log";
-import { isMobileFrontend, lvTicker, refreshTopBarConvergenceBaseline, safeNodeContains } from "@/libs/lv-notice-kit";
+import { isMobileFrontend, lvTicker, refreshTopBarConvergenceBaseline, safeNodeContains, sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import { todayKey, type ExamPlan } from "@/core/exam";
 import type { subMenu } from "siyuan";
 
@@ -171,7 +171,7 @@ export class TopbarController {
             } catch { /* launchpad unavailable: DOM fallback below still applies */ }
             this.applyEntryDomState(el, visible);
         } catch (e) {
-            lvLog("warn", "applyTopbarVisibility failed: " + (e instanceof Error ? e.message : String(e)));
+            lvLog("warn", "applyTopbarVisibility failed: " + (sanitizeLvUserError(e)));
         }
     }
 
@@ -244,7 +244,7 @@ export class TopbarController {
                 this.topBarElement.style.position = "relative";
             }
         } catch (e) {
-            lvLog("warn", "ensureTopBarElement failed: " + (e instanceof Error ? e.message : String(e)));
+            lvLog("warn", "ensureTopBarElement failed: " + (sanitizeLvUserError(e)));
         }
         this.decorateTopbarVisibility(this.topBarElement);
         return this.topBarElement;
@@ -289,7 +289,7 @@ export class TopbarController {
                 this.host.onDueCountChanged?.(count);
             }
         }).catch((e) => {
-            lvLog("warn", "refreshDueBadge failed: " + (e instanceof Error ? e.message : String(e)));
+            lvLog("warn", "refreshDueBadge failed: " + (sanitizeLvUserError(e)));
         });
     }
 

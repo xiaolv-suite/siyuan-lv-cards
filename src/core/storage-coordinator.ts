@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 小驴闪卡 25 槽持久化存储中枢（StorageCoordinator）
  *
@@ -156,7 +157,7 @@ export class StorageCoordinator {
             (key) => this.options.loadData(key),
             (key, err) => {
                 failed.add(key);
-                this.markSlotReadOnly(key, err instanceof Error ? err.message : String(err));
+                this.markSlotReadOnly(key, sanitizeLvUserError(err));
             },
         );
         for (const key of TIER1_STORE_KEYS) {
@@ -244,7 +245,7 @@ export class StorageCoordinator {
             safePerfMeasure("siyuan-lv-cards-tier2-load", "siyuan-lv-cards-tier2-start", "siyuan-lv-cards-tier2-end");
         } catch (err) {
             this.tier2Ready = false;
-            lvLog("error", `[storage] Tier 2 load failed: ${err instanceof Error ? err.message : String(err)}`);
+            lvLog("error", `[storage] Tier 2 load failed: ${sanitizeLvUserError(err)}`);
             throw err;
         }
     }
@@ -494,7 +495,7 @@ export class StorageCoordinator {
             }
             return shardPurgeOk;
         } catch (e) {
-            lvLog("error", `[lvBackup] restore failed: ${e instanceof Error ? e.message : String(e)}`);
+            lvLog("error", `[lvBackup] restore failed: ${sanitizeLvUserError(e)}`);
             return false;
         }
     }

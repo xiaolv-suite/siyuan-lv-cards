@@ -1,4 +1,5 @@
 <script module lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     /**
      * 可视化 CardSchema / CardTemplate 设计器（WO-13 轨 B）。
      *
@@ -936,7 +937,7 @@
             lastIssues = [];
             announce = payload.changes.length > 0 ? `${L.saved}（${payload.changes.length} 项变更）` : L.saved;
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = sanitizeLvUserError(error);
             // 失败保留草稿现场：错误同时进 role=alert 列表，调用方不需要另开提示
             lastIssues = [{ scope: "template", message: `${L.saveFailed}：${message}` }];
             announce = `${L.saveFailed}：${message}`;

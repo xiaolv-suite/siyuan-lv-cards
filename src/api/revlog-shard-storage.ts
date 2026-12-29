@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 小驴闪卡 · Revlog 分片存储内核适配器
  * 优先走 SiYuan /api/file/{readDir,getFile,putFile,removeFile} 直读直写 `/data/storage/petal/<plugin>/`；
@@ -56,7 +57,7 @@ export function createPluginRevlogShardStorage(plugin: {
                 body: JSON.stringify({ path: dirPath }),
             });
         } catch (error) {
-            throw new Error(`Shard readDir failed (${dirPath}): ${error instanceof Error ? error.message : String(error)}`);
+            throw new Error(`Shard readDir failed (${dirPath}): ${sanitizeLvUserError(error)}`);
         }
         if (res.status === 404) return [];
         let body: any = null;
@@ -177,7 +178,7 @@ export function createPluginRevlogShardStorage(plugin: {
                         body: JSON.stringify({ path: `${baseDir}/${rel}` }),
                     });
                 } catch (error) {
-                    throw new Error(`Shard removeFile failed (${rel}): ${error instanceof Error ? error.message : String(error)}`);
+                    throw new Error(`Shard removeFile failed (${rel}): ${sanitizeLvUserError(error)}`);
                 }
                 if (res.status === 404) return;
                 let receipt: any = null;

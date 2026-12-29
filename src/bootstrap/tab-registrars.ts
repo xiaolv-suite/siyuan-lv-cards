@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 /**
  * 小驴闪卡 页签装配器（Tab Registrars）
  *
@@ -780,7 +781,7 @@ export function buildHubMountProps(
                     for (const l of leeches) {
                         void setBlockAttrs(l.blockID, buildLeechAttrs(true, l.lapses)).catch(() => {});
                     }
-                } catch (e) { error = e instanceof Error ? e.message : String(e); }
+                } catch (e) { error = sanitizeLvUserError(e); }
                 const approximateDuplicates = findDups(out);
                 // 只保留在内存：供同一次维护会话的重复诊断/误解簇使用，页面关闭即随对象释放。
                 lastMaintenanceScan = out;
@@ -860,7 +861,7 @@ export function buildHubMountProps(
                     }
                     return `${localSummary}\n\n【AI 建议（只读，需你手动确认）】\n${text}`;
                 } catch (e) {
-                    const message = e instanceof Error ? e.message : String(e);
+                    const message = sanitizeLvUserError(e);
                     return `${localSummary}\n\nAI 诊断未完成：${message}。没有修改任何卡片或笔记。`;
                 }
             },

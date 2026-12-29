@@ -32,7 +32,7 @@
     "build": "run-s clean build:app build:kernel smoke:dist",
     "smoke:dist": "node scripts/smoke-dist.mjs",
     "deploy:device": "node scripts/deploy-device.mjs",
-    "build:app": "run-s build:chunk:libs build:chunk:hub build:chunk:review build:chunk:micro build:chunk:dialogs build:chunk:editor-qa build:chunk:dialog-extras build:shell",
+    "build:app": "run-s build:chunk:libs build:chunk:hub build:chunk:review build:chunk:micro build:chunk:dialogs build:chunk:editor-qa build:chunk:dialog-extras build:chunk:anki-zstd build:shell",
     "build:shell": "cross-env NODE_ENV=production VITE_BUILD_TARGET=app vite build",
     "build:chunk:libs": "cross-env NODE_ENV=production VITE_BUILD_TARGET=app VITE_CHUNK=libs vite build",
     "build:chunk:hub": "cross-env NODE_ENV=production VITE_BUILD_TARGET=app VITE_CHUNK=hub vite build",
@@ -41,6 +41,7 @@
     "build:chunk:dialogs": "cross-env NODE_ENV=production VITE_BUILD_TARGET=app VITE_CHUNK=dialogs vite build",
     "build:chunk:editor-qa": "cross-env NODE_ENV=production VITE_BUILD_TARGET=app VITE_CHUNK=editor-qa vite build",
     "build:chunk:dialog-extras": "cross-env NODE_ENV=production VITE_BUILD_TARGET=app VITE_CHUNK=dialog-extras vite build",
+    "build:chunk:anki-zstd": "cross-env NODE_ENV=production VITE_BUILD_TARGET=app VITE_CHUNK=anki-zstd vite build",
     "build:kernel": "cross-env NODE_ENV=production VITE_BUILD_TARGET=kernel vite build",
     "make-link": "node --no-warnings ./scripts/make_dev_link.js",
     "make-link-win": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/elevate.ps1 -scriptPath ./scripts/make_dev_link.js",
@@ -79,5 +80,8 @@
     "vite-plugin-static-copy": "^4.1.1",
     "vite-plugin-zip-pack": "^1.2.4",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "fzstd": "^0.1.1"
   }
 }

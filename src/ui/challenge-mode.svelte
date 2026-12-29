@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy } from "svelte";
     import { type RiffDueCard } from "@/api/riff";
     import * as dueSharedApi from "@/api/due-shared";
@@ -145,7 +146,7 @@
             }
         } catch (e: any) {
             if (!isCurrentLoad(seq)) return;
-            errorMsg = e?.message ?? String(e);
+            errorMsg = sanitizeLvUserError(e);
             phase = "error";
             return;
         }

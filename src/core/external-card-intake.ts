@@ -1,3 +1,4 @@
+import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import type { ActionResult } from "../api/external-bridge";
 import { EXTERNAL_CARD_INTAKE_DATA } from "../bootstrap/storage-keys";
 import { withExternalIntakeLock } from "../libs/external-intake-lock";
@@ -185,12 +186,12 @@ export function createExternalCardIntake(deps: IntakeDependencies) {
                 if (!entry.blockID) throw new Error("Missing created object identity");
                 return { ok: true, data: { createdBlockID: entry.blockID, blockID: entry.blockID, kind, enrolled: kind === "atomic" } };
             } catch (error) {
-                return { ok: false, code: partial?.docID ? "write-unknown" : "intake-failed", message: error instanceof Error ? error.message : String(error),
+                return { ok: false, code: partial?.docID ? "write-unknown" : "intake-failed", message: sanitizeLvUserError(error),
                     details: partial?.docID ? { docID: partial.docID, createdBlockID: partial.blockID, phase: partial.phase, requestId: partial.key } : undefined };
             }
         };
         const run = chain.catch(() => undefined).then(() => {
-            return withExternalIntakeLock(perform).catch(error => ({ ok: false as const, code: "lock-unavailable", message: String(error) }));
+            return withExternalIntakeLock(perform).catch(error => ({ ok: false as const, code: "lock-unavailable", message: sanitizeLvUserError(error) }));
         });
         chain = run;
         return run;
