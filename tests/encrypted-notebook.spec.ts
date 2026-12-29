@@ -86,12 +86,17 @@ describe("EncryptedNotebookGate", () => {
         expect(listNotebooks).toHaveBeenCalledTimes(2);
     });
 
-    it("块归属查询失败时放行，交给内核最终校验", async () => {
+    it("存在加密本且块归属查询失败时 fail-closed（unverified_block），不静默放行", async () => {
         const gate = createEncryptedNotebookGate({
             listNotebooks: async () => notebooks,
             blockNotebooks: async () => { throw new Error("sql unavailable"); },
         });
-        await expect(gate.checkBlocks(["b1"])).resolves.toMatchObject({ ok: true });
+        await expect(gate.checkBlocks(["b1"])).resolves.toMatchObject({
+            ok: false,
+            reason: "unverified_block",
+            unverifiedBlockIDs: ["b1"],
+            blockedBlockIDs: [],
+        });
     });
 
     it("prime/invalidate 控制同步判定缓存", async () => {
