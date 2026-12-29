@@ -26,19 +26,21 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.57 · 同步写盘降频、分包减负与跨端 Anki 解压）
+## 🚀 本次更新要点（v2026.12.60 · Wave 2 Anki zstd 懒包、错误可读化与共享底座）
 
-> 本版为 2026.12.57 统一发版之闪卡仓：引入稳定键序序列化哈希短路与装载基线注入，启动/静置 60 秒无变更同步写盘归零，滚动保存与相同阅读断点去抖/短路；拆分 `editor-qa` / `dialog-extras` 低频懒分包、预算门禁改读 `bundle-budget.json` 单一事实源并解耦文档版本硬锁；Anki `.apkg` 增加跨平台异步 `DecompressionStream("deflate-raw")` 解压路径并保留桌面 `node:zlib` 兼容；同步 Wave 1b 共享 lv-kit（vault 60min/内容哈希、compass 迁出 petal、encrypted-notebook fail-closed、`lv-ui` strict:false 修复）、`scripts/check-redlines.mjs` 与 CI Node 24/eco 对齐。不改用户 Markdown、卡片 schema、复习排期规则与预算上限。
+> 本版为 2026.12.60 统一发版之闪卡仓：新增独立 `anki-zstd` 懒分包（纯 JS `fzstd`）支持 Anki 2.1.50+ `collection.anki21b` 与 zstd `media`，主包 gzip 保持不涨；新增 3 份自造脱敏 `.apkg` 回归夹具；用户可见错误统一 `sanitizeLvUserError`；onboarding 校正为 24 张全类型示例卡并清零英文残中，新增文档微复习轻量开启提示；同步 Wave 2 Stage B 共享 lv-kit（36 项 lock，含 6 个新 core 原语）；保持 `readme.default=README.md`、MCP/SRS 关键词与 CI 发布溯源切片。不改用户 Markdown、卡片 schema、复习排期规则与预算 JSON 上限。
 
-- **同步写盘降频（T-W1-12）**：`stable-serialize.ts` 稳定键序序列化；`PersistQueue` / `StorageCoordinator` 在写入链内按内容哈希短路（同内容跳过、前笔失败仍重试），Tier1/Tier2 装载后注入基线；manager 视图保存 180ms→400ms（叠加 1.2s 设置防抖）；相同阅读断点重复保存短路。启动 + `onLayoutReady` 静置 60s 无变更 `saveData` = 0。
-- **主包与分包减负（T-W1-03）**：`editor-qa` / `dialog-extras` 独立懒分包，显式 `RollbackError`；`check-governance` 预算改单源读取 `bundle-budget.json`，8 份文档解耦版本号硬锁；主包 gzip 275,040 B（棘轮余 39,166 B，守住 >35KB 硬目标）。
-- **Anki 跨端解压**：新增 `inflateRawAsync` / `readZipEntriesAsync` / `parseAnkiPackageAsync`，优先 node:zlib，无 require 时走 `DecompressionStream("deflate-raw")`；保留既有同步 API 与 12.56 往返修复。
-- **共享底座同步（Wave 1b）**：lv-kit vault 60min+真变更哈希、compass 迁内存/localStorage ≤50KB、encrypted-notebook fail-closed 投影、`lv-ui` strict:false 修复；原样同步 `check-redlines.mjs`（未抬基线），CI 统一 Node `"24"` 并显式执行 ecosystem-reliability / bazaar preflight。
-- **验证口径**：`pnpm check`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`pnpm check:governance`、`pnpm check:docs-facts`、`pnpm check:i18n`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.57` tag CI Release 为准。
+- **Anki 2.1.50+ zstd 懒分包（T-W2-06）**：新增 `anki-zstd` 独立懒分包（`fzstd` 纯 JS、无 CSS link，按需加载）支持 `collection.anki21b` 与 zstd `media`；同步路径优先已加载 chunk / 宿主 `node:zlib.zstdDecompressSync`，异步无 `require` 默认走懒包 + `DecompressionStream`；损坏 zstd fail-closed；主包 gzip 275,052 B（较 12.57 基线 +0 B）。
+- **自造脱敏 `.apkg` 回归**：`tests/fixtures/anki/` 提供 legacy / modern anki21 / zstd anki21b 三份纯合成夹具（空 revlog、无外部版权包），新增同步 + 浏览器无 `require` 异步真导入回归。
+- **错误可读化与 onboarding/i18n**：用户可见路径统一 `sanitizeLvUserError` 脱敏，源码裸 `String(e)` 拼接归零；onboarding 源文案「13 类」校正为 24 张全类型示例卡，`en.json` 4 处残中清零（4,179 键中英对齐、en 0 CJK）；onboarding 与 `docs/21-用户上手指南.md` 增加文档微复习轻量开启提示。
+- **Stage B 共享底座（generated=36）**：同步 lv-kit 投影与发布分包，新增 `lv-concurrency`、`lv-ime`、`lv-kernel-readonly`、`lv-lunar`、`lv-storage-layers`、`lv-sync-safe-persist` 6 个 core 原语，ABI 210；原样同步新版 `check-redlines.mjs`；收敛回归适配 N=1 轻壳契约。
+- **CI/元数据切片**：`readme.default` 切回 `README.md`（保留 en 映射），补 MCP/SRS 等关键词；`upload-artifact` 锁 40 位 SHA、`setup-node` 注释修正 v7.2.0；`release-provenance.mjs`、`run-provenance: true` 与附加发布资产到位。
+- **验证口径**：`pnpm check`、`check:i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.60` tag CI Release 为准。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.57**：同步写盘降频（稳定键序内容哈希短路 + 装载基线，静置 60s 零写盘）、`editor-qa`/`dialog-extras` 懒分包与预算单源、Anki 跨端异步 `DecompressionStream("deflate-raw")` 解压、Wave 1b 共享 lv-kit/`check-redlines.mjs`/CI 对齐。
 - **v2026.12.56**：统一发版（闪卡）：Anki 导入导出 7 项往返修复（双 collection 优先真库、zstd/anki21b fail-closed、多模板/媒体占位符/媒体清单/单字段非完形 loss、cloze 往返）+ F7 撤销批次 `isDueBatch` 严格数值守卫；MEM-CARDS-01 核定 Svelte 5 模板 clone-source 缓存，留待 12.57 架构线。
 - **v2026.12.55**：R57 文档内伴生微复习浮窗 P0——默认关闭，活动文档右上角只读到期徽章 500ms 去抖/200 封顶；桌面右侧 360px 非模态抽屉 / 移动 390×844 约 72dvh bottom sheet；显示题面→答案→四档自评→下一张；主/微互斥、unknown 回执锁卡、不写 Markdown/IAL/ReviewSet/Membership/`sessionState`；独立 `micro` 懒分包；i18n 4178 keys。
 - **v2026.12.54**：七仓统一发版：R56 智能动态过滤牌组（只读规则 + 临时虚拟集 + normal 评分写回/撤销修订回写）+ Dependabot #50 依赖适配 + 裸中文 193→0。
