@@ -238,6 +238,29 @@ describe("WO-10 整批改期与整批撤销", () => {
         expect(isDueBatch({ version: 1, id: "x", kind: "peak", createdAt: NOW, entries: [] })).toBe(false);
         expect(isDueBatch("nope")).toBe(false);
     });
+
+    it("F7 isDueBatch 对 createdAt/beforeDue/afterDue 严格数值守卫，拒绝 null/boolean/数字字符串", () => {
+        const move: DueMove = {
+            cardID: "c-f7",
+            fromDue: at(0),
+            toDue: at(2),
+            fromDate: "2026-12-11",
+            toDate: "2026-12-13",
+            shiftDays: 2,
+            reason: "peak",
+        };
+        const batch = createDueBatch("peak", [move], NOW);
+        expect(isDueBatch(batch)).toBe(true);
+        for (const bad of [null, true, false, "1000", "", Number.NaN, Number.POSITIVE_INFINITY]) {
+            expect(isDueBatch({ ...batch, createdAt: bad } as unknown as typeof batch)).toBe(false);
+            expect(isDueBatch({ ...batch, entries: [{ ...batch.entries[0], beforeDue: bad }] } as unknown as typeof batch)).toBe(false);
+            expect(isDueBatch({ ...batch, entries: [{ ...batch.entries[0], afterDue: bad }] } as unknown as typeof batch)).toBe(false);
+        }
+        // 合法数值仍通过，且 pruneDueBatches 会滤掉坏批次（不会静默丢卡）
+        const good = createDueBatch("peak", [move], NOW + 1);
+        expect(pruneDueBatches([{ ...batch, createdAt: null } as unknown as typeof batch, good], 5)).toEqual([good]);
+        expect(invertDueBatch(batch)).toEqual([{ cardID: "c-f7", dueMs: at(0) }]);
+    });
 });
 
 describe("WO-10 轻松日 / 假期减负", () => {
