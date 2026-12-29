@@ -43,15 +43,8 @@ import { SESSION_STATE_DATA, SETTINGS_DATA } from "@/bootstrap/storage-keys";
 import { DEFAULT_HUB_HOME_TAB, TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
 import type { TabRegistrarHost } from "@/bootstrap/tab-host";
 import { createProgressiveChannel, getHostDelegates } from "@/bootstrap/host-delegates";
-import { loadAiChat } from "@/bootstrap/chunk-loaders";
+import { loadAiChat, loadDialogExtrasModule } from "@/bootstrap/chunk-loaders";
 import { assertLvAiChannelAllowed } from "@/libs/lv-ai-gate";
-import {
-    createAIWizardView,
-    createQuickCardView,
-    generateExamReport,
-    writeExamReportDoc,
-    writeReportDoc,
-} from "@/bootstrap/dialog-actions";
 import type { BatchRepairProposal } from "@/core/maintenance-repair";
 
 function cloneStore<T>(value: T): T {
@@ -206,8 +199,8 @@ export function buildHubMountProps(
         openPairing: () => plugin.openPairing(),
         openQuickCard: () => plugin.openQuickCard(),
         loadWizardView: (sources?: { label: string; content: string; docId?: string; nbId?: string; inboxId?: string }[], onImportComplete?: (ids: string[]) => void, recoveryJobId?: string) =>
-            createAIWizardView(plugin, "", undefined, sources, onImportComplete, recoveryJobId, true),
-        loadQuickCardView: () => createQuickCardView(plugin, true),
+            loadDialogExtrasModule().then((m) => m.createAIWizardView(plugin, "", undefined, sources, onImportComplete, recoveryJobId, true)),
+        loadQuickCardView: () => loadDialogExtrasModule().then((m) => m.createQuickCardView(plugin, true)),
         openSettings: (onSaved?: () => void) => plugin.openSettingsDialog(onSaved),
         getSettingsHealth: () => {
             // WO-03 交接：AI 资格判定收敛到单一事实源（本机端点免 Key / 3.9 多 Provider 真实链路），
@@ -333,7 +326,7 @@ export function buildHubMountProps(
                     }
                 })();
             },
-            writeReportDoc: (md: string) => writeReportDoc(plugin, md),
+            writeReportDoc: (md: string) => loadDialogExtrasModule().then((m) => m.writeReportDoc(plugin, md)),
             getExamCountdown: () => {
                 const plan = plugin.examPlans.plans.find((p) => p.enabled && p.examDate && !p.archived);
                 const left = plan ? daysLeft(plan.examDate) : null;
@@ -648,8 +641,8 @@ export function buildHubMountProps(
             subscribe: (cb: () => void) => delegates.subscribeExamPlans(cb),
             onSavePlan: (plan: ExamPlan) => delegates.saveExamPlan(plan),
             onDeletePlan: (id: string) => delegates.deleteExamPlan(id),
-            onReport: (plan: ExamPlan) => generateExamReport(plugin, plan),
-            onWriteReport: (plan: ExamPlan) => writeExamReportDoc(plugin, plan),
+            onReport: (plan: ExamPlan) => loadDialogExtrasModule().then((m) => m.generateExamReport(plugin, plan)),
+            onWriteReport: (plan: ExamPlan) => loadDialogExtrasModule().then((m) => m.writeExamReportDoc(plugin, plan)),
             onError: (message: string) => showMessage(message, 3500, "error"),
             onReviewScope: (kind: "all" | "deck" | "notebook", scopeId: string, cram: boolean, planId = "") =>
                 plugin.openReviewScope(kind, scopeId, cram, planId),

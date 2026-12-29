@@ -11,16 +11,18 @@ if (pkg.version !== plugin.version) {
     failures.push(`package.json (${pkg.version}) 与 plugin.json (${plugin.version}) 版本不一致`);
 }
 
+// 版本事实源统一在 package.json / plugin.json / CHANGELOG.md / GitHub Release；
+// 以下 8 份 md 文档不再硬编码版本号（发版无需逐份改 vYYYY.M.N）。
 const requiredFacts = [
-    ["README.md", version],
-    ["README.en.md", version],
-    ["docs/17-待办清单.md", `当前基线：${version}`],
-    ["docs/21-用户上手指南.md", `当前指南按 ${version} 的已实现入口编写`],
+    ["README.md", "以 [GitHub Releases](https://github.com/xiaolv-suite/siyuan-lv-cards/releases) 最新标签为准"],
+    ["README.en.md", "[latest GitHub Release](https://github.com/xiaolv-suite/siyuan-lv-cards/releases)"],
+    ["docs/17-待办清单.md", "当前基线：以 package.json / plugin.json 与 CHANGELOG.md 为准"],
+    ["docs/21-用户上手指南.md", "当前指南按当前已发布版本的已实现入口编写"],
     ["docs/21-用户上手指南.md", "Ctrl+K 或 ⌘K"],
-    ["docs/30-待办治理与执行顺序.md", `均为 ${version}`],
-    ["docs/43-当前状态审计与开发交接.md", `代码基线：${version}`],
-    ["docs/PRIVACY.md", `当前 ${version} 无遥测、无埋点`],
-    ["docs/集市PR材料.md", `当前为 ${version}`],
+    ["docs/30-待办治理与执行顺序.md", "当前版本事实：以 package.json / plugin.json 与 CHANGELOG.md 为准"],
+    ["docs/43-当前状态审计与开发交接.md", "代码基线：以 package.json / CHANGELOG.md 与 GitHub Release 为准"],
+    ["docs/PRIVACY.md", "当前版本无遥测、无埋点"],
+    ["docs/集市PR材料.md", "当前发布基线以 GitHub Release 为准"],
     ["docs/40-原型全页核对清单.md", "学习日历与负载预测已落地"],
 ];
 
@@ -41,4 +43,4 @@ if (failures.length > 0) {
     process.exit(1);
 }
 
-console.log(`docs facts OK: ${version}, keyboard Ctrl+K/⌘K, calendar implemented`);
+console.log(`docs facts OK: version-decoupled (package ${pkg.version}), keyboard Ctrl+K/⌘K, calendar implemented`);

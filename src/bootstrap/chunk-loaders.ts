@@ -3,7 +3,7 @@
  * 统管 hub / review / dialogs 三大 chunk 的动态 script 注入、组件加载与失败兜底。
  */
 
-import { loadChunk, invalidateChunk, type ChunkMount } from "@/libs/chunk-loader";
+import { loadChunk, invalidateChunk, type ChunkMount, type EditorQaChunkModule, type DialogExtrasChunkModule } from "@/libs/chunk-loader";
 import { setDialogMounter } from "@/libs/dialog";
 import type { HubServices } from "@/core/hub-services";
 import * as siyuanNamespace from "siyuan";
@@ -135,6 +135,20 @@ export const loadAiChat: () => Promise<typeof import("@/api/ai").aiChat> = (proc
 
 export const loadAIWizardEmbedded = loadDialogsEmbeddedView("AIWizard");
 export const loadQuickCardEmbedded = loadDialogsEmbeddedView("QuickCard");
+
+/** T-W1-03：编辑器问答/闪卡动作懒 chunk；dev/test 走同源模块，生产注入 chunks/editor-qa.js。 */
+export function loadEditorQaModule(): Promise<EditorQaChunkModule> {
+    return (process.env.DEV_MODE || process.env.NODE_ENV === "test")
+        ? import("@/bootstrap/editor-qa-init")
+        : loadChunk("editor-qa");
+}
+
+/** T-W1-03：低频对话框动作懒 chunk；dev/test 走同源模块，生产注入 chunks/dialog-extras.js。 */
+export function loadDialogExtrasModule(): Promise<DialogExtrasChunkModule> {
+    return (process.env.DEV_MODE || process.env.NODE_ENV === "test")
+        ? import("@/bootstrap/dialog-actions")
+        : loadChunk("dialog-extras");
+}
 
 export function mountChunkFallback(el: HTMLElement, i18n: Record<string, any>, err: unknown): void {
     el.textContent = "";

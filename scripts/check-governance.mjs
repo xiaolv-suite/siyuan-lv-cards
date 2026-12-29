@@ -94,10 +94,9 @@ for (const f of dataFiles) {
     }
 }
 
-// ⑧ docs/17 基线版本与 package.json 一致（防「当前基线」滞后于实际版本）
-const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-if (!md.includes(`当前基线：v${pkg.version} `)) {
-    failures.push(`docs/17 当前基线未提及 package.json 版本 v${pkg.version}`);
+// ⑧ docs/17 基线改为版本事实源指针（解耦 8 份 md 的版本号硬锁；不再要求逐版改 md）
+if (!md.includes("当前基线：以 package.json / plugin.json 与 CHANGELOG.md 为准")) {
+    failures.push("docs/17 当前基线应指向 package.json / plugin.json 与 CHANGELOG.md（不得硬编码版本号）");
 }
 
 // ⑨ 主包体积预算（AT-14：单文件构建约束。修订史：32→95（v0.125.0，AT-12 单文件定案）→98（v0.149.0，BI-4 UI）
@@ -114,11 +113,19 @@ if (!md.includes(`当前基线：v${pkg.version} `)) {
 // 2026-12-12 孙堃裁定按实际补预算（主包实测 283 KiB），保留启动测量；预算第十四次修订 ≤156→≤300KB。
 // 2026-12-20 经孙堃批准 300→308KB（KIT-10/11 共享生命周期使主包 gzip 314,174 B）；预算第十五次修订 ≤300→≤308KB。
 // dist 不存在时跳过——check 阶段先于 build）
-const MAIN_GZIP_BUDGET = 308 * 1024;
-if (existsSync("dist/index.js")) {
+// 单一事实源：与 check-bundle-budget.mjs 共用 bundle-budget.json，有效上限 = min(hard, ratchet)，不再维护 308K 旁路常量。
+let mainGzipBudget = 0;
+try {
+    const budget = JSON.parse(readFileSync("bundle-budget.json", "utf8"));
+    const ratchet = Math.floor(budget.ratchetBaselineBytes * (1 + budget.ratchetMaxGrowthPercent / 100));
+    mainGzipBudget = Math.min(budget.hardMaxBytes, ratchet);
+} catch (err) {
+    failures.push(`读取 bundle-budget.json 失败：${err instanceof Error ? err.message : String(err)}`);
+}
+if (mainGzipBudget > 0 && existsSync("dist/index.js")) {
     const gz = gzipSync(readFileSync("dist/index.js"));
-    if (gz.length > MAIN_GZIP_BUDGET) {
-        failures.push(`主包 gzip ${Math.round(gz.length / 1024)}KB 超预算 ${Math.round(MAIN_GZIP_BUDGET / 1024)}KB（AT-14 单文件约束下的体积上限）`);
+    if (gz.length > mainGzipBudget) {
+        failures.push(`主包 gzip ${gz.length} B 超预算 ${mainGzipBudget} B（bundle-budget.json 有效上限 = min(hard, ratchet)）`);
     }
 }
 

@@ -199,6 +199,8 @@ describe("plugin command palette lifecycle", () => {
         loadChunk.mockReturnValue(pending.promise);
         const host = createHost();
         const opening = host.open();
+        // T-W1-03：dialog-extras 懒 chunk 引入一个异步模块加载边界；等待真正的 loadChunk 发起后再卸载。
+        await vi.waitFor(() => expect(loadChunk).toHaveBeenCalled());
         host.unload();
         if (outcome === "resolve") pending.resolve(chunk);
         else pending.reject(new Error("late chunk failure"));
