@@ -171,7 +171,9 @@ export function splitCardFaces(card: LvPackageCard): { front: string; back: stri
     if (answer) return { front: markdown || firstParagraph(markdown), back: answer };
     if (card.kind === "cloze") {
         const masked = maskCloze(markdown);
-        return masked === markdown ? null : { front: masked, back: markdown };
+        // 导出到 Anki 时不能把思源保留标记 ==…== 写进 Q/A 背面（回读会判非法标记丢卡）：
+        // 正面用 […] 遮答案，背面去掉定界符、保留答案文本。
+        return masked === markdown ? null : { front: masked, back: markdown.replace(/==([\s\S]+?)==/g, "$1") };
     }
     const paragraphs = markdown.split(/\n\s*\n/).filter(part => part.trim());
     if (paragraphs.length >= 2) {

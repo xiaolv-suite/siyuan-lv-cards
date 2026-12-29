@@ -145,6 +145,10 @@ export function buildImportPreview(pkg: AnkiPackage, options: BuildImportPreview
         const answerClean = sameField ? cleanQ : cleanAnkiField(note.fields[plan.answerField] ?? "");
         const isCloze = cleanQ.cloze || (!sameField && answerClean.cloze);
         const ordinals = [...new Set([...cleanQ.clozeOrdinals, ...(sameField ? [] : answerClean.clozeOrdinals)])];
+        if (plan.singleField && !isCloze) {
+            losses.push({ guid: note.guid, reason: "暂不支持单字段非完形卡" });
+            continue;
+        }
 
         let extraAnswer = "";
         for (const idx of plan.extraFields) {
@@ -171,7 +175,7 @@ export function buildImportPreview(pkg: AnkiPackage, options: BuildImportPreview
                 continue;
             }
             const looksReversedModel = !isCloze && !sameField && options.splitReversed !== false
-                && (model.templateNames.length >= 2 || generatedCardCount === 2);
+                && generatedCardCount === 2 && model.templateNames.length <= 2;
             if (looksReversedModel) {
                 losses.push(...cleanQ.losses.map((reason) => ({ guid: note.guid, reason: `问面：${reason}` })));
                 losses.push(...answerClean.losses.map((reason) => ({ guid: note.guid, reason: `答面：${reason}` })));

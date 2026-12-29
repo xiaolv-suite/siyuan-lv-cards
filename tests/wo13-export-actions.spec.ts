@@ -22,11 +22,12 @@ describe("splitCardFaces：导出正/背面", () => {
             .toEqual({ front: "什么是闭包", back: "函数与其词法环境" });
     });
 
-    it("挖空卡：正面遮蔽挖空文本（不泄答案），背面保留原文", () => {
+    it("挖空卡：正面遮蔽挖空文本（不泄答案），背面去掉保留定界符", () => {
         const faces = splitCardFaces(card({ kind: "cloze", markdown: "HTTP 默认端口是 ==80==" }));
-        expect(faces).toEqual({ front: "HTTP 默认端口是 […]", back: "HTTP 默认端口是 ==80==" });
-        // 硬指标：正面绝不能出现答案原文
+        expect(faces).toEqual({ front: "HTTP 默认端口是 […]", back: "HTTP 默认端口是 80" });
+        // 硬指标：正面绝不能出现答案原文；背面不得残留会被回读判非法的 == 定界符
         expect(faces!.front).not.toContain("80");
+        expect(faces!.back).not.toContain("==");
     });
 
     it("多段正文无答案：首段当正面、其余当背面（可判定才算卡）", () => {

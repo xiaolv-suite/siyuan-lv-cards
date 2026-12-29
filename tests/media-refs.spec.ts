@@ -22,6 +22,15 @@ describe("media-refs", () => {
         expect(refs.map(ref => ref.normalized)).toEqual(["media/my image.png", "media/icon&.svg"]);
     });
 
+    it("解析 Anki 导入生成的媒体占位符（中文名/空格/全角冒号）", () => {
+        const r = parseMediaRefs("[图片: 中文 图片.png]\n[音频：voice 发音.mp3]\n[图片: 中文 图片.png]");
+        expect(r.mediaRefs).toEqual(["中文 图片.png", "voice 发音.mp3"]);
+        expect(r.refs).toMatchObject([
+            { kind: "image", syntax: "placeholder", raw: "中文 图片.png", normalized: "中文 图片.png" },
+            { kind: "audio", syntax: "placeholder", raw: "voice 发音.mp3", normalized: "voice 发音.mp3" },
+        ]);
+    });
+
     it("去重并忽略 data/http/blob/file 等外链", () => {
         const r = parseMediaRefs([
             "![a](https://cdn.example/a.png)",
