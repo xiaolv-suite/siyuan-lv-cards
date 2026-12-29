@@ -183,12 +183,99 @@ export function crc32(bytes: Uint8Array): number {
     return (c ^ 0xffffffff) >>> 0;
 }
 
+/** ZIP 压缩方式常量：0 = STORED，8 = DEFLATE */
+export const ZIP_METHOD_STORED = 0;
+export const ZIP_METHOD_DEFLATE = 8;
+
+interface PreparedZipEntry {
+    name: string;
+    rawData: Uint8Array;
+    payload: Uint8Array;
+    method: number;
+}
+
 /**
- * 只写 STORED（不压缩）条目的 ZIP 写入器。
- * 不压缩的原因：导出包体积由媒体主导，stored 让「同输入→同字节」更容易保证，
- * 且宿主端不需要引入压缩库（浏览器包同样可用）。
+ * 同步 raw deflate 压缩（桌面/Node 优先走宿主 `node:zlib.deflateRawSync`，level=6 确定性输出）。
+ * 不静态 import `node:zlib`，避免 Vite 浏览器构建把内置模块置空导致加载期崩溃。
  */
-export function writeStoredZip(entries: readonly { name: string; data: Uint8Array }[]): Uint8Array {
+export function deflateRawSync(bytes: Uint8Array): Uint8Array | null {
+    if (!(bytes instanceof Uint8Array)) {
+        throw new Error("deflateRawSync: 需要 Uint8Array 输入");
+    }
+    const req = (globalThis as Record<string, unknown>).require;
+    if (typeof req === "function") {
+        try {
+            const zlib = (req as (name: string) => unknown)("node:zlib") as {
+                deflateRawSync?: (input: Uint8Array, opts?: { level?: number }) => Uint8Array;
+            };
+            if (typeof zlib?.deflateRawSync === "function") {
+                return new Uint8Array(zlib.deflateRawSync(bytes, { level: 6 }));
+            }
+        } catch {
+            // 宿主 require 不可用时继续尝试 getBuiltinModule
+        }
+    }
+    const proc = (globalThis as unknown as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+    if (typeof proc?.getBuiltinModule === "function") {
+        try {
+            const zlib = proc.getBuiltinModule("node:zlib") as {
+                deflateRawSync?: (input: Uint8Array, opts?: { level?: number }) => Uint8Array;
+            } | undefined;
+            if (typeof zlib?.deflateRawSync === "function") {
+                return new Uint8Array(zlib.deflateRawSync(bytes, { level: 6 }));
+            }
+        } catch {
+            // 浏览器或精简运行时无 node:zlib
+        }
+    }
+    return null;
+}
+
+/**
+ * 跨端异步 raw deflate 压缩：优先 `node:zlib.deflateRawSync`（确定性、零开销），
+ * 浏览器/移动端无 Node 时回退 Web 标准 `CompressionStream("deflate-raw")`。
+ */
+export async function deflateRawAsync(bytes: Uint8Array): Promise<Uint8Array | null> {
+    const syncOut = deflateRawSync(bytes);
+    if (syncOut) return syncOut;
+    const CompressionStreamCtor = (globalThis as unknown as {
+        CompressionStream?: new (format: string) => {
+            readable: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array | ArrayBuffer }> } };
+            writable: { getWriter(): { write(chunk: Uint8Array): Promise<void>; close(): Promise<void> } };
+        };
+    }).CompressionStream;
+    if (typeof CompressionStreamCtor !== "function") return null;
+    try {
+        const stream = new CompressionStreamCtor("deflate-raw");
+        const reader = stream.readable.getReader();
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        const readAll = (async () => {
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                const chunk = value instanceof Uint8Array ? value : new Uint8Array(value ?? new ArrayBuffer(0));
+                chunks.push(chunk);
+                total += chunk.length;
+            }
+        })();
+        const writer = stream.writable.getWriter();
+        await writer.write(bytes);
+        await writer.close();
+        await readAll;
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+            out.set(chunk, offset);
+            offset += chunk.length;
+        }
+        return out;
+    } catch {
+        return null;
+    }
+}
+
+function validateZipInputEntries(entries: readonly { name: string; data: Uint8Array }[]): void {
     if (!Array.isArray(entries)) {
         throw new Error("zip: entries 必须是数组");
     }
@@ -199,9 +286,6 @@ export function writeStoredZip(entries: readonly { name: string; data: Uint8Arra
         throw new Error(`zip: 条目数 ${entries.length} 超过 65535，需要 ZIP64（本模块不支持）`);
     }
     const seen = new Set<string>();
-    const parts: Uint8Array[] = [];
-    const central: Uint8Array[] = [];
-    let offset = 0;
     for (let index = 0; index < entries.length; index++) {
         const entry = entries[index];
         if (!entry || typeof entry.name !== "string" || !entry.name) {
@@ -214,20 +298,28 @@ export function writeStoredZip(entries: readonly { name: string; data: Uint8Arra
             throw new Error(`zip: 条目名重复（${entry.name}）`);
         }
         seen.add(entry.name);
+    }
+}
+
+function assembleZipArchive(prepared: readonly PreparedZipEntry[]): Uint8Array {
+    const parts: Uint8Array[] = [];
+    const central: Uint8Array[] = [];
+    let offset = 0;
+    for (const entry of prepared) {
         const nameBytes = textEncoder.encode(entry.name);
-        const checksum = crc32(entry.data);
+        const checksum = crc32(entry.rawData);
 
         const local = new Uint8Array(30 + nameBytes.length);
         const lv = new DataView(local.buffer);
         lv.setUint32(0, 0x04034b50, true);
-        lv.setUint16(4, 20, true); // version needed
+        lv.setUint16(4, 20, true); // version needed (2.0 支持 DEFLATE)
         lv.setUint16(6, 0x0800, true); // 文件名为 UTF-8
-        lv.setUint16(8, 0, true); // method = stored
+        lv.setUint16(8, entry.method, true); // 0 = stored, 8 = deflate
         lv.setUint16(10, 0, true); // 时间固定 00:00:00
         lv.setUint16(12, 0x0021, true); // 日期固定 1980-01-01（可重复的字节输出）
         lv.setUint32(14, checksum, true);
-        lv.setUint32(18, entry.data.length, true);
-        lv.setUint32(22, entry.data.length, true);
+        lv.setUint32(18, entry.payload.length, true); // compressed size
+        lv.setUint32(22, entry.rawData.length, true); // uncompressed size
         lv.setUint16(26, nameBytes.length, true);
         lv.setUint16(28, 0, true);
         local.set(nameBytes, 30);
@@ -238,26 +330,26 @@ export function writeStoredZip(entries: readonly { name: string; data: Uint8Arra
         cv.setUint16(4, 20, true); // version made by
         cv.setUint16(6, 20, true); // version needed
         cv.setUint16(8, 0x0800, true);
-        cv.setUint16(10, 0, true);
+        cv.setUint16(10, entry.method, true);
         cv.setUint16(12, 0, true);
         cv.setUint16(14, 0x0021, true);
         cv.setUint32(16, checksum, true);
-        cv.setUint32(20, entry.data.length, true);
-        cv.setUint32(24, entry.data.length, true);
+        cv.setUint32(20, entry.payload.length, true);
+        cv.setUint32(24, entry.rawData.length, true);
         cv.setUint16(28, nameBytes.length, true);
         cv.setUint32(42, offset, true);
         cd.set(nameBytes, 46);
 
-        parts.push(local, entry.data);
+        parts.push(local, entry.payload);
         central.push(cd);
-        offset += local.length + entry.data.length;
+        offset += local.length + entry.payload.length;
     }
     const centralSize = central.reduce((n, part) => n + part.length, 0);
     const eocd = new Uint8Array(22);
     const ev = new DataView(eocd.buffer);
     ev.setUint32(0, 0x06054b50, true);
-    ev.setUint16(8, entries.length, true);
-    ev.setUint16(10, entries.length, true);
+    ev.setUint16(8, prepared.length, true);
+    ev.setUint16(10, prepared.length, true);
     ev.setUint32(12, centralSize, true);
     ev.setUint32(16, offset, true);
 
@@ -270,6 +362,56 @@ export function writeStoredZip(entries: readonly { name: string; data: Uint8Arra
         cursor += part.length;
     }
     return out;
+}
+
+/**
+ * 写入 STORED（method=0）ZIP 包（保留兼容；主导出入口已升级为 DEFLATE 压缩）。
+ */
+export function writeStoredZip(entries: readonly { name: string; data: Uint8Array }[]): Uint8Array {
+    validateZipInputEntries(entries);
+    return assembleZipArchive(
+        entries.map((entry) => ({
+            name: entry.name,
+            rawData: entry.data,
+            payload: entry.data,
+            method: ZIP_METHOD_STORED,
+        })),
+    );
+}
+
+/**
+ * 同步写入 DEFLATE（method=8）ZIP 包（T-W3-05）：
+ * 压缩后体积严格更小的条目使用 method=8，已压缩媒体/极小条目或无压缩环境自动保留 method=0。
+ */
+export function writeDeflateZip(entries: readonly { name: string; data: Uint8Array }[]): Uint8Array {
+    validateZipInputEntries(entries);
+    const prepared: PreparedZipEntry[] = entries.map((entry) => {
+        const deflated = entry.data.length > 0 ? deflateRawSync(entry.data) : null;
+        if (deflated && deflated.length < entry.data.length) {
+            return { name: entry.name, rawData: entry.data, payload: deflated, method: ZIP_METHOD_DEFLATE };
+        }
+        return { name: entry.name, rawData: entry.data, payload: entry.data, method: ZIP_METHOD_STORED };
+    });
+    return assembleZipArchive(prepared);
+}
+
+/**
+ * 跨端异步写入 DEFLATE（method=8）ZIP 包（T-W3-05）：
+ * 桌面/Node 走 `node:zlib.deflateRawSync`，浏览器/移动端走 `CompressionStream("deflate-raw")`，
+ * 仅在压缩确实缩小体积时启用 method=8，保证同输入确定性输出与体积最小化。
+ */
+export async function writeDeflateZipAsync(entries: readonly { name: string; data: Uint8Array }[]): Promise<Uint8Array> {
+    validateZipInputEntries(entries);
+    const prepared: PreparedZipEntry[] = [];
+    for (const entry of entries) {
+        const deflated = entry.data.length > 0 ? await deflateRawAsync(entry.data) : null;
+        if (deflated && deflated.length < entry.data.length) {
+            prepared.push({ name: entry.name, rawData: entry.data, payload: deflated, method: ZIP_METHOD_DEFLATE });
+        } else {
+            prepared.push({ name: entry.name, rawData: entry.data, payload: entry.data, method: ZIP_METHOD_STORED });
+        }
+    }
+    return assembleZipArchive(prepared);
 }
 
 // ---------- 稳定身份 ----------
@@ -1054,7 +1196,7 @@ export async function buildAnkiPackageBytes(
         { name: "media", data: textEncoder.encode(JSON.stringify(plan.media.manifest)) },
         ...plan.media.entries,
     ];
-    const bytes = writeStoredZip(entries);
+    const bytes = await writeDeflateZipAsync(entries);
     return {
         bytes,
         mediaManifest: plan.media.manifest,

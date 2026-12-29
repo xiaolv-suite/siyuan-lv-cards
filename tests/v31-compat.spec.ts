@@ -479,7 +479,8 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
 
         // 9c. 底栏不透明实体背景 & loadDocReviewQueue 接入 friendlyError & @container 窄分栏
         const reviewSrc = fs.readFileSync(path.join(root, "src/ui/review.svelte"), "utf8");
-        expect(reviewSrc).toContain('showMessage(tx("c1254_cards_0142", "加载文档温故队列失败：") + friendlyError(e, t), 3000, "error")');
+        const docSessionSrc = fs.readFileSync(path.join(root, "src/ui/review/hooks/use-review-doc-session.ts"), "utf8");
+        expect(docSessionSrc).toContain('deps.tx("c1254_cards_0142", "加载文档温故队列失败：") + friendlyError(outcome.error, deps.getI18n())');
         expect(reviewSrc).not.toContain("color-mix(in srgb, var(--lv-bg-page, var(--b3-theme-background)) 0%, transparent)");
 
         const hubSrc = fs.readFileSync(path.join(root, "src/ui/hub.svelte"), "utf8");

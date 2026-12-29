@@ -8,7 +8,7 @@ const read = (relative: string) => readFileSync(path.join(root, relative), "utf8
 
 describe("WO-09 P1 修复：原生 bury 载荷字段与示例卡数量文案", () => {
     it("「今天不学」的原生 bury 使用内核实收字段 buriedUntil + reason", () => {
-        const source = read("src/ui/review.svelte");
+        const source = read("src/ui/review.svelte") + "\n" + read("src/ui/review/hooks/use-review-v2-actions.ts");
 
         // 内核 3.9 实测：buryUntil/buryReason 不会被识别，必须用 buriedUntil + reason
         const payload = source.match(/manageV2CardsSafe\("bury", \[card\.cardID\], \{([\s\S]*?)\}\);/);

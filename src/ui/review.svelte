@@ -25,27 +25,21 @@
         summarizeV2ConflictCardsSafe,
         getV2MigrationNotice,
         hasV2TransportAvailable,
-        setV2CardFlag,
-        manageV2CardsSafe,
-        setV2ReviewSetMembershipsSafe,
         type DualTrackDueCard,
     } from "@/api/v2-adapter";
-    import { getFlashcardEntity, mutateFlashcardEntities, reconcileFlashcardSource, setFlashcardEditLater } from "@/api/v2-client";
-    import { PLUGIN_DATA_VERSION } from "@/api/v2-plugin-types";
     import { registerCardBlockID } from "@/core/native-events";
     import { evictCardsFromMemoryQueue } from "@/core/review-memory-queue";
     import {
         presentationPrivacy,
         subscribePresentationPrivacy,
         presentationFilterTargetName,
-        presentationFilterSourcePath,
         presentationShouldMaskThumbnail,
         presentationShouldSuppressNotification,
     } from "@/core/presentation-privacy";
     import { buildV2FacePlan, applyV2ClozeMaskToHtml, buildV2SuperblockClozeFaces, resolveV2BlockID, buildV2FallbackFaceHtml, isSiyuanBlockId, matchesV2TypedAnswer } from "@/core/v2-face-renderer";
     import { buildMemoryStatusSummary } from "@/core/memory-status";
     import { type FlashcardV2State } from "@/api/v2-contract";
-    import { getNotebooks, getBlockAttrs, getBlockDOM, getBlockMarkdown, updateBlock, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, fetchKernelBlockBreadcrumbs, type Notebook } from "@/api/siyuan";
+    import { getNotebooks, getBlockAttrs, getBlockDOM, getBlockMarkdown, updateBlock, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, type Notebook } from "@/api/siyuan";
     import * as siyuanApi from "@/api/siyuan";
     import { isCardNew, calcStreak, isLeechCard, DEFAULT_LEECH_THRESHOLD, type RevlogData } from "@/core/revlog";
     import type { Rating1to4 } from "@/core/card-types";
@@ -82,7 +76,7 @@
     import { resolveReviewKeyAction, shouldIgnoreReviewKeydown, resolveModalKeydownAction, isAnyReviewModalOpen, resolveRatingFromShortcutAction, isInputOrEditable } from "@/core/review-shortcuts";
     import { createReviewCountdown, formatCountdown, isCountdownEligible, shouldRestartCountdownOnResume, type ReviewCountdownController } from "@/core/review-countdown";
     import { stepNextCloze, advanceClozeStep } from "@/core/cloze-stepper";
-    import { handleCardContentClick, handleCardCanvasDblClick, togglePeekCard, isOverlayTarget, shouldRefreshOnPanelPointer, resolveEditorNavigationBlockId, resolveSourceBesideBlockId, createZoomedImageState, shouldRevealOnContainerClick, isEventInsideContainer, focusReviewRootOrCard, type ZoomedImageState } from "@/core/card-interactions";
+    import { handleCardContentClick, handleCardCanvasDblClick, togglePeekCard, isOverlayTarget, shouldRefreshOnPanelPointer, resolveEditorNavigationBlockId, createZoomedImageState, shouldRevealOnContainerClick, isEventInsideContainer, focusReviewRootOrCard, type ZoomedImageState } from "@/core/card-interactions";
     import { scheduleEditorCenterScroll } from "@/core/editor-navigation";
     import { computeKeyboardViewportState } from "@/core/viewport-keyboard";
     import { computeReschedulePreview, buildRescheduleRequest, type RescheduleRequest } from "@/core/reschedule-preview";
@@ -99,12 +93,12 @@
     import { retryOnSyncLock } from "@/core/sync-retry";
     import { triggerHaptic, getRatingHapticPattern } from "@/core/haptic";
     import { lvLog } from "@/libs/log";
-    import { resolveCardBreadcrumbsFromRows, resolveBreadcrumbsFromHeadingNodes, buildHPathQuerySql, buildRecursiveAncestorSql, createBreadcrumbCache, type ReviewBreadcrumbChain } from "@/core/review-breadcrumbs";
+    import { createBreadcrumbCache, type ReviewBreadcrumbChain } from "@/core/review-breadcrumbs";
     import { parseInteractiveQuiz, evaluateChoiceQuiz, evaluateJudgeQuiz, evaluateFillQuiz, resolveQuizKeyboardAction, toggleChoiceSelection, updateQuizScoreCounters, createInitialEphemeralQuizState, type InteractiveQuizData } from "@/core/quiz-interactive";
     import { isLegacyExamCard } from "@/core/legacy-exam-repair";
     import { syncReviewCheckinProgress } from "@/core/checkin-sync";
-    import { ATTR_LV_DISMISSED, buildDismissAttrs, readReadingPosition, shouldBypassFsrs, writeReadingPosition, type ReadingPosition } from "@/core/incremental-learning";
-    import { openExternalSourceInGlean, resolveExternalSourceTarget, type ExternalSourceTarget } from "@/core/external-source";
+    import { ATTR_LV_DISMISSED, buildDismissAttrs, shouldBypassFsrs, writeReadingPosition } from "@/core/incremental-learning";
+    import { resolveExternalSourceTarget } from "@/core/external-source";
     import ReviewZenIsland from "./review/ReviewZenIsland.svelte";
     import ReviewDonePanel from "./review/ReviewDonePanel.svelte";
     import ReviewActionModals from "./review/ReviewActionModals.svelte";
@@ -131,16 +125,25 @@
     import ReviewCramModal from "./review/ReviewCramModal.svelte";
     import ReviewDocumentCanvas from "./review/ReviewDocumentCanvas.svelte";
     import CardEditor from "./card-editor.svelte";
-    import { buildBadCardRewritePrompt, parseBadCardRewrite } from "@/core/ai/workflow/coach";
-    import { resolveCardsAiEligibility } from "@/core/ai-route";
-    import { resolveSecretPresence } from "@/core/secrets";
-    import { hasSiyuanAiApiKey } from "@/core/settings";
-    import { buildDocReadingResume, queryDocReviewRowsWithClosedFallback, parseDocReviewItem, buildDocReviewAttrs, buildDocSnoozeAttrs, buildDocRemoveAttrs, type DocReadingResume, type DocReviewItem } from "@/core/document-review";
-    import { consumeDocReviewIntent, type DocReviewResume } from "@/core/doc-review-intent";
+    import type { DocReadingResume, DocReviewItem } from "@/core/document-review";
+    import { consumeDocReviewIntent } from "@/core/doc-review-intent";
     import { filterCramCards, CRAM_LEECH_THRESHOLD, type CramScope } from "@/core/cram-mode";
     import type { SmartDeckPreview, SmartDeckRule } from "@/core/smart-deck";
     import { allTypeSampleCards, createOnboardingSampleCards } from "@/core/workspace-samples";
     import LvIcon from "./kit/LvIcon.svelte";
+    import { createReviewAsyncScopes } from "./review/hooks/use-review-async-scopes";
+    import { coachHost, createReviewCoachController, resolveCoachConfigured } from "./review/hooks/use-review-coach";
+    import { buildReviewSetIDsForScope, createReviewV2Actions } from "./review/hooks/use-review-v2-actions";
+    import {
+        createReviewDocSessionController,
+        formatDocRatingUndoBarText,
+        type DocRatingUndoSnapshot,
+    } from "./review/hooks/use-review-doc-session";
+    import {
+        createReviewSourceNavController,
+        resolveCardBreadcrumbsFast as loadCardBreadcrumbsFast,
+    } from "./review/hooks/use-review-source-nav";
+    import type { LvTimerHandle } from "@/libs/core/lv-async-scope";
 
     export interface ReviewSettings {
         ratingStyle: "four" | "three";
@@ -336,14 +339,19 @@
     // CF-10: 长按/快捷键临时透视答案（只动视觉层，松开恢复）
     let isPeekingAnswer = $state(false);
 
+    // T-W3-05：共享异步请求作用域与定时器作用域（替代分散手工序号与孤立 setTimeout/setInterval）
+    const asyncScopes = createReviewAsyncScopes();
+
     // CF-11: 今日目标达成即时彩带与粒子微动效
     let showTargetCelebration = $state(false);
-    let targetCelebrationTimer: ReturnType<typeof setTimeout> | null = null;
+    let targetCelebrationTimer: LvTimerHandle = null;
     function triggerTargetCelebration() {
-        if (targetCelebrationTimer) clearTimeout(targetCelebrationTimer);
+        if (targetCelebrationTimer !== null && targetCelebrationTimer !== undefined) {
+            asyncScopes.timers.clearTimeout(targetCelebrationTimer);
+        }
         showTargetCelebration = true;
         announce(t.review?.targetCelebration ?? "今日复习目标达成！干得漂亮！", "polite");
-        targetCelebrationTimer = setTimeout(() => {
+        targetCelebrationTimer = asyncScopes.timers.setTimeout(() => {
             showTargetCelebration = false;
             targetCelebrationTimer = null;
         }, 3200);
@@ -415,16 +423,8 @@
     const isCurrentSequence = $derived(reviewFaceKind === "sequence");
 
     // ---------------------------------------------------------------------
-    // WO-08：复习页 AI 陪练（按需触发）。默认只渲染一个按钮，挂载/翻面都不发请求；
-    // 所有请求走宿主 AICardService.coachChat（资格/熔断/预算/加密本/禁止外发同一套门禁）。
+    // WO-08 / T-W3-05：复习页 AI 陪练（已拆入 hooks/use-review-coach.ts）
     // ---------------------------------------------------------------------
-    function coachHost(): any {
-        try {
-            return (globalThis as any)?.__lvCardsPlugin ?? null;
-        } catch {
-            return null;
-        }
-    }
     function plainTextFromHtml(html: string): string {
         try {
             const holder = document.createElement("template");
@@ -447,226 +447,14 @@
     });
     const coachConfigured = $derived.by(() => {
         void settingsRev;
-        const plugin = coachHost();
-        if (!plugin?.aiCardService?.coachChat) return false;
-        try {
-            // topic#108：只传 flag 会把「槽位已空但旧声明 true」当成已配置，改为传真实槽位/明文
-            const aiPresence = resolveSecretPresence(
-                plugin as any,
-                "aiKey",
-                plugin.settings?.aiKey,
-                plugin.settings?.aiKeyConfigured,
-            );
-            return resolveCardsAiEligibility(
-                {
-                    aiMode: plugin.settings?.aiMode,
-                    aiEndpoint: plugin.settings?.aiEndpoint,
-                    aiKey: aiPresence.value,
-                },
-                { hasKey: aiPresence.hasKey, hasSiyuanKey: hasSiyuanAiApiKey() },
-            ).configured;
-        } catch {
-            return false;
-        }
+        return resolveCoachConfigured();
     });
-    async function coachRequest(
-        task: "hint" | "feynman" | "error-cause" | "card-repair",
-        payload: { system: string; user: string },
-        opts?: { signal?: AbortSignal },
-    ): Promise<string> {
-        const service = coachHost()?.aiCardService;
-        if (!service?.coachChat) throw new Error(t?.review?.aiNotConfigured ?? "AI 尚未配置");
-        const result = await service.coachChat({
-            task,
-            system: payload.system,
-            user: payload.user,
-            // 只带块级归属（不读取/外发笔记正文）：由 egress-guard 解析块→文档→笔记本，
-            // 命中加密本或禁止外发名单一律阻断
-            provenance: current?.blockID ? { blockIDs: [current.blockID] } : {},
-            ...(opts?.signal ? { signal: opts.signal } : {}),
-        });
-        return result?.text ?? "";
-    }
-    /**
-     * A5-1（发版前 P1）：3.9 插件卡型（`plugin:*`）的 AI 修卡落点。
-     *
-     * 旧桥只认「插件自建块（custom-lv-ai-card）/ 用户笔记原文」两种落点：attr-qa、考试题、有序卡
-     * 这类原生插件卡源既没有那个块属性、也不是用户原文，点「生成改写建议」100% 被 user-note 红线
-     * 拦掉，还错说「该卡来自你的笔记原文」。现在显式识别 `plugin:<ns>:<type>` 卡源，只改卡源
-     * `pluginData` 里的文字字段（question/answer/hint/stem/analysis/title），卡型/模板/选项/答案键
-     * 一律不交给模型，原件 Markdown 一个字都不动。
-     */
-    const PLUGIN_REPAIR_EDITABLE_KEYS = ["question", "answer", "hint", "stem", "analysis", "title"] as const;
-    function newRepairOperationID(): string {
-        return `lv-repair-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    }
-    /**
-     * 当前卡是否是 3.9 插件卡源；是则返回卡源实体 ID。
-     * 队列卡（v2-adapter）通常已带 v2SourceType/v2SourceID；原生会话队列卡可能没带，
-     * 这时补一次 render model 读取来确认（只读，不写任何东西）。
-     */
-    async function resolvePluginCardSource(): Promise<{ sourceID: string; sourceType: string } | null> {
-        const card = current as any;
-        const cardID = String(card?.cardID ?? "").trim();
-        let renderModel: any = null;
-        if (!String(card?.v2SourceType ?? "").startsWith("plugin:") && cardID && (card?.isV2Card || (ctx.getV2State?.() ?? null) === "Active")) {
-            renderModel = await fetchV2RenderModelSafe(cardID).catch(() => null);
-        }
-        const sourceType = String(card?.v2SourceType ?? renderModel?.source?.sourceType ?? "").trim();
-        if (!sourceType.startsWith("plugin:")) return null;
-        const sourceID = String(card?.v2SourceID ?? renderModel?.source?.id ?? "").trim();
-        if (!sourceID) return null;
-        return { sourceID, sourceType };
-    }
-    /** 读卡源实体（含 revisionID，用于乐观锁） */
-    async function readPluginCardSource(sourceID: string): Promise<{ pluginData: Record<string, unknown>; revisionID?: string }> {
-        const res = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
-        const payload = (res?.revision?.payload ?? {}) as Record<string, unknown>;
-        const raw = payload.pluginData;
-        const pluginData = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
-        return { pluginData, revisionID: res?.revision?.revisionID };
-    }
-    function pluginRepairEditableKeys(pluginData: Record<string, unknown>): string[] {
-        return PLUGIN_REPAIR_EDITABLE_KEYS.filter((key) => {
-            const value = pluginData[key];
-            return typeof value === "string" && value.trim().length > 0;
-        });
-    }
-    /** 插件卡源改写请求：只要 JSON 字段改写，禁止新增字段/改卡型 */
-    function buildPluginSourceRepairPrompt(
-        card: { question: string; answer: string },
-        sourceType: string,
-        pluginData: Record<string, unknown>,
-        editableKeys: string[],
-    ): { system: string; user: string } {
-        const editable: Record<string, string> = {};
-        for (const key of editableKeys) editable[key] = String(pluginData[key] ?? "").trim();
-        const material = [
-            `【卡型】${sourceType}`,
-            `【用户看到的问题】${String(card.question ?? "").slice(0, 1200)}`,
-            `【参考答案】${String(card.answer ?? "").slice(0, 1200)}`,
-            `【当前字段（JSON）】${JSON.stringify(editable, null, 2).slice(0, 4000)}`,
-        ].filter(Boolean).join("\n");
-        return {
-            system: [
-                "任务：改写这张插件卡的文字字段，让它更容易记住、不再泄题。",
-                "只允许：拆分多知识点、补足条件、把答案移出题面、改写题面表述。",
-                "禁止：更换知识点/数值/专业结论，新增材料中没有的事实；禁止新增字段或改动卡型、模板、选项、答案键。",
-                `只返回 JSON 对象，键必须是这些之一：${editableKeys.join("、")}；另外可带一个 "reason" 说明改动点。`,
-            ].join("\n"),
-            user: `${material}\n\n请给出改写后的字段 JSON。`,
-        };
-    }
-    /** 解析插件卡源字段改写；只收白名单内、非空的字符串字段，解析不出可写内容就抛错（不静默写空） */
-    function parsePluginSourceRepair(raw: string, editableKeys: string[]): Record<string, unknown> {
-        const text = String(raw ?? "").trim();
-        const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-        const body = fence ? fence[1] : text;
-        const start = body.indexOf("{");
-        const end = body.lastIndexOf("}");
-        if (start < 0 || end <= start) throw new Error("模型没有返回可用的字段改写（需要 JSON）");
-        let parsed: Record<string, unknown>;
-        try {
-            parsed = JSON.parse(body.slice(start, end + 1)) as Record<string, unknown>;
-        } catch {
-            throw new Error("模型返回的改写不是合法 JSON，没有写入任何内容");
-        }
-        const allowed = new Set(editableKeys);
-        const patch: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(parsed && typeof parsed === "object" ? parsed : {})) {
-            if (!allowed.has(key)) continue;
-            if (typeof value !== "string" || !value.trim()) continue;
-            patch[key] = value.trim();
-        }
-        if (Object.keys(patch).length === 0) throw new Error("模型没有给出任何可写入的字段变化");
-        return patch;
-    }
-    /** 提示词里要如实告诉模型是哪一类插件卡（loadTarget 时记下，suggest 直接用） */
-    let repairPluginSourceType = "";
-    /** 坏卡改写桥：插件卡源只写 pluginData；插件自建块原地改写；用户笔记原文按红线拒绝（组件会显示替代路径） */
-    const coachRepairBridge = {
-        loadTarget: async () => {
-            const pluginSource = await resolvePluginCardSource();
-            if (pluginSource) {
-                const { pluginData } = await readPluginCardSource(pluginSource.sourceID);
-                repairPluginSourceType = pluginSource.sourceType;
-                const editableKeys = pluginRepairEditableKeys(pluginData);
-                if (editableKeys.length === 0) throw new Error("这张插件卡没有可改写的文字字段（选项/答案键不交给 AI），请用卡片编辑器修改");
-                const question = String(pluginData.question ?? pluginData.stem ?? pluginData.title ?? pluginData.textFallback ?? "").trim();
-                const answer = String(pluginData.answer ?? pluginData.analysis ?? "").trim();
-                return {
-                    blockID: current?.blockID ?? "",
-                    markdown: [question, answer].filter(Boolean).join("\n\n"),
-                    attrs: {},
-                    target: "plugin-card-source" as const,
-                    sourceID: pluginSource.sourceID,
-                    pluginData,
-                };
-            }
-            const blockID = current?.blockID ?? "";
-            if (!blockID) throw new Error("当前卡缺少块 ID，无法定位坏卡");
-            const [attrs, markdown] = await Promise.all([getBlockAttrs(blockID), getBlockMarkdown(blockID)]);
-            return {
-                blockID,
-                markdown,
-                attrs,
-                target: attrs?.["custom-lv-ai-card"] === "true" ? ("plugin-created-block" as const) : ("user-note" as const),
-            };
-        },
-        suggest: async (
-            target: { blockID: string; markdown: string; target: string; sourceID?: string; pluginData?: Record<string, unknown> },
-            opts?: { signal?: AbortSignal },
-        ) => {
-            if (target.target === "plugin-card-source") {
-                const pluginData = target.pluginData ?? {};
-                const editableKeys = pluginRepairEditableKeys(pluginData);
-                if (editableKeys.length === 0) throw new Error("这张插件卡没有可改写的文字字段");
-                const sourceType = repairPluginSourceType || String((current as any)?.v2SourceType ?? "plugin:*");
-                const raw = await coachRequest("card-repair", buildPluginSourceRepairPrompt(coachCard, sourceType, pluginData, editableKeys), opts);
-                // 卡源模式的 diff 由 planCardSourceRewrite 按字段生成，afterMarkdown 不参与写入
-                return { afterMarkdown: "", pluginData: parsePluginSourceRepair(raw, editableKeys) };
-            }
-            const raw = await coachRequest("card-repair", buildBadCardRewritePrompt(coachCard, target.markdown), opts);
-            const proposal = parseBadCardRewrite(raw, target.markdown);
-            return { afterMarkdown: proposal.afterMarkdown, reason: proposal.reason };
-        },
-        readMarkdown: (blockID: string) => getBlockMarkdown(blockID),
-        writeMarkdown: async (blockID: string, markdown: string) => {
-            await updateBlock("markdown", markdown, blockID);
-        },
-        /**
-         * 卡源写入端口：只覆盖 pluginData（namespace/版本/卡型原样保留），带 expectedRevisionID
-         * 乐观锁；写完按 static 模板 reconcile，否则原生面板还显示旧卡面。
-         */
-        writePluginData: async (sourceID: string, pluginData: Record<string, unknown>) => {
-            const res = await getFlashcardEntity({ entityType: "cardSource", entityID: sourceID });
-            const payload = (res?.revision?.payload ?? {}) as Record<string, unknown>;
-            const revisionID = res?.revision?.revisionID;
-            await mutateFlashcardEntities({
-                operationID: newRepairOperationID(),
-                mutations: [{
-                    entityType: "cardSource",
-                    entityID: sourceID,
-                    ...(revisionID ? { expectedRevisionID: revisionID } : {}),
-                    updatedAt: Date.now(),
-                    deleted: false,
-                    payload: {
-                        ...payload,
-                        pluginNamespace: payload.pluginNamespace,
-                        pluginDataVersion: Number(payload.pluginDataVersion ?? PLUGIN_DATA_VERSION) || PLUGIN_DATA_VERSION,
-                        pluginData,
-                    },
-                }],
-            });
-            await reconcileFlashcardSource({
-                operationID: newRepairOperationID(),
-                sourceID,
-                updatedAt: Date.now(),
-            }).catch((err) => {
-                lvLog("warn", `[coach-repair] 卡源已写入但 reconcile 失败（下次打开该卡时会自愈）：${sanitizeLvUserError(err)}`);
-            });
-        },
-    };
+    const { coachRequest, coachRepairBridge } = createReviewCoachController({
+        getCurrentCard: () => current as unknown as Record<string, unknown> | null,
+        getCoachCard: () => coachCard,
+        getV2State: () => ctx.getV2State?.() ?? null,
+        getAiNotConfiguredText: () => t?.review?.aiNotConfigured ?? "AI 尚未配置",
+    });
     /** AS-3：卡面加载失败占位（区别于队列级 errorMsg——队列保持可用，占位可重试） */
     let faceError = $state("");
     // 卡面尚未加载时不允许提前翻面，避免空卡面进入评分流程。
@@ -713,32 +501,10 @@
     let currentDocReviewItem = $state<DocReviewItem | null>(null);
     /** 文档温故评级防重锁：双击/连点只产生一次写入与一次队列推进 */
     let docRateBusy = $state(false);
-    /** LV-UX-10：文档温故 1–4 评分后的短撤销快照（8s 自动收起） */
-    let lastDocRatingUndo = $state<{
-        item: DocReviewItem;
-        rating: 1 | 2 | 3 | 4;
-        prevAttrs: Record<string, string | null>;
-    } | null>(null);
-    let docRatingUndoTimer: ReturnType<typeof setTimeout> | null = null;
-    const DOC_RATING_LABELS: Record<1 | 2 | 3 | 4, string> = { 1: "重读", 2: "需加强", 3: "顺畅", 4: "精通" };
-    function docRatingLabel(rating: 1 | 2 | 3 | 4): string {
-        const label = t?.review?.docRatingLabels?.[String(rating)];
-        return typeof label === "string" && label.trim() ? label : DOC_RATING_LABELS[rating];
-    }
+    /** LV-UX-10：文档温故 1–4 评分后的短撤销快照（8s 自动收起，已拆入 hooks/use-review-doc-session.ts） */
+    let lastDocRatingUndo = $state<DocRatingUndoSnapshot | null>(null);
     function docRatingUndoBarText(title: string, rating: 1 | 2 | 3 | 4): string {
-        const label = docRatingLabel(rating);
-        const tpl = t?.review?.docReviewRatedAs;
-        if (typeof tpl === "string" && tpl.trim()) {
-            return tpl.replace(/\$\{title\}/g, title).replace(/\$\{rating\}/g, label);
-        }
-        return `已将《${title}》评为「${label}」`;
-    }
-    function clearDocRatingUndo(): void {
-        if (docRatingUndoTimer) {
-            clearTimeout(docRatingUndoTimer);
-            docRatingUndoTimer = null;
-        }
-        lastDocRatingUndo = null;
+        return formatDocRatingUndoBarText(t, title, rating);
     }
     // WO-09：当前文档的阅读断点恢复计划（续读比例 / 块锚点 / PDF 页码）
     let docReadingResume = $state<DocReadingResume | null>(null);
@@ -777,8 +543,6 @@
     let submitting = $state(false); // 评分/跳过提交锁（AJ8：重复点击只产生一次写入）
     /** SK3：当前在途的评分 Promise。在途期间连点复用同一 Promise；返回确认等待它落定。 */
     let rateInFlight: Promise<void> | null = null;
-    let loadSeq = 0;                // 卡面异步加载序号（AJ10：旧 DOM 不覆盖新卡）
-    let queueSeq = 0;               // 队列请求序号（AQ-19：旧范围/旧重试响应不覆盖新队列）
     let queueV2State: FlashcardV2State | null = null;
     let isDisposed = false;
     // AQ-13：题面呈现时刻（monotonic 按壁钟差），评分时按设置封顶后记入 revlog.dur
@@ -815,99 +579,33 @@
         decks.map(deck => (privacyActive ? { ...deck, name: presentationFilterTargetName(deck.name) } : deck)),
     );
 
-    // ---- 原生旗标 / 稍后编辑 / 兄弟卡即时出队（WO-05）----
-    const nativeFlaggedByPlugin = new Set<string>(); // 只清自己打过的旗标，绝不清用户在原生界面手打的旗标
+    // ---- 原生旗标 / 稍后编辑 / 卡组调整（WO-05 / T-W3-05：已拆入 hooks/use-review-v2-actions.ts）----
     let nativeFlagBusy = $state(false);
-
-    function isV2ActiveCard(): boolean {
-        return (ctx.getV2State?.() ?? null) === "Active" && Boolean((current as any)?.isV2Card);
-    }
-
-    /** 星标联动原生旗标：V2 卡写 manageCards setFlag=1（原生复习界面同样看到旗标） */
-    async function syncNativeFlagForStar(cardID: string, starred: boolean): Promise<void> {
-        if (!cardID) return;
-        if ((ctx.getV2State?.() ?? null) !== "Active") return;
-        try {
-            if (starred) {
-                await setV2CardFlag([cardID], 1);
-                nativeFlaggedByPlugin.add(cardID);
-            } else if (nativeFlaggedByPlugin.has(cardID)) {
-                await setV2CardFlag([cardID], 0);
-                nativeFlaggedByPlugin.delete(cardID);
+    const {
+        nativeFlaggedByPlugin,
+        syncNativeFlagForStar,
+        buryNativelyForSuspend,
+        toggleNativeFlagCurrent,
+        markCurrentEditLater,
+        moveCurrentToDeck,
+    } = createReviewV2Actions({
+        getCurrentCard: () => current,
+        getV2State: () => ctx.getV2State?.() ?? null,
+        getScopeKey: () => scopeKey,
+        getPresentedDecks: () => presentedDecks,
+        getCurrentRiffTitle: () => currentRiffTitle,
+        getI18n: () => t,
+        tx: (key, fallback, params) => tx(key, fallback, params),
+        onCardDeckUpdated: (card, targetDeckID) => {
+            if (current && current.cardID === card.cardID) {
+                (current as any).deckID = targetDeckID;
             }
-        } catch {
-            // 原生旗标是旁路：内核不支持/超时不阻断星标
-        }
-    }
-
-    /**
-     * 「今天不学」写原生 bury：V2 卡走 manageCards 原生 bury（buriedUntil=今日结束、reason=暂停原因），
-     * 内核不支持或失败时退回内核今日跳过；两者都失败就只剩本地暂缓（已有提示）。
-     */
-    async function buryNativelyForSuspend(card: QueueCard): Promise<void> {
-        if (!card?.cardID) return;
-        const endOfDay = new Date();
-        endOfDay.setHours(23, 59, 59, 999);
-        if ((ctx.getV2State?.() ?? null) === "Active" && (card as any).isV2Card) {
-            try {
-                const ok = await manageV2CardsSafe("bury", [card.cardID], {
-                    // 3.9 复议原生收口（6807 实测）：字段名是 buriedUntil + reason，不是 buryUntil/buryReason
-                    buriedUntil: endOfDay.getTime(),
-                    reason: "suspend-today",
-                });
-                if (ok) return;
-            } catch {
-                // 内核没有 bury 动作：落到今日跳过
-            }
-        }
-        try {
-            await skipReviewRiffCard(card.deckID, card.cardID);
-        } catch {
-            // 双轨都不可用时保持本地暂缓（已提示「仅今日暂缓」）
-        }
-    }
-
-    async function toggleNativeFlagCurrent(): Promise<void> {        const card = current;
-        if (!card || nativeFlagBusy) return;
-        if (!isV2ActiveCard()) {
-            showMessage(tx("c1254_cards_0110", "原生旗标只在思源 3.9 闪卡（V2 Active）下可用"), 2600, "info");
-            return;
-        }
-        nativeFlagBusy = true;
-        try {
-            const next = !nativeFlaggedByPlugin.has(card.cardID);
-            await setV2CardFlag([card.cardID], next ? 1 : 0);
-            if (next) nativeFlaggedByPlugin.add(card.cardID);
-            else nativeFlaggedByPlugin.delete(card.cardID);
-            showMessage(next ? tx("c1254_cards_0111", "已打思源原生旗标 1") : tx("c1254_cards_0112", "已清除原生旗标"), 1800, "info");
-        } catch (e: any) {
-            showMessage(friendlyError(e, t), 2600, "error");
-        } finally {
-            nativeFlagBusy = false;
-        }
-    }
-
-    /** 原生「稍后编辑」：把本卡放进 3.9 稍后修订清单（不改排期） */
-    async function markCurrentEditLater(): Promise<void> {
-        const card = current;
-        if (!card) return;
-        if (!isV2ActiveCard()) {
-            showMessage(tx("c1254_cards_0113", "稍后编辑标记只在思源 3.9 闪卡（V2 Active）下可用"), 2600, "info");
-            return;
-        }
-        const note = String(currentRiffTitle || "").trim() || "复习时标记：稍后回原文修订";
-        try {
-            await setFlashcardEditLater({
-                cardID: card.cardID,
-                enabled: true,
-                note: note.slice(0, 80),
-                changedAt: Date.now(),
-            });
-            showMessage(tx("c1254_cards_0114", "已标记稍后编辑（原生稍后修订清单可见）"), 2000, "info");
-        } catch (e: any) {
-            showMessage(friendlyError(e, t), 2600, "error");
-        }
-    }
+            card.deckID = targetDeckID;
+            sessionCardMap.set(card.cardID, card as QueueCard);
+        },
+        getNativeFlagBusy: () => nativeFlagBusy,
+        setNativeFlagBusy: (busy) => { nativeFlagBusy = busy; },
+    });
 
     /**
      * 兄弟卡即时出队：V2 评分回执带 buriedSiblingIDs（同源兄弟已被内核埋到今天结束），
@@ -982,44 +680,6 @@
         showMessage(t.review.learnAheadToast, 2400, "info");
     }
 
-    /** 复习中调整当前卡片所属卡组：V2 走 setReviewSetMemberships（目标 include + 来源移出），不打断当前卡。 */
-    async function moveCurrentToDeck(targetDeckID: string): Promise<boolean> {
-        const card = current;
-        const cleanTarget = String(targetDeckID || "").trim();
-        if (!card?.cardID || !cleanTarget) return false;
-        const v2State = ctx.getV2State?.() ?? null;
-        if (v2State !== "Active" || !(card as any).isV2Card || !hasV2TransportAvailable()) {
-            showMessage(t.review.moveDeckV2Only, 3000, "info");
-            return false;
-        }
-        const sourceDeckID = String(card.deckID || (scopeKey.startsWith("deck:") ? scopeKey.slice(5) : "")).trim();
-        if (sourceDeckID === cleanTarget) return true;
-        const targetDeck = presentedDecks.find(d => d.id === cleanTarget) as any;
-        const sourceDeck = presentedDecks.find(d => d.id === sourceDeckID) as any;
-        try {
-            await setV2ReviewSetMembershipsSafe(cleanTarget, [card.cardID], "include");
-            if (sourceDeckID) {
-                await setV2ReviewSetMembershipsSafe(
-                    sourceDeckID,
-                    [card.cardID],
-                    sourceDeck?.isDynamic ? "exclude" : "automatic",
-                );
-            }
-            if (current && current.cardID === card.cardID) {
-                (current as any).deckID = cleanTarget;
-            }
-            card.deckID = cleanTarget;
-            sessionCardMap.set(card.cardID, card);
-            invalidateDueCache();
-            const deckName = targetDeck?.name ?? cleanTarget;
-            showMessage(t.review.moveDeckDone.replace("${deck}", deckName), 2400, "info");
-            return true;
-        } catch (e: any) {
-            showMessage(friendlyError(e, t), 3600, "error");
-            return false;
-        }
-    }
-
     function changeScope() {
         // 用户主动切换范围：退出智能牌组会话，回到普通范围复习（不污染规则）。
         if (smartDeckRule || smartDeckMissing) {
@@ -1051,10 +711,12 @@
     let returnDismissed = $state(false);
     function loadReturnCheck() {
         if (!ctx.getReturnCheckFacts) return;
-        ctx.getReturnCheckFacts().then(f => {
+        void asyncScopes.bootstrap.run(() => ctx.getReturnCheckFacts!()).then((outcome) => {
+            if (!outcome.ok) return;
+            const f = outcome.value;
             if (!f || returnDismissed || !isLongReturn(f)) return;
             returnItems = formatReturnCheckItems(f, (path) => resolveI18nPath(t, path));
-        }).catch(() => { /* 事实聚合失败=不弹横幅，不影响复习 */ });
+        });
     }
     // BI-13：减负选择（只读建议；点击展开对 due/历史的影响说明，可跳过）
     const reliefChoices = loadReliefChoices();
@@ -1175,8 +837,8 @@
     $effect(() => {
         if (budgetMin <= 0 || budgetStartedAt <= 0) return;
         budgetNow = Date.now();
-        const t = setInterval(() => { budgetNow = Date.now(); }, 1000);
-        return () => clearInterval(t);
+        const timerHandle = asyncScopes.timers.setInterval(() => { budgetNow = Date.now(); }, 1000);
+        return () => asyncScopes.timers.clearInterval(timerHandle);
     });
     function setBudget(min: number) {
         budgetMin = min;
@@ -1475,121 +1137,33 @@
             showMessage(friendlyError(e, t), 2500, "error");
         }
     }
-    function sourcePreviewDocTitle(): string {
-        const docNode = currentBreadcrumbs?.nodes.find(node => node.type === "doc");
-        const raw = docNode?.fullTitle
-            ? docNode.fullTitle
-            : (currentHPath.replace(/^\//, "").split("/").filter(Boolean).pop() ?? "");
-        return presentationFilterTargetName(raw);
-    }
-
-    /** 打开来源文档临时预览；targetId 为空时回退当前卡片块。 */
-    function openSourcePreview(targetId: string, trigger?: HTMLElement | null): void {
-        const external = externalSourceTarget;
-        if (external) {
-            openExternalSourcePreview(external, trigger);
-            return;
-        }
-        const resolved = resolveEditorNavigationBlockId(targetId, current?.blockID);
-        // hPath 回退面包屑可能给出 heading-1 这类展示 ID；预览必须落到可解析的真实块。
-        const id = resolved && isSiyuanBlockId(resolved) ? resolved : current?.blockID;
-        if (!id) {
-            showMessage(tx("c1254_cards_0116", "原笔记块不存在或已被删除"), 2500, "info");
-            return;
-        }
-        sourcePreviewBlockId = id;
-        sourcePreviewTitle = sourcePreviewDocTitle();
-        sourcePreviewHPath = presentationFilterSourcePath(currentHPath);
-        sourcePreviewTriggerEl = trigger
-            ?? (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
-        sourcePreviewOpen = true;
-    }
+    // 来源预览与右侧分屏定位（T-W3-05：已拆入 hooks/use-review-source-nav.ts）
+    const {
+        openSourcePreview,
+        openSourceBeside,
+    } = createReviewSourceNavController({
+        externalSourceScope: asyncScopes.externalSource,
+        getApp: () => ctx.app,
+        getIsMobile: () => Boolean(ctx.isMobile),
+        getCurrentBlockId: () => current?.blockID,
+        getCurrentBreadcrumbs: () => currentBreadcrumbs,
+        getCurrentHPath: () => currentHPath,
+        getExternalSourceTarget: () => externalSourceTarget,
+        getPreviewOpen: () => sourcePreviewOpen,
+        getPreviewBlockId: () => sourcePreviewBlockId,
+        setPreviewState: (patch) => {
+            if (patch.blockId !== undefined) sourcePreviewBlockId = patch.blockId;
+            if (patch.title !== undefined) sourcePreviewTitle = patch.title;
+            if (patch.hPath !== undefined) sourcePreviewHPath = patch.hPath;
+            if (patch.triggerEl !== undefined) sourcePreviewTriggerEl = patch.triggerEl;
+            if (patch.open !== undefined) sourcePreviewOpen = patch.open;
+        },
+        tx: (key, fallback) => tx(key, fallback),
+    });
 
     function closeSourcePreview(): void {
         sourcePreviewOpen = false;
-    }
-
-    function capturePreviewTrigger(trigger?: HTMLElement | null): HTMLElement | null {
-        return trigger
-            ?? (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    }
-
-    /** 用外部来源文档标题/路径（若可读）补全预览头部，避免只显示哈希/块 ID。 */
-    function loadExternalSourceMeta(target: ExternalSourceTarget): void {
-        void sqlQuery(`SELECT content, hpath FROM blocks WHERE id = '${target.docId}' AND type = 'd' LIMIT 1`)
-            .then((rows) => {
-                if (!sourcePreviewOpen || sourcePreviewBlockId !== target.blockId) return;
-                const row = rows[0] as Record<string, unknown> | undefined;
-                const title = String(row?.content ?? "").trim();
-                const hpath = String(row?.hpath ?? "").trim();
-                if (title) sourcePreviewTitle = title;
-                if (hpath) sourcePreviewHPath = hpath;
-            })
-            .catch(() => undefined);
-    }
-
-    /** 外部来源预览/定位：渲染拾遗原文并高亮划线块。 */
-    function openExternalSourcePreview(target: ExternalSourceTarget, trigger?: HTMLElement | null): void {
-        sourcePreviewBlockId = target.blockId;
-        sourcePreviewTitle = "";
-        sourcePreviewHPath = "";
-        sourcePreviewTriggerEl = capturePreviewTrigger(trigger);
-        sourcePreviewOpen = true;
-        loadExternalSourceMeta(target);
-    }
-
-    /**
-     * 外部来源回流（桌面右侧分屏）：优先调用拾遗桥 openReader 打开原文阅读页并定位划线；
-     * 拾遗未安装/老版本/文档已移出读库时，回退到原生文档定位（仍是原文，不是卡片哈希文档）。
-     */
-    async function openExternalSourceBeside(target: ExternalSourceTarget, trigger?: HTMLElement | null): Promise<boolean> {
-        if (ctx.isMobile) {
-            openExternalSourcePreview(target, trigger);
-            return true;
-        }
-        if (await openExternalSourceInGlean(target)) return true;
-        try {
-            await openTab({
-                app: ctx.app,
-                doc: { id: target.blockId, action: ["cb-get-hl"] },
-                position: "right",
-                keepCursor: false,
-            });
-            return true;
-        } catch {
-            return false;
-        }
-    }
-
-    /**
-     * msg#11097：默认点击来源时在**右侧分屏**打开整篇文档并高亮目标段，复习页签保持前台。
-     * 原生 openTab 支持 position=right + keepCursor=false；移动端/异常时回退插件内只读预览面板。
-     */
-    async function openSourceBeside(targetId?: string, trigger?: HTMLElement | null): Promise<void> {
-        const external = externalSourceTarget;
-        if (external && await openExternalSourceBeside(external, trigger)) return;
-        // 面包屑的「文档」节点 targetId 是文档根；点它时不能只打开文档顶部，
-        // 要回退到当前卡片块，让 native openTab 的 cb-get-hl 滚到/高亮这张卡。
-        const docNodeId = currentBreadcrumbs?.nodes.find(node => node.type === "doc")?.targetId ?? "";
-        const id = resolveSourceBesideBlockId(targetId, docNodeId, current?.blockID);
-        if (!id) {
-            showMessage(tx("c1254_cards_0116", "原笔记块不存在或已被删除"), 2500, "info");
-            return;
-        }
-        if (ctx.isMobile) {
-            openSourcePreview(id, trigger);
-            return;
-        }
-        try {
-            await openTab({
-                app: ctx.app,
-                doc: { id, action: ["cb-get-hl"] },
-                position: "right",
-                keepCursor: false,
-            });
-        } catch {
-            openSourcePreview(id, trigger);
-        }
+        asyncScopes.externalSource.begin();
     }
 
     /** 只有「在思源中打开」走显式导航；先关闭预览释放焦点陷阱，再执行原有跳转。 */
@@ -1601,7 +1175,6 @@
     let isCustomPluginAnswer = $state(false);
     // 选择题模式（M4·FR3，干扰项取自同队列后续卡）
     let answerCache = new Map<string, string>();
-    let choiceRequestSeq = 0;
     let choices = $state<{ options: string[]; answerIdx: number; picked: number | null } | null>(null);
     let choiceLoading = $state(false);
     // 当同队列没有任何可靠干扰项时，选择题退回正常自由回忆，避免伪造选项。
@@ -1643,10 +1216,10 @@
     });
 
     let answerRevealedAt = 0;
-    let autoSubmitTimer: ReturnType<typeof setTimeout> | null = null;
+    let autoSubmitTimer: LvTimerHandle = null;
     function clearAutoSubmitTimer() {
-        if (autoSubmitTimer) {
-            clearTimeout(autoSubmitTimer);
+        if (autoSubmitTimer !== null && autoSubmitTimer !== undefined) {
+            asyncScopes.timers.clearTimeout(autoSubmitTimer);
             autoSubmitTimer = null;
         }
     }
@@ -1663,41 +1236,13 @@
         suggestedRating = s.suggestedRating;
     }
 
-    async function resolveCardBreadcrumbsFast(blockID: string): Promise<{ currentHPath: string; currentBreadcrumbs: ReviewBreadcrumbChain | null }> {
-        if (breadcrumbCache.has(blockID)) {
-            return breadcrumbCache.get(blockID)!;
-        }
-        try {
-            const nodes = await fetchKernelBlockBreadcrumbs(blockID);
-            if (Array.isArray(nodes) && nodes.length > 0) {
-                const pathRes = resolveBreadcrumbsFromHeadingNodes(blockID, nodes);
-                if (pathRes.currentBreadcrumbs) {
-                    breadcrumbCache.set(blockID, pathRes);
-                    return pathRes;
-                }
-            }
-        } catch { /* ignore */ }
-
-        if (siyuanApi.sqlQuery) {
-            let rows: any[] | null = null;
-            try {
-                rows = await siyuanApi.sqlQuery(buildRecursiveAncestorSql(blockID));
-            } catch {
-                try {
-                    rows = await siyuanApi.sqlQuery(buildHPathQuerySql(blockID));
-                } catch { /* ignore */ }
-            }
-            if (Array.isArray(rows) && rows.length > 0) {
-                const pathRes = resolveCardBreadcrumbsFromRows(blockID, rows);
-                breadcrumbCache.set(blockID, pathRes);
-                return pathRes;
-            }
-        }
-        return { currentHPath: "", currentBreadcrumbs: null };
+    function resolveCardBreadcrumbsFast(blockID: string): Promise<{ currentHPath: string; currentBreadcrumbs: ReviewBreadcrumbChain | null }> {
+        return loadCardBreadcrumbsFast(blockID, breadcrumbCache);
     }
 
     async function loadBlockDOM(blockID: string) {
-        const seq = ++loadSeq;
+        const token = asyncScopes.cardDom.begin();
+        const isCurrentLoad = () => asyncScopes.cardDom.isCurrent(token);
         try {
             // 关键优化（彻底根治用户反馈「①处面包屑总是后出现导致页面剧烈闪烁」）：
             // 将卡片 DOM、属性与面包屑路径由串行阻塞改为全并发 Promise.all 加载，
@@ -1716,12 +1261,12 @@
                 ]),
                 {
                     delaysMs: [1200, 2500],
-                    isCancelled: () => seq !== loadSeq,
+                    isCancelled: () => !isCurrentLoad(),
                 },
             );
 
-            if (seq !== loadSeq) {
-                return; // 已切到新卡，丢弃旧响应
+            if (!isCurrentLoad()) {
+                return; // 已切到新卡或卸载，丢弃旧响应
             }
 
             if (isV2ActiveCard && renderModel) {
@@ -1732,7 +1277,7 @@
                         getBlockAttrs(modelBlockID).catch(() => ({})),
                         resolveCardBreadcrumbsFast(modelBlockID).catch(() => ({ currentHPath: "", currentBreadcrumbs: null })),
                     ]);
-                    if (seq !== loadSeq) return;
+                    if (!isCurrentLoad()) return;
                     if (resolvedDom) {
                         rawDom = resolvedDom;
                         attrs = resolvedAttrs;
@@ -1763,7 +1308,7 @@
             }
             if (!usedV2FallbackFace && isHeadingCardHtml(dom) && typeof getDoc === "function") {
                 const docRes = await getDoc(effectiveBlockID, 0, 100).catch(() => null);
-                if (seq !== loadSeq) return;
+                if (!isCurrentLoad()) return;
                 if (docRes?.content) {
                     dom = buildHeadingCardDomHtml(dom, docRes.content, effectiveBlockID);
                 }
@@ -1847,7 +1392,7 @@
                         const fetchedDoms = await Promise.all(
                             extraRefIDs.map(async (id) => [id, await getBlockDOM(id).catch(() => "")] as const),
                         );
-                        if (seq !== loadSeq) return;
+                        if (!isCurrentLoad()) return;
                         for (const [id, d] of fetchedDoms) {
                             if (d) refDomMap.set(id, d);
                         }
@@ -1884,7 +1429,7 @@
 
             if (domChanged) {
                 // 编辑返回后题面变化：旧选择题、打字判分与请求都失效。
-                choiceRequestSeq++;
+                asyncScopes.cancelChoiceRequests();
                 answerCache.delete(effectiveBlockID);
                 resetEphemeralQuiz();
             }
@@ -1947,7 +1492,7 @@
                 void resolveCardBreadcrumbsFast(queue[1].blockID);
             }
         } catch (e) {
-            if (seq !== loadSeq) {
+            if (!isCurrentLoad()) {
                 return;
             }
             if (!cardHtml) {
@@ -2013,20 +1558,21 @@
         if (!current || choiceLoading || typingInput.trim()) {
             return;
         }
-        const seq = ++choiceRequestSeq;
+        const token = asyncScopes.choice.begin();
+        const isCurrentChoice = () => asyncScopes.choice.isCurrent(token);
         const cardID = current.cardID;
         const blockID = current.blockID;
         const candidates = queue.slice(1, 8);
         choiceLoading = true;
         try {
             const answer = await answerOf(blockID);
-            if (seq !== choiceRequestSeq || current?.cardID !== cardID) return;
+            if (!isCurrentChoice() || current?.cardID !== cardID) return;
             answerCache.set(blockID, answer);
             const pool: string[] = [];
             for (const c of candidates) {
                 if (pool.length >= 3) break;
                 const text = await answerOf(c.blockID);
-                if (seq !== choiceRequestSeq || current?.cardID !== cardID) return;
+                if (!isCurrentChoice() || current?.cardID !== cardID) return;
                 addDistractorToPool(pool, text, answer);
             }
             const built = assembleChoiceOptions(answer, pool, shuffleArray);
@@ -2040,12 +1586,12 @@
             choices = built;
             choiceFallbackMode = "none";
         } catch {
-            if (seq === choiceRequestSeq && current?.cardID === cardID) {
+            if (isCurrentChoice() && current?.cardID === cardID) {
                 choices = null;
                 choiceFallbackMode = "free-recall";
             }
         } finally {
-            if (seq === choiceRequestSeq) choiceLoading = false;
+            if (isCurrentChoice()) choiceLoading = false;
         }
     }
 
@@ -2054,36 +1600,6 @@
         if (!res) return;
         choices = res.nextChoices;
         if (res.shouldRevealAnswer) showAnswer = true;
-    }
-
-    /**
-     * 卡组树父组复习要连子树一起刷（`reviewSetIDs[]`，语义与 handoff msg#12676 一致）：
-     * 只传父组 ID 会漏掉子组卡片，「全部」范围则把所有组混成一次会话。
-     * 返回空数组 = 非卡组范围/单组，调用方沿用 scopeKey 单值路径。
-     */
-    function buildReviewSetIDsForScope(scope: string, parentMap: Record<string, string> | undefined, deckList: readonly RiffDeck[]): string[] {
-        if (!scope.startsWith("deck:")) return [];
-        const root = scope.slice(5).trim();
-        if (!root || !parentMap || Object.keys(parentMap).length === 0) return [];
-        const childrenOf = new Map<string, string[]>();
-        for (const [child, parent] of Object.entries(parentMap)) {
-            if (!child || !parent) continue;
-            const list = childrenOf.get(parent);
-            if (list) list.push(child);
-            else childrenOf.set(parent, [child]);
-        }
-        const ids: string[] = [];
-        const walk = (id: string, depth: number) => {
-            if (!id || depth > 12 || ids.includes(id)) return;
-            ids.push(id);
-            for (const child of childrenOf.get(id) ?? []) walk(child, depth + 1);
-        };
-        walk(root, 0);
-        if (ids.length <= 1) return [];
-        // 只保留仍存在的组，避免已删组把整场会话拉空
-        const known = new Set(deckList.map(d => d.id));
-        const filtered = ids.filter(id => known.size === 0 || known.has(id));
-        return filtered.length > 1 ? filtered : [];
     }
 
     async function loadQueue(): Promise<boolean> {
@@ -2107,8 +1623,9 @@
                 ctx.onScopePersist(scopeKey);
             }
         }
-        choiceRequestSeq++;
-        const seq = ++queueSeq; // AQ-19：范围切换/重试并发时只接受最后一次请求
+        asyncScopes.cancelChoiceRequests();
+        const queueToken = asyncScopes.queue.begin(); // AQ-19 / T-W3-05：共享 requestScope 保证范围切换/重试只接受最后一次请求
+        const isCurrentQueue = () => asyncScopes.queue.isCurrent(queueToken);
         loading = true;
         errorMsg = "";
         syncWaitingMsg = "";
@@ -2169,16 +1686,16 @@
                             : getRiffDueCardsForScope(scopeKey, kernelReviewedIDs),
                     {
                         delaysMs: [1200, 2500],
-                        isCancelled: () => seq !== queueSeq,
+                        isCancelled: () => !isCurrentQueue(),
                         onRetry: (attempt, total) => {
-                            if (seq === queueSeq) {
+                            if (isCurrentQueue()) {
                                 syncWaitingMsg = `思源正在应用同步改动，自动等待重试（${attempt}/${total}）...`;
                             }
                         },
                     },
                 );
-                if (seq !== queueSeq) {
-                    return; // 旧响应：不改队列、卡面、计数或计时器
+                if (!isCurrentQueue()) {
+                    return false; // 旧响应：不改队列、卡面、计数或计时器
                 }
                 syncWaitingMsg = "";
                 if (data && (data as any).v2SessionID) {
@@ -2237,7 +1754,7 @@
                                 pageSize: V2_CRAM_PAGE_SIZE,
                                 includeSuspended: false,
                             });
-                            if (seq !== queueSeq) return;
+                            if (!isCurrentQueue()) return false;
                             const blocks = allV2.blocks ?? [];
                             for (const b of blocks) {
                                 const rc = (b as any).riffCard;
@@ -2266,7 +1783,7 @@
                             if (Number(allV2.pageCount ?? 1) <= page) break;
                         }
                     } catch {
-                        if (seq !== queueSeq) return;
+                        if (!isCurrentQueue()) return false;
                         /* 静默降级 */
                     }
                 }
@@ -2284,7 +1801,7 @@
                                 : scopeKey.startsWith("doc:")
                                     ? await getTreeRiffCards?.(scopeKey.slice(4), page, 100)
                                     : await getRiffCards?.(deckID, page, 100);
-                            if (seq !== queueSeq) return;
+                            if (!isCurrentQueue()) return false;
                             if (!allRes || typeof allRes !== "object") break;
                             pageCount = Number(allRes.pageCount ?? 1);
                             for (const b of allRes?.blocks ?? []) {
@@ -2313,7 +1830,7 @@
                         } while (page <= pageCount && page <= 10);
                         cards = cards.filter(c => !kernelReviewedIDs.includes(c.cardID));
                     } catch {
-                        if (seq !== queueSeq) return;
+                        if (!isCurrentQueue()) return false;
                         /* 静默降级 */
                     }
                 }
@@ -2350,7 +1867,7 @@
                     getBlockAttrs,
                     parseOcclusion
                 );
-                if (seq !== queueSeq) return;
+                if (!isCurrentQueue()) return false;
                 cards = quality.valid;
                 if (quality.invalid.length > 0) {
                     qualityExcludedCardIDs = mergeQualityExcludedCardIDs(qualityExcludedCardIDs, quality.invalid);
@@ -2391,12 +1908,12 @@
                 if (!(cramActive || isCramMode) && !smartDeckRule && !conflictBlockedByKernel && queueV2State === "Active" && hasV2TransportAvailable()) {
                     try {
                         const conflict = await summarizeV2ConflictCardsSafe(queueV2State);
-                        if (seq !== queueSeq) return;
+                        if (!isCurrentQueue()) return false;
                         if (conflict && conflict.conflictCards > 0) {
                             conflictEmptySummary = { cards: conflict.conflictCards, due: conflict.conflictDueCount };
                         }
                     } catch {
-                        if (seq !== queueSeq) return;
+                        if (!isCurrentQueue()) return false;
                     }
                 }
                 if (pendingRequeues.length > 0) {
@@ -2458,17 +1975,17 @@
             } else {
                 sessionDone = false;
                 await setCurrent(queue[0]);
-                if (seq !== queueSeq) return false;
+                if (!isCurrentQueue()) return false;
             }
             return true;
         } catch (e: any) {
-            if (seq !== queueSeq) {
+            if (!isCurrentQueue()) {
                 return false; // 失败的旧请求不覆盖新状态
             }
             errorMsg = friendlyError(e, t);
             return false;
         } finally {
-            if (seq === queueSeq) {
+            if (isCurrentQueue()) {
                 syncWaitingMsg = "";
                 loading = false;
                 // 处理网络请求期间已经到期的本地遗忘卡，避免响应覆盖延迟队列。
@@ -2579,9 +2096,7 @@
         clearAutoSubmitTimer();
         // 切卡/撤销统一走会话：首卡只登记，之后换卡立即停止上一张的朗读，避免后台残留。
         ensureTtsSession().onCardChange(targetBlockID ?? null);
-        choiceRequestSeq++;
-        loadSeq++;
-        contextRequestSeq++;
+        asyncScopes.cancelCardRequests();
         showAnswer = false;
         isPeekingAnswer = false;
         stopwatchSuspendedAt = 0;
@@ -3804,23 +3319,23 @@
         return true;
     }
 
-    /** 源上下文预览（M3）：只读展示来源块前后各 2 块 */
+    /** 源上下文预览（M3 / T-W3-05）：走共享 requestScope，切卡/关闭自动丢弃旧响应 */
     let ctxOpen = $state(false);
     let ctxBlocks = $state<{ id: string; html: string }[]>([]);
     let ctxLoading = $state(false);
-    let contextRequestSeq = 0;
     async function toggleContext() {
         ctxOpen = !ctxOpen;
-        const seq = ++contextRequestSeq;
+        const token = asyncScopes.context.begin();
+        const isCurrentContext = () => asyncScopes.context.isCurrent(token);
         if (ctxOpen && current) {
             const cardID = current.cardID;
             ctxLoading = true;
             ctxBlocks = [];
             try {
                 const blocks = await ctx.getContextBlocks(current.blockID);
-                if (seq === contextRequestSeq && current?.cardID === cardID && ctxOpen) ctxBlocks = blocks;
+                if (isCurrentContext() && current?.cardID === cardID && ctxOpen) ctxBlocks = blocks;
             } catch { /* 静默降级为空列表 */ }
-            if (seq === contextRequestSeq) ctxLoading = false;
+            if (isCurrentContext()) ctxLoading = false;
         }
     }
 
@@ -4370,7 +3885,7 @@
         triggerHaptic(res.hapticStrength);
         if (res.shouldAutoSubmit) {
             clearAutoSubmitTimer();
-            autoSubmitTimer = setTimeout(() => {
+            autoSubmitTimer = asyncScopes.timers.setTimeout(() => {
                 autoSubmitTimer = null;
                 if (!showAnswer) {
                     submitChoiceAnswer();
@@ -4399,7 +3914,7 @@
         userJudgeChoice = val;
         triggerHaptic(10);
         clearAutoSubmitTimer();
-        autoSubmitTimer = setTimeout(() => {
+        autoSubmitTimer = asyncScopes.timers.setTimeout(() => {
             autoSubmitTimer = null;
             if (!showAnswer) {
                 const res = evaluateJudgeQuiz(val, interactiveQuiz.judgeAnswer);
@@ -4601,166 +4116,34 @@
         };
     });
 
-    let docReviewSeq = 0;
-
-    /**
-     * WO-09：把「宿主持久化断点 / 跨挂载意图里的续读位置」合成为复习页恢复计划。
-     * 断点永远来自插件独立数据（readReadingPosition 走宿主桥），缺失或损坏时由
-     * buildDocReadingResume 回退到开头，绝不写用户 Markdown。
-     */
-    function syncDocReadingResume(item: DocReviewItem | null, hint?: DocReviewResume | null): void {
-        if (!item) {
-            docReadingResume = null;
-            return;
-        }
-        const stored = readReadingPosition(item.docId);
-        const fallback: ReadingPosition | null = hint
-            ? {
-                docId: item.docId,
-                kind: hint.kind ?? "scroll",
-                scrollRatio: hint.scrollRatio ?? 0,
-                ...(hint.page ? { page: hint.page } : {}),
-                ...(hint.blockId ? { blockId: hint.blockId } : {}),
-                updatedAt: Date.now(),
-            }
-            : null;
-        docReadingResume = buildDocReadingResume(item, stored ?? fallback);
-    }
-
-    async function loadDocReviewQueue(targetDocId?: string, resumeHint?: DocReviewResume | null) {
-        if (!siyuanApi.sqlQuery || isDisposed) return;
-        const seq = ++docReviewSeq;
-        try {
-            const rows = await queryDocReviewRowsWithClosedFallback({
-                sqlQuery: siyuanApi.sqlQuery,
-                listAllNotebooks: siyuanApi.listAllNotebooks,
-                openNotebook: siyuanApi.openNotebook,
-                targetDocId,
-            });
-            if (isDisposed || seq !== docReviewSeq) return;
-            const items = (Array.isArray(rows) ? rows : []).map(r => parseDocReviewItem(r));
-            if (targetDocId) {
-                const idx = items.findIndex(it => it.docId === targetDocId);
-                if (idx > 0) {
-                    const [target] = items.splice(idx, 1);
-                    items.unshift(target);
-                }
-            }
-            docReviewQueue = items;
-            currentDocReviewItem = items[0] ?? null;
-            // 续读位置只对用户点开的这篇生效；队列里其它文档各自读自己的断点
-            syncDocReadingResume(currentDocReviewItem, items[0]?.docId === targetDocId ? resumeHint : null);
-            if (items.length > 0) {
-                isDocumentReview = true;
-                sessionDone = false;
-            } else {
-                showMessage(t.docReviewNone, 2000, "info");
-            }
-        } catch (e) {
-            if (isDisposed || seq !== docReviewSeq) return;
-            showMessage(tx("c1254_cards_0142", "加载文档温故队列失败：") + friendlyError(e, t), 3000, "error");
-        }
-    }
-
-    async function handleDocRate(rating: 1 | 2 | 3 | 4) {
-        if (!currentDocReviewItem || !siyuanApi.setBlockAttrs || docRateBusy) return;
-        docRateBusy = true;
-        const item = currentDocReviewItem;
-        try {
-            let encrypted: { ok: boolean } | null = null;
-            try {
-                encrypted = await ctx.checkEncryptedBlocks?.([item.docId]) ?? null;
-            } catch {
-                // 预检失败放行，交给内核最终校验。
-            }
-            if (encrypted && !encrypted.ok) {
-                showMessage(ctx.encryptedNotebookBlockedText?.(encrypted)
-                    ?? tx("c1254_cards_0118", "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"), 3600, "error");
-                return;
-            }
-            const nextAttrs = buildDocReviewAttrs(rating, item);
-            const prevAttrs: Record<string, string | null> = {};
-            const existingAttrs = await siyuanApi.getBlockAttrs?.(item.docId).catch(() => null);
-            for (const key of Object.keys(nextAttrs)) {
-                prevAttrs[key] = existingAttrs && Object.prototype.hasOwnProperty.call(existingAttrs, key)
-                    ? existingAttrs[key]
-                    : null;
-            }
-            await siyuanApi.setBlockAttrs(item.docId, nextAttrs);
-            clearDocRatingUndo();
-            lastDocRatingUndo = { item, rating, prevAttrs };
-            docRatingUndoTimer = setTimeout(() => {
-                docRatingUndoTimer = null;
-                lastDocRatingUndo = null;
-            }, 8000);
-            showMessage(tx("c1254_cards_0143", "文档温故进度已更新（8 秒内可撤销）"), 2200, "info");
-            docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
-            currentDocReviewItem = docReviewQueue[0] ?? null;
-            syncDocReadingResume(currentDocReviewItem);
-            if (!currentDocReviewItem) {
-                isDocumentReview = false;
-                sessionDone = true;
-            }
-        } catch (e) {
-            showMessage(friendlyError(e, t), 3000, "error");
-        } finally {
-            docRateBusy = false;
-        }
-    }
-
-    async function undoLastDocRate() {
-        const snap = lastDocRatingUndo;
-        if (!snap || !siyuanApi.setBlockAttrs || docRateBusy) return;
-        docRateBusy = true;
-        clearDocRatingUndo();
-        try {
-            await siyuanApi.setBlockAttrs(snap.item.docId, snap.prevAttrs as Record<string, string>);
-            docReviewQueue = [snap.item, ...docReviewQueue.filter(d => d.docId !== snap.item.docId)];
-            currentDocReviewItem = snap.item;
-            isDocumentReview = true;
-            sessionDone = false;
-            syncDocReadingResume(snap.item);
-            showMessage(t?.review?.docReviewUndoDoneToast ?? t?.review?.undoDone ?? "", 2000, "info");
-        } catch (e) {
-            showMessage(friendlyError(e, t), 3000, "error");
-        } finally {
-            docRateBusy = false;
-        }
-    }
-
-    async function handleDocSnooze(days: number) {
-        if (!currentDocReviewItem || !siyuanApi.setBlockAttrs) return;
-        const item = currentDocReviewItem;
-        try {
-            await siyuanApi.setBlockAttrs(item.docId, buildDocSnoozeAttrs(item, days));
-            showMessage(tx("c1254_cards_0144", "已延期 ${days} 天", { days }), 2000, "info");
-            docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
-            currentDocReviewItem = docReviewQueue[0] ?? null;
-            syncDocReadingResume(currentDocReviewItem);
-            if (!currentDocReviewItem) {
-                isDocumentReview = false;
-            }
-        } catch (e) {
-            showMessage(friendlyError(e, t), 3000, "error");
-        }
-    }
-
-    async function handleDocRemove() {
-        if (!currentDocReviewItem || !siyuanApi.setBlockAttrs) return;
-        const item = currentDocReviewItem;
-        try {
-            await siyuanApi.setBlockAttrs(item.docId, buildDocRemoveAttrs());
-            showMessage(tx("c1254_cards_0145", "已移出文档温故排期"), 2000, "info");
-            docReviewQueue = docReviewQueue.filter(d => d.docId !== item.docId);
-            currentDocReviewItem = docReviewQueue[0] ?? null;
-            syncDocReadingResume(currentDocReviewItem);
-            if (!currentDocReviewItem) {
-                isDocumentReview = false;
-            }
-        } catch (e) {
-            showMessage(friendlyError(e, t), 3000, "error");
-        }
-    }
+    // 文档温故会话（T-W3-05：已拆入 hooks/use-review-doc-session.ts，接入共享 requestScope/timerScope）
+    const {
+        clearDocRatingUndo,
+        loadDocReviewQueue,
+        handleDocRate,
+        undoLastDocRate,
+        handleDocSnooze,
+        handleDocRemove,
+    } = createReviewDocSessionController({
+        docReviewScope: asyncScopes.docReview,
+        timers: asyncScopes.timers,
+        getI18n: () => t,
+        tx: (key, fallback, params) => tx(key, fallback, params),
+        checkEncryptedBlocks: (ids) => ctx.checkEncryptedBlocks ? ctx.checkEncryptedBlocks(ids) : Promise.resolve({ ok: true }),
+        encryptedNotebookBlockedText: (res) => ctx.encryptedNotebookBlockedText?.(res)
+            ?? tx("c1254_cards_0118", "加密笔记本暂不支持闪卡复习，请改用普通笔记本。"),
+        getQueue: () => docReviewQueue,
+        setQueue: (items) => { docReviewQueue = items; },
+        getCurrentItem: () => currentDocReviewItem,
+        setCurrentItem: (item) => { currentDocReviewItem = item; },
+        setReadingResume: (resume) => { docReadingResume = resume; },
+        setIsDocumentReview: (active) => { isDocumentReview = active; },
+        setSessionDone: (done) => { sessionDone = done; },
+        getRateBusy: () => docRateBusy,
+        setRateBusy: (busy) => { docRateBusy = busy; },
+        getLastUndo: () => lastDocRatingUndo,
+        setLastUndo: (snap) => { lastDocRatingUndo = snap; },
+    });
 
     // 遮罩 overlay 定位：监听图片加载、卡面布局和视口变化，避免晚加载或窄屏时坐标过期。
     $effect(() => {
@@ -4827,6 +4210,7 @@
             (dueSharedApi as any).setActiveReviewSessionProvider?.(null);
         }
         isDisposed = true;
+        asyncScopes.dispose();
         if (prevLeftDock || prevRightDock || prevBottomDock) {
             void applyZenMode(false);
         }
@@ -4834,10 +4218,7 @@
         throttledViewportChange.cancel();
         clearAutoSubmitTimer();
         clearDocRatingUndo();
-        if (targetCelebrationTimer) {
-            clearTimeout(targetCelebrationTimer);
-            targetCelebrationTimer = null;
-        }
+        targetCelebrationTimer = null;
         stopTimeout(); // AJ7：销毁时清理倒计时，防止泄漏
         stopRequeueTimers();
         if (typeof window !== "undefined" && window.visualViewport) {

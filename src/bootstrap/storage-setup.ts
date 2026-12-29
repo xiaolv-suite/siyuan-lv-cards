@@ -5,6 +5,7 @@
 
 import { createPersist, type PersistQueue } from "@/libs/persist";
 import { createStorageCoordinator, type StorageCoordinator } from "@/core/storage-coordinator";
+import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
 import { loadHubServices } from "@/bootstrap/chunk-loaders";
 import { AI_JOBS_DATA } from "@/bootstrap/storage-keys";
 import type { AIJobsData } from "@/core/ai-jobs";
@@ -121,6 +122,7 @@ export function setupStorageInfrastructure(plugin: any) {
             }
         },
         hasPendingTimers: () => Boolean(plugin.saveRevlogTimer || plugin.settingsSaveTimer),
+        revlogShardStorage: createPluginRevlogShardStorage(plugin),
         loadHubServices,
     });
 

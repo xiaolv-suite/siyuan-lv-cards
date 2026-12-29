@@ -240,15 +240,16 @@ describe("A5-1 复习页 AI 修卡：plugin:* 卡只写卡源 pluginData", () =>
 
     it("review.svelte 的修卡桥已接上卡源读写端口（pluginData + reconcile，带乐观锁）", () => {
         const reviewSrc = readFileSync(resolve(import.meta.dirname, "../src/ui/review.svelte"), "utf8");
-        expect(reviewSrc).toContain("writePluginData");
-        expect(reviewSrc).toContain('target: "plugin-card-source"');
-        expect(reviewSrc).toContain('entityType: "cardSource"');
-        expect(reviewSrc).toContain("entityID: sourceID");
-        expect(reviewSrc).toContain("expectedRevisionID: revisionID");
-        expect(reviewSrc).toContain("reconcileFlashcardSource(");
+        const coachHookSrc = readFileSync(resolve(import.meta.dirname, "../src/ui/review/hooks/use-review-coach.ts"), "utf8");
+        expect(coachHookSrc).toContain("writePluginData");
+        expect(coachHookSrc).toContain('target: "plugin-card-source"');
+        expect(coachHookSrc).toContain('entityType: "cardSource"');
+        expect(coachHookSrc).toContain("entityID: sourceID");
+        expect(coachHookSrc).toContain("expectedRevisionID: revisionID");
+        expect(coachHookSrc).toContain("reconcileFlashcardSource(");
         expect(reviewSrc).toContain("repair={coachRepairBridge}");
         // 允许 AI 改的字段是白名单：选项/答案键不交给模型
-        expect(reviewSrc).toContain("PLUGIN_REPAIR_EDITABLE_KEYS = [\"question\", \"answer\", \"hint\", \"stem\", \"analysis\", \"title\"]");
+        expect(coachHookSrc).toContain("PLUGIN_REPAIR_EDITABLE_KEYS = [\"question\", \"answer\", \"hint\", \"stem\", \"analysis\", \"title\"]");
     });
 });
 

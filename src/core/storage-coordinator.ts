@@ -15,6 +15,13 @@ import { withExternalIntakeLock } from "@/libs/external-intake-lock";
 import { readPluginJsonFile, writePluginJsonFile } from "@/api/plugin-json-file";
 import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
 import { purgeRevlogShards, type RevlogShardStorage } from "@/core/revlog-shards";
+import {
+    isShardedPetalKey,
+    PetalShardManager,
+    SHARDED_PETAL_KEYS,
+    type PetalShardStorage,
+    type ShardedPetalKey,
+} from "@/core/petal-shards";
 import { INTAKE_JOURNAL, assertSafeIntakeRestore } from "@/core/external-card-intake";
 import { applyRestoreTransaction } from "@/core/data-transfer";
 import { ALL_STORE_KEYS, REVLOG_DATA, SETTINGS_DATA, TIER1_STORE_KEYS } from "@/bootstrap/storage-keys";
@@ -60,6 +67,12 @@ export interface StorageCoordinatorOptions {
      * 纯 plugin-data 环境退化为同实例已知键集合。
      */
     revlogShardStorage?: RevlogShardStorage;
+    /** 高频 petal JSON（inbox/error-tags/exam-plans/incremental-reading-*）分片存储（测试可注入） */
+    petalShardStorage?: PetalShardStorage;
+    /** 分片写入设备标识（默认取 resolveRevlogDeviceId） */
+    petalShardDeviceId?: string;
+    /** 分片时间戳提供器（测试可注入确定时钟） */
+    petalShardNow?: () => number;
 }
 
 export class StorageCoordinator {
@@ -82,6 +95,8 @@ export class StorageCoordinator {
     private readonly readOnlySlots = new Map<string, string>();
     /** 懒创建的分片存储（宿主未注入时使用） */
     private fallbackShardStorage: RevlogShardStorage | null = null;
+    /** 高频 petal JSON 按设备分片管理器（懒初始化） */
+    private petalShardManager: PetalShardManager | null = null;
 
     constructor(options: StorageCoordinatorOptions) {
         this.options = options;
@@ -95,6 +110,10 @@ export class StorageCoordinator {
     /** 记录某槽当前磁盘内容基线（启动装载后），供后续无变更写入短路。 */
     public rememberPersisted(key: string, data: unknown): void {
         this.persistedHashes.set(key, this.hashOf(data));
+        const manager = this.resolvePetalShardManager();
+        if (manager && isShardedPetalKey(key)) {
+            manager.rememberBaseline(key, data);
+        }
         this.options.rememberPersisted?.(key, data);
     }
 
@@ -147,6 +166,62 @@ export class StorageCoordinator {
         return this.fallbackShardStorage;
     }
 
+    private resolvePetalShardManager(): PetalShardManager | null {
+        if (this.petalShardManager) return this.petalShardManager;
+        if (this.options.petalShardStorage) {
+            this.petalShardManager = new PetalShardManager({
+                storage: this.options.petalShardStorage,
+                deviceId: this.options.petalShardDeviceId,
+                now: this.options.petalShardNow,
+            });
+            return this.petalShardManager;
+        }
+        const hasKernelEnv = typeof window !== "undefined"
+            && Boolean((window as any).siyuan || (window as any).__lvForceKernelFileApi)
+            && !(window as any).__lvRevlogUsePluginDataOnly;
+        if (!hasKernelEnv) return null;
+        this.petalShardManager = new PetalShardManager({
+            storage: this.resolveRevlogShardStorage(),
+            deviceId: this.options.petalShardDeviceId,
+            now: this.options.petalShardNow,
+        });
+        return this.petalShardManager;
+    }
+
+    public isPetalShardingActive(): boolean {
+        return this.resolvePetalShardManager() !== null;
+    }
+
+    /** 合并指定高频槽位的历史单文件与全部设备分片；非分片槽位或未启用分片时原样返回。 */
+    public async readShardedSlot(key: string, legacyRaw: unknown): Promise<unknown> {
+        const manager = this.resolvePetalShardManager();
+        if (!manager || !isShardedPetalKey(key)) return legacyRaw;
+        try {
+            return await manager.readMerged(key, legacyRaw);
+        } catch (err) {
+            lvLog("warn", `[petal-shards] merge ${key} failed, fallback to legacy blob: ${sanitizeLvUserError(err)}`);
+            return legacyRaw;
+        }
+    }
+
+    private async mergeLoadedPetalSlots(
+        loaded: Record<string, unknown>,
+        keys: readonly string[],
+    ): Promise<Record<string, unknown>> {
+        const manager = this.resolvePetalShardManager();
+        if (!manager) return loaded;
+        const shardedKeys = keys.filter((k): k is ShardedPetalKey => isShardedPetalKey(k));
+        if (shardedKeys.length === 0) return loaded;
+        const mergedEntries = await Promise.all(
+            shardedKeys.map(async (key) => [key, await this.readShardedSlot(key, loaded[key])] as const),
+        );
+        const out = { ...loaded };
+        for (const [key, value] of mergedEntries) {
+            out[key] = value;
+        }
+        return out;
+    }
+
     // =========================================================================
     // 1. 分级装载调度 (Tier 1 & Tier 2)
     // =========================================================================
@@ -165,22 +240,24 @@ export class StorageCoordinator {
                 this.clearSlotReadOnly(key);
             }
         }
-        return loaded;
+        return this.mergeLoadedPetalSlots(loaded, TIER1_STORE_KEYS);
     }
 
     public async readTier2Stores(): Promise<Record<string, unknown>> {
-        return readTier2PluginStores((key) =>
+        const loaded = await readTier2PluginStores((key) =>
             key === INTAKE_JOURNAL
                 ? readPluginJsonFile(this.pluginName, key).catch(() => null)
                 : this.options.loadData(key),
         );
+        return this.mergeLoadedPetalSlots(loaded, Object.keys(loaded));
     }
 
     public async readAllStores(): Promise<Record<string, unknown>> {
-        return readAllPluginStores(
+        const loaded = await readAllPluginStores(
             (key) => (key === INTAKE_JOURNAL ? readPluginJsonFile(this.pluginName, key) : this.options.loadData(key)),
             ALL_STORE_KEYS,
         );
+        return this.mergeLoadedPetalSlots(loaded, ALL_STORE_KEYS);
     }
 
     public cancelTier2Schedule(): void {
@@ -262,6 +339,12 @@ export class StorageCoordinator {
         const write = async (): Promise<void> => {
             const payloadHash = this.hashOf(data);
             if (this.persistedHashes.get(key) === payloadHash) return;
+            const manager = this.resolvePetalShardManager();
+            if (manager && isShardedPetalKey(key)) {
+                await manager.saveDelta(key, data);
+                this.persistedHashes.set(key, payloadHash);
+                return;
+            }
             await this.options.saveData(key, data);
             this.persistedHashes.set(key, payloadHash);
         };
@@ -299,6 +382,12 @@ export class StorageCoordinator {
         const write = async (): Promise<void> => {
             const payloadHash = this.hashOf(data);
             if (this.persistedHashes.get(key) === payloadHash) return;
+            const manager = this.resolvePetalShardManager();
+            if (manager && isShardedPetalKey(key)) {
+                await manager.saveDelta(key, data);
+                this.persistedHashes.set(key, payloadHash);
+                return;
+            }
             if (this.options.saveOnce) await this.options.saveOnce(key, operationId, data);
             else await this.options.saveData(key, data);
             this.persistedHashes.set(key, payloadHash);
@@ -488,6 +577,17 @@ export class StorageCoordinator {
                 } catch (purgeErr) {
                     shardPurgeOk = false;
                     lvLog("error", `[lvBackup] revlog shard purge failed: ${purgeErr instanceof Error ? purgeErr.message : String(purgeErr)}`);
+                }
+            }
+            const petalManager = this.resolvePetalShardManager();
+            if (petalManager) {
+                for (const shardedKey of SHARDED_PETAL_KEYS) {
+                    if (!Object.prototype.hasOwnProperty.call(restoreFiles, shardedKey)) continue;
+                    const purged = await petalManager.purgeSlot(shardedKey);
+                    if (purged.failedKeys.length > 0) {
+                        shardPurgeOk = false;
+                        lvLog("error", `[lvBackup] petal shard purge incomplete (${shardedKey}): ${purged.failedKeys.join(", ")}`);
+                    }
                 }
             }
             if (this.options.reloadLocalStoresBounded) {

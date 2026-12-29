@@ -51,14 +51,15 @@ describe("v4.1 小驴闪卡 P1 全量清零 + 图片遮挡 2.0 (TDD)", () => {
         });
     });
 
-    describe("3. review.svelte loadQueue 每次 await 后 seq !== queueSeq 守卫", () => {
-        it("V2 cram 全量兜底 queryCardsDualTrack 与 legacy 分页每次 await 后均有 seq !== queueSeq 守卫", () => {
+    describe("3. review.svelte loadQueue 每次 await 后请求作用域守卫（requestScope / isCurrentQueue）", () => {
+        it("V2 cram 全量兜底 queryCardsDualTrack 与 legacy 分页每次 await 后均有 !isCurrentQueue() 守卫", () => {
             const src = readFileSync(resolve(import.meta.dirname, "../src/ui/review.svelte"), "utf8");
+            expect(src).toContain("asyncScopes.queue.isCurrent(queueToken)");
             const v2CramBlock = src.slice(src.indexOf("queryCardsDualTrack({"), src.indexOf("if ((cramActive || isCramMode) && v2State !== \"Active\")"));
-            expect(v2CramBlock).toMatch(/if\s*\(\s*seq\s*!==\s*queueSeq\s*\)\s*return;/);
+            expect(v2CramBlock).toMatch(/if\s*\(\s*!isCurrentQueue\(\)\s*\)\s*return\s+false;/);
 
             const legacyCramBlock = src.slice(src.indexOf("if ((cramActive || isCramMode) && v2State !== \"Active\")"), src.indexOf("for (const c of cards)"));
-            expect(legacyCramBlock).toMatch(/if\s*\(\s*seq\s*!==\s*queueSeq\s*\)\s*return;/);
+            expect(legacyCramBlock).toMatch(/if\s*\(\s*!isCurrentQueue\(\)\s*\)\s*return\s+false;/);
         });
     });
 

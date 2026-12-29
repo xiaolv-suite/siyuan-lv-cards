@@ -124,11 +124,17 @@ export function getProgressiveReadingStore(plugin: TabRegistrarHost): Progressiv
     const store = createProgressiveReadingStore({
         loadQueue: async () => {
             const { readPluginJsonFile } = await import("@/api/plugin-json-file");
-            return readPluginJsonFile(plugin.name, PROGRESSIVE_QUEUE_DATA);
+            const raw = await readPluginJsonFile(plugin.name, PROGRESSIVE_QUEUE_DATA);
+            return plugin.storageCoordinator?.readShardedSlot
+                ? plugin.storageCoordinator.readShardedSlot(PROGRESSIVE_QUEUE_DATA, raw)
+                : raw;
         },
         loadPositions: async () => {
             const { readPluginJsonFile } = await import("@/api/plugin-json-file");
-            return readPluginJsonFile(plugin.name, READING_POSITIONS_DATA);
+            const raw = await readPluginJsonFile(plugin.name, READING_POSITIONS_DATA);
+            return plugin.storageCoordinator?.readShardedSlot
+                ? plugin.storageCoordinator.readShardedSlot(READING_POSITIONS_DATA, raw)
+                : raw;
         },
         saveQueue: (data) => plugin.storageCoordinator.save(PROGRESSIVE_QUEUE_DATA, data),
         savePositions: (data) => plugin.storageCoordinator.save(READING_POSITIONS_DATA, data),

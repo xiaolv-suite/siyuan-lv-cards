@@ -878,7 +878,9 @@ describe("LV-UX-11 防丢稿守卫与温故撤销 i18n 键", () => {
     it("文档温故 8 秒撤销提示有专用键（zh-CN/en 对齐）", () => {
         const zh = JSON.parse(readFileSync(resolve(process.cwd(), "public/i18n/zh-CN.json"), "utf8"));
         const en = JSON.parse(readFileSync(resolve(process.cwd(), "public/i18n/en.json"), "utf8"));
-        const src = readFileSync(resolve(process.cwd(), "src/ui/review.svelte"), "utf8");
+        const src = readFileSync(resolve(process.cwd(), "src/ui/review.svelte"), "utf8")
+            + "\n"
+            + readFileSync(resolve(process.cwd(), "src/ui/review/hooks/use-review-doc-session.ts"), "utf8");
         expect(zh.docReviewDoneUndoToast).toContain("8 秒内可撤销");
         expect(en.docReviewDoneUndoToast).toContain("8 seconds");
         expect(src).toContain("c1254_cards_0143");
