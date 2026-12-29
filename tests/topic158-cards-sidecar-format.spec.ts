@@ -28,13 +28,16 @@ describe("topic#158 WP4 · package.zip.sha256 空格格式统一", () => {
         const status = read("docs/CURRENT-STATUS.md");
         const version = String(JSON.parse(read("package.json")).version).replace(/\./g, "\\.");
         const release = status.match(new RegExp("^- Release 实际构建[^\\n]*?v" + version + "[^\\n]*?`package\\.zip`[^\\n]*?SHA-256 `([0-9a-f]{64})`", "m"));
+        const latestPublishedRelease = status.match(/^- Release 实际构建[^\n]*?`package\.zip`[^\n]*?SHA-256 `([0-9a-f]{64})`/m);
         const local = status.match(new RegExp("^- 本地构建[^\\n]*?v" + version + "[^\\n]*?`package\\.zip`[^\\n]*?SHA-256 `([0-9a-f]{64})`", "m"));
-        // 已回写当前版本 Release 实际行时必须等于 Release 实际散列；尚未回写（补发准备/首次构建态）时必须等于当前版本本地构建行。
+        // 已回写当前版本 Release 实际行时必须等于当前版本 Release 实际散列；
+        // 尚未发布/回写（升版准备态）时，允许 tracked sidecar 保持上一版官方 Linux Release 散列（发版后由 Linux Release 回写）或匹配当前版本本地构建行。
         if (release) {
             expect(sidecar![1]).toBe(release[1]);
         } else {
             expect(local).not.toBeNull();
-            expect(sidecar![1]).toBe(local![1]);
+            const allowed = [latestPublishedRelease?.[1], local![1]].filter((v): v is string => Boolean(v));
+            expect(allowed).toContain(sidecar![1]);
         }
     });
 
