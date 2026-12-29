@@ -34,7 +34,7 @@
     import {
         FSRS_WEIGHT_COUNT,
         applyFsrsWeights,
-        fitFsrsWeights,
+        fitFsrsWeightsAsync,
         previewFsrsWeightWrite,
         type FitResult,
         type FsrsPresetIO,
@@ -42,6 +42,7 @@
         type FsrsPresetWritePreview,
         type FsrsReviewSample,
     } from "@/core/fsrs-optimizer";
+    import { requestScope } from "@/libs/core/lv-async-scope";
 
     import type { FlashcardV2State } from "@/api/v2-contract";
     import {
@@ -756,6 +757,8 @@
         return samples;
     }
 
+    const fsrsFitScope = requestScope();
+
     async function runFsrsFit() {
         if (fsrsBusy) return;
         fsrsBusy = true;
@@ -763,10 +766,14 @@
         fsrsInfo = "";
         fsrsPreview = null;
         fsrsApplyMsg = "";
-        try {
+        const outcome = await fsrsFitScope.run(async (scopeCtx) => {
             const samples = await readLocalReviewSamples();
+            if (!scopeCtx.isCurrent()) return null;
             fsrsReviewCount = samples.length;
-            const fit = fitFsrsWeights(samples, { maxRounds: 6 });
+            return fitFsrsWeightsAsync(samples, { maxRounds: 6, signal: scopeCtx.signal });
+        });
+        if (outcome.ok && outcome.value) {
+            const fit = outcome.value;
             fsrsFit = fit;
             fsrsInfo = [
                 `本地真实复习 ${fit.after.samples} 条`,
@@ -775,9 +782,10 @@
                 fit.improved ? "拟合有改善" : "拟合没有改善（保留默认权重更稳）",
             ].join(" · ");
             live = fsrsInfo;
-        } catch (e) {
-            fsrsError = sanitizeLvUserError(e);
-        } finally {
+        } else if (!outcome.ok && outcome.reason === "error") {
+            fsrsError = sanitizeLvUserError(outcome.error);
+        }
+        if (!fsrsFitScope.disposed) {
             fsrsBusy = false;
         }
     }
@@ -961,7 +969,7 @@
         loadSimilarDecisions();
         void runScan();
     });
-    onDestroy(() => { scanSeq += 1; v2InvalidSeq += 1; });
+    onDestroy(() => { scanSeq += 1; v2InvalidSeq += 1; fsrsFitScope.dispose(); });
 
     function onKeydown(e: KeyboardEvent) {
         if (!shouldHandleWindowShortcut(e, pageRootEl)) return;

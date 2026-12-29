@@ -29,11 +29,7 @@ export function inflateRaw(bytes: Uint8Array): Uint8Array {
     return new Uint8Array(zlib.inflateRawSync(bytes));
 }
 
-/**
- * 跨端异步解压：优先保留桌面 node:zlib 同步能力；无 require 或 zlib 不可用时退化到
- * Web 标准 DecompressionStream("deflate-raw")（移动端/浏览器渲染端可用）。
- */
-export async function inflateRawAsync(bytes: Uint8Array): Promise<Uint8Array> {
+function resolveNodeZlibInflateRawSync(): ((input: Uint8Array) => Uint8Array) | null {
     const req = (globalThis as Record<string, unknown>).require;
     if (typeof req === "function") {
         try {
@@ -41,11 +37,35 @@ export async function inflateRawAsync(bytes: Uint8Array): Promise<Uint8Array> {
                 inflateRawSync?: (input: Uint8Array) => Uint8Array;
             };
             if (typeof zlib?.inflateRawSync === "function") {
-                return new Uint8Array(zlib.inflateRawSync(bytes));
+                return zlib.inflateRawSync;
             }
         } catch {
-            // 宿主 require 失败时继续走 DecompressionStream 跨端路径
+            // 继续尝试 process.getBuiltinModule
         }
+    }
+    const proc = (globalThis as unknown as { process?: { getBuiltinModule?: (id: string) => any } }).process;
+    const getBuiltin = proc?.getBuiltinModule;
+    if (typeof getBuiltin === "function") {
+        try {
+            const zlib = getBuiltin("node:zlib") as { inflateRawSync?: (input: Uint8Array) => Uint8Array } | null;
+            if (typeof zlib?.inflateRawSync === "function") {
+                return zlib.inflateRawSync;
+            }
+        } catch {
+            return null;
+        }
+    }
+    return null;
+}
+
+/**
+ * 跨端异步解压：优先保留桌面 node:zlib 同步能力；无 require 或 zlib 不可用时退化到
+ * Web 标准 DecompressionStream("deflate-raw")（移动端/浏览器渲染端可用）。
+ */
+export async function inflateRawAsync(bytes: Uint8Array): Promise<Uint8Array> {
+    const syncInflate = resolveNodeZlibInflateRawSync();
+    if (syncInflate) {
+        return new Uint8Array(syncInflate(bytes));
     }
     const DecompressionStreamCtor = (globalThis as unknown as {
         DecompressionStream?: new (format: string) => {

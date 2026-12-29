@@ -81,12 +81,12 @@ describe("OPT-05 · manager LIKE 转义", () => {
 
 describe("OPT-05 · 文档温故评级防重锁", () => {
     it("handleDocRate 有在途锁与 finally 释放", () => {
-        const src = read("src/ui/review.svelte");
-        const start = src.indexOf("async function handleDocRate");
-        const block = src.slice(start, start + 2200);
-        expect(block).toMatch(/docRateBusy\)\s*return/);
-        expect(block).toMatch(/docRateBusy\s*=\s*true/);
-        expect(block).toMatch(/finally\s*\{[\s\S]*docRateBusy\s*=\s*false/);
+        const src = read("src/ui/review/hooks/use-review-doc-session.ts");
+        const start = src.indexOf("const handleDocRate = async");
+        const block = src.slice(start, start + 2600);
+        expect(block).toMatch(/getRateBusy\(\)\)\s*return/);
+        expect(block).toMatch(/setRateBusy\(true\)/);
+        expect(block).toMatch(/finally\s*\{[\s\S]*setRateBusy\(false\)/);
     });
 
     it("来源预览浮层 detached 到 body，并移除最后一条全局红线兜底查询", () => {

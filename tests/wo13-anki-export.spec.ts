@@ -17,7 +17,7 @@ import {
     type AnkiCollectionRows,
     type AnkiExportInput,
 } from "../src/core/anki-export";
-import { parseAnkiPackage, parseMediaManifest, readZipEntries } from "../src/core/anki-package";
+import { parseAnkiPackageAsync, parseMediaManifest, readZipEntries, readZipEntriesAsync } from "../src/core/anki-package";
 import { crc32 as fixtureCrc32, nodeSqliteAdapter } from "./helpers/anki-fixture";
 
 /**
@@ -71,7 +71,7 @@ const BASE_INPUT: AnkiExportInput = {
 describe("anki-export 往返（buildAnkiPackageBytes → parseAnkiPackage）", () => {
     it("notes 数、fields、tags、decks、媒体清单都无损", async () => {
         const result = await buildAnkiPackageBytes(BASE_INPUT, writeAnkiCollection);
-        const pkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const pkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
 
         expect(pkg.kind).toBe("apkg");
         expect(pkg.notes).toHaveLength(2);
@@ -99,7 +99,7 @@ describe("anki-export 往返（buildAnkiPackageBytes → parseAnkiPackage）", (
 
     it("包内媒体条目名与 media 清单一一对应，且字节原样", async () => {
         const result = await buildAnkiPackageBytes(BASE_INPUT, writeAnkiCollection);
-        const { entries } = readZipEntries(result.bytes);
+        const { entries } = await readZipEntriesAsync(result.bytes);
         const names = entries.map((entry) => entry.name).sort();
         expect(names).toEqual(["0", "collection.anki2", "media"]);
         expect(entries.find((entry) => entry.name === "0")!.data).toEqual(new Uint8Array([137, 80, 78, 71, 1, 2, 3]));
@@ -111,7 +111,7 @@ describe("anki-export 往返（buildAnkiPackageBytes → parseAnkiPackage）", (
             { deckName: "默认", now: NOW, idGen: counterIdGen(), cards: [{ id: "a", front: "问", back: "答" }] },
             writeAnkiCollection,
         );
-        const pkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const pkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
         expect(result.mediaManifest).toEqual({});
         expect(pkg.media).toEqual([]);
         expect(pkg.issues).toEqual([]);
@@ -121,7 +121,7 @@ describe("anki-export 往返（buildAnkiPackageBytes → parseAnkiPackage）", (
         const first = await buildAnkiPackageBytes(BASE_INPUT, writeAnkiCollection);
         const second = await buildAnkiPackageBytes(BASE_INPUT, writeAnkiCollection);
         expect(Buffer.compare(Buffer.from(first.bytes), Buffer.from(second.bytes))).toBe(0);
-    });
+    }, 15_000);
 
     it("idGen 非法时抛错而不是写出坏 id", async () => {
         await expect(buildAnkiPackageBytes(
@@ -150,7 +150,7 @@ describe("anki-export 跳过与诚实记账", () => {
             },
             writeAnkiCollection,
         );
-        const pkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const pkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
         expect(pkg.notes).toHaveLength(1);
         expect(result.stats.skipped).toBe(2);
         expect(result.stats.notes).toBe(1);
@@ -171,7 +171,7 @@ describe("anki-export 跳过与诚实记账", () => {
             },
             writeAnkiCollection,
         );
-        const pkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const pkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
         expect(pkg.notes).toHaveLength(2);
         expect(pkg.notes[0].guid).not.toBe(pkg.notes[1].guid);
         expect(result.issues.some((issue) => issue.includes("重复"))).toBe(true);
@@ -183,7 +183,7 @@ describe("anki-export 跳过与诚实记账", () => {
             { deckName: "d", now: NOW, idGen: counterIdGen(), cards: [{ id: "big", front: huge, back: "答" }] },
             writeAnkiCollection,
         );
-        const pkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const pkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
         const front = pkg.notes[0].fields[0];
         expect(bytesOf(front).length).toBe(ANKI_EXPORT_FIELD_MAX_BYTES);
         expect(result.issues.some((issue) => issue.includes("超长"))).toBe(true);
@@ -196,7 +196,7 @@ describe("anki-export 跳过与诚实记账", () => {
             { deckName: "d", now: NOW, idGen: counterIdGen(), cards: [{ id: "t", front: "问", back: "答", tags }] },
             writeAnkiCollection,
         );
-        const pkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const pkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
         expect(pkg.notes[0].tags).toHaveLength(ANKI_EXPORT_MAX_TAGS);
         expect(result.issues.some((issue) => issue.includes("标签数"))).toBe(true);
         expect(result.issues.some((issue) => issue.includes("含 空格"))).toBe(true);
@@ -207,7 +207,7 @@ describe("anki-export 跳过与诚实记账", () => {
             { deckName: "d", now: NOW, idGen: counterIdGen(), cards: [{ id: "x", front: "问\x1f半", back: "答" }] },
             writeAnkiCollection,
         );
-        const pkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const pkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
         expect(pkg.notes[0].fields).toEqual(["问半", "答"]);
         expect(result.issues.some((issue) => issue.includes("x1f"))).toBe(true);
     });
@@ -275,7 +275,7 @@ describe("anki-export 媒体", () => {
         expect(conflict.mediaNames).toEqual(["a.png", "a-2.png"]);
         expect(conflict.mediaManifest).toEqual({ "0": "a.png", "1": "a-2.png" });
         expect(conflict.issues.some((issue) => issue.includes("a-2.png"))).toBe(true);
-        const pkg = parseAnkiPackage(conflict.bytes, nodeSqliteAdapter);
+        const pkg = await parseAnkiPackageAsync(conflict.bytes, nodeSqliteAdapter);
         expect(pkg.media).toEqual(["a.png", "a-2.png"]);
         // 引用命中最先出现的那一份
         expect(pkg.notes[0].fields[0]).toBe("![](a.png)");

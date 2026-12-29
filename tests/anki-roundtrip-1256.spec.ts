@@ -9,7 +9,7 @@ import {
     mediaToAnkiFields,
     type AnkiCollectionRows,
 } from "../src/core/anki-export";
-import { parseAnkiPackage, parseMediaManifest, type AnkiPackage } from "../src/core/anki-package";
+import { parseAnkiPackage, parseAnkiPackageAsync, parseMediaManifest, type AnkiPackage } from "../src/core/anki-package";
 import { buildImportPreview } from "../src/core/anki-preview";
 import { composeCardLine } from "../src/core/anki-import";
 import { parseMediaRefs } from "../src/core/media-refs";
@@ -187,7 +187,7 @@ describe("B-ANKI-04/05 导入→导出→回读", () => {
             writeAnkiCollection,
         );
         expect(result.stats.notes).toBe(1);
-        const rtPkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const rtPkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
         expect(rtPkg.notes[0].fields.some((f) => f.includes("=="))).toBe(false);
         const rtPreview = buildImportPreview(rtPkg);
         expect(rtPreview.stats.importable).toBe(1);
@@ -245,7 +245,7 @@ describe("B-ANKI-04/05 导入→导出→回读", () => {
             writeAnkiCollection,
         );
         expect(result.issues.filter((i) => i.includes("未提供字节"))).toEqual([]);
-        const rtPkg = parseAnkiPackage(result.bytes, nodeSqliteAdapter);
+        const rtPkg = await parseAnkiPackageAsync(result.bytes, nodeSqliteAdapter);
         const rtPreview = buildImportPreview(rtPkg);
         expect(rtPreview.stats.importable).toBe(1);
         expect(rtPreview.cards[0]!.mediaRefs).toEqual(["中文 图片.png", "voice 发音.mp3"]);

@@ -82,6 +82,16 @@ export function createPluginRevlogShardStorage(plugin: {
             const cleanPrefix = prefix.replace(/^\/+/, "");
             if (useKernelFileApi()) {
                 const found = new Set<string>(knownKeys);
+                if (cleanPrefix.startsWith("petal-shards")) {
+                    const petalEntries = await readDirOnce(`${baseDir}/petal-shards`);
+                    for (const item of petalEntries) {
+                        if (!item?.name || item.isDir) continue;
+                        found.add(`petal-shards/${item.name}`);
+                    }
+                    return [...found]
+                        .filter((k) => k.startsWith(cleanPrefix))
+                        .sort();
+                }
                 const rootEntries = await readDirOnce(baseDir);
                 for (const item of rootEntries) {
                     if (!item?.name || item.isDir) continue;

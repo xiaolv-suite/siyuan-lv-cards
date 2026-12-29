@@ -8,6 +8,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { buildAnkiPackageBytes } from "@/core/anki-export";
@@ -21,6 +22,7 @@ function installRequire(): void {
         if (name === "node:fs") return fs;
         if (name === "node:os") return os;
         if (name === "node:path") return path;
+        if (name === "node:zlib") return zlib;
         throw new Error(`unexpected require(${name})`);
     });
 }

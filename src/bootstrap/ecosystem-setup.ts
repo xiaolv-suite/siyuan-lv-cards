@@ -437,11 +437,20 @@ export function getExternalIntake(plugin: any) {
         inbox: async (docID: string) => {
             const current = await readPluginJsonFile(plugin.name, INBOX_DATA) as { version?: number; items?: unknown } | null;
             if (current && (current.version !== 1 || !Array.isArray(current.items))) throw new Error("Invalid material inbox; no replacement written");
-            const next = normalizeInbox(current);
+            const merged = plugin.storageCoordinator?.isPetalShardingActive?.()
+                ? await plugin.storageCoordinator.readShardedSlot(INBOX_DATA, current)
+                : current;
+            const next = normalizeInbox(merged);
             addInboxItem(next, docID);
-            await writePluginJsonFile(plugin.name, INBOX_DATA, next);
-            const raw = await readPluginJsonFile(plugin.name, INBOX_DATA);
-            if (!normalizeInbox(raw).items.some(item => item.blockID === docID)) throw new Error("Extract inbox readback failed");
+            if (plugin.storageCoordinator?.isPetalShardingActive?.()) {
+                await plugin.storageCoordinator.save(INBOX_DATA, next);
+                const verifyRaw = await plugin.storageCoordinator.readShardedSlot(INBOX_DATA, current);
+                if (!normalizeInbox(verifyRaw).items.some(item => item.blockID === docID)) throw new Error("Extract inbox readback failed");
+            } else {
+                await writePluginJsonFile(plugin.name, INBOX_DATA, next);
+                const raw = await readPluginJsonFile(plugin.name, INBOX_DATA);
+                if (!normalizeInbox(raw).items.some(item => item.blockID === docID)) throw new Error("Extract inbox readback failed");
+            }
             plugin.inbox = next;
             plugin.persistedInboxSnapshot = cloneStore(next);
             plugin.notifyInboxChanged();

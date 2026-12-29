@@ -216,15 +216,16 @@ describe("WO-08 复习页 AI 陪练：坏卡改写仅限插件自建卡", () => 
 
 describe("P0 AbortSignal 真透传（12.39 收口 LV-P0-1）", () => {
     it("review.svelte 宿主适配器四路全部透传 options.signal 到 coachChat", () => {
-        const src = readFileSync(resolve(process.cwd(), "src/ui/review.svelte"), "utf8");
-        expect(src).toMatch(/async function coachRequest\([^)]*opts\?:\s*\{\s*signal\?:\s*AbortSignal\s*\}/);
-        expect(src).toMatch(/service\.coachChat\(\{[\s\S]*?signal:\s*opts\.signal/);
-        expect(src).toMatch(/suggest:\s*async\s*\([^)]*opts\?:\s*\{\s*signal\?:\s*AbortSignal\s*\}/);
-        expect(src).toMatch(/coachRequest\("card-repair",\s*buildPluginSourceRepairPrompt\([^;]*\),\s*opts\)/);
-        expect(src).toMatch(/coachRequest\("card-repair",\s*buildBadCardRewritePrompt\([^;]*\),\s*opts\)/);
-        expect(src).toMatch(/requestHint=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("hint",\s*payload,\s*opts\)\}/);
-        expect(src).toMatch(/requestFeynman=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("feynman",\s*payload,\s*opts\)\}/);
-        expect(src).toMatch(/requestErrorCause=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("error-cause",\s*payload,\s*opts\)\}/);
+        const reviewSrc = readFileSync(resolve(process.cwd(), "src/ui/review.svelte"), "utf8");
+        const coachHookSrc = readFileSync(resolve(process.cwd(), "src/ui/review/hooks/use-review-coach.ts"), "utf8");
+        expect(coachHookSrc).toMatch(/const coachRequest = async \([^)]*opts\?:\s*\{\s*signal\?:\s*AbortSignal\s*\}/);
+        expect(coachHookSrc).toMatch(/service\.coachChat\(\{[\s\S]*?signal:\s*opts\.signal/);
+        expect(coachHookSrc).toMatch(/suggest:\s*async\s*\([^)]*opts\?:\s*\{\s*signal\?:\s*AbortSignal\s*\}/);
+        expect(coachHookSrc).toMatch(/coachRequest\("card-repair",\s*buildPluginSourceRepairPrompt\([^;]*\),\s*opts\)/);
+        expect(coachHookSrc).toMatch(/coachRequest\("card-repair",\s*buildBadCardRewritePrompt\([^;]*\),\s*opts\)/);
+        expect(reviewSrc).toMatch(/requestHint=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("hint",\s*payload,\s*opts\)\}/);
+        expect(reviewSrc).toMatch(/requestFeynman=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("feynman",\s*payload,\s*opts\)\}/);
+        expect(reviewSrc).toMatch(/requestErrorCause=\{\(payload,\s*opts\)\s*=>\s*coachRequest\("error-cause",\s*payload,\s*opts\)\}/);
     });
 
     it("切卡时四路请求均真正收到 AbortSignal 并触发 abort，无写回、无错误提示", async () => {

@@ -49,56 +49,31 @@
  *    本模块只保证读写契约、比对口径与回滚顺序，字段映射由 api 层适配后注入。
  */
 
-// ------------- 常量 -------------
+// ------------- 常量（由叶子模块 fsrs-constants 统一提供并重导出，保证零循环依赖） -------------
 
-/** 权重维度（FSRS-5 为 19 维）。 */
-export const FSRS_WEIGHT_COUNT = 19;
+import {
+    DEFAULT_FSRS_WEIGHTS,
+    FSRS_WEIGHT_BOUNDS,
+    FSRS_WEIGHT_COUNT,
+    validateFsrsWeights,
+    type FitOptions,
+    type FitResult,
+    type FsrsMetrics,
+    type FsrsReviewSample,
+    type FsrsWeightValidation,
+} from "./fsrs-constants";
 
-/** FSRS-5 官方默认 19 维权重（顺序即 w[0..18]）。 */
-export const DEFAULT_FSRS_WEIGHTS: readonly number[] = [
-    0.40255,
-    1.18385,
-    3.173,
-    15.69105,
-    7.1949,
-    0.5345,
-    1.4604,
-    0.0046,
-    1.54575,
-    0.1192,
-    1.01925,
-    1.9395,
-    0.11,
-    0.29605,
-    2.2698,
-    0.2315,
-    2.9898,
-    0.51655,
-    0.6621,
-];
-
-/** 每维合法区间 [min, max]，长度必须 19（下标即维度）。 */
-export const FSRS_WEIGHT_BOUNDS: ReadonlyArray<readonly [number, number]> = [
-    [0.1, 100], // w0   S0(Again)
-    [0.1, 100], // w1   S0(Hard)
-    [0.1, 100], // w2   S0(Good)
-    [0.1, 100], // w3   S0(Easy)
-    [1, 10], //    w4   D0 基准
-    [0.001, 4], // w5   D0 衰减
-    [0.001, 4], // w6   难度更新步长
-    [0, 1], //     w7   难度均值回归
-    [0, 6], //     w8   记住后稳定性增益
-    [0, 1], //     w9   稳定性衰减指数
-    [0.001, 6], // w10  记住后可提取性增益
-    [0.001, 4], // w11  遗忘后稳定性基准
-    [0.001, 0.5], // w12 遗忘难度指数
-    [0.001, 4], // w13  遗忘稳定性饱和
-    [0, 4], //     w14  遗忘可提取性惩罚
-    [0, 4], //     w15  保留位
-    [0, 4], //     w16  保留位
-    [0, 4], //     w17  同日/短时增益
-    [0, 4], //     w18  同日/短时偏移
-];
+export {
+    DEFAULT_FSRS_WEIGHTS,
+    FSRS_WEIGHT_BOUNDS,
+    FSRS_WEIGHT_COUNT,
+    validateFsrsWeights,
+    type FitOptions,
+    type FitResult,
+    type FsrsMetrics,
+    type FsrsReviewSample,
+    type FsrsWeightValidation,
+};
 
 /** 拟合轮次默认值。 */
 const DEFAULT_MAX_ROUNDS = 6;
@@ -131,18 +106,6 @@ const WEIGHT_EPSILON = 1e-9;
 
 // ------------- 类型 -------------
 
-export interface FsrsReviewSample {
-    cardID: string;
-    /** 1=Again 2=Hard 3=Good 4=Easy */
-    rating: number;
-    /** 毫秒时间戳（本地 revlog 的 reviewedAt） */
-    reviewedAt: number;
-    /** 距上次复习的天数；缺省时按同卡相邻样本时间差推算 */
-    elapsedDays?: number;
-    /** 新卡首次评分时可省略 */
-    state?: "new" | "learning" | "review" | "relearning";
-}
-
 export interface FsrsTrainingRow {
     cardID: string;
     seq: number;
@@ -154,36 +117,6 @@ export interface FsrsTrainingRow {
     difficulty: number;
     /** 真实检索结果：rating > 1 视为记住 */
     recalled: 0 | 1;
-}
-
-export interface FsrsMetrics {
-    logLoss: number;
-    rmse: number;
-    accuracy: number;
-    samples: number;
-}
-
-export interface FsrsWeightValidation {
-    ok: boolean;
-    issues: string[];
-    outOfBounds: Array<{ index: number; value: number; min: number; max: number }>;
-}
-
-export interface FitOptions {
-    initialWeights?: readonly number[];
-    maxRounds?: number;
-    /** 少于此样本数拒绝拟合（默认 200） */
-    minSamples?: number;
-    signal?: { aborted: boolean };
-}
-
-export interface FitResult {
-    weights: number[];
-    validation: FsrsWeightValidation;
-    before: FsrsMetrics;
-    after: FsrsMetrics;
-    rounds: number;
-    improved: boolean;
 }
 
 export interface FsrsPresetSnapshot {
@@ -577,50 +510,6 @@ export function evaluateWeights(reviews: readonly FsrsReviewSample[], weights: r
     return metricsOf(buildRowsFromNormalized(samples, weights));
 }
 
-// ------------- 校验 -------------
-
-function describeValue(value: unknown): string {
-    if (typeof value === "number") {
-        return Number.isNaN(value) ? "NaN" : String(value);
-    }
-    if (typeof value === "string") {
-        return `字符串 "${value}"`;
-    }
-    if (value === null) {
-        return "null";
-    }
-    if (value === undefined) {
-        return "undefined";
-    }
-    return typeof value;
-}
-
-/** 19 维权重合法性校验：非数组 / 长度≠19 / 非有限数字 / 越界，逐项收进 issues 与 outOfBounds。 */
-export function validateFsrsWeights(raw: unknown): FsrsWeightValidation {
-    const issues: string[] = [];
-    const outOfBounds: FsrsWeightValidation["outOfBounds"] = [];
-    if (!Array.isArray(raw)) {
-        return { ok: false, issues: ["权重必须是数组（19 维数字），当前不是数组"], outOfBounds };
-    }
-    if (raw.length !== FSRS_WEIGHT_COUNT) {
-        issues.push(`权重必须是 ${FSRS_WEIGHT_COUNT} 维，当前是 ${raw.length} 维`);
-    }
-    const limit = Math.min(raw.length, FSRS_WEIGHT_COUNT);
-    for (let i = 0; i < limit; i++) {
-        const value = raw[i];
-        if (typeof value !== "number" || !Number.isFinite(value)) {
-            issues.push(`第 ${i} 维权重不是有限数字（${describeValue(value)}）`);
-            continue;
-        }
-        const [min, max] = FSRS_WEIGHT_BOUNDS[i];
-        if (value < min || value > max) {
-            outOfBounds.push({ index: i, value, min, max });
-            issues.push(`第 ${i} 维权重 ${value} 超出合法区间 [${min}, ${max}]`);
-        }
-    }
-    return { ok: issues.length === 0 && outOfBounds.length === 0, issues, outOfBounds };
-}
-
 // ------------- 拟合 -------------
 
 function clampRounds(raw: number | undefined): number {
@@ -727,6 +616,16 @@ export function fitFsrsWeights(reviews: readonly FsrsReviewSample[], options: Fi
         improved: after.logLoss < before.logLoss,
     };
 }
+
+export {
+    createFsrsOptimizerWorkerSource,
+    fitFsrsWeightsAsync,
+    fitFsrsWeightsSliced,
+    type FitAsyncOptions,
+    type FitAsyncResult,
+    type FitProgress,
+    type FsrsWorkerLike,
+} from "./fsrs-optimizer-worker";
 
 // ------------- 写入预览 -------------
 
