@@ -1685,7 +1685,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         background: color-mix(in srgb, var(--lv-color-text) 5%, transparent);
         border: 1px solid var(--lv-border);
         font-size: var(--lv-type-meta-size);
-        color: var(--lv-color-text-muted);
+        color: var(--lv-color-text);
         box-sizing: border-box;
 
         .lv-hero-budget-label {
@@ -1726,7 +1726,7 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         background: color-mix(in srgb, var(--lv-color-text) 5%, transparent);
         border: 1px solid var(--lv-border);
         font-size: var(--lv-type-meta-size);
-        color: var(--lv-color-text-muted);
+        color: var(--lv-color-text);
         box-sizing: border-box;
         max-width: 100%;
         flex-wrap: wrap;
