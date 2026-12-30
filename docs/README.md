@@ -65,3 +65,12 @@
 | [22-术语表](./22-术语表.md) | 复习集/卡型/cram/S·D 等术语 |
 | [23-依赖许可证](./23-依赖许可证.md) | 依赖授权清单 |
 | [PRIVACY](./PRIVACY.md) | 本地优先与 AI 调用边界 |
+
+## 独立落地页与 Anki 迁移场景（T-W4-05）
+
+| 文档 | 内容 |
+|---|---|
+| [中文落地页（Markdown）](./landing/README.zh-CN.md) · [独立 HTML](./landing/index.zh-CN.html) | 小驴闪卡独立中文落地页：核心价值、能力矩阵、真实界面截图/动图与安装入口 |
+| [English landing page (Markdown)](./landing/README.en.md) · [standalone HTML](./landing/index.en.html) | English landing page with the same structure, screenshots and install path |
+| [Anki 迁移场景（中文）](./landing/anki-migration.zh-CN.md) · [流程演示页](./landing/anki-migration.zh-CN.html) | Anki `.apkg` / `.colpkg` 本地导入四步流程、幂等入组、迁移边界与截图证据 |
+| [Anki migration scenario (English)](./landing/anki-migration.en.md) · [workflow demo](./landing/anki-migration.en.html) | English workflow demo with honest GIF/recording boundaries and visual assets |

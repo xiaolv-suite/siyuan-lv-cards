@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lv Cards for SiYuan — Turn notes into long-term memory</title>
+<meta name="description" content="Lv Cards (siyuan-lv-cards): a local-first flashcard learning platform for SiYuan. Native kernel FSRS scheduling, block-level source tracing, pre-entry learnability guard, leech remediation, Anki / Obsidian interoperability.">
+<style>
+:root{
+  --ink:#17172a; --ink-2:#2c2b45; --muted:#64627c; --paper:#f7f6fc; --surface:#ffffff;
+  --purple:#5e59cb; --purple-deep:#403aa8; --purple-soft:#ebe9fb; --cyan:#0284c7; --cyan-soft:#e4f4fb;
+  --line:#dedcf0; --line-strong:#c9c5e5; --warm:#b65f18; --warm-soft:#fff2e2;
+  --display:"Noto Serif SC","Songti SC","STSong","SimSun",Georgia,"Times New Roman",serif;
+  --sans:"Segoe UI","Microsoft YaHei","Noto Sans SC","PingFang SC",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;color:var(--ink);background:var(--paper);font-family:var(--sans);line-height:1.65;-webkit-font-smoothing:antialiased}
+a{color:var(--purple-deep);text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{color:var(--cyan)}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px;border-radius:4px}
+.skip{position:absolute;left:12px;top:-60px;background:var(--ink);color:#fff;padding:8px 12px;border-radius:6px;z-index:20}
+.skip:focus{top:12px}
+.wrap{width:calc(100% - 48px);max-width:1180px;margin:0 auto}
+header.site{position:sticky;top:0;z-index:10;background:rgba(247,246,252,.9);backdrop-filter:blur(10px);border-bottom:1px solid rgba(222,220,240,.8)}
+.navrow{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0}
+.brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--ink);font-weight:750;letter-spacing:-.01em}
+.brand img{width:34px;height:34px;border-radius:9px;box-shadow:0 5px 14px rgba(94,89,203,.24)}
+.brand small{display:block;font-weight:500;color:var(--muted);font-size:11px;letter-spacing:.01em}
+nav.links{display:flex;align-items:center;gap:20px;font-size:13px;flex-wrap:wrap;justify-content:flex-end}
+nav.links a{color:var(--muted);text-decoration:none;border-bottom:1px solid transparent;padding:2px 0}
+nav.links a:hover,nav.links a:focus-visible{color:var(--ink);border-bottom-color:var(--purple)}
+.langpill{border:1px solid var(--line-strong);border-radius:999px;padding:4px 10px!important;color:var(--ink)!important}
+main{padding-bottom:28px}
+.hero{padding:58px 0 28px;position:relative;overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(330px,.92fr);gap:54px;align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--purple-deep);background:var(--purple-soft);padding:6px 11px;border-radius:999px}
+.eyebrow i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--cyan)}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(42px,5.6vw,72px);line-height:1.12;letter-spacing:-.035em;margin:20px 0 18px}
+h1 em{font-style:normal;color:var(--purple-deep)}
+.lede{font-size:clamp(16px,1.5vw,18.5px);line-height:1.8;color:var(--muted);max-width:37em;margin:0 0 26px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:11px 19px;text-decoration:none;font-weight:700;font-size:14px;border:1px solid transparent;transition:transform .15s ease,background .15s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn.primary{background:var(--purple);color:#fff;box-shadow:0 10px 26px rgba(94,89,203,.28)}
+.btn.primary:hover{background:var(--purple-deep);color:#fff}
+.btn.ghost{border-color:var(--line-strong);color:var(--ink);background:rgba(255,255,255,.6)}
+.btn.ghost:hover{border-color:var(--purple);color:var(--purple-deep)}
+.facts{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:24px;padding:0;list-style:none;color:var(--muted);font-size:12.5px}
+.facts li{display:flex;align-items:center;gap:7px}
+.facts li::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--cyan)}
+img,svg{max-width:100%}
+.curve-card{position:relative;background:var(--ink);color:#fff;border-radius:22px;padding:24px 24px 18px;box-shadow:0 24px 60px rgba(23,23,42,.22);overflow:hidden;min-width:0}
+.curve-card::before{content:"";position:absolute;inset:0;background:radial-gradient(360px 220px at 85% 10%,rgba(2,132,199,.25),transparent 65%),radial-gradient(300px 200px at 0% 100%,rgba(94,89,203,.28),transparent 70%);pointer-events:none}
+.curve-head{position:relative;display:flex;justify-content:space-between;align-items:baseline;gap:14px;font-size:12px;color:rgba(255,255,255,.66)}
+.curve-head strong{color:#fff;font-family:var(--display);font-size:20px;font-weight:600;letter-spacing:-.01em}
+.curve-svg{position:relative;width:100%;height:auto;display:block;margin:8px 0 0}
+.curve-note{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:2px;font-size:10.5px;color:rgba(255,255,255,.62);text-align:center}
+.curve-note b{display:block;color:#fff;font-size:12px;font-weight:650;margin-bottom:1px}
+.showcase{position:relative;margin:26px auto 0;border-radius:18px;border:1px solid var(--line);background:#fff;box-shadow:0 20px 50px rgba(23,23,42,.1);overflow:hidden}
+.windowbar{display:flex;align-items:center;gap:6px;padding:10px 14px;background:#efedf8;border-bottom:1px solid var(--line);font-size:11px;color:var(--muted)}
+.windowbar span{width:9px;height:9px;border-radius:50%;background:#c9c5e5}
+.windowbar span:nth-child(2){background:#a9cfe9}
+.windowbar span:nth-child(3){background:#e3bc99}
+.windowbar em{font-style:normal;margin-left:8px}
+.showcase img{display:block;width:100%;height:auto}
+.figcap{font-size:12px;color:var(--muted);margin:9px 0 0;line-height:1.6}
+section.block{padding:64px 0 0}
+.section-head{display:grid;grid-template-columns:minmax(0,0.72fr) minmax(0,1.28fr);gap:40px;align-items:start;margin-bottom:30px}
+.section-head h2{font-family:var(--display);font-weight:600;font-size:clamp(29px,3.4vw,42px);line-height:1.2;letter-spacing:-.02em;margin:0}
+.section-head p{margin:4px 0 0;color:var(--muted);font-size:15.5px;line-height:1.8;max-width:40em}
+.pain-list{border-top:1px solid var(--line-strong)}
+.pain{display:grid;grid-template-columns:84px minmax(0,.9fr) minmax(0,1.2fr);gap:26px;padding:26px 0;border-bottom:1px solid var(--line);align-items:start}
+.pain .index{font-family:var(--display);font-size:25px;color:var(--purple);line-height:1;padding-top:3px}
+.pain h3{margin:0 0 6px;font-size:19px;letter-spacing:-.01em}
+.pain p{margin:0;color:var(--muted);font-size:14px;line-height:1.75}
+.pain .proof{color:var(--ink);font-size:14px;line-height:1.75}
+.pain .proof strong{color:var(--purple-deep)}
+.flow{padding:0;margin:0;list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong)}
+.flow li{padding:22px 22px 24px 0;border-right:1px solid var(--line);position:relative}
+.flow li:last-child{border-right:0;padding-right:0}
+.flow li:not(:first-child){padding-left:22px}
+.flow .stepno{font-family:var(--display);font-size:15px;color:var(--purple);letter-spacing:.04em}
+.flow h3{margin:8px 0 7px;font-size:17px;letter-spacing:-.01em}
+.flow p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.7}
+.media-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start}
+.media-card{margin:0}
+.media-card.wide{grid-column:1/-1}
+.media-card .frame{border-radius:16px;border:1px solid var(--line);background:#fff;overflow:hidden;box-shadow:0 14px 34px rgba(23,23,42,.07)}
+.media-card img,.media-card video{display:block;width:100%;height:auto}
+.media-card .frame.dark{background:var(--ink)}
+.media-card figcaption{font-size:12px;color:var(--muted);line-height:1.65;margin-top:8px}
+.anki{background:linear-gradient(180deg,#fcfbff,#f3f1fd);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:68px;padding:58px 0 54px}
+.anki .section-head{margin-bottom:24px}
+.anki-band{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:30px;align-items:start}
+.anki-shot{margin:0;border-radius:16px;border:1px solid var(--line-strong);overflow:hidden;background:#fff;box-shadow:0 20px 44px rgba(64,58,168,.14)}
+.anki-shot img{display:block;width:100%;height:auto}
+.anki-shot figcaption{font-size:12px;color:var(--muted);padding:10px 13px 11px;border-top:1px solid var(--line);line-height:1.65;background:#fff}
+.anki-steps{margin:0;padding:0;list-style:none;counter-reset:anki}
+.anki-steps li{position:relative;padding:0 0 19px 42px;counter-increment:anki}
+.anki-steps li::before{content:counter(anki,decimal-leading-zero);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--purple);color:#fff;font-size:11px;font-weight:800}
+.anki-steps li::after{content:"";position:absolute;left:13px;top:30px;bottom:2px;width:1px;background:var(--line-strong)}
+.anki-steps li:last-child::after{display:none}
+.anki-steps h3{margin:1px 0 3px;font-size:15.5px}
+.anki-steps p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.7}
+.anki-steps code{font-size:12px;background:#fff;border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.boundary{margin-top:14px;border-left:3px solid var(--warm);background:var(--warm-soft);color:#76400e;border-radius:0 10px 10px 0;padding:12px 14px;font-size:12.5px;line-height:1.75}
+.boundary b{color:#5d3007}
+.anki-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.cap-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong)}
+.cap{padding:22px 22px 24px 0;border-right:1px solid var(--line)}
+.cap:nth-child(3n){border-right:0;padding-right:0}
+.cap:not(:nth-child(3n+1)){padding-left:22px}
+.cap h3{margin:0 0 7px;font-size:16px}
+.cap p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.72}
+.cap .tag{font-size:11px;font-weight:700;color:var(--cyan);letter-spacing:.02em}
+.install-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:8px}
+.install{border:1px solid var(--line);border-radius:14px;padding:22px 22px 20px;background:rgba(255,255,255,.7)}
+.install h3{margin:0 0 8px;font-size:17px}
+.install p,.install li{color:var(--muted);font-size:13.5px;line-height:1.72}
+.install ol{margin:8px 0 0;padding-left:20px}
+.install code{font-size:12.5px;background:var(--purple-soft);color:var(--purple-deep);border-radius:5px;padding:1px 5px}
+.privacy{margin-top:26px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:30px;align-items:start;border-top:1px solid var(--line);padding-top:26px}
+.privacy h2{font-family:var(--display);font-size:24px;margin:0;font-weight:600;letter-spacing:-.01em}
+.privacy p{margin:0 0 8px;color:var(--muted);font-size:13.5px;line-height:1.78}
+footer.site{margin-top:58px;border-top:1px solid var(--line-strong);padding:26px 0 34px;color:var(--muted);font-size:12.5px}
+.footrow{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;flex-wrap:wrap}
+.footlinks{display:flex;gap:16px;flex-wrap:wrap}
+.footlinks a{color:var(--muted)}
+.footlinks a:hover{color:var(--purple-deep)}
+.tiny{margin-top:10px;font-size:11.5px;line-height:1.65;max-width:90em}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}.btn:hover{transform:none}}
+@media (max-width:900px){
+  .hero-grid,.section-head,.anki-band,.privacy{grid-template-columns:minmax(0,1fr);gap:26px}
+  .hero-grid>*,.section-head>*,.anki-band>*,.privacy>*{min-width:0}
+  .hero{padding-top:36px}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .flow li:nth-child(2){border-right:0}.flow li:nth-child(3),.flow li:nth-child(4){border-top:1px solid var(--line)}
+  .flow li:nth-child(3){padding-left:0}.flow li:nth-child(2){padding-right:0}
+  .media-grid{grid-template-columns:minmax(0,1fr)}.cap-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cap:nth-child(2n){border-right:0;padding-right:0}.cap:nth-child(3n){border-right:1px solid var(--line);padding-right:22px}
+  .cap:nth-child(2n+1){padding-left:0}.cap:nth-child(2n){padding-left:22px}
+}
+@media (max-width:620px){
+  .wrap{width:calc(100% - 32px);max-width:1180px}
+  .navrow{flex-wrap:wrap;padding:11px 0;gap:10px}
+  nav.links{width:100%;gap:8px 14px;font-size:12px;justify-content:flex-start}
+  .brand{flex:1 1 auto}
+  .pain{grid-template-columns:42px 1fr;gap:12px}.pain .proof{grid-column:2;color:var(--ink)}
+  .flow{grid-template-columns:1fr}.flow li{border-right:0!important;border-top:1px solid var(--line);padding:18px 0!important}
+  .flow li:first-child{border-top:0}
+  .cap-grid{grid-template-columns:1fr}.cap{border-right:0!important;padding:18px 0!important;border-top:1px solid var(--line)}
+  .cap:first-child{border-top:0}.install-grid{grid-template-columns:1fr}
+  .curve-card{padding:18px 16px 14px}.curve-note{font-size:9.5px}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="site"><div class="wrap navrow">
+  <a class="brand" href="./index.en.html" aria-label="Lv Cards home"><img src="./assets/icon.png" alt=""><span>Lv Cards for SiYuan<small>Local-first flashcards for SiYuan</small></span></a>
+  <nav class="links" aria-label="Page navigation"><a href="#why">Why</a><a href="#flow">Loop</a><a href="#media">Screenshots</a><a href="#anki">Anki migration</a><a href="#caps">Capabilities</a><a href="#install">Install</a><a class="langpill" href="./index.zh-CN.html" lang="zh-CN">中文</a></nav>
+</div></header>
+<main id="main">
+  <section class="hero"><div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <span class="eyebrow"><i></i>Native SiYuan FSRS · Local-first · Anki bridge</span>
+        <h1>Notes are not the finish line.<br><em>Remembering is.</em></h1>
+        <p class="lede">Lv Cards turns your SiYuan notes into durable memory you can review, trace back, and repair—scheduling stays with the kernel’s native FSRS, and cards stay in your notebook.</p>
+        <div class="cta"><a class="btn primary" href="#install">Install in SiYuan</a><a class="btn ghost" href="#anki">See Anki migration demo</a><a class="btn ghost" href="https://github.com/xiaolv-suite/siyuan-lv-cards/releases/latest">GitHub Releases</a></div>
+        <ul class="facts"><li>SiYuan 3.8.4+</li><li>3.9 Flashcard V2 dual-track</li><li>Block-level source tracing</li><li>Anki / Obsidian bridge</li></ul>
+      </div>
+      <aside class="curve-card" aria-label="Retention & spaced repetition">
+        <div class="curve-head"><strong>Retention & spaced repetition</strong><span>Illustrative curve</span></div>
+        
+<svg class="curve-svg" viewBox="0 0 520 280" role="img" aria-label="记忆保持曲线与间隔复习示意 / retention curve illustration">
+  <defs>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0284c7" stop-opacity=".28"/><stop offset="1" stop-color="#0284c7" stop-opacity="0"/></linearGradient>
+  </defs>
+  <g stroke="rgba(255,255,255,.12)" stroke-width="1"><path d="M28 42H492M28 94H492M28 146H492M28 198H492M28 250H492"/></g>
+  <path d="M28 46 C68 76, 88 152, 126 206" fill="none" stroke="#7c78e8" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M126 206 C150 98, 170 66, 204 72 C230 78, 226 150, 250 198" fill="none" stroke="#3aa5dd" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M250 198 C270 112, 290 78, 322 82 C344 86, 342 144, 364 188" fill="none" stroke="#49c2e8" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M364 188 C384 128, 406 96, 438 98 C458 100, 464 132, 480 160" fill="none" stroke="#9adff5" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M28 46 C68 76, 88 152, 126 206 C150 98, 170 66, 204 72 C230 78, 226 150, 250 198 C270 112, 290 78, 322 82 C344 86, 342 144, 364 188 C384 128, 406 96, 438 98 C458 100, 464 132, 480 160 L480 250 L28 250 Z" fill="url(#area)"/>
+  <g fill="#fff" stroke="#0284c7" stroke-width="3">
+    <circle cx="28" cy="46" r="5"/><circle cx="126" cy="206" r="5"/><circle cx="204" cy="72" r="5"/><circle cx="250" cy="198" r="5"/><circle cx="322" cy="82" r="5"/><circle cx="364" cy="188" r="5"/><circle cx="438" cy="98" r="5"/><circle cx="480" cy="160" r="5"/>
+  </g>
+  <text x="28" y="268" fill="rgba(255,255,255,.6)" font-size="11" font-family="Segoe UI,Arial">学完 / Learned</text>
+  <text x="480" y="268" text-anchor="end" fill="rgba(255,255,255,.6)" font-size="11" font-family="Segoe UI,Arial">长期 / Long-term</text>
+</svg>
+        <div class="curve-note"><div><b>Review 1</b>Learn</div><div><b>Review 2</b>Recall</div><div><b>Review 3</b>Strengthen</div><div><b>Long-term</b>Keep</div></div>
+      </aside>
+    </div>
+    <figure class="showcase">
+      <div class="windowbar"><span></span><span></span><span></span><em>Today / Review / Studio — real UI preview</em></div>
+      <img src="./assets/hero-preview.png" alt="Lv Cards real UI preview: today overview, review card and card studio" width="1600" height="900">
+    </figure>
+    <p class="figcap">Real UI preview: Today overview, review workspace and card studio (existing repository preview.png).</p>
+  </div></section>
+
+  <section class="block" id="why"><div class="wrap">
+    <div class="section-head"><h2>Not just turning notes into a quiz bank—<br>making knowledge stay.</h2><p>Ordinary flashcard apps pull you away from your notes: cards lose context, bad cards pile up, and editing a note breaks its cards. Lv Cards keeps authoring, review and maintenance tied to native SiYuan blocks.</p></div>
+    <div class="pain-list"><div class="pain"><div class="index">01</div><div><h3>Forgotten right after writing</h3><p>Isolated cards lose the context you had when you wrote the note.</p></div><div class="proof">Every card is bound to its SiYuan block (block_id) with persistent breadcrumbs; press C to open the two surrounding blocks without leaving review.</div></div><div class="pain"><div class="index">02</div><div><h3>Bad cards and review debt pile up</h3><p>Long paragraphs become unlearnable cards and leeches show up every day.</p></div><div class="proof">Pre-entry learnability guard and one-click atomic splitting; 4-level hint ladder (h), same-session requeue, and leech quarantine with remediation guidance.</div></div><div class="pain"><div class="index">03</div><div><h3>Notes change, cards rot</h3><p>External cards drift from the source note and keep showing stale wording.</p></div><div class="proof">Source fingerprints detect changed blocks; maintenance shows a baseline-vs-current diff with in-place repair, version snapshots and rollback.</div></div></div>
+  </div></section>
+
+  <section class="block" id="flow"><div class="wrap">
+    <div class="section-head"><h2>From one note<br>to long-term memory.</h2><p>One closed loop: author → recall → schedule → maintain and migrate. Every step stays inside SiYuan.</p></div>
+    <ol class="flow"><li><div class="stepno">01</div><h3>Capture & author</h3><p>Highlight text with == for cloze, use block menus for Q&A, merge blocks into a superblock, or review AI candidates before enrolling—local rules guard quality first.</p></li><li><div class="stepno">02</div><h3>Active recall</h3><p>Flip with Space and rate 1–4; supports cloze masking, typing verification, multiple choice, image occlusion and Excalidraw canvas cards.</p></li><li><div class="stepno">03</div><h3>Long-term scheduling</h3><p>Official scheduling is handled by SiYuan’s native FSRS; see the next interval under each rating and forecast the next 14 days of load.</p></li><li><div class="stepno">04</div><h3>Maintenance & bridge</h3><p>Source-change diffs, leech thresholds and snapshot rollback; open exchange with Anki .apkg, Obsidian SR and .lvcards bundles.</p></li></ol>
+  </div></section>
+
+  <section class="block" id="media"><div class="wrap">
+    <div class="section-head"><h2>Real UI, straight from the app.</h2><p>The screenshots and animation below come from existing real UI assets in this repository. The migration demo image is labeled separately as a workflow illustration.</p></div>
+    <div class="media-grid">
+      <figure class="media-card wide"><div class="frame"><img src="./assets/demo-live.webp" alt="Lv Cards live UI animation: today overview and review cards" width="960" height="540"></div><figcaption>Existing live UI animation (17-frame animated WebP, 960×540): Today overview and review cards in the real app.</figcaption></figure>
+      <figure class="media-card"><div class="frame"><img src="./assets/today-real.png" alt="Real SiYuan screenshot: Lv Cards today overview" width="1440" height="900"></div><figcaption>Real SiYuan walkthrough screenshot (archived 2026-10-31): Today overview, streak, goal ring and due workload.</figcaption></figure>
+      <figure class="media-card"><div class="frame"><img src="./assets/review-real.png" alt="Real SiYuan screenshot: review workspace and rating bar" width="1440" height="900"></div><figcaption>Real SiYuan walkthrough screenshot (archived 2026-10-31): Review workspace, hint ladder and next-interval labels.</figcaption></figure>
+    </div>
+  </div></section>
+
+  <section class="anki" id="anki"><div class="wrap">
+    <div class="section-head"><h2>Bring your Anki deck<br>into notes that remember their source.</h2><p>Parse .apkg / .colpkg locally on SiYuan Desktop—no Anki client online. Imported cards live as native SiYuan blocks and continue on the kernel’s native FSRS scheduler.</p></div>
+    <div class="anki-band">
+      <figure class="anki-shot"><img src="./assets/anki-migration-en.png" alt="Four-step Anki migration flow: choose file, local parsing, idempotent enrollment, native FSRS review" width="1280" height="900"><figcaption>Anki migration workflow illustration screenshot (from the bilingual demo page in this repository; not a screen recording of a live import).</figcaption></figure>
+      <div>
+        <ol class="anki-steps"><li><h3>Choose .apkg / .colpkg</h3><p>Open Settings → Card imports and AnkiConnect, or run “Import & migrate” / Anki from the command palette.</p></li><li><h3>Local parsing on desktop</h3><p>The desktop host reads collection, notes and cards with <code>node:sqlite</code> and <code>zlib</code>; prefers the real collection.anki21 database, and fails closed on unsupported zstd / anki21b instead of writing placeholder cards.</p></li><li><h3>Idempotent enrollment</h3><p>Creates the “Anki Import” notebook, matching decks and note blocks, tracked by an Anki guid ledger; re-importing skips cards already imported.</p></li><li><h3>Continue native FSRS review</h3><p>Imported cards enter the Lv Cards hub directly and can jump back to their source blocks; press C for the context drawer during review.</p></li></ol>
+        <div class="boundary"><b>Honest boundaries:</b> media is not migrated yet—images and audio remain as placeholder text and are not written to SiYuan assets; local import requires a desktop host with SQLite and zlib. The animation above is a real UI demo; no real Anki-import GIF was recorded for this delivery (the isolated browser host has no desktop SQLite). The Anki scenario is delivered as bilingual docs, a workflow demo page, an illustrated workflow screenshot and a real production-settings component capture.</div>
+        <div class="anki-actions"><a class="btn primary" href="./anki-migration.en.html">Open English demo page</a><a class="btn ghost" href="./anki-migration.zh-CN.html">中文演示页</a><a class="btn ghost" href="./README.en.md">Read bilingual landing doc</a></div>
+      </div>
+    </div>
+  </div></section>
+
+  <section class="block" id="caps"><div class="wrap">
+    <div class="section-head"><h2>“Remembering” broken into verifiable capabilities.</h2><p>Not a pile of features—six stable surfaces around one review loop.</p></div>
+    <div class="cap-grid"><div class="cap"><div class="tag">Trace</div><h3>Block-level source tracing</h3><p>Card breadcrumbs and a context drawer bring you back to surrounding note blocks during review.</p></div><div class="cap"><div class="tag">Quality</div><h3>Learnability guard</h3><p>Overlong, leaky or ambiguous cards are flagged before enrollment, with one-click atomic splitting.</p></div><div class="cap"><div class="tag">Schedule</div><h3>Native FSRS scheduling</h3><p>Official scheduling is delegated to SiYuan’s native FSRS, dual-track compatible with 3.8.x and 3.9 Flashcard V2.</p></div><div class="cap"><div class="tag">Govern</div><h3>Leech remediation</h3><p>Leech quarantine, 7 error-reason tags, a 4-level hint ladder, same-session requeue and session budgets.</p></div><div class="cap"><div class="tag">Bridge</div><h3>Open exchange</h3><p>Local Anki .apkg / .colpkg import and .apkg export, Obsidian SR round-trip and .lvcards share bundles.</p></div><div class="cap"><div class="tag">Privacy</div><h3>Local-first privacy</h3><p>No telemetry or tracking; cards stay in SiYuan’s riff database, and AI sends only chosen material after confirmation.</p></div></div>
+  </div></section>
+
+  <section class="block" id="install"><div class="wrap">
+    <div class="section-head"><h2>Three steps to your first remembered card.</h2><p>Supports SiYuan 3.8.4+ (desktop and mobile). Install from the official bazaar, or use the offline package.</p></div>
+    <div class="install-grid">
+      <div class="install"><h3>Option 1: SiYuan official bazaar</h3><ol><li>Open SiYuan: <code>Settings → Bazaar → Plugins</code>;</li><li>Search for <code>小驴闪卡</code> or <code>siyuan-lv-cards</code>;</li><li>Click Install and enable the plugin.</li></ol></div>
+      <div class="install"><h3>Option 2: Manual package import</h3><ol><li>Download the latest <code>package.zip</code> from <a href="https://github.com/xiaolv-suite/siyuan-lv-cards/releases/latest">GitHub Releases</a>;</li><li>Open <code>Settings → Bazaar → Downloaded → Import Package</code>;</li><li>Select package.zip, install it and enable it under installed plugins.</li></ol></div>
+    </div>
+    <div class="privacy"><h2>Your data stays in your notebook.</h2><div><p>Card bodies live in SiYuan’s core riff database; the plugin reads and writes only through kernel APIs and never copies or locks them.</p><p>Settings, review logs and Anki ledgers are stored in <code>data/storage/petal/siyuan-lv-cards/</code> inside your workspace, synced only through your own sync channel.</p><p>No telemetry or tracking; AI authoring sends only the material you confirm to your configured provider, while core review and export work fully offline.</p></div></div>
+  </div></section>
+</main>
+<footer class="site"><div class="wrap">
+  <div class="footrow"><div class="footlinks"><a href="../../README.md">README 中文</a><a href="../../README.en.md">README English</a><a href="../../CHANGELOG.md">Changelog</a><a href="https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇">Official docs</a><a href="https://github.com/xiaolv-suite/siyuan-lv-cards">GitHub</a><a href="./anki-migration.en.html">Anki migration demo</a></div><a class="langpill" href="./index.zh-CN.html" lang="zh-CN">中文</a></div>
+  <p class="tiny">Lv Cards is one of the 8 Xiaolv SiYuan ecosystem plugins · QQ group 871707735 · Screenshots and animation use existing real UI assets in this repository; the migration demo is a workflow illustration. Anki and Obsidian are trademarks of their respective owners; this plugin is not affiliated with them.</p>
+</div></footer>
+</body>
+</html>
