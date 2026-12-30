@@ -28,19 +28,19 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.64 · 移动端 44px 胶囊收紧、分包注册表/DOM id 命名空间隔离与 Stage B 共享底座 44px）
+## 🚀 本次更新要点（v2026.12.65 · Playwright UI Regression 接入、README MCP 互链与 Stage B 动作坞顺序修复）
 
-> 本版为 2026.12.64 统一发版之闪卡仓：移动端次级胶囊/徽标按「视觉 26–34px + 透明 ::after 44px 热区」收紧；分包注册表键迁移到 `siyuan-lv-cards:*`、DOM id 加 `siyuan-lv-cards-chunk-*` 前缀，并对共享 `__lvLibs` 校验闪卡 12 个必需键，消除与考试/人脉的跨插件冲突；同步根仓 `30d1624d`（lv-kit 44px）的罗盘/胶囊/触钮与 `lv-ui` 托管资产。不改用户 Markdown、卡片 schema、复习排期规则、预算 JSON 上限与 tracked `package.zip.sha256`。
+> 本版为 2026.12.65 统一发版之闪卡仓：接入真实浏览器 Playwright UI Regression（`browser-mode: playwright`、`playwright@1.66.0`、`test:ui` strict 守卫，topic#149 移动触控/字号进入 CI）；中英文 README 顶部互链根仓 MCP 指南；同步根仓 `11d555b8`（PR #43）Stage B 的 `public/lv-kit-compass.js`（「都显示」布局下快捷动作坞恢复到插件磁贴上方，tabs 不变）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
 
-- **移动端 44px 调优（PR #114 / topic#203）**：文档伴生微复习徽章、智能卡组纯展示徽标、引擎分段、可用时间胶囊、管理工具栏筛选胶囊、快捷卡符号页签与工具胶囊、设置/统计等次级胶囊视觉收 26–34px，并以透明 `::after` 保留 44px 热区；主按钮/输入保持 ≥44px。
-- **分包注册表与 DOM id 隔离（PR #115）**：`src/libs/chunk-registry.ts` + `chunk-loader.ts` 将 8 个 `__lvChunks` 键迁移到 `siyuan-lv-cards:<name>`，DOM id 改 `siyuan-lv-cards-chunk-js|css-<name>`；新增 `hasCompleteCardsLibs()` 校验 `__lvLibs` 12 个必需键（考试先加载仅 lvAiRouter 时自动补载闪卡 libs），并在共享 `__lvLibs` 被他仓清空时自动重载；新增 `tests/chunk-cross-plugin-isolation.spec.ts` 4 个跨插件回归。
-- **Stage B sync-kit（PR #116，根仓 30d1624d）**：`.lv-kit.lock.json`（generated=42）与 `public/lv-kit-compass{-dock,-settings}.js`、`src/libs/ui/lv-ui.{css,ts}` 同步 lv-kit 44px；compass `d699580c…` / compass-dock `3d175846…` / compass-settings `d6c3e4bc…` / lv-ui.css `c8699879…` / lv-ui.ts `c0dca306…`。
-- **本地构建（2026-12-30，Windows，v2026.12.64 发版准备）**：`dist/index.js` 868137 B（gzip 278415 B，ratchet 314206 B 余 35791 B，hard 340000 B 余 61863 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2955 B（version 2026.12.64）、`package.zip` 2795538 B / SHA-256 `912f4101a93e7d3c416b386ba2f4a14ba50adea775773e0fee4d46a2f61cccfb`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.62 官方 sidecar 等 Linux Release 回写）；`pnpm check` PASS（versions 2026.12.64）、`pnpm build` PASS（smoke-dist 八 chunk 契约全过）、`pnpm check:bundle` PASS（278415 ≤ 314206）。
-- **验证口径**：`pnpm check`、`check-i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.64` tag CI Release 为准。
-
+- **Playwright 浏览器 UI Regression（PR #120 / W5-A1）**：`package.json` 增 `playwright: 1.66.0` 与 `test:ui`；`ci.yml` 启用 `browser-mode: playwright`、`install-cjk-fonts: true` 与 `CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui`，topic#149 移动 44px/12px 真实 Chromium 回归进入 `Level 2 - UI Regression`；测试加 strict 守卫防静默 skip，`release.yml` 保持 `none`。
+- **README MCP 互链（PR #119）**：中英文 README 顶部新增根仓 `docs/MCP-GUIDE.md` 统一指南链接。
+- **Stage B sync-kit（PR #122，根仓 `11d555b8`）**：`.lv-kit.lock.json`（generated=42）与 `public/lv-kit-compass.js` 同步新 compass chunk（raw 301239 B / SHA-256 `513df13b…`）：桌面 popover dock 恢复到磁贴上方、移动 sheet dock 恢复到 grid 上方；tabs 模式不变。
+- **本地构建（2026-12-30，Windows，v2026.12.65 发版准备）**：`dist/index.js` 868137 B（gzip 278415 B，ratchet 314206 B 余 35791 B，hard 340000 B 余 61863 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2955 B（version 2026.12.65）、`package.zip` 2795671 B / SHA-256 `94dae0b6ab533a9d2fbde1defc5bac0fe554c6f8af964822f4770a5bffb07f22`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.64 官方 sidecar 等 Linux Release 回写）；`pnpm check` PASS（versions 2026.12.65）、`pnpm build` PASS、`pnpm check:bundle` PASS（278415 ≤ 314206）。
+- **验证口径**：`pnpm check`、`check-i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.65` tag CI Release 为准。
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.64**：移动端 44px 胶囊收紧、分包注册表键 `siyuan-lv-cards:*` / DOM id `siyuan-lv-cards-chunk-*` 前缀与 `__lvLibs` 12 键校验、Stage B lv-kit 44px 同步（PR #114/#115/#116）。
 - **v2026.12.62**：Wave 4——确定性 CalVer zip mtime 与构建指纹、`siyuan` 1.2.9→1.3.0；同步 Stage A0/B 42 项 lv-kit 与 8 个分包构建；不改用户 Markdown、schema、排期与预算。
 - **v2026.12.61**：Wave 3 架构治本——5 类高频 petal JSON 按设备 LWW 分片防多端覆写、Anki `.apkg` `DEFLATE` 压缩导出、FSRS 优化器 Web Worker（`<16ms` 时间切片回退）、`review.svelte` 拆 5 个 hooks 并接入共享 `requestScope`/`timerScope`，同步 Wave 3 Stage B lv-kit 42 项锁。
 - **v2026.12.60**：Wave 2 统一发版——新增独立 `anki-zstd` 懒分包（纯 JS `fzstd`）支持 Anki 2.1.50+ `collection.anki21b` 与 zstd `media`（主包 gzip 不涨）、3 份自造脱敏 `.apkg` 夹具、用户可见错误统一 `sanitizeLvUserError`、onboarding 24 张示例卡校正与 en 残中清零、文档微复习轻量提示、Wave 2 Stage B 共享底座（36 项锁）与 CI 发布溯源切片。
