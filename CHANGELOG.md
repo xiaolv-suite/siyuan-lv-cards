@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.66 - 2026-12-30
+
+### 2026.12.66 · 统一发版（闪卡）：微核 shim 接入、axe-core 无障碍门禁与 Stage B 罗盘设置 Doctor 反馈闭环
+
+> 本版为 v2026.12.66 统一发版之闪卡仓：接入共享微核 shim 金丝雀（`lv-kit-shim.ts` / `wave4-canary-shim.ts` + 外置 `public/lv-kit-runtime.js`）；接入 `axe-core@^4.14.1` 无障碍门禁并修复 dashboard 浅色 hero 胶囊对比度；同步根仓 `88387c20`（PR #45 / T-W4-08）Stage B 的 `public/lv-kit-compass-settings.js`（8 仓 SLA 反馈闭环、390×844 移动适配与对比度修复）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
+
+- **微核 shim 金丝雀（PR #125 / W5-B1）**：新增 `src/libs/lv-kit-shim.ts`（471 行）、`src/libs/wave4-canary-shim.ts`（210 行）与 `public/lv-kit-runtime.js`（11,618 B raw / 3,766 B gzip，`plugin.json` publish.resources 登记）；`src/index.ts` 在 onload 接入 `initWave4CanaryShim`、卸载接入 `disposeWave4CanaryShim`；happy-dom 测试 setup 禁用脚本/CSS 外载；新增 `tests/wave4-canary-shim.spec.ts` 6 tests（共享接入/轻壳降级/卸载退任/legacy 只读桥）。
+- **axe-core 无障碍门禁（PR #126 / W5-A2）**：`package.json` 增 `devDependencies.axe-core: ^4.14.1`（锁文件同步）；新增 `tests/w5-axe-a11y.spec.ts` 覆盖 dashboard/hub/review/settings 桌面 1440×900 与移动 390×844 × 浅/深共 16 场景，注入真实 axe-core，critical/serious 必须为 0 且禁止 skip 兜底；`test:ui` 纳入新 spec，CI 沿用 `CARDS_UI_REGRESSION_STRICT=1`；修复 dashboard 两处 hero 胶囊文字颜色 `--lv-color-text-muted`→`--lv-color-text`（浅色对比度 4.12:1 serious）。
+- **Stage B sync-kit（PR #127，根仓 `88387c20`）**：`.lv-kit.lock.json`（generated=42）与 `public/lv-kit-compass-settings.js` 同步 T-W4-08 新 chunk（129,884 B raw / 40,170 B gzip，SHA-256 `1e2f4ff6f63d303b6d23d59dd1e4b7fad57e3c8a2b3248b0a0d421bc6dfe25dc`）：8 仓 SLA 映射与 4 类 Bug 模板直达、URL 控长 ≤3800、白名单 Fail-Closed、0-Key/0-正文脱敏、一键复制摘要、390×844 反馈行纵向铺满与 axe 对比度修复；其余 41 项 lock 不变。
+- **版本与文档**：`package.json`、`plugin.json`、`src/core/lvcards-package.ts`、`src/bootstrap/dialog-actions.ts`、中英文 README、`CHANGELOG.md`、`docs/CURRENT-STATUS.md` 同步 `2026.12.66`；README 仅最新 `v2026.12.66` 直显，`v2026.12.65` 及历史移入唯一折叠区。
+- **本地构建（2026-12-30，Windows，v2026.12.66 发版准备）**：`dist/index.js` 875298 B（gzip 280899 B，ratchet 314206 B 余 33307 B，hard 340000 B 余 59101 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2982 B（version 2026.12.66）、`package.zip` 2804778 B / SHA-256 `cd0637a8361e2eb4aaf2b74920db61e62ad5218d015ea3f66584dbb1857079f9`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.65 官方 sidecar 等 Linux Release 回写）；`pnpm check` PASS（versions 2026.12.66，svelte-check 0 errors / 358 warnings）、`pnpm build` PASS（smoke-dist 八 chunk 契约全过）、`pnpm check:bundle` PASS（280899 ≤ 314206）。
+- **验证口径**：全量 `pnpm test`、`pnpm test:ui`（含 axe 16 场景）由 PR CI 复核；发布资产以 `v2026.12.66` tag CI Release 实际资产为准。
+
 ## v2026.12.65 - 2026-12-30
 
 ### 2026.12.65 · 统一发版（闪卡）：Playwright UI Regression 接入、README MCP 互链与 Stage B 动作坞顺序修复
