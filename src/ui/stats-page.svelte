@@ -2364,10 +2364,22 @@
             border-bottom: 0;
         }
     }
+    /* topic#203（孙堃 msg#23143）：统计卡内次级文字链接按钮视觉 30px + 44px 纵向透明热区 */
     @media (max-width: 680px), (pointer: coarse) {
         .lv-mini-link-btn {
-            min-height: 44px;
-            padding: 6px 14px;
+            position: relative;
+            min-height: 30px;
+            padding: 4px 10px;
+
+            &::after {
+                content: "";
+                position: absolute;
+                top: 50%;
+                left: 0;
+                right: 0;
+                height: 44px;
+                transform: translateY(-50%);
+            }
         }
     }
 </style>

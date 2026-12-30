@@ -4156,9 +4156,20 @@
             min-width: 0;
             height: 36px;
         }
-        /* 移动端可点区域 ≥44px（真机验收 P2）：只放大触达，不改视觉密度 */
+        /* topic#203（孙堃 msg#23143）：工具栏次级筛选胶囊视觉收至 32px，借透明 ::after 保留 44px 纵向热区不叠邻居 */
         .lv-mgr-toolbar :global(.lv-chipbtn) {
-            min-height: 44px;
+            position: relative;
+            min-height: 32px;
+            padding: 4px 10px;
+        }
+        .lv-mgr-toolbar :global(.lv-chipbtn)::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 44px;
+            transform: translateY(-50%);
         }
         .lv-mgr-filter-toggle {
             display: inline-flex;
@@ -4264,9 +4275,20 @@
             min-width: 0;
             height: 36px;
         }
-        /* 移动端可点区域 ≥44px（真机验收 P2）：只放大触达，不改视觉密度 */
+        /* topic#203（孙堃 msg#23143）：工具栏次级筛选胶囊视觉收至 32px，借透明 ::after 保留 44px 纵向热区不叠邻居 */
         .lv-mgr-toolbar :global(.lv-chipbtn) {
-            min-height: 44px;
+            position: relative;
+            min-height: 32px;
+            padding: 4px 10px;
+        }
+        .lv-mgr-toolbar :global(.lv-chipbtn)::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 44px;
+            transform: translateY(-50%);
         }
         .lv-mgr-filter-toggle {
             display: inline-flex;

@@ -12,14 +12,14 @@ import { dispatchCardReviewedEvent } from "../src/api/external-bridge";
 const read = (rel: string) => readFileSync(resolve(import.meta.dirname, "..", rel), "utf8");
 
 describe("v2026.12.22 闪卡 WP1/WP2 契约锁", () => {
-    it("A-C-03: 390 移动仪表盘关键控件（刷新/可用时间/开始复习/工具/卡组）≥44px", () => {
+    it("A-C-03: 390 移动仪表盘主控件（刷新/开始复习/卡组主钮）≥44px；可用时间胶囊按 topic#203（孙堃 msg#23143）收为 30px 紧凑胶囊", () => {
         const dash = read("src/ui/dashboard.svelte");
         const block = dash.slice(dash.indexOf("@media (max-width: 780px), (pointer: coarse) {"));
         expect(block).not.toBe("");
-        // 全局 index.scss 的命名空间规则特异性更高，必须 !important 才能真正覆盖到 44px
+        // 主动作保持 44px !important；可用时间胶囊收为 30px 视觉消除 145×46px 膨胀
         expect(block).toMatch(/\.lv-btn-action\s*\{\s*min-height:\s*44px !important;/);
-        expect(block).toMatch(/\.lv-hero-budget-pill\s*\{[\s\S]*?min-height:\s*44px !important;/);
-        expect(block).toMatch(/\.lv-hero-budget-pill\s+\.lv-hero-budget-select\s*\{[\s\S]*?min-height:\s*44px !important;/);
+        expect(block).toMatch(/\.lv-hero-budget-pill\s*\{[\s\S]*?min-height:\s*30px !important;/);
+        expect(block).toMatch(/\.lv-hero-budget-pill\s+\.lv-hero-budget-select\s*\{[\s\S]*?min-height:\s*28px !important;/);
         expect(block).toMatch(/\.lv-hero-cta :global\(\.b3-button\)\s*\{\s*height:\s*auto !important;\s*min-height:\s*44px !important;/);
         expect(block).toMatch(/\.lv-today-deck-main-btn\s*\{\s*min-height:\s*44px !important;/);
         expect(block).toMatch(/\.lv-deck-quick-btn\s*\{\s*min-height:\s*44px !important;/);

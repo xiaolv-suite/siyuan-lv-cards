@@ -36,10 +36,10 @@ describe("topic#151 移动端密度 v1（闪卡）", () => {
         expect(block).toMatch(/\.lv-hero-engine-pill \.lv-seg-item::after \{[\s\S]*?inset: -6px 0;/);
     });
 
-    it("保留既有 44px 真实盒模型与 44 !important 声明（topic149/v22/topic75）", () => {
+    it("保留主控件 44px 真实盒模型与 44 !important 声明；可用时间胶囊按 topic#203（孙堃 msg#23143）收为 30px 紧凑展示胶囊", () => {
         expect(dash).toMatch(/\.lv-btn-action\s*\{\s*min-height:\s*44px !important;/);
-        expect(dash).toMatch(/\.lv-hero-budget-pill\s*\{[\s\S]*?min-height:\s*44px !important;/);
-        expect(dash).toMatch(/\.lv-hero-budget-pill\s+\.lv-hero-budget-select\s*\{[\s\S]*?min-height:\s*44px !important;/);
+        expect(dash).toMatch(/\.lv-hero-budget-pill\s*\{[\s\S]*?min-height:\s*30px !important;/);
+        expect(dash).toMatch(/\.lv-hero-budget-pill\s+\.lv-hero-budget-select\s*\{[\s\S]*?min-height:\s*28px !important;/);
         expect(dash).toMatch(/\.lv-hero-cta :global\(\.b3-button\)\s*\{\s*height:\s*auto !important;\s*min-height:\s*44px !important;/);
         expect(dash).toMatch(/\.lv-today-deck-main-btn\s*\{\s*min-height:\s*44px !important;/);
         expect(dash).toMatch(/\.lv-deck-quick-btn\s*\{\s*min-height:\s*44px !important;/);
