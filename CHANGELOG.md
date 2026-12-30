@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.64 - 2026-12-30
+
+### 2026.12.64 · 统一发版（闪卡）：移动端 44px 胶囊收紧、分包注册表/DOM id 隔离与 Stage B 共享底座 44px
+
+> 本版为 v2026.12.64 统一发版之闪卡仓：移动端次级胶囊/徽标按「视觉 26–34px + 透明 ::after 44px 热区」收紧；分包注册表键迁移到 `siyuan-lv-cards:*`、DOM id 加 `siyuan-lv-cards-chunk-*` 前缀并校验 `__lvLibs` 12 个必需键；同步根仓 `30d1624d`（lv-kit 44px）的罗盘/胶囊/触钮与 `lv-ui`。不改用户 Markdown、卡片 schema、复习排期规则、预算 JSON 上限与 tracked `package.zip.sha256`。
+
+- **移动端 44px 调优（PR #114）**：`src/index.scss`、`src/ui/{SmartDeckDialog,dashboard,manager,quick-card,settings,stats-page}.svelte` 将文档伴生微复习徽章/智能卡组纯展示徽标/引擎分段/可用时间胶囊/工具栏筛选胶囊/快捷卡符号页签/设置与统计次级胶囊视觉收 26–34px，并以透明 `::after` 保留 44px 热区；主按钮/输入保持 ≥44px；更新既有 44px 契约并新增 `tests/topic203-cards-44px-compact.spec.ts`。
+- **分包注册表命名空间与 __lvLibs 校验（PR #115）**：新增 `src/libs/chunk-registry.ts`，8 个 `__lvChunks` 键迁移 `siyuan-lv-cards:<name>`，DOM id 改 `siyuan-lv-cards-chunk-js|css-<name>`；`hasCompleteCardsLibs()` 校验 12 个必需键并在考试先加载/共享 `__lvLibs` 被清空时补载自身 libs；同步 8 个 chunks 注册点、直接读取点、smoke-dist/e2e 夹具与测试；新增 `tests/chunk-cross-plugin-isolation.spec.ts`。
+- **Stage B sync-kit（PR #116，根仓 30d1624d）**：`.lv-kit.lock.json`（generated=42）与 `public/lv-kit-compass{-dock,-settings}.js`、`src/libs/ui/lv-ui.{css,ts}` 同步 lv-kit 44px。
+- **本地构建（2026-12-30，Windows，v2026.12.64 发版准备）**：`dist/index.js` 868137 B（gzip 278415 B，ratchet 314206 B 余 35791 B，hard 340000 B 余 61863 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2955 B（version 2026.12.64）、`package.zip` 2795538 B / SHA-256 `912f4101a93e7d3c416b386ba2f4a14ba50adea775773e0fee4d46a2f61cccfb`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.62 官方 sidecar 等 Linux Release 回写）；`pnpm check` PASS（versions 2026.12.64）、`pnpm build` PASS（smoke-dist 八 chunk 契约全过）、`pnpm check:bundle` PASS（278415 ≤ 314206）。
+- **验证口径**：`pnpm check`、`check-i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.64` tag CI Release 为准。
+
 ## v2026.12.62 - 2026-12-30
 
 ### 2026.12.62 · 统一发版（闪卡）：Wave 4 确定性打包、思源 1.3.0 工具链与 Stage B 共享底座
