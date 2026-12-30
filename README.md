@@ -28,18 +28,20 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.66 · 微核 shim 接入、axe-core 无障碍门禁与 Stage B Doctor 反馈闭环）
+## 🚀 本次更新要点（v2026.12.67 · 微核版本注入与 runtime 去重、设置台 a11y 与 W5-A3 属性回归）
 
-> 本版为 2026.12.66 统一发版之闪卡仓：接入共享微核 shim（`lv-kit-shim.ts` / `wave4-canary-shim.ts` + 外置 `public/lv-kit-runtime.js`）；接入 `axe-core@^4.14.1` 无障碍门禁（桌面 1440×900 / 移动 390×844 × 浅/深 16 场景，critical/serious=0）并修复 dashboard 浅色 hero 胶囊对比度；同步根仓 `88387c20`（PR #45 / T-W4-08）Stage B 的 `public/lv-kit-compass-settings.js`（8 仓 SLA 反馈闭环、390×844 移动适配与对比度修复）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
+> 本版为 2026.12.67 统一发版之闪卡仓：同步根仓 `794fb398`（12.67-A 真实版本注入 Doctor/关于页 + 微核 runtime 注入去重；12.67-B 设置台与 Doctor 区 a11y 修复；experience-gate 44px 伪元素热区静态门禁修复）；Stage B 同步 `public/lv-kit-compass-settings.js`（130,844 B raw / 40,400 B gzip）、`public/lv-kit-compass.js`、`.lv-kit.lock.json` 与 vendored `lv-kit-shim.ts` / `wave4-canary-shim.ts`、`public/lv-kit-runtime.js`（11,839 B raw / 3,823 B gzip）；新增 `fast-check@^4.11.1` 属性回归（固定 seed `20261231`）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
 
-- **微核 shim 金丝雀（PR #125 / W5-B1）**：新增 `src/libs/lv-kit-shim.ts`（471 行）、`src/libs/wave4-canary-shim.ts`（210 行）与 `public/lv-kit-runtime.js`（11,618 B raw / 3,766 B gzip；`plugin.json` publish.resources 登记）；`src/index.ts` 在 onload 接入 `initWave4CanaryShim`、卸载接入 `disposeWave4CanaryShim`；测试 setup 禁用脚本/CSS 外载；新增 `tests/wave4-canary-shim.spec.ts` 6 tests（共享接入/轻壳降级/卸载退任/legacy 只读桥）。
-- **axe-core 无障碍门禁（PR #126 / W5-A2）**：新增 `devDependencies.axe-core: ^4.14.1` 与 `tests/w5-axe-a11y.spec.ts`，覆盖 dashboard/hub/review/settings 桌面 1440×900 与移动 390×844 × 浅/深共 16 场景，真实 axe-core 注入，critical/serious 必须为 0 且禁止 skip 兜底；`test:ui` 纳入新 spec，CI 沿用 `CARDS_UI_REGRESSION_STRICT=1`；修复 dashboard 两处 hero 胶囊文字颜色 `--lv-color-text-muted`→`--lv-color-text`（浅色 4.12:1 serious）。
-- **Stage B sync-kit（PR #127，根仓 `88387c20`）**：`.lv-kit.lock.json`（generated=42）与 `public/lv-kit-compass-settings.js` 同步 T-W4-08 新 chunk（129,884 B raw / 40,170 B gzip / SHA-256 `1e2f4ff6…`）：8 仓 SLA 映射与 Bug 模板直达、4 模板 URL 控长 ≤3800 与白名单 Fail-Closed、0-Key/0-正文脱敏、390×844 反馈行纵向铺满与 axe 对比度修复；其余 41 项 lock 不变。
-- **本地构建（2026-12-30，Windows，v2026.12.66 发版准备）**：`dist/index.js` 875298 B（gzip 280899 B，ratchet 314206 B 余 33307 B，hard 340000 B 余 59101 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2982 B（version 2026.12.66）、`package.zip` 2804778 B / SHA-256 `cd0637a8361e2eb4aaf2b74920db61e62ad5218d015ea3f66584dbb1857079f9`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.65 官方 sidecar 等 Linux Release 回写）；`pnpm check` PASS（versions 2026.12.66）、`pnpm build` PASS、`pnpm check:bundle` PASS（280899 ≤ 314206）。
-- **验证口径**：全量 `pnpm test`、`pnpm test:ui`（含 axe 16 场景）由 PR CI 复核；发布资产以 `v2026.12.66` tag CI Release 实际资产为准。
+- **Stage B sync-kit（PR #131，根仓 `794fb398`）**：`.lv-kit.lock.json`（generated=42）同步 `public/lv-kit-compass-settings.js`（130,844 B raw / 40,400 B gzip，SHA-256 `de9a25c7…`，含 12.67-A 版本解析与 12.67-B 设置台/Doctor a11y）与 `public/lv-kit-compass.js`（301,547 B，SHA-256 `de6f3fdc…`），并同步 `tests/ecosystem-reliability.test.cjs`。
+- **微核版本注入与 runtime 去重（12.67-A / root #50）**：更新 vendored `src/libs/lv-kit-shim.ts`（`Symbol.for("xiaolv.kit.version")` 真实版本发布、轻壳可读）与 `src/libs/wave4-canary-shim.ts`（DOM `script#lv-kit-runtime-script` + 宿主 Symbol Promise 单例去重，8 并发仅 1 script）；更新 `public/lv-kit-runtime.js`（11,839 B raw / 3,823 B gzip，SHA-256 `2f1c60c6…`）；`tests/wave4-canary-shim.spec.ts` runtime SHA/bytes 常量同步实测。
+- **设置台 a11y 与门禁（root #48/#49/#51）**：设置台与 Doctor 区补齐 ARIA label 与 WCAG AA 语义颜色 token（随 `lv-kit-compass-settings.js` 同步）；根仓 experience-gate 修复 44px 伪元素热区静态误报并接入 root-governance CI（不改插件运行时代码）。
+- **W5-A3 属性回归（PR #130）**：`package.json` 增 `devDependencies.fast-check: ^4.11.1`（`pnpm-lock.yaml` 同步），新增 `tests/w5-a3-fast-check.spec.ts`（188 行，固定 seed `20261231`，覆盖 APKG/FSRS 属性不变量）。
+- **本地构建（2026-12-31，Windows，v2026.12.67 发版准备）**：`dist/index.js` 877087 B（gzip 281489 B，ratchet 314206 B 余 32717 B，hard 340000 B 余 58511 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2982 B（version 2026.12.67）、`package.zip` 2805811 B / SHA-256 `5acb3e19a6d1568ce8d4a8934c94047dfa0c45bb5ce259bb2c8e56785a92df2f`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.66 官方 sidecar 等 Linux Release 回写）；`pnpm check` PASS（versions 2026.12.67）、`pnpm build` PASS（smoke-dist 八 chunk 契约全过）、`pnpm check:bundle` PASS（281489 ≤ 314206）。
+- **验证口径**：`pnpm check`（versions 2026.12.67）、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ui`（含 axe 16 场景）、`pnpm build`、`pnpm check:bundle` 由 PR CI 复核；制品体积与散列以 `v2026.12.67` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.66**：微核 shim 接入、axe-core 无障碍门禁与 Stage B Doctor 反馈闭环（PR #125/#126/#127）。
 - **v2026.12.65**：Playwright UI Regression 接入（`playwright@1.66.0` + `test:ui` strict 守卫）、README MCP 互链与 Stage B compass 动作坞顺序修复（PR #119/#120/#122）。
 - **v2026.12.64**：移动端 44px 胶囊收紧、分包注册表键 `siyuan-lv-cards:*` / DOM id `siyuan-lv-cards-chunk-*` 前缀与 `__lvLibs` 12 键校验、Stage B lv-kit 44px 同步（PR #114/#115/#116）。
 - **v2026.12.62**：Wave 4——确定性 CalVer zip mtime 与构建指纹、`siyuan` 1.2.9→1.3.0；同步 Stage A0/B 42 项 lv-kit 与 8 个分包构建；不改用户 Markdown、schema、排期与预算。

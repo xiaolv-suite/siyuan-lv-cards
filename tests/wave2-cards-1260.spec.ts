@@ -136,7 +136,7 @@ describe("T-W2-06 cards Anki zstd、夹具与 Wave 2 切片", () => {
     expect(manifest.readme.en_US).toBe("README.en.md");
     expect(manifest.readme["en-US"]).toBe("README.en.md");
     expect(manifest.disabledInPublish).toBe(true);
-    expect(manifest.version).toBe("2026.12.66");
+    expect(manifest.version).toBe("2026.12.67");
     for (const kw of ["MCP", "SRS", "Anki", "FSRS"]) expect(manifest.keywords).toContain(kw);
 
     const provenance = path.join(root, "scripts", "release-provenance.mjs");
