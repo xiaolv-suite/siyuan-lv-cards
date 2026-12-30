@@ -55,6 +55,8 @@ import { buildStarredAttrs } from "@/core/block-attributes"; import { hasImageCo
 import { LV_EVENTS, settingsChangedEvent, storesChangedEvent } from "@/libs/events"; import { applyTier1PluginStores, applyTier2PluginStores, applyAllPluginStores } from "@/bootstrap/storage-loader";
 import type { ExtractEnvelope } from "@/core/incremental-learning"; import type { IntakeInput } from "@/core/external-card-intake";
 import { clearCardsBridgeCallerProof, initCardsBridgeCallerProof } from "@/core/bridge-caller-proof";
+import { PLUGIN_VERSION } from "@/core/lvcards-package";
+import { disposeWave4CanaryShim, initWave4CanaryShim } from "@/libs/wave4-canary-shim";
 
 function safePerfMark(name: string): void { if (typeof performance !== "undefined" && typeof performance.mark === "function") { try { performance.mark(name); } catch {} } }
 function safePerfMeasure(name: string, startMark: string, endMark: string): void { if (typeof performance !== "undefined" && typeof performance.measure === "function") { try { performance.measure(name, startMark, endMark); } catch {} } }
@@ -420,6 +422,13 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             this.isUnloading = true;
             this.isUnloaded = true;
         });
+        // 启动接入不阻塞 onload：有 runtime 共享、缺失/异常静默降级。
+        void initWave4CanaryShim({
+            pluginId: this.name || "siyuan-lv-cards",
+            pluginVersion: PLUGIN_VERSION,
+            kitVersion: PLUGIN_VERSION,
+        }).catch(() => undefined);
+        this.disposerRegistry.register(() => disposeWave4CanaryShim());
         const self = this;
         this.topbarController = new TopbarController({
             i18n: this.i18n,
@@ -652,6 +661,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public async onunload(): Promise<void> {
         const unloadStart = Date.now();
         this.isUnloading = true;
+        try { disposeWave4CanaryShim(); } catch { /* ignore */ }
         // 制卡回执条自带 8s timeout 与 250ms 轮询，卸载时必须显式销毁，避免 interval 带出插件生命周期。
         const receiptExtras = loadedDialogExtrasModule();
         if (receiptExtras) receiptExtras.destroyCardReceipt();

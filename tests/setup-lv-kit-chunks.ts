@@ -6,6 +6,15 @@ import { beforeEach } from "vitest";
 const CHUNK_NAMES = ["lv-kit-compass", "lv-kit-ba-store", "lv-kit-ai-hub", "lv-kit-vault"] as const;
 const loadedEntries: Record<string, any> = {};
 
+// T-W4-01：微核金丝雀 onload 会按需注入 /plugins/<id>/lv-kit-runtime.js；单测无真实宿主资源，
+// 让 happy-dom 将禁用的脚本/CSS 外链加载视为成功并跳过网络请求与错误噪声（与既有 chunk-loader 测试同口径）。
+const happySettings = typeof window !== "undefined" ? (window as any).happyDOM?.settings : undefined;
+if (happySettings) {
+    happySettings.disableJavaScriptFileLoading = true;
+    happySettings.disableCSSFileLoading = true;
+    happySettings.handleDisabledFileLoadingAsSuccess = true;
+}
+
 function wrapEntryBridgeForVitest(entry: any): any {
     if (!entry || typeof entry.init !== "function") return entry;
     const origInit = entry.init;
