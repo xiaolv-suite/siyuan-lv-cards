@@ -339,6 +339,7 @@ describe("v3.1 小驴闪卡 3.9+ V2 双轨兼容与合规回归", () => {
             "lv-kit-compass.js",
             "lv-kit-compass-dock.js",
             "lv-kit-reconcile.js",
+            "lv-kit-runtime.js",
             "lv-kit-vault.js",
         ]));
         expect(resources).not.toContain("kernel.js");
