@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小驴闪卡 · Lv Cards — 让思源笔记真正记得住</title>
+<meta name="description" content="小驴闪卡（siyuan-lv-cards）：思源笔记的本地优先闪卡学习平台。内核原生 FSRS 调度、块级双向回源、可学性入组门禁、疑难卡熔断，支持 Anki / Obsidian 互通。">
+<style>
+:root{
+  --ink:#17172a; --ink-2:#2c2b45; --muted:#64627c; --paper:#f7f6fc; --surface:#ffffff;
+  --purple:#5e59cb; --purple-deep:#403aa8; --purple-soft:#ebe9fb; --cyan:#0284c7; --cyan-soft:#e4f4fb;
+  --line:#dedcf0; --line-strong:#c9c5e5; --warm:#b65f18; --warm-soft:#fff2e2;
+  --display:"Noto Serif SC","Songti SC","STSong","SimSun",Georgia,"Times New Roman",serif;
+  --sans:"Segoe UI","Microsoft YaHei","Noto Sans SC","PingFang SC",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;color:var(--ink);background:var(--paper);font-family:var(--sans);line-height:1.65;-webkit-font-smoothing:antialiased}
+a{color:var(--purple-deep);text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{color:var(--cyan)}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px;border-radius:4px}
+.skip{position:absolute;left:12px;top:-60px;background:var(--ink);color:#fff;padding:8px 12px;border-radius:6px;z-index:20}
+.skip:focus{top:12px}
+.wrap{width:calc(100% - 48px);max-width:1180px;margin:0 auto}
+header.site{position:sticky;top:0;z-index:10;background:rgba(247,246,252,.9);backdrop-filter:blur(10px);border-bottom:1px solid rgba(222,220,240,.8)}
+.navrow{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0}
+.brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--ink);font-weight:750;letter-spacing:-.01em}
+.brand img{width:34px;height:34px;border-radius:9px;box-shadow:0 5px 14px rgba(94,89,203,.24)}
+.brand small{display:block;font-weight:500;color:var(--muted);font-size:11px;letter-spacing:.01em}
+nav.links{display:flex;align-items:center;gap:20px;font-size:13px;flex-wrap:wrap;justify-content:flex-end}
+nav.links a{color:var(--muted);text-decoration:none;border-bottom:1px solid transparent;padding:2px 0}
+nav.links a:hover,nav.links a:focus-visible{color:var(--ink);border-bottom-color:var(--purple)}
+.langpill{border:1px solid var(--line-strong);border-radius:999px;padding:4px 10px!important;color:var(--ink)!important}
+main{padding-bottom:28px}
+.hero{padding:58px 0 28px;position:relative;overflow:hidden}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(330px,.92fr);gap:54px;align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--purple-deep);background:var(--purple-soft);padding:6px 11px;border-radius:999px}
+.eyebrow i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--cyan)}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(42px,5.6vw,72px);line-height:1.12;letter-spacing:-.035em;margin:20px 0 18px}
+h1 em{font-style:normal;color:var(--purple-deep)}
+.lede{font-size:clamp(16px,1.5vw,18.5px);line-height:1.8;color:var(--muted);max-width:37em;margin:0 0 26px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:11px 19px;text-decoration:none;font-weight:700;font-size:14px;border:1px solid transparent;transition:transform .15s ease,background .15s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn.primary{background:var(--purple);color:#fff;box-shadow:0 10px 26px rgba(94,89,203,.28)}
+.btn.primary:hover{background:var(--purple-deep);color:#fff}
+.btn.ghost{border-color:var(--line-strong);color:var(--ink);background:rgba(255,255,255,.6)}
+.btn.ghost:hover{border-color:var(--purple);color:var(--purple-deep)}
+.facts{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:24px;padding:0;list-style:none;color:var(--muted);font-size:12.5px}
+.facts li{display:flex;align-items:center;gap:7px}
+.facts li::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--cyan)}
+img,svg{max-width:100%}
+.curve-card{position:relative;background:var(--ink);color:#fff;border-radius:22px;padding:24px 24px 18px;box-shadow:0 24px 60px rgba(23,23,42,.22);overflow:hidden;min-width:0}
+.curve-card::before{content:"";position:absolute;inset:0;background:radial-gradient(360px 220px at 85% 10%,rgba(2,132,199,.25),transparent 65%),radial-gradient(300px 200px at 0% 100%,rgba(94,89,203,.28),transparent 70%);pointer-events:none}
+.curve-head{position:relative;display:flex;justify-content:space-between;align-items:baseline;gap:14px;font-size:12px;color:rgba(255,255,255,.66)}
+.curve-head strong{color:#fff;font-family:var(--display);font-size:20px;font-weight:600;letter-spacing:-.01em}
+.curve-svg{position:relative;width:100%;height:auto;display:block;margin:8px 0 0}
+.curve-note{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:2px;font-size:10.5px;color:rgba(255,255,255,.62);text-align:center}
+.curve-note b{display:block;color:#fff;font-size:12px;font-weight:650;margin-bottom:1px}
+.showcase{position:relative;margin:26px auto 0;border-radius:18px;border:1px solid var(--line);background:#fff;box-shadow:0 20px 50px rgba(23,23,42,.1);overflow:hidden}
+.windowbar{display:flex;align-items:center;gap:6px;padding:10px 14px;background:#efedf8;border-bottom:1px solid var(--line);font-size:11px;color:var(--muted)}
+.windowbar span{width:9px;height:9px;border-radius:50%;background:#c9c5e5}
+.windowbar span:nth-child(2){background:#a9cfe9}
+.windowbar span:nth-child(3){background:#e3bc99}
+.windowbar em{font-style:normal;margin-left:8px}
+.showcase img{display:block;width:100%;height:auto}
+.figcap{font-size:12px;color:var(--muted);margin:9px 0 0;line-height:1.6}
+section.block{padding:64px 0 0}
+.section-head{display:grid;grid-template-columns:minmax(0,0.72fr) minmax(0,1.28fr);gap:40px;align-items:start;margin-bottom:30px}
+.section-head h2{font-family:var(--display);font-weight:600;font-size:clamp(29px,3.4vw,42px);line-height:1.2;letter-spacing:-.02em;margin:0}
+.section-head p{margin:4px 0 0;color:var(--muted);font-size:15.5px;line-height:1.8;max-width:40em}
+.pain-list{border-top:1px solid var(--line-strong)}
+.pain{display:grid;grid-template-columns:84px minmax(0,.9fr) minmax(0,1.2fr);gap:26px;padding:26px 0;border-bottom:1px solid var(--line);align-items:start}
+.pain .index{font-family:var(--display);font-size:25px;color:var(--purple);line-height:1;padding-top:3px}
+.pain h3{margin:0 0 6px;font-size:19px;letter-spacing:-.01em}
+.pain p{margin:0;color:var(--muted);font-size:14px;line-height:1.75}
+.pain .proof{color:var(--ink);font-size:14px;line-height:1.75}
+.pain .proof strong{color:var(--purple-deep)}
+.flow{padding:0;margin:0;list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong)}
+.flow li{padding:22px 22px 24px 0;border-right:1px solid var(--line);position:relative}
+.flow li:last-child{border-right:0;padding-right:0}
+.flow li:not(:first-child){padding-left:22px}
+.flow .stepno{font-family:var(--display);font-size:15px;color:var(--purple);letter-spacing:.04em}
+.flow h3{margin:8px 0 7px;font-size:17px;letter-spacing:-.01em}
+.flow p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.7}
+.media-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start}
+.media-card{margin:0}
+.media-card.wide{grid-column:1/-1}
+.media-card .frame{border-radius:16px;border:1px solid var(--line);background:#fff;overflow:hidden;box-shadow:0 14px 34px rgba(23,23,42,.07)}
+.media-card img,.media-card video{display:block;width:100%;height:auto}
+.media-card .frame.dark{background:var(--ink)}
+.media-card figcaption{font-size:12px;color:var(--muted);line-height:1.65;margin-top:8px}
+.anki{background:linear-gradient(180deg,#fcfbff,#f3f1fd);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:68px;padding:58px 0 54px}
+.anki .section-head{margin-bottom:24px}
+.anki-band{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:30px;align-items:start}
+.anki-shot{margin:0;border-radius:16px;border:1px solid var(--line-strong);overflow:hidden;background:#fff;box-shadow:0 20px 44px rgba(64,58,168,.14)}
+.anki-shot img{display:block;width:100%;height:auto}
+.anki-shot figcaption{font-size:12px;color:var(--muted);padding:10px 13px 11px;border-top:1px solid var(--line);line-height:1.65;background:#fff}
+.anki-steps{margin:0;padding:0;list-style:none;counter-reset:anki}
+.anki-steps li{position:relative;padding:0 0 19px 42px;counter-increment:anki}
+.anki-steps li::before{content:counter(anki,decimal-leading-zero);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--purple);color:#fff;font-size:11px;font-weight:800}
+.anki-steps li::after{content:"";position:absolute;left:13px;top:30px;bottom:2px;width:1px;background:var(--line-strong)}
+.anki-steps li:last-child::after{display:none}
+.anki-steps h3{margin:1px 0 3px;font-size:15.5px}
+.anki-steps p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.7}
+.anki-steps code{font-size:12px;background:#fff;border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.boundary{margin-top:14px;border-left:3px solid var(--warm);background:var(--warm-soft);color:#76400e;border-radius:0 10px 10px 0;padding:12px 14px;font-size:12.5px;line-height:1.75}
+.boundary b{color:#5d3007}
+.anki-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.cap-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong)}
+.cap{padding:22px 22px 24px 0;border-right:1px solid var(--line)}
+.cap:nth-child(3n){border-right:0;padding-right:0}
+.cap:not(:nth-child(3n+1)){padding-left:22px}
+.cap h3{margin:0 0 7px;font-size:16px}
+.cap p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.72}
+.cap .tag{font-size:11px;font-weight:700;color:var(--cyan);letter-spacing:.02em}
+.install-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:8px}
+.install{border:1px solid var(--line);border-radius:14px;padding:22px 22px 20px;background:rgba(255,255,255,.7)}
+.install h3{margin:0 0 8px;font-size:17px}
+.install p,.install li{color:var(--muted);font-size:13.5px;line-height:1.72}
+.install ol{margin:8px 0 0;padding-left:20px}
+.install code{font-size:12.5px;background:var(--purple-soft);color:var(--purple-deep);border-radius:5px;padding:1px 5px}
+.privacy{margin-top:26px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:30px;align-items:start;border-top:1px solid var(--line);padding-top:26px}
+.privacy h2{font-family:var(--display);font-size:24px;margin:0;font-weight:600;letter-spacing:-.01em}
+.privacy p{margin:0 0 8px;color:var(--muted);font-size:13.5px;line-height:1.78}
+footer.site{margin-top:58px;border-top:1px solid var(--line-strong);padding:26px 0 34px;color:var(--muted);font-size:12.5px}
+.footrow{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;flex-wrap:wrap}
+.footlinks{display:flex;gap:16px;flex-wrap:wrap}
+.footlinks a{color:var(--muted)}
+.footlinks a:hover{color:var(--purple-deep)}
+.tiny{margin-top:10px;font-size:11.5px;line-height:1.65;max-width:90em}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}.btn:hover{transform:none}}
+@media (max-width:900px){
+  .hero-grid,.section-head,.anki-band,.privacy{grid-template-columns:minmax(0,1fr);gap:26px}
+  .hero-grid>*,.section-head>*,.anki-band>*,.privacy>*{min-width:0}
+  .hero{padding-top:36px}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .flow li:nth-child(2){border-right:0}.flow li:nth-child(3),.flow li:nth-child(4){border-top:1px solid var(--line)}
+  .flow li:nth-child(3){padding-left:0}.flow li:nth-child(2){padding-right:0}
+  .media-grid{grid-template-columns:minmax(0,1fr)}.cap-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cap:nth-child(2n){border-right:0;padding-right:0}.cap:nth-child(3n){border-right:1px solid var(--line);padding-right:22px}
+  .cap:nth-child(2n+1){padding-left:0}.cap:nth-child(2n){padding-left:22px}
+}
+@media (max-width:620px){
+  .wrap{width:calc(100% - 32px);max-width:1180px}
+  .navrow{flex-wrap:wrap;padding:11px 0;gap:10px}
+  nav.links{width:100%;gap:8px 14px;font-size:12px;justify-content:flex-start}
+  .brand{flex:1 1 auto}
+  .pain{grid-template-columns:42px 1fr;gap:12px}.pain .proof{grid-column:2;color:var(--ink)}
+  .flow{grid-template-columns:1fr}.flow li{border-right:0!important;border-top:1px solid var(--line);padding:18px 0!important}
+  .flow li:first-child{border-top:0}
+  .cap-grid{grid-template-columns:1fr}.cap{border-right:0!important;padding:18px 0!important;border-top:1px solid var(--line)}
+  .cap:first-child{border-top:0}.install-grid{grid-template-columns:1fr}
+  .curve-card{padding:18px 16px 14px}.curve-note{font-size:9.5px}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+<header class="site"><div class="wrap navrow">
+  <a class="brand" href="./index.zh-CN.html" aria-label="Lv Cards home"><img src="./assets/icon.png" alt=""><span>小驴闪卡 · Lv Cards<small>SiYuan 本地优先闪卡学习平台</small></span></a>
+  <nav class="links" aria-label="页面导航"><a href="#why">为什么</a><a href="#flow">闭环</a><a href="#media">截图与动图</a><a href="#anki">Anki 迁移</a><a href="#caps">能力</a><a href="#install">安装</a><a class="langpill" href="./index.en.html" lang="en">English</a></nav>
+</div></header>
+<main id="main">
+  <section class="hero"><div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <span class="eyebrow"><i></i>SiYuan 原生 FSRS · 本地优先 · Anki 互通</span>
+        <h1>笔记不是终点，<br><em>记住才是。</em></h1>
+        <p class="lede">小驴闪卡把思源里的笔记变成可复习、可回源、可修复的长期记忆。调度交给内核原生 FSRS，卡片与上下文始终留在你的笔记库里。</p>
+        <div class="cta"><a class="btn primary" href="#install">安装到思源</a><a class="btn ghost" href="#anki">看 Anki 迁移演示</a><a class="btn ghost" href="https://github.com/xiaolv-suite/siyuan-lv-cards/releases/latest">GitHub Releases</a></div>
+        <ul class="facts"><li>SiYuan 3.8.4+</li><li>3.9 Flashcard V2 双轨</li><li>块级双向回源</li><li>Anki / Obsidian 互通</li></ul>
+      </div>
+      <aside class="curve-card" aria-label="记忆保持与间隔复习">
+        <div class="curve-head"><strong>记忆保持与间隔复习</strong><span>示意曲线</span></div>
+        
+<svg class="curve-svg" viewBox="0 0 520 280" role="img" aria-label="记忆保持曲线与间隔复习示意 / retention curve illustration">
+  <defs>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0284c7" stop-opacity=".28"/><stop offset="1" stop-color="#0284c7" stop-opacity="0"/></linearGradient>
+  </defs>
+  <g stroke="rgba(255,255,255,.12)" stroke-width="1"><path d="M28 42H492M28 94H492M28 146H492M28 198H492M28 250H492"/></g>
+  <path d="M28 46 C68 76, 88 152, 126 206" fill="none" stroke="#7c78e8" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M126 206 C150 98, 170 66, 204 72 C230 78, 226 150, 250 198" fill="none" stroke="#3aa5dd" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M250 198 C270 112, 290 78, 322 82 C344 86, 342 144, 364 188" fill="none" stroke="#49c2e8" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M364 188 C384 128, 406 96, 438 98 C458 100, 464 132, 480 160" fill="none" stroke="#9adff5" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M28 46 C68 76, 88 152, 126 206 C150 98, 170 66, 204 72 C230 78, 226 150, 250 198 C270 112, 290 78, 322 82 C344 86, 342 144, 364 188 C384 128, 406 96, 438 98 C458 100, 464 132, 480 160 L480 250 L28 250 Z" fill="url(#area)"/>
+  <g fill="#fff" stroke="#0284c7" stroke-width="3">
+    <circle cx="28" cy="46" r="5"/><circle cx="126" cy="206" r="5"/><circle cx="204" cy="72" r="5"/><circle cx="250" cy="198" r="5"/><circle cx="322" cy="82" r="5"/><circle cx="364" cy="188" r="5"/><circle cx="438" cy="98" r="5"/><circle cx="480" cy="160" r="5"/>
+  </g>
+  <text x="28" y="268" fill="rgba(255,255,255,.6)" font-size="11" font-family="Segoe UI,Arial">学完 / Learned</text>
+  <text x="480" y="268" text-anchor="end" fill="rgba(255,255,255,.6)" font-size="11" font-family="Segoe UI,Arial">长期 / Long-term</text>
+</svg>
+        <div class="curve-note"><div><b>第 1 次</b>学习</div><div><b>第 2 次</b>提取</div><div><b>第 3 次</b>强化</div><div><b>长期</b>保持</div></div>
+      </aside>
+    </div>
+    <figure class="showcase">
+      <div class="windowbar"><span></span><span></span><span></span><em>今日总览 / 复习 / 制卡 — 实机界面预览</em></div>
+      <img src="./assets/hero-preview.png" alt="小驴闪卡实机界面预览：今日总览、复习卡片与制卡工作台" width="1600" height="900">
+    </figure>
+    <p class="figcap">实机界面预览：今日总览、复习工作台与制卡工作台（仓库既有 preview.png）。</p>
+  </div></section>
+
+  <section class="block" id="why"><div class="wrap">
+    <div class="section-head"><h2>不是把笔记变成题库，<br>而是让知识留下来。</h2><p>传统闪卡工具把你从笔记里拽走：卡片割裂于语境，烂卡越积越多，笔记一改卡片就断链。小驴闪卡把制卡、复习、维护都接回思源原生块体系。</p></div>
+    <div class="pain-list"><div class="pain"><div class="index">01</div><div><h3>记了就忘，脱离语境</h3><p>卡片只留孤立字句，复习时想不起当时的上下文。</p></div><div class="proof">每张卡绑定思源底层块（block_id），卡面常驻面包屑；按 C 滑出原笔记前后 2 块语境，不用切走复习页。</div></div><div class="pain"><div class="index">02</div><div><h3>卡片越背越烂，积压如山</h3><p>长段落直接入组、坏卡天天弹窗，复习债务滚雪球。</p></div><div class="proof">入组前可学性把关与一键拆卡；4 级阶梯提示（h）、遗忘卡同场循环、水蛭卡达阈值熔断并引导重构。</div></div><div class="pain"><div class="index">03</div><div><h3>原笔记一改，卡片断链腐烂</h3><p>外部闪卡与原文脱节，手改了笔记，卡里还是旧知识。</p></div><div class="proof">来源指纹监测原块变更，维护页并排呈现「基线原文 vs 当前修改」，支持同步修复、历史版本快照与回滚。</div></div></div>
+  </div></section>
+
+  <section class="block" id="flow"><div class="wrap">
+    <div class="section-head"><h2>从一条笔记，<br>到一次长期记忆。</h2><p>一条完整闭环：制卡 → 复习 → 排期 → 维护与迁移。每一步都留在思源里。</p></div>
+    <ol class="flow"><li><div class="stepno">01</div><h3>捕获与制卡</h3><p>划词打 == 挖空、块菜单问答制卡、多块合并超级块；也可用 AI 候选审核后入组，不把原始笔记发出去就先用本地规则把关。</p></li><li><div class="stepno">02</div><h3>主动回忆</h3><p>空格翻面，1–4 档自评；挖空/打字默写/单选多选/图片遮挡/Excalidraw 画板卡都能练。</p></li><li><div class="stepno">03</div><h3>长期调度</h3><p>正式调度由思源内核原生 FSRS 负责；评分下方直接看到下次间隔，未来 14 天负荷预测帮你安排投入。</p></li><li><div class="stepno">04</div><h3>维护与互通</h3><p>源块变更 diff、坏卡熔断、版本快照回滚；Anki .apkg、Obsidian SR、.lvcards 分享包开放互通。</p></li></ol>
+  </div></section>
+
+  <section class="block" id="media"><div class="wrap">
+    <div class="section-head"><h2>真机界面，直接看。</h2><p>以下截图与动图来自仓库既有真实界面素材，未做合成伪造。迁移演示图单独标注为流程示意。</p></div>
+    <div class="media-grid">
+      <figure class="media-card wide"><div class="frame"><img src="./assets/demo-live.webp" alt="小驴闪卡真实界面动图：今日总览与复习卡片" width="960" height="540"></div><figcaption>既有实机动图（17 帧 animated WebP，960×540）：今日总览与复习卡片实机界面。</figcaption></figure>
+      <figure class="media-card"><div class="frame"><img src="./assets/today-real.png" alt="思源真机截图：闪卡中心今日总览" width="1440" height="900"></div><figcaption>真实思源走查截图（2026-10-31 留档）：今日总览、连续天数、学习目标环与今日待学。</figcaption></figure>
+      <figure class="media-card"><div class="frame"><img src="./assets/review-real.png" alt="思源真机截图：复习工作台与评分栏" width="1440" height="900"></div><figcaption>真实思源走查截图（2026-10-31 留档）：复习工作台、4 级提示与评分后的下次间隔。</figcaption></figure>
+    </div>
+  </div></section>
+
+  <section class="anki" id="anki"><div class="wrap">
+    <div class="section-head"><h2>把 Anki 的卡片，<br>搬进会回源的笔记里。</h2><p>在桌面版思源本地解析 .apkg / .colpkg，不需要 Anki 在线；导入后的卡片进入思源块体系，由内核原生 FSRS 继续排期。</p></div>
+    <div class="anki-band">
+      <figure class="anki-shot"><img src="./assets/anki-migration-zh.png" alt="Anki 迁移四步流程图：选择文件、本地解析、幂等入组、继续用原生 FSRS 复习" width="1280" height="900"><figcaption>Anki 迁移流程示意截图（来自本仓库双语流程演示页；不是实机成功导入录屏）。</figcaption></figure>
+      <div>
+        <ol class="anki-steps"><li><h3>选择 .apkg / .colpkg</h3><p>打开「设置 → 卡片导入与 AnkiConnect」，或在命令面板搜索「导入与迁移」/ Anki 直达。</p></li><li><h3>桌面本地解析</h3><p>桌面宿主用 <code>node:sqlite</code> 与 <code>zlib</code> 读取 collection、notes 与 cards；优先读取 collection.anki21 真库，不支持的 zstd / anki21b 明确失败、不落占位卡。</p></li><li><h3>幂等入组到思源</h3><p>自动创建「Anki 导入」笔记本与对应卡组、笔记块，按 Anki guid 台账记录；重复导入已导入卡自动跳过。</p></li><li><h3>继续原生 FSRS 复习</h3><p>卡片直接进入闪卡中心，可回源原笔记块；复习时按 C 拉开上下文抽屉。</p></li></ol>
+        <div class="boundary"><b>迁移边界（如实说明）：</b>媒体暂不迁移——图片 / 音频以占位文本保留，不写入思源资源；本地导入需桌面宿主支持 SQLite 与 zlib。本仓库既有动图为真实界面动图；本次未录制真实 Anki 导入 GIF（隔离浏览器环境无桌面 SQLite 宿主），Anki 场景以双语文档、流程演示页、流程示意截图与生产设置组件实拍呈现。</div>
+        <div class="anki-actions"><a class="btn primary" href="./anki-migration.zh-CN.html">打开中文流程演示页</a><a class="btn ghost" href="./anki-migration.en.html">English demo</a><a class="btn ghost" href="./README.zh-CN.md">查看双语落地文档</a></div>
+      </div>
+    </div>
+  </div></section>
+
+  <section class="block" id="caps"><div class="wrap">
+    <div class="section-head"><h2>把「记得住」拆成可验证的能力。</h2><p>不靠单点功能堆砌，而是围绕复习闭环的六个稳定能力面。</p></div>
+    <div class="cap-grid"><div class="cap"><div class="tag">回源</div><h3>块级双向回源</h3><p>卡面面包屑 + 上下文抽屉，复习卡壳时回到原笔记前后语境。</p></div><div class="cap"><div class="tag">质量</div><h3>可学性入组门禁</h3><p>过长、剧透、指代不明的卡片在入组前拦截，并支持一键拆成原子卡。</p></div><div class="cap"><div class="tag">调度</div><h3>原生 FSRS 调度</h3><p>正式排期由思源内核原生 FSRS 托管，3.8.x 与 3.9 Flashcard V2 双轨兼容。</p></div><div class="cap"><div class="tag">治理</div><h3>疑难卡治理</h3><p>水蛭卡熔断、7 类失误根因标签、4 级提示支架、同场重学与复习预算。</p></div><div class="cap"><div class="tag">迁移</div><h3>开放互通</h3><p>Anki .apkg / .colpkg 本地导入与 .apkg 导出、Obsidian SR 双向、.lvcards 分享包。</p></div><div class="cap"><div class="tag">隐私</div><h3>本地优先与隐私</h3><p>无遥测、无埋点；卡片本体留在思源 riff 库，AI 仅在确认后外发所选材料。</p></div></div>
+  </div></section>
+
+  <section class="block" id="install"><div class="wrap">
+    <div class="section-head"><h2>三步开始，今天就能记住第一张卡。</h2><p>支持思源 3.8.4+（桌面 / 移动），推荐通过官方集市安装；也支持离线安装包。</p></div>
+    <div class="install-grid">
+      <div class="install"><h3>方式一：思源官方集市</h3><ol><li>打开思源笔记：<code>设置 → 集市 → 插件</code>；</li><li>搜索 <code>小驴闪卡</code> 或 <code>siyuan-lv-cards</code>；</li><li>点击安装并启用插件。</li></ol></div>
+      <div class="install"><h3>方式二：手动导入安装包</h3><ol><li>从 <a href="https://github.com/xiaolv-suite/siyuan-lv-cards/releases/latest">GitHub Releases</a> 下载最新 <code>package.zip</code>；</li><li>打开 <code>设置 → 集市 → 下载 → 导入安装包</code>；</li><li>选择 package.zip 安装并在已安装插件中启用。</li></ol></div>
+    </div>
+    <div class="privacy"><h2>数据留在你的笔记库里。</h2><div><p>卡片本体保存在思源笔记内核（riff 库），插件只读写内核接口，不复制、不锁定。</p><p>设置、复习日志、Anki 台账等存储在思源工作空间的 <code>data/storage/petal/siyuan-lv-cards/</code>，随你自己的同步渠道走。</p><p>无遥测、无埋点；AI 制卡只在你确认后把所选材料发送到你配置的服务商，核心复习与导出可完全离线使用。</p></div></div>
+  </div></section>
+</main>
+<footer class="site"><div class="wrap">
+  <div class="footrow"><div class="footlinks"><a href="../../README.md">README 中文</a><a href="../../README.en.md">README English</a><a href="../../CHANGELOG.md">更新日志</a><a href="https://docs.68298100.xyz/33-闪卡/33.1-闪卡-介绍篇">官方文档</a><a href="https://github.com/xiaolv-suite/siyuan-lv-cards">GitHub</a><a href="./anki-migration.zh-CN.html">Anki 迁移演示</a></div><a class="langpill" href="./index.en.html" lang="en">English</a></div>
+  <p class="tiny">小驴闪卡是「小驴思源生态」8 大插件之一 · QQ 交流群 871707735 · 页面截图/动图来自仓库既有真实界面素材，迁移演示为流程示意。Anki 与 Obsidian 为其各自权利人的商标，本插件与其无隶属关系。</p>
+</div></footer>
+</body>
+</html>
