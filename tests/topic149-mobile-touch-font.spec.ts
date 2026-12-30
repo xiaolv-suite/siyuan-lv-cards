@@ -37,6 +37,10 @@ function loadPlaywright(): any | null {
 }
 const playwright = loadPlaywright();
 const chromium: any = playwright?.chromium ?? null;
+const UI_REGRESSION_STRICT = process.env.CARDS_UI_REGRESSION_STRICT === "1";
+if (!chromium && UI_REGRESSION_STRICT) {
+    throw new Error("CARDS_UI_REGRESSION_STRICT=1 需要 Playwright 与 Chromium；未解析到 Playwright，禁止静默跳过");
+}
 
 function read(rel: string): string {
     return readFileSync(resolve(root, rel), "utf8").replace(/\r\n/g, "\n");
@@ -206,9 +210,10 @@ describe.skipIf(!chromium)("topic#149 · 闪卡 390 移动触控 44px 与移动�
         try {
             browser = await chromium.launch({ headless: true });
         } catch (err) {
+            if (UI_REGRESSION_STRICT) throw err;
             const msg = err instanceof Error ? err.message : String(err);
             if (/Executable doesn't exist|browserType\.launch|Failed to launch/i.test(msg)) {
-                // 解析到 playwright 但环境未安装 Chromium/headless shell：优雅跳过而非失败。
+                // 解析到 playwright 但环境未安装 Chromium/headless shell：优雅跳过而非失败（UI Regression 严格模式除外）。
                 ctx.skip();
                 return;
             }
