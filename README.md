@@ -28,18 +28,19 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.65 · Playwright UI Regression 接入、README MCP 互链与 Stage B 动作坞顺序修复）
+## 🚀 本次更新要点（v2026.12.66 · 微核 shim 接入、axe-core 无障碍门禁与 Stage B Doctor 反馈闭环）
 
-> 本版为 2026.12.65 统一发版之闪卡仓：接入真实浏览器 Playwright UI Regression（`browser-mode: playwright`、`playwright@1.66.0`、`test:ui` strict 守卫，topic#149 移动触控/字号进入 CI）；中英文 README 顶部互链根仓 MCP 指南；同步根仓 `11d555b8`（PR #43）Stage B 的 `public/lv-kit-compass.js`（「都显示」布局下快捷动作坞恢复到插件磁贴上方，tabs 不变）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
+> 本版为 2026.12.66 统一发版之闪卡仓：接入共享微核 shim（`lv-kit-shim.ts` / `wave4-canary-shim.ts` + 外置 `public/lv-kit-runtime.js`）；接入 `axe-core@^4.14.1` 无障碍门禁（桌面 1440×900 / 移动 390×844 × 浅/深 16 场景，critical/serious=0）并修复 dashboard 浅色 hero 胶囊对比度；同步根仓 `88387c20`（PR #45 / T-W4-08）Stage B 的 `public/lv-kit-compass-settings.js`（8 仓 SLA 反馈闭环、390×844 移动适配与对比度修复）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
 
-- **Playwright 浏览器 UI Regression（PR #120 / W5-A1）**：`package.json` 增 `playwright: 1.66.0` 与 `test:ui`；`ci.yml` 启用 `browser-mode: playwright`、`install-cjk-fonts: true` 与 `CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui`，topic#149 移动 44px/12px 真实 Chromium 回归进入 `Level 2 - UI Regression`；测试加 strict 守卫防静默 skip，`release.yml` 保持 `none`。
-- **README MCP 互链（PR #119）**：中英文 README 顶部新增根仓 `docs/MCP-GUIDE.md` 统一指南链接。
-- **Stage B sync-kit（PR #122，根仓 `11d555b8`）**：`.lv-kit.lock.json`（generated=42）与 `public/lv-kit-compass.js` 同步新 compass chunk（raw 301239 B / SHA-256 `513df13b…`）：桌面 popover dock 恢复到磁贴上方、移动 sheet dock 恢复到 grid 上方；tabs 模式不变。
-- **本地构建（2026-12-30，Windows，v2026.12.65 发版准备）**：`dist/index.js` 868137 B（gzip 278415 B，ratchet 314206 B 余 35791 B，hard 340000 B 余 61863 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2955 B（version 2026.12.65）、`package.zip` 2795671 B / SHA-256 `94dae0b6ab533a9d2fbde1defc5bac0fe554c6f8af964822f4770a5bffb07f22`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.64 官方 sidecar 等 Linux Release 回写）；`pnpm check` PASS（versions 2026.12.65）、`pnpm build` PASS、`pnpm check:bundle` PASS（278415 ≤ 314206）。
-- **验证口径**：`pnpm check`、`check-i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.65` tag CI Release 为准。
+- **微核 shim 金丝雀（PR #125 / W5-B1）**：新增 `src/libs/lv-kit-shim.ts`（471 行）、`src/libs/wave4-canary-shim.ts`（210 行）与 `public/lv-kit-runtime.js`（11,618 B raw / 3,766 B gzip；`plugin.json` publish.resources 登记）；`src/index.ts` 在 onload 接入 `initWave4CanaryShim`、卸载接入 `disposeWave4CanaryShim`；测试 setup 禁用脚本/CSS 外载；新增 `tests/wave4-canary-shim.spec.ts` 6 tests（共享接入/轻壳降级/卸载退任/legacy 只读桥）。
+- **axe-core 无障碍门禁（PR #126 / W5-A2）**：新增 `devDependencies.axe-core: ^4.14.1` 与 `tests/w5-axe-a11y.spec.ts`，覆盖 dashboard/hub/review/settings 桌面 1440×900 与移动 390×844 × 浅/深共 16 场景，真实 axe-core 注入，critical/serious 必须为 0 且禁止 skip 兜底；`test:ui` 纳入新 spec，CI 沿用 `CARDS_UI_REGRESSION_STRICT=1`；修复 dashboard 两处 hero 胶囊文字颜色 `--lv-color-text-muted`→`--lv-color-text`（浅色 4.12:1 serious）。
+- **Stage B sync-kit（PR #127，根仓 `88387c20`）**：`.lv-kit.lock.json`（generated=42）与 `public/lv-kit-compass-settings.js` 同步 T-W4-08 新 chunk（129,884 B raw / 40,170 B gzip / SHA-256 `1e2f4ff6…`）：8 仓 SLA 映射与 Bug 模板直达、4 模板 URL 控长 ≤3800 与白名单 Fail-Closed、0-Key/0-正文脱敏、390×844 反馈行纵向铺满与 axe 对比度修复；其余 41 项 lock 不变。
+- **本地构建（2026-12-30，Windows，v2026.12.66 发版准备）**：`dist/index.js` 875298 B（gzip 280899 B，ratchet 314206 B 余 33307 B，hard 340000 B 余 59101 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2982 B（version 2026.12.66）、`package.zip` 2804778 B / SHA-256 `cd0637a8361e2eb4aaf2b74920db61e62ad5218d015ea3f66584dbb1857079f9`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.65 官方 sidecar 等 Linux Release 回写）；`pnpm check` PASS（versions 2026.12.66）、`pnpm build` PASS、`pnpm check:bundle` PASS（280899 ≤ 314206）。
+- **验证口径**：全量 `pnpm test`、`pnpm test:ui`（含 axe 16 场景）由 PR CI 复核；发布资产以 `v2026.12.66` tag CI Release 实际资产为准。
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.65**：Playwright UI Regression 接入（`playwright@1.66.0` + `test:ui` strict 守卫）、README MCP 互链与 Stage B compass 动作坞顺序修复（PR #119/#120/#122）。
 - **v2026.12.64**：移动端 44px 胶囊收紧、分包注册表键 `siyuan-lv-cards:*` / DOM id `siyuan-lv-cards-chunk-*` 前缀与 `__lvLibs` 12 键校验、Stage B lv-kit 44px 同步（PR #114/#115/#116）。
 - **v2026.12.62**：Wave 4——确定性 CalVer zip mtime 与构建指纹、`siyuan` 1.2.9→1.3.0；同步 Stage A0/B 42 项 lv-kit 与 8 个分包构建；不改用户 Markdown、schema、排期与预算。
 - **v2026.12.61**：Wave 3 架构治本——5 类高频 petal JSON 按设备 LWW 分片防多端覆写、Anki `.apkg` `DEFLATE` 压缩导出、FSRS 优化器 Web Worker（`<16ms` 时间切片回退）、`review.svelte` 拆 5 个 hooks 并接入共享 `requestScope`/`timerScope`，同步 Wave 3 Stage B lv-kit 42 项锁。
