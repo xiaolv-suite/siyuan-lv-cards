@@ -1,6 +1,7 @@
 # 小驴闪卡当前状态
 
 > **2026-12-31 发版准备口径（v2026.12.67，未发布）**：12.67 闪卡仓——同步根仓 `794fb398`（12.67-A 真实版本注入 + 微核 runtime 注入去重、12.67-B 设置台/Doctor a11y 修复、experience-gate 44px 伪元素热区门禁修复；Stage B PR #131）；W5-A3 fast-check 属性回归（PR #130，固定 seed 20261231）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 上限与 tracked `package.zip.sha256`（保持 v2026.12.66 官方资产回写值）。
+- 本地构建（2026-12-31，Windows，v2026.12.67 发版准备）：`dist/index.js` 877087 B（gzip 281489 B，ratchet 314206 B 余 32717 B，hard 340000 B 余 58511 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2982 B（version 2026.12.67）、`package.zip` 2805811 B / SHA-256 `5acb3e19a6d1568ce8d4a8934c94047dfa0c45bb5ce259bb2c8e56785a92df2f`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.66 官方 sidecar 等 Linux Release 回写）。
 - 版本与验证：`package.json` / `plugin.json` / 源码版本常量 / 测试版本断言同步 `2026.12.67`；`pnpm check`（versions 2026.12.67）、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ui`、`pnpm build`、`pnpm check:bundle` 由 PR CI 复核；制品与散列以 `v2026.12.67` tag CI Release 实际资产为准（本轮不改预算/基线/sidecar，不预写未发布散列）。
 
 > **2026-12-30 发布口径（v2026.12.66，已发布 GitHub Release id `504106001`）**：12.66 闪卡仓——微核 shim 金丝雀接入（PR #125：`lv-kit-shim.ts` / `wave4-canary-shim.ts` + `public/lv-kit-runtime.js`）；axe-core 无障碍门禁（PR #126：16 场景 1440×900/390×844 浅深，critical/serious=0，并修 dashboard hero 胶囊对比度）；同步根仓 `88387c20`（PR #45 / T-W4-08）Stage B 的 `public/lv-kit-compass-settings.js` 与 lock（PR #127）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 上限与 tracked `package.zip.sha256`（已按 Release 实际资产回写）。
