@@ -15,7 +15,8 @@ describe("AT-17 chunk 注册契约", () => {
     it.each(["hub", "review", "dialogs"])("%s：按键合并注册，禁止整表覆盖", (name) => {
         const src = read(`src/chunks/${name}.ts`);
         expect(src).toMatch(/__lvChunks\s*\?\?=\s*\{\s*\}/);
-        expect(src).toMatch(new RegExp(`__lvChunks\\s*\\?\\?=\\s*\\{\\s*\\}\\s*\\)\\s*\\.\\s*${name}\\s*=`));
+        expect(src).toContain(`["siyuan-lv-cards:${name}"] =`);
+        expect(src).not.toMatch(new RegExp(`\\.\\s*${name}\\s*=`));
         // 整表覆盖赋值（注册表失配的根因形态）
         expect(src).not.toMatch(/__lvChunks\s*=\s*\{/);
     });

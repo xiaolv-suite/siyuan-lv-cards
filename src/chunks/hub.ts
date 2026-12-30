@@ -7,7 +7,7 @@ import type { HubChunkModule } from "@/libs/chunk-loader";
 
 type Props = Record<string, unknown>;
 
-// 按键合并注册（v0.185.1 修复）：loader 以 window.__lvChunks[name] 取模块
+// 按键合并注册（专属命名空间键）：loader 以 window.__lvChunks["siyuan-lv-cards:hub"] 取模块
 const hubModule: HubChunkModule = {
     services: hubServices,
     mount(target: HTMLElement, props: Props) {
@@ -17,4 +17,4 @@ const hubModule: HubChunkModule = {
 };
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };
-(w.__lvChunks ??= {}).hub = hubModule;
+(w.__lvChunks ??= {})["siyuan-lv-cards:hub"] = hubModule;

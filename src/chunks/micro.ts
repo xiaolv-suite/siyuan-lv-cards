@@ -22,4 +22,4 @@ const microModule: MicroChunkModule = {
 };
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };
-(w.__lvChunks ??= {}).micro = microModule;
+(w.__lvChunks ??= {})["siyuan-lv-cards:micro"] = microModule;

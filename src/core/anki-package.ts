@@ -110,7 +110,7 @@ export type AnkiZstdDecoder = (data: Uint8Array) => Uint8Array | Promise<Uint8Ar
 
 function zstdDecompressSync(data: Uint8Array): Uint8Array {
     const pre = typeof window !== "undefined"
-        ? (window as unknown as { __lvChunks?: { "anki-zstd"?: { decompress?: (b: Uint8Array) => Uint8Array } } }).__lvChunks?.["anki-zstd"]
+        ? (window as unknown as { __lvChunks?: { "siyuan-lv-cards:anki-zstd"?: { decompress?: (b: Uint8Array) => Uint8Array } } }).__lvChunks?.["siyuan-lv-cards:anki-zstd"]
         : undefined;
     if (typeof pre?.decompress === "function") {
         try {

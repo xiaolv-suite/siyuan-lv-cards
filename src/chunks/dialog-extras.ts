@@ -5,4 +5,4 @@ import type { DialogExtrasChunkModule } from "@/libs/chunk-loader";
 const dialogExtrasModule: DialogExtrasChunkModule = dialogActions;
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };
-(w.__lvChunks ??= {})["dialog-extras"] = dialogExtrasModule;
+(w.__lvChunks ??= {})["siyuan-lv-cards:dialog-extras"] = dialogExtrasModule;

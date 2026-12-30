@@ -5,7 +5,7 @@ import type { ReviewChunkModule } from "@/libs/chunk-loader";
 
 type Props = Record<string, unknown>;
 
-// 按键合并注册（v0.185.1 修复，同 hub.ts：整表覆盖使 __lvChunks.review 恒缺）
+// 按键合并注册（专属命名空间键，同 hub.ts：整表覆盖会使注册表条目恒缺）
 const reviewModule: ReviewChunkModule = {
     mount(target: HTMLElement, props: Props) {
         const app = mount(Review, { target, props });
@@ -14,4 +14,4 @@ const reviewModule: ReviewChunkModule = {
 };
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };
-(w.__lvChunks ??= {}).review = reviewModule;
+(w.__lvChunks ??= {})["siyuan-lv-cards:review"] = reviewModule;

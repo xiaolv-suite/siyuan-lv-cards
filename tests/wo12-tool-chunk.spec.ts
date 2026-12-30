@@ -9,16 +9,16 @@ describe("WO-12 制卡增强面板：chunk 归属与入口契约", () => {
     it("dialogs chunk 注册了 FormulaDualTool（mounter 与本 chunk 的 svelte 同源）", async () => {
         await import("../src/chunks/dialogs");
         const chunks = (window as unknown as { __lvChunks?: Record<string, any> }).__lvChunks ?? {};
-        expect(chunks.dialogs).toBeTruthy();
-        expect(typeof chunks.dialogs.mountDialogComponent).toBe("function");
-        expect(typeof chunks.dialogs.components?.FormulaDualTool).toBe("function");
+        expect(chunks["siyuan-lv-cards:dialogs"]).toBeTruthy();
+        expect(typeof chunks["siyuan-lv-cards:dialogs"].mountDialogComponent).toBe("function");
+        expect(typeof chunks["siyuan-lv-cards:dialogs"].components?.FormulaDualTool).toBe("function");
     });
 
     it("hub chunk 不提供 mountDialogComponent（所以 hub 侧不能自调 svelteDialog）", async () => {
         await import("../src/chunks/hub");
         const chunks = (window as unknown as { __lvChunks?: Record<string, any> }).__lvChunks ?? {};
-        expect(chunks.hub).toBeTruthy();
-        expect(chunks.hub.mountDialogComponent).toBeUndefined();
+        expect(chunks["siyuan-lv-cards:hub"]).toBeTruthy();
+        expect(chunks["siyuan-lv-cards:hub"].mountDialogComponent).toBeUndefined();
     });
 
     it("宿主入口 openPluginFormulaDualTool 在 shell 侧（dialog-actions）导出，内部走 loadDialogsComp", async () => {

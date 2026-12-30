@@ -59,10 +59,10 @@ describe("T-W2-06 cards Anki zstd、夹具与 Wave 2 切片", () => {
       expect(pkg.media).toEqual(["sample.png", "audio-sample.mp3"]);
       expect(pkg.issues).toEqual([]);
       const reg = (window as unknown as { __lvChunks?: Record<string, any> }).__lvChunks;
-      expect(typeof reg?.["anki-zstd"]?.decompress).toBe("function");
+      expect(typeof reg?.["siyuan-lv-cards:anki-zstd"]?.decompress).toBe("function");
       const plain = new Uint8Array([1, 2, 3, 4]);
       const zstd = new Uint8Array((await import("node:zlib")).zstdCompressSync(plain));
-      expect(reg!["anki-zstd"].decompress(zstd)).toEqual(plain);
+      expect(reg!["siyuan-lv-cards:anki-zstd"].decompress(zstd)).toEqual(plain);
     } finally {
       vi.unstubAllGlobals();
     }

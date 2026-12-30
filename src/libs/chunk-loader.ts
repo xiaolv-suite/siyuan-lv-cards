@@ -6,6 +6,20 @@
  * shell 注入的 window.__lvSiyuan。CSS 以 <link> 注入（每 chunk 一次）。
  */
 
+import {
+    CARDS_LIB_REQUIRED_KEYS,
+    cardsChunkDomId,
+    cardsChunkRegistryKey,
+} from "./chunk-registry";
+
+export {
+    CARDS_CHUNK_DOM_ID_PREFIX,
+    CARDS_CHUNK_REGISTRY_PREFIX,
+    CARDS_LIB_REQUIRED_KEYS,
+    cardsChunkDomId,
+    cardsChunkRegistryKey,
+} from "./chunk-registry";
+
 // 必须根绝对：桌面端页面位于 /stage/build/app/ 下，相对路径会解析成
 // /stage/build/app/plugins/…（内核 404，v0.185.0 真机空白实证）；内核对 /plugins/* 全端同源服务
 const BASE = `/plugins/siyuan-lv-cards`;
@@ -63,7 +77,7 @@ export interface ChunkModuleMap {
 
 declare global {
     interface Window {
-        __lvChunks?: Partial<ChunkModuleMap>;
+        __lvChunks?: Record<string, unknown>;
         __lvLibs?: Record<string, unknown>;
         __lvSiyuan?: unknown;
     }
@@ -78,26 +92,46 @@ export function resolveChunkCacheVersion(buildId?: string | null, pluginVersion?
 }
 
 const pending: Partial<Record<ChunkName, Promise<any>>> = {};
+let cardsLibsLoaded = false;
+
+/**
+ * 闪卡所需共享 kit 是否完整就位。
+ * 不能只判断 window.__lvLibs 是否存在：考试 libs 只写入 `lvAiRouter` 一个键，
+ * 若考试先加载，闪卡必须补载自己的 libs（按键合并补齐 12 个必需键）。
+ */
+export function hasCompleteCardsLibs(): boolean {
+    const scope = (typeof window !== "undefined" ? window : globalThis) as unknown as {
+        __lvLibs?: Record<string, unknown>;
+    };
+    const libs = scope.__lvLibs;
+    return Boolean(
+        libs
+        && typeof libs === "object"
+        && CARDS_LIB_REQUIRED_KEYS.every((key) => libs[key] !== undefined && libs[key] !== null),
+    );
+}
 
 /** Drop an incompatible cached module so the next user action can fetch a repaired deployment. */
 export function invalidateChunk(name: ChunkName): void {
     delete pending[name];
+    if (name === "libs") cardsLibsLoaded = false;
     if (typeof document !== "undefined") {
-        document.getElementById(`lv-chunk-js-${name}`)?.remove();
-        document.getElementById(`lv-chunk-css-${name}`)?.remove();
+        document.getElementById(cardsChunkDomId("js", name))?.remove();
+        document.getElementById(cardsChunkDomId("css", name))?.remove();
     }
     if (typeof window !== "undefined" && window.__lvChunks) {
-        delete window.__lvChunks[name];
+        delete window.__lvChunks[cardsChunkRegistryKey(name)];
     }
-    if (name === "libs" && typeof window !== "undefined") {
-        delete window.__lvLibs;
+    if (name === "libs") {
+        if (typeof window !== "undefined") delete window.__lvLibs;
+        delete (globalThis as { __lvLibs?: unknown }).__lvLibs;
     }
 }
 
 /** 注入 <link>（幂等）；CSS 加载失败不阻断 JS（组件仍可用，仅裸样式） */
 function injectCss(name: ChunkName, version: string): void {
     if (typeof document === "undefined") return;
-    const id = `lv-chunk-css-${name}`;
+    const id = cardsChunkDomId("css", name);
     const href = `${BASE}/chunks/${name}.css?v=${version}`;
     const existing = document.getElementById(id) as HTMLLinkElement | null;
     if (existing) {
@@ -120,7 +154,7 @@ function injectScript(name: ChunkName, version: string): Promise<void> {
         if (typeof document === "undefined") {
             return resolve();
         }
-        const id = `lv-chunk-js-${name}`;
+        const id = cardsChunkDomId("js", name);
         const src = `${BASE}/chunks/${name}.js?v=${version}`;
         const existing = document.getElementById(id) as HTMLScriptElement | null;
         if (existing) {
@@ -131,7 +165,7 @@ function injectScript(name: ChunkName, version: string): Promise<void> {
             }
             existing.remove();
             if (typeof window !== "undefined" && window.__lvChunks) {
-                delete window.__lvChunks[name];
+                delete window.__lvChunks[cardsChunkRegistryKey(name)];
             }
         }
         const s = document.createElement("script");
@@ -159,9 +193,20 @@ function injectScript(name: ChunkName, version: string): Promise<void> {
 
 /** 加载 chunk 并返回其注册表模块（幂等：同 chunk 只注入一次；形态由调用方按 chunk 约定解构） */
 export function loadChunk<T extends ChunkName>(name: T): Promise<ChunkModuleMap[T]> {
+    // 闪卡 libs 已加载过、但其它插件（如考试 invalidateChunk("libs")）清空了共享 __lvLibs 时，
+    // 丢弃过期的 pending 缓存与自身脚本节点，下一次调用会真正重新执行闪卡 libs 补齐键。
+    if (name === "libs" && cardsLibsLoaded && !hasCompleteCardsLibs()) {
+        delete pending.libs;
+        if (typeof document !== "undefined") {
+            document.getElementById(cardsChunkDomId("js", "libs"))?.remove();
+        }
+        cardsLibsLoaded = false;
+    }
     return (pending[name] ??= (async () => {
-        // 三个 UI chunk 的 kit 已外置到 libs：必须先就位，否则 chunk 物化时读不到 __lvLibs。
-        if (name !== "libs" && !(typeof window !== "undefined" && window.__lvLibs)) {
+        // UI chunk 的 kit 已外置到 libs：必须先就位，否则 chunk 物化时读不到完整的 __lvLibs。
+        // 注意不能只看 __lvLibs 是否存在——考试先加载 libs 只有 lvAiRouter 1 键；
+        // 必须校验闪卡必需键齐全，否则补载闪卡自己的 libs（libs 本身按键合并，重复执行安全）。
+        if (name !== "libs" && !hasCompleteCardsLibs()) {
             await loadChunk("libs");
         }
         const version = resolveChunkCacheVersion(
@@ -170,17 +215,21 @@ export function loadChunk<T extends ChunkName>(name: T): Promise<ChunkModuleMap[
         );
         await injectScript(name, version);
         if (name !== "libs" && !NON_CSS_CHUNKS.has(name)) injectCss(name, version);
-        const reg = typeof window !== "undefined" ? window.__lvChunks : undefined;
-        const mod = reg?.[name];
+        const reg = typeof window !== "undefined"
+            ? (window as unknown as { __lvChunks?: Record<string, unknown> }).__lvChunks
+            : undefined;
+        const mod = reg?.[cardsChunkRegistryKey(name)];
         if (!mod || typeof mod !== "object") {
             // 脚本已执行但未注册模块时，移除占位节点，确保后续重试会真正
             // 重新请求脚本；仅删除 pending 会被同 id 的旧节点短路，永远无法恢复。
             invalidateChunk(name);
             throw new Error(`lv chunk missing export: ${name}`);
         }
+        if (name === "libs") cardsLibsLoaded = true;
         return mod as ChunkModuleMap[T];
     })().catch((e) => {
         delete pending[name]; // 失败可重试（下次调用重新注入）
+        if (name === "libs") cardsLibsLoaded = false;
         throw e;
     }));
 }

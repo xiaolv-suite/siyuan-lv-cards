@@ -12,4 +12,4 @@ export const ankiZstd: AnkiZstdChunkModule = {
 };
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };
-(w.__lvChunks ??= {})["anki-zstd"] = ankiZstd;
+(w.__lvChunks ??= {})["siyuan-lv-cards:anki-zstd"] = ankiZstd;

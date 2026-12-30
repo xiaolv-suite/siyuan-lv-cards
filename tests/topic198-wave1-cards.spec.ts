@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { CARDS_LIB_REQUIRED_KEYS, cardsChunkDomId, cardsChunkRegistryKey } from "../src/libs/chunk-registry";
 
 const api = vi.hoisted(() => ({
     updateBlock: vi.fn(),
@@ -70,30 +71,30 @@ describe("T-W1-03 v2026.12.57 Wave 1 cards", () => {
         await import("../src/chunks/editor-qa");
         await import("../src/chunks/dialog-extras");
         const reg = (window as unknown as { __lvChunks?: Record<string, any> }).__lvChunks;
-        expect(typeof reg?.["editor-qa"]?.setupEditorQaIntegration).toBe("function");
-        expect(typeof reg?.["editor-qa"]?.openPluginCardQuestionDialog).toBe("function");
-        expect(typeof reg?.["dialog-extras"]?.openPluginSettingsDialog).toBe("function");
-        expect(typeof reg?.["dialog-extras"]?.copyDiagnostics).toBe("function");
+        expect(typeof reg?.[cardsChunkRegistryKey("editor-qa")]?.setupEditorQaIntegration).toBe("function");
+        expect(typeof reg?.[cardsChunkRegistryKey("editor-qa")]?.openPluginCardQuestionDialog).toBe("function");
+        expect(typeof reg?.[cardsChunkRegistryKey("dialog-extras")]?.openPluginSettingsDialog).toBe("function");
+        expect(typeof reg?.[cardsChunkRegistryKey("dialog-extras")]?.copyDiagnostics).toBe("function");
     });
 
     it("纯 JS 懒 chunk 不注入不存在的 css link；dev/test loader 返回真实模块", async () => {
         vi.resetModules();
         document.head.innerHTML = "";
-        (window as any).__lvLibs = { lvNoticeKit: {} };
+        (window as any).__lvLibs = Object.fromEntries(CARDS_LIB_REQUIRED_KEYS.map((key) => [key, {}]));
         (window as any).__lvChunks = {
-            "editor-qa": { setupEditorQaIntegration: () => ({ dispose() {} }) },
-            "dialog-extras": { openPluginSettingsDialog: () => {} },
+            [cardsChunkRegistryKey("editor-qa")]: { setupEditorQaIntegration: () => ({ dispose() {} }) },
+            [cardsChunkRegistryKey("dialog-extras")]: { openPluginSettingsDialog: () => {} },
         };
         for (const name of ["editor-qa", "dialog-extras"]) {
             const script = document.createElement("script");
-            script.id = `lv-chunk-js-${name}`;
+            script.id = cardsChunkDomId("js", name);
             document.head.appendChild(script);
         }
         const loader = await import("../src/libs/chunk-loader");
         await loader.loadChunk("editor-qa");
         await loader.loadChunk("dialog-extras");
-        expect(document.getElementById("lv-chunk-css-editor-qa")).toBeNull();
-        expect(document.getElementById("lv-chunk-css-dialog-extras")).toBeNull();
+        expect(document.getElementById(cardsChunkDomId("css", "editor-qa"))).toBeNull();
+        expect(document.getElementById(cardsChunkDomId("css", "dialog-extras"))).toBeNull();
         vi.resetModules();
         const loaders = await import("../src/bootstrap/chunk-loaders");
         const e = await loaders.loadEditorQaModule();
