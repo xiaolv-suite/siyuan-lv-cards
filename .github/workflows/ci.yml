@@ -21,7 +21,8 @@ jobs:
       plugin-name: siyuan-lv-cards
       node-version: "24"
       install-args: --frozen-lockfile
-      browser-mode: none
+      browser-mode: playwright
+      install-cjk-fonts: true
       check-command: pnpm check
       extra-fast-commands: |-
         node scripts/check-i18n.mjs
@@ -31,3 +32,5 @@ jobs:
       bundle-budget-command: pnpm run check:bundle && node scripts/check-governance.mjs
       test-command: pnpm test -- --run
       post-test-commands: pnpm test:ecosystem:reliability
+      ui-regression-commands: |-
+        CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui
