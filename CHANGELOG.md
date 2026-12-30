@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.62 - 2026-12-30
+
+### 2026.12.62 · 统一发版（闪卡）：Wave 4 确定性打包、思源 1.3.0 工具链与 Stage B 共享底座
+
+> 本版为 v2026.12.62 统一发版之闪卡仓（Wave 4）：CalVer 确定性 zip mtime 改为标准单调公式并移除 `Date.now()` 构建指纹；单变量升级 `siyuan` 1.2.9 → 1.3.0；同步 Wave 4 Stage A0/B 共享 `lv-kit`（42 项 lock、罗盘主区显示方式默认都显示/可分标签、记事页紧凑胶囊与 × 修复、移动磁贴 CSS 回归修复、通知配置 `compassMainLayout`）。不改用户 Markdown、卡片 schema、复习排期规则、预算 JSON 上限与 tracked `package.zip.sha256`。
+
+- **确定性打包与构建指纹（PR #107）**：`vite.config.ts` 将 zip 时间戳改为标准 CalVer 单调公式（`SOURCE_DATE_EPOCH` 优先；超月天数锚定当月最后一日 12:00Z 并按 DOS 2 秒精度递增），构建指纹改由发布 mtime 推导、移除 `Date.now()`；新增 `tests/wave4-cards-deterministic-mtime.spec.ts`，连续/跨平台构建字节一致。
+- **工具链升级（T-W4-02）**：`siyuan` 1.2.9 → 1.3.0（单变量）并同步 `pnpm-lock.yaml`，不升 TypeScript/Vite/Svelte，不动版本/预算/lv-kit 源码。
+- **Stage A0/B 共享底座（PR #108 / #110）**：`sync-kit --emit-lock` 同步 42 项生成资产与 lock；`lv-storage-layers` / `lv-sync-safe-persist` / `lv-notice-kit`（`compassMainLayout` 默认 `both`）与 `public/lv-kit-compass.js`（300,102 B）、`public/lv-kit-compass-settings.js`（121,535 B）、`public/lv-kit-capture.js`（57,473 B）更新；tracked sidecar 与预算 JSON 未改。
+- **本地构建（2026-12-30，Windows，v2026.12.62 发版准备）**：`package.zip` 2793161 B / SHA-256 `50dea54305a4b9d8cc116d0d4a75ea276e14f8ac1346d40cdab4af77f803a9f0`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.61 官方值，发布后由 Linux Release 回写）；`dist/index.js` 867499 B（gzip 278181 B，棘轮 314206 B 余 36025 B，hard 340000 B 余 61819 B）、`dist/index.css` 145384 B、`dist/kernel.js` 254942 B、`dist/plugin.json` 2955 B（version 2026.12.62）、`dist/chunks/hub.js` 1116231 B、`dist/chunks/review.js` 672049 B、`dist/chunks/dialogs.js` 854114 B、`dist/chunks/anki-zstd.js` 7188 B；`pnpm check` PASS（versions 2026.12.62）、`check-i18n` 4179 keys / 1020 refs、`check:docs-facts` PASS、`check:governance` PASS（937 entries）、`audit-design-tokens` PASS、`node scripts/check-redlines.mjs` exit 0、`pnpm build` PASS（smoke-dist 八 chunk 契约全过）、`pnpm check:bundle` PASS（278181 ≤ 314206）、`pnpm test:ecosystem:reliability` 81/81、全量 `pnpm test` PASS
+- **验证口径**：`pnpm check`、`check-i18n`、`check:docs-facts`、`check:governance`、全量 `pnpm test`、`pnpm build`、`pnpm check:bundle`、`node scripts/check-redlines.mjs` exit 0、`pnpm test:ecosystem:reliability` 81/81 与 bazaar preflight/bazaar-check 结果见 `docs/CURRENT-STATUS.md`；发布资产以 `v2026.12.62` tag CI Release 为准。
+
 ## v2026.12.61 - 2026-12-30
 
 ### 2026.12.61 · 统一发版（闪卡）：Wave 3 架构治本（分片防覆 / Anki DEFLATE / FSRS Worker / review 拆 hooks + Stage B 42 项锁）
