@@ -42,4 +42,4 @@ const merged: LibsRegistry = { ...(w.__lvLibs ?? g.__lvLibs ?? {}), ...registry 
 w.__lvLibs = merged;
 g.__lvLibs = merged;
 w.__lvChunks ??= {};
-w.__lvChunks.libs = { shared: Object.keys(registry) };
+w.__lvChunks["siyuan-lv-cards:libs"] = { shared: Object.keys(registry) };

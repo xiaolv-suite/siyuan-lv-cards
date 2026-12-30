@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 
+import { CARDS_LIB_REQUIRED_KEYS, cardsChunkDomId, cardsChunkRegistryKey } from "../src/libs/chunk-registry";
+
 describe("R57 micro lazy chunk + manifest + wiring contracts", () => {
     afterEach(() => {
         document.body.innerHTML = "";
@@ -28,7 +30,7 @@ describe("R57 micro lazy chunk + manifest + wiring contracts", () => {
     });
 
     it("loadChunk('micro') injects /plugins/siyuan-lv-cards/chunks/micro.js and micro.css and resolves registered mount", async () => {
-        (window as any).__lvLibs = { shared: [] };
+        (window as any).__lvLibs = Object.fromEntries(CARDS_LIB_REQUIRED_KEYS.map((key) => [key, {}]));
         const settings = (window as any).happyDOM?.settings;
         if (settings) {
             settings.disableCSSFileLoading = true;
@@ -39,7 +41,7 @@ describe("R57 micro lazy chunk + manifest + wiring contracts", () => {
         const appendSpy = vi.spyOn(document.head, "appendChild").mockImplementation(function (this: Node, node: any) {
             if (node instanceof HTMLScriptElement && node.getAttribute("src")) {
                 captured.push(String(node.getAttribute("src")));
-                (window as any).__lvChunks = { ...(window as any).__lvChunks, micro: { mount: () => ({ destroy() {} }) } };
+                (window as any).__lvChunks = { ...(window as any).__lvChunks, [cardsChunkRegistryKey("micro")]: { mount: () => ({ destroy() {} }) } };
                 queueMicrotask(() => node.dispatchEvent(new Event("load")));
                 return node;
             }
@@ -54,7 +56,7 @@ describe("R57 micro lazy chunk + manifest + wiring contracts", () => {
             appendSpy.mockRestore();
         }
         expect(captured.some((src) => src.includes("/plugins/siyuan-lv-cards/chunks/micro.js?v="))).toBe(true);
-        const css = document.getElementById("lv-chunk-css-micro") as HTMLLinkElement | null;
+        const css = document.getElementById(cardsChunkDomId("css", "micro")) as HTMLLinkElement | null;
         expect(css?.getAttribute("href")).toContain("/plugins/siyuan-lv-cards/chunks/micro.css?v=");
     });
 

@@ -1024,9 +1024,9 @@ async function runBrowserWalkthrough(webUrl, api, base, walkthroughOpts = {}) {
                     "pluginsStylesiyuan-lv-cards",
                     "pluginsStylesiyuan-exam",
                     "themeDefaultStyle",
-                    "lv-chunk-css-review",
-                    "lv-chunk-css-hub",
-                    "lv-chunk-css-dialogs",
+                    "siyuan-lv-cards-chunk-css-review",
+                    "siyuan-lv-cards-chunk-css-hub",
+                    "siyuan-lv-cards-chunk-css-dialogs",
                 ]);
                 if (window.__e2eHeadObs) { try { window.__e2eHeadObs.disconnect(); } catch {} }
                 window.__e2eHeadObs = new MutationObserver((muts) => {

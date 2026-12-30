@@ -15,6 +15,7 @@ const dist = resolve(root, "dist");
 let failed = 0;
 const fail = (msg) => { console.error(`✗ ${msg}`); failed += 1; };
 const ok = (msg) => console.log(`✓ ${msg}`);
+const PREFIX = "siyuan-lv-cards:";
 
 // 1) shell BASE 根绝对（minify 后 BASE 常量独立存在，使用点做模板拼接）
 const shell = readFileSync(resolve(dist, "index.js"), "utf8");
@@ -41,32 +42,32 @@ for (const key of [
 if (typeof win.getComputedStyle === "function") globalThis.getComputedStyle = win.getComputedStyle.bind(win);
 globalThis.__lvSiyuan = {}; // chunk IIFE 的 siyuan 形参，注册阶段仅透传
 const checks = {
-    libs: (reg, w) => Boolean(reg?.libs) && Boolean(w?.__lvLibs?.lvNoticeKit) && Boolean(w?.__lvLibs?.lvAiRouter),
-    hub: (reg) => typeof reg?.hub?.mount === "function"
+    libs: (reg, w) => Boolean(reg?.[PREFIX + "libs"]) && Boolean(w?.__lvLibs?.lvNoticeKit) && Boolean(w?.__lvLibs?.lvAiRouter),
+    hub: (reg) => typeof reg?.[PREFIX + "hub"]?.mount === "function"
         && ["previewBatchRepair", "confirmBatchRepair", "applyBatchRepair", "findApproximateDuplicateCandidates", "helpMarkdown",
             "renderExamReportMarkdown", "buildDiagnosticsText", "createMaintenanceRepairStorage"]
-            .every(key => typeof reg?.hub?.services?.[key] === "function"),
-    review: (reg) => typeof reg?.review?.mount === "function",
-    micro: (reg) => typeof reg?.micro?.mount === "function",
+            .every(key => typeof reg?.[PREFIX + "hub"]?.services?.[key] === "function"),
+    review: (reg) => typeof reg?.[PREFIX + "review"]?.mount === "function",
+    micro: (reg) => typeof reg?.[PREFIX + "micro"]?.mount === "function",
     dialogs: (reg) =>
-        typeof reg?.dialogs?.mountDialogComponent === "function" &&
-        typeof reg?.dialogs?.createPaletteView === "function" &&
-        typeof reg?.dialogs?.aiChat === "function" &&
-        typeof reg?.dialogs?.components?.AIWizard === "function", // Svelte 5 组件=函数
+        typeof reg?.[PREFIX + "dialogs"]?.mountDialogComponent === "function" &&
+        typeof reg?.[PREFIX + "dialogs"]?.createPaletteView === "function" &&
+        typeof reg?.[PREFIX + "dialogs"]?.aiChat === "function" &&
+        typeof reg?.[PREFIX + "dialogs"]?.components?.AIWizard === "function", // Svelte 5 组件=函数
     "editor-qa": (reg) =>
-        typeof reg?.["editor-qa"]?.setupEditorQaIntegration === "function" &&
-        typeof reg?.["editor-qa"]?.openPluginCardQuestionDialog === "function" &&
-        typeof reg?.["editor-qa"]?.openPluginBlockActionCenter === "function",
+        typeof reg?.[PREFIX + "editor-qa"]?.setupEditorQaIntegration === "function" &&
+        typeof reg?.[PREFIX + "editor-qa"]?.openPluginCardQuestionDialog === "function" &&
+        typeof reg?.[PREFIX + "editor-qa"]?.openPluginBlockActionCenter === "function",
     "dialog-extras": (reg) =>
-        typeof reg?.["dialog-extras"]?.openPluginSettingsDialog === "function" &&
-        typeof reg?.["dialog-extras"]?.openPluginQuickCard === "function" &&
-        typeof reg?.["dialog-extras"]?.copyDiagnostics === "function",
-    "anki-zstd": (reg) => typeof reg?.["anki-zstd"]?.decompress === "function",
-};
+        typeof reg?.[PREFIX + "dialog-extras"]?.openPluginSettingsDialog === "function" &&
+        typeof reg?.[PREFIX + "dialog-extras"]?.openPluginQuickCard === "function" &&
+        typeof reg?.[PREFIX + "dialog-extras"]?.copyDiagnostics === "function",
+    "anki-zstd": (reg) => typeof reg?.[PREFIX + "anki-zstd"]?.decompress === "function",
+}
 for (const name of ["libs", "hub", "review", "micro", "dialogs", "editor-qa", "dialog-extras", "anki-zstd"]) {
     const file = resolve(dist, "chunks", `${name}.js`);
     if (!existsSync(file)) { fail(`缺少 dist/chunks/${name}.js`); continue; }
-    const hadRegistryBefore = !!win.__lvChunks?.[name];
+    const hadRegistryBefore = !!win.__lvChunks?.[PREFIX + name];
     try {
         new Function(readFileSync(file, "utf8"))();
     } catch (e) {
@@ -76,9 +77,9 @@ for (const name of ["libs", "hub", "review", "micro", "dialogs", "editor-qa", "d
     if (hadRegistryBefore) {
         fail(`dist/chunks/${name}.js 重复注册（构建串味？）`);
     } else if (checks[name](win.__lvChunks, win)) {
-        ok(`dist/chunks/${name}.js → __lvChunks.${name} 形态正确`);
+        ok(`dist/chunks/${name}.js → __lvChunks["siyuan-lv-cards:${name}"] 形态正确`);
     } else {
-        fail(`dist/chunks/${name}.js 未按 __lvChunks.${name} 契约注册（整表覆盖回归？）`);
+        fail(`dist/chunks/${name}.js 未按 __lvChunks["siyuan-lv-cards:${name}"] 契约注册（整表覆盖回归？）`);
     }
 }
 if (checks.libs(win.__lvChunks, win) && checks.hub(win.__lvChunks) && checks.review(win.__lvChunks) && checks.micro(win.__lvChunks) && checks.dialogs(win.__lvChunks) && checks["editor-qa"](win.__lvChunks) && checks["dialog-extras"](win.__lvChunks) && checks["anki-zstd"](win.__lvChunks)) {
@@ -88,7 +89,7 @@ if (checks.libs(win.__lvChunks, win) && checks.hub(win.__lvChunks) && checks.rev
 // Exercise the production service boundary, which dev-mode component tests do not load.
 if (checks.dialogs(win.__lvChunks)) {
     try {
-        const dialogs = win.__lvChunks.dialogs;
+        const dialogs = win.__lvChunks[PREFIX + "dialogs"];
         const run = () => {};
         const close = () => {};
         const view = dialogs.createPaletteView({
@@ -115,7 +116,7 @@ if (checks.dialogs(win.__lvChunks)) {
 }
 if (checks.hub(win.__lvChunks)) {
     try {
-        const services = win.__lvChunks.hub.services;
+        const services = win.__lvChunks[PREFIX + "hub"].services;
         let markdown = "旧题面 ==旧答案==";
         const preview = services.previewBatchRepair([{ blockID: "a", markdown, exists: true }], [
             { blockID: "a", afterMarkdown: "新题面 ==新答案==" },

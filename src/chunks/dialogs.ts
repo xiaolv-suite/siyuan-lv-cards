@@ -64,4 +64,4 @@ const dialogsModule: DialogsChunkModule = {
 };
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };
-(w.__lvChunks ??= {}).dialogs = dialogsModule;
+(w.__lvChunks ??= {})["siyuan-lv-cards:dialogs"] = dialogsModule;

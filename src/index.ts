@@ -85,7 +85,7 @@ function ensureDialogExtrasModule(): Promise<DialogExtrasModule> {
 function loadedDialogExtrasModule(): DialogExtrasModule | null {
     if (dialogExtrasModuleLoaded) return dialogExtrasModuleLoaded;
     if (typeof window !== "undefined") {
-        const mod = (window as unknown as { __lvChunks?: Record<string, unknown> }).__lvChunks?.["dialog-extras"];
+        const mod = (window as unknown as { __lvChunks?: Record<string, unknown> }).__lvChunks?.["siyuan-lv-cards:dialog-extras"];
         if (mod) {
             dialogExtrasModuleLoaded = mod as DialogExtrasModule;
             return dialogExtrasModuleLoaded;

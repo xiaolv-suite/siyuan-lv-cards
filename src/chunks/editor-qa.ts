@@ -5,4 +5,4 @@ import type { EditorQaChunkModule } from "@/libs/chunk-loader";
 const editorQaModule: EditorQaChunkModule = editorQa;
 
 const w = window as unknown as { __lvChunks?: Record<string, unknown> };
-(w.__lvChunks ??= {})["editor-qa"] = editorQaModule;
+(w.__lvChunks ??= {})["siyuan-lv-cards:editor-qa"] = editorQaModule;
