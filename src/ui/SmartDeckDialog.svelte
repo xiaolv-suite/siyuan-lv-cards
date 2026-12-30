@@ -938,9 +938,30 @@
         .lv-smart-deck__row {
             grid-template-columns: 1fr;
         }
-        .lv-smart-deck__dialog button,
-        .lv-smart-deck__dialog .b3-chip {
+        .lv-smart-deck__dialog button {
             min-height: 44px;
+        }
+        /* topic#203（孙堃 msg#23143）：智能卡组纯展示规则徽标收为 26px 紧凑标签，不撑成 52px 大块 */
+        .lv-smart-deck__dialog .b3-chip {
+            box-sizing: border-box;
+            min-height: 26px;
+            padding: 3px 10px;
+            line-height: 1.25;
+        }
+        .lv-smart-deck__dialog button.b3-chip {
+            box-sizing: border-box;
+            position: relative;
+            min-height: 30px;
+            padding: 4px 10px;
+        }
+        .lv-smart-deck__dialog button.b3-chip::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 44px;
+            transform: translateY(-50%);
         }
     }
 </style>

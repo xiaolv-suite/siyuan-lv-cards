@@ -2883,12 +2883,24 @@
             touch-action: manipulation;
             transition: transform var(--lv-dur-1) var(--lv-ease), background var(--lv-dur-1) var(--lv-ease), border-color var(--lv-dur-1) var(--lv-ease), box-shadow var(--lv-dur-1) var(--lv-ease), color var(--lv-dur-1) var(--lv-ease), opacity var(--lv-dur-1) var(--lv-ease);
 
+            /* topic#203（孙堃 msg#23143）：分组跳转胶囊粗指针下视觉收为 30px，借透明 ::after 保留 44px 纵向热区 */
             @media (pointer: coarse) {
-                height: 44px;
-                min-height: 44px;
-                min-width: 44px;
-                padding: 0 14px;
-                font-size: 13px;
+                position: relative;
+                height: 30px;
+                min-height: 30px;
+                min-width: 36px;
+                padding: 0 12px;
+                font-size: 12.5px;
+
+                &::after {
+                    content: "";
+                    position: absolute;
+                    top: 50%;
+                    left: 0;
+                    right: 0;
+                    height: 44px;
+                    transform: translateY(-50%);
+                }
             }
 
             &:hover {
@@ -3032,25 +3044,37 @@
             }
             .lv-settings-nav-rail {
                 flex-wrap: wrap;
-                gap: 6px;
+                gap: 10px 6px;
                 min-width: 0;
                 max-width: 100%;
                 overflow-x: auto;
                 scrollbar-width: none;
                 margin: 0;
-                padding: 2px 0;
+                padding: 7px 0;
                 &::-webkit-scrollbar {
                     display: none;
                 }
             }
+            /* topic#203（孙堃 msg#23143）：窄屏设置导航胶囊视觉 30px + 44px 纵向透明热区，行距 10px 防叠 */
             .lv-settings-nav-chip {
+                position: relative;
                 flex: 0 0 auto;
                 white-space: nowrap;
-                min-height: 44px;
-                min-width: 44px;
-                height: auto;
-                padding: 6px 12px;
+                min-height: 30px;
+                min-width: 36px;
+                height: 30px;
+                padding: 0 12px;
                 font-size: var(--lv-type-meta-size);
+
+                &::after {
+                    content: "";
+                    position: absolute;
+                    top: 50%;
+                    left: 0;
+                    right: 0;
+                    height: 44px;
+                    transform: translateY(-50%);
+                }
 
                 &:active {
                     transform: scale(0.96);

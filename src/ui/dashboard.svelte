@@ -1750,8 +1750,17 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             width: 100%;
             justify-content: space-between;
         }
+        /* topic#203（孙堃 msg#23143）：引擎分段视觉收至 32px，借透明 ::after 保留 44px 纵向触控热区 */
         .lv-hero-engine-pill :global(.lv-seg-item) {
-            min-height: 44px;
+            position: relative;
+            min-height: 32px;
+            height: 32px;
+        }
+        .lv-hero-engine-pill :global(.lv-seg-item)::after {
+            content: "";
+            position: absolute;
+            inset: -6px 0;
+            border-radius: inherit;
         }
     }
     .lv-first-use-steps p {
@@ -2108,13 +2117,14 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         .lv-btn-action {
             min-height: 44px !important;
         }
+        /* topic#203（孙堃 msg#23143）：可用时间胶囊收为 30px 紧凑展示胶囊（消除 145×46px 视觉膨胀），主按钮/刷新/开始复习/卡组按钮保持 ≥44px */
         .lv-hero-budget-pill {
-            height: auto !important;
-            min-height: 44px !important;
+            height: 30px !important;
+            min-height: 30px !important;
         }
         .lv-hero-budget-pill .lv-hero-budget-select {
-            height: 44px !important;
-            min-height: 44px !important;
+            height: 28px !important;
+            min-height: 28px !important;
             padding-top: 0 !important;
             padding-bottom: 0 !important;
         }

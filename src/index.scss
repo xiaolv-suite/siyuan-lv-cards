@@ -3951,11 +3951,23 @@ pre,
     }
 }
 
+/* topic#203（孙堃 msg#23143）：文档伴生微复习徽章移动端视觉收至 32px，借透明 ::after 保留 44px 触控热区 */
 @media (max-width: 640px) {
     .lv-doc-micro-root .lv-doc-micro-badge {
-        min-height: 44px;
-        padding: 8px 14px;
-        font-size: 13px;
+        min-height: 32px;
+        padding: 5px 12px;
+        font-size: 12.5px;
+
+        &::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            min-width: 44px;
+            width: 100%;
+            height: 44px;
+        }
     }
 }
 

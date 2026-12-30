@@ -3252,11 +3252,23 @@
                 min-width: 44px;
                 padding: 0 8px;
             }
+            /* topic#203（孙堃 msg#23143）：符号页签与次级工具胶囊视觉 32px，借透明 ::after 保 44px 纵向热区 */
             .lv-qc-symbol-tab-btn,
             .lv-chip-tool {
-                min-height: 44px;
-                min-width: 44px;
+                position: relative;
+                min-height: 32px;
+                min-width: 36px;
                 padding: 4px 10px;
+
+                &::after {
+                    content: "";
+                    position: absolute;
+                    top: 50%;
+                    left: 0;
+                    right: 0;
+                    height: 44px;
+                    transform: translateY(-50%);
+                }
             }
             .lv-qc-subtype-btn {
                 min-height: 44px;
