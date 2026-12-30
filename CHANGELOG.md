@@ -1,5 +1,19 @@
 # Changelog
 
+## v2026.12.68 - 2026-12-31
+
+### 2026.12.68 · 统一发版（闪卡）：分包导出全局泄漏修复、Doctor 结果卡片对比度与 Stage B sync-kit
+
+> 本版为 v2026.12.68 统一发版之闪卡仓：同步根仓 `526bf5dc`（W5-B3 P0 分包导出去全局泄漏 + #53 Doctor 结果卡片对比度 + lv-notice-kit 顶栏哨兵改名）；Stage B 同步 8 个 `public/lv-kit-*.js`、`src/libs/lv-notice-kit.ts` 与 `.lv-kit.lock.json`（PR #134）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
+
+- **Stage B sync-kit（PR #134，根仓 `526bf5dc`）**：`.lv-kit.lock.json`（generated=42）同步 8 个分包：compass 301,535 B / 85,944 B gzip、compass-settings 130,956 / 40,411（含 #53 Doctor 对比度 token）、dock 132,075 / 38,016、capture 57,461 / 16,425、vault 84,628 / 30,857、ai-hub 92,237 / 29,619、ba-store 213,288 / 60,655、reconcile 157,105 / 40,161；同步 `src/libs/lv-notice-kit.ts` 投影；根仓 `check-kit --lock` 4/4 通过。
+- **分包导出去全局泄漏（W5-B3 P0 / root #54）**：`build-chunks.mjs` 改为外层 `;(function(){ ... })();` IIFE 包裹 + 局部 `lvKitChunkExport`，footer 在函数作用域内回填 `window.__LV_KIT_CHUNKS__[name]` 与 Node `module.exports`，产物不再出现全局 `var __LV_KIT_CHUNK_EXPORT__`；保留各分包加载器与 Node `require` 契约，并补 root 契约测试（VM 隔离无全局泄漏、8 分包注册、require 兼容、基线不增长）。
+- **Doctor 结果卡片对比度（root #53）**：浅色 `--lv-lp-text-sub` #64748b→#475569、`--lv-lp-warn` #b45309→#92400e；Doctor 状态胶囊（失败/注意/正常/未接入）与结果卡片摘要/详情/结论行、体检失败提示改走语义 token；随 `lv-kit-compass.js` / `lv-kit-compass-settings.js` 同步。
+- **非全局噪音清理（root #54）**：顶栏瞬态哨兵 `__LV_NONE__`→`lv-topbar-display-none`、`__LV_ABSENT__`→`lv-topbar-pinned-absent`（仅 DOM 属性内部值，非全局键）；运行时共享键本轮未改。
+- **本地构建（2026-12-31，Windows，v2026.12.68 发版准备）**：`dist/index.js` 877077 B（gzip 281479 B，ratchet 314206 B 余 32727 B，hard 340000 B 余 58521 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254948 B、`dist/plugin.json` 2982 B（version 2026.12.68）、`package.zip` 2806357 B / SHA-256 `55176eb680eb96f2fd54acf374515c04309bdce46ad31b13c4ada192009f8c95`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.67 官方 sidecar 等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 八 chunk 契约全过）。
+- **版本与文档**：`package.json`、`plugin.json`、`src/core/lvcards-package.ts`、`src/bootstrap/dialog-actions.ts`、`tests/wave2-cards-1260.spec.ts`、中英文 README、`CHANGELOG.md`、`docs/CURRENT-STATUS.md` 同步 `2026.12.68`；README 仅最新 `v2026.12.68` 直显，`v2026.12.67` 及历史移入唯一折叠区。
+- **验证口径**：`pnpm check`（versions 2026.12.68）、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ui`、`pnpm build`、`pnpm check:bundle` 由 PR CI 复核；制品体积与散列以 `v2026.12.68` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+
 ## v2026.12.67 - 2026-12-31
 
 ### 2026.12.67 · 统一发版（闪卡）：微核版本注入与 runtime 去重、设置台 a11y 与 W5-A3 属性回归
