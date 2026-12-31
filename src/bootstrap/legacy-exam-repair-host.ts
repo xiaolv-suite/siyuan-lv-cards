@@ -30,6 +30,7 @@ import {
 
 export const LEGACY_EXAM_REPAIR_BACKUP_KEY = "legacy-exam-repair-backup.json";
 export const LEGACY_EXAM_REPAIR_HISTORY_KEY = "legacy-exam-repair-history.json";
+export const LEGACY_EXAM_REPAIR_FETCH_TIMEOUT_MS = 15_000;
 const SOURCE_ATTR_LIMIT = 4000;
 const CANDIDATE_LIMIT = 500;
 const BACKUP_HISTORY_LIMIT = 10;
@@ -275,11 +276,17 @@ export async function previewLegacyExamCardRepair(): Promise<LegacyExamRepairPre
 async function readRepairHistory(plugin: any): Promise<unknown> {
     const raw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY).catch(() => null);
     if (raw) return raw;
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (controller) {
+        timer = setTimeout(() => controller.abort(), LEGACY_EXAM_REPAIR_FETCH_TIMEOUT_MS);
+    }
     try {
         const path = `/data/storage/petal/${plugin.name}/${LEGACY_EXAM_REPAIR_HISTORY_KEY}`;
         const res = await fetch("/api/file/getFile", {
             method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }),
+            ...(controller ? { signal: controller.signal } : {}),
         });
         if (res.status === 200) {
             const value = JSON.parse(await res.text());
@@ -287,6 +294,8 @@ async function readRepairHistory(plugin: any): Promise<unknown> {
         }
     } catch {
         // 原始回退读取失败按无历史处理，不影响新备份写入。
+    } finally {
+        if (timer) clearTimeout(timer);
     }
     return null;
 }

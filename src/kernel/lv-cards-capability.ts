@@ -81,6 +81,7 @@ export interface LvCardsKernelApi {
 }
 
 export const LV_CARDS_CAPABILITY_NAME = "lv_cards";
+export const LV_CARDS_KERNEL_FETCH_TIMEOUT_MS = 15_000;
 export const LV_CARDS_BACKUP_FILE = "mcp-write-backups.json";
 export const LV_CARDS_SETTINGS_FILE = "settings.json";
 export const LV_CARDS_REVLOG_FILE = "revlog.json";
@@ -189,11 +190,44 @@ function safeErrorMessage(error: unknown): string {
     return raw.replace(/\s+/g, " ").trim().slice(0, 240);
 }
 
+async function clientFetchWithTimeout(
+    api: LvCardsKernelApi,
+    path: string,
+    init: Record<string, unknown>,
+    timeoutMs: number = LV_CARDS_KERNEL_FETCH_TIMEOUT_MS,
+): Promise<LvKernelFetchResponse> {
+    const client = api.client!;
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const requestInit = controller ? { ...init, signal: controller.signal } : init;
+    const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : LV_CARDS_KERNEL_FETCH_TIMEOUT_MS;
+    if (typeof setTimeout !== "function") {
+        return client.fetch(path, requestInit);
+    }
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutError = () => new LvKernelError("kernel_timeout", `Kernel request timed out after ${effectiveTimeout}ms for ${path}`);
+    const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+            timedOut = true;
+            controller?.abort();
+            reject(timeoutError());
+        }, effectiveTimeout);
+    });
+    try {
+        return await Promise.race([client.fetch(path, requestInit), timeoutPromise]);
+    } catch (error) {
+        if (timedOut) throw timeoutError();
+        throw error;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
 async function kernelPost(api: LvCardsKernelApi, path: string, payload: Record<string, unknown> = {}): Promise<any> {
     if (!api.client || typeof api.client.fetch !== "function") {
         throw new LvKernelError("kernel_client_unavailable", "siyuan.client.fetch is unavailable in this kernel");
     }
-    const res = await api.client.fetch(path, {
+    const res = await clientFetchWithTimeout(api, path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload ?? {}),
