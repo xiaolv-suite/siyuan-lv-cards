@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.71 - 2026-12-31
+
+### 2026.12.71 · 统一发版（闪卡）：W5-B3 P3-2a–2g sharedSlots 迁移与 12.71 Stage B sync-kit
+
+> 承接 `v2026.12.70`。本版为 2026.12.71 统一发版之闪卡仓：同步 W5-B3 P3-2a–2g 将 55 个旧全局键迁入 canonical sharedSlots（P3-0 死清理已含于 12.70）；基于根仓冻结 master `4dd62d07` 执行 Stage B `sync-kit --emit-lock`（PR #146），`.lv-kit.lock.json`（generated=45）同步 `lv-notice-kit.ts` / `core/lv-doctor.ts` / `core/lv-shared-slots.ts` 与 6 个重建 chunk（ai-hub/ba-store/compass/compass-settings/daily/dock），无新增 public 文件名，`plugin.json` 未改（`publish.resources` 保持 22 项）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
+
+- **W5-B3 P3-2a–2g sharedSlots 迁移（根仓 PR #69/#70/#71/#72/#74/#75）**：notice-kit / lv-doctor / ai-hub / ba-store / compass / compass-dock / compass-daily / compass-settings 累计 55 键迁入 canonical sharedSlots（legacy mirror 保留，旧插件读写 `__LV_*__` 兼容）；P3-0 死清理已含于 12.70。
+- **Stage B sync-kit（PR #146，根仓 `4dd62d07`）**：`.lv-kit.lock.json` generated=45（sourceCommit `2397956b`）；更新 `public/lv-kit-ai-hub.js` / `lv-kit-ba-store.js` / `lv-kit-compass.js` / `lv-kit-compass-daily.js` / `lv-kit-compass-dock.js` / `lv-kit-compass-settings.js` 与 `src/libs/lv-notice-kit.ts` / `src/libs/core/lv-doctor.ts` / `src/libs/core/lv-shared-slots.ts`；无新增 public 文件名，`plugin.json` 未改；capture / reconcile / vault 分包字节 0 变化。
+- **12.71 公共底座**：kit 分包实测（raw / gzip）：`lv-kit-ai-hub.js` 98,589→100,939（+2,350/+652）、`lv-kit-ba-store.js` 213,288→221,067（+7,779/+2,680）、`lv-kit-compass.js` 270,666→272,596（+1,930/+565）、`lv-kit-compass-daily.js` 47,518→54,891（+7,373/+2,584）、`lv-kit-compass-dock.js` 132,075→139,478（+7,403/+2,686）、`lv-kit-compass-settings.js` 136,529→138,593（+2,064/+571）；未改预算阈值。
+- **本地构建（2026-12-31，Windows，v2026.12.71 发版准备）**：`dist/index.js` 888,506 B（gzip 285,172 B，ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,546 B、`dist/kernel.js` 83,053 B、`dist/plugin.json` 3,015 B（version 2026.12.71）、`package.zip` 2,662,938 B / SHA-256 `07798a1bbe92a2cba9845ade4998934fa304633e52752ce86b01bd379e08d1d9`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.70 官方 sidecar 等 Linux Release 回写）；dist JS+CSS 合计 6,234,326 B raw / 1,822,257 B gzip；`pnpm build` PASS（smoke-dist 契约全过）。
+- **版本与文档**：`package.json`、`plugin.json`、`src/core/lvcards-package.ts`、`src/bootstrap/dialog-actions.ts`、`tests/wave2-cards-1260.spec.ts`、中英文 README、`CHANGELOG.md`、`docs/CURRENT-STATUS.md` 同步 `2026.12.71`；README 仅最新 `v2026.12.71` 直显，旧版保留在折叠区。
+- **验证口径**：`pnpm check`（versions 2026.12.71）、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm run test:ui`、`pnpm build`、`pnpm check:bundle` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品体积与散列以 `v2026.12.71` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+
 ## v2026.12.70 - 2026-12-31
 
 ### 2026.12.70 · 统一发版（闪卡）：路径 C 二/三轮去重与 12.70 Stage B sync-kit
