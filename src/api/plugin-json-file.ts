@@ -1,4 +1,5 @@
 import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
+import { createLinkedTimeoutSignal } from "@/libs/core/lv-http";
 /** Independent kernel file I/O. Never treats Plugin.loadData's cache as disk proof. */
 export class PluginFileError extends Error {
     constructor(message: string, readonly outcome: "not-sent" | "unknown") { super(message); this.name = "PluginFileError"; }
@@ -11,11 +12,11 @@ function filePath(plugin: string, key: string): string {
 
 /** Missing-file response, or a document whose content is literal null, is empty. Permission, transport and malformed JSON reject. */
 export async function readPluginJsonFile(plugin: string, key: string, fetcher: typeof fetch = fetch): Promise<unknown | null> {
-    const path = filePath(plugin, key), controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const path = filePath(plugin, key);
+    const linked = createLinkedTimeoutSignal(null, 10000);
     try {
         const response = await fetcher("/api/file/getFile", { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
-            headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }), signal: controller.signal });
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }), signal: linked.signal });
         if (response.status === 404) return null;
         const value = JSON.parse(await response.text());
         if (response.status === 202 && value?.code === 404 && value.data === null) return null;
@@ -27,7 +28,7 @@ export async function readPluginJsonFile(plugin: string, key: string, fetcher: t
         if (typeof value.code === "number" && value.code !== 0 && "data" in value) throw new Error(`Kernel rejected private JSON read (code=${value.code})`);
         return value;
     } catch (error) { throw new PluginFileError(sanitizeLvUserError(error), "not-sent"); }
-    finally { clearTimeout(timer); }
+    finally { linked.cleanup(); }
 }
 
 export async function writePluginJsonFile(plugin: string, key: string, value: unknown, fetcher: typeof fetch = fetch): Promise<void> {
@@ -38,13 +39,13 @@ export async function writePluginJsonFile(plugin: string, key: string, value: un
     const body = new FormData();
     body.append("path", path); body.append("isDir", "false"); body.append("modTime", String(Date.now()));
     body.append("file", new Blob([serialized], { type: "application/json" }), key);
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000);
+    const linked = createLinkedTimeoutSignal(null, 10000);
     try {
-        const response = await fetcher("/api/file/putFile", { method: "POST", credentials: "same-origin", redirect: "error", body, signal: controller.signal });
+        const response = await fetcher("/api/file/putFile", { method: "POST", credentials: "same-origin", redirect: "error", body, signal: linked.signal });
         const receipt = await response.json();
         if (!response.ok || receipt?.code !== 0) throw new Error(`File write rejected (${response.status}, code=${String(receipt?.code)})`);
         const readback = await readPluginJsonFile(plugin, key, fetcher);
         if (JSON.stringify(readback) !== serialized) throw new Error("Independent file readback differs");
     } catch (error) { throw new PluginFileError(sanitizeLvUserError(error), "unknown"); }
-    finally { clearTimeout(timer); }
+    finally { linked.cleanup(); }
 }

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
     createFullSampleWorkspace,
+    createLegacyFiveSamples,
     createOnboardingSampleCards,
     findOrCreateRiffDeck,
 } from "../src/core/workspace-samples";
+import { hasConsecutiveIalLines, parseIalAttrMap } from "../src/libs/core/lv-ial";
 
 const {
     getRiffDecks,
@@ -273,6 +275,29 @@ describe("workspace-samples 示例与引导工作区生成", () => {
                 legacyAddFn: addRiffCards,
             });
             expect(addRiffCards).not.toHaveBeenCalled();
+        });
+
+        it("T-W2-16 legacy 五张示例通过 appendIalLine 合并已有 IAL，不产生连续 IAL 行", async () => {
+            sqlQuery.mockResolvedValue([]);
+            appendBlock.mockReset();
+            appendBlock.mockImplementation(async (_type: string, md: string) => {
+                expect(hasConsecutiveIalLines(md)).toBe(false);
+                return [`block-legacy-${appendBlock.mock.calls.length}`];
+            });
+            const i18n = {
+                ...mockI18n,
+                onboardingSample1: '题干 "A&B"\n{: custom-exam-type="single" }',
+            };
+            const ids = await createLegacyFiveSamples("doc-legacy", i18n);
+            expect(ids).toHaveLength(5);
+            const first = String(appendBlock.mock.calls[0][1]);
+            const ialLine = first.split("\n").find((line) => line.startsWith("{: "));
+            expect(ialLine).toBeTruthy();
+            const attrs = parseIalAttrMap(ialLine!);
+            expect(attrs["custom-exam-type"]).toBe("single");
+            expect(attrs["custom-lv-sample"]).toBe("legacy-qa");
+            expect(first).toContain('题干 "A&B"');
+            expect(first.split("\n").filter((line) => line.startsWith("{: ")).length).toBe(1);
         });
     });
 });
