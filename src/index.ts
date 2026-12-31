@@ -704,6 +704,8 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         } catch (err) {
             lvLog("warn", `[unload] storage flush failed: ${sanitizeLvUserError(err)}`);
         }
+        /* T-W2-12：释放同步友好落盘监听/合并定时器并丢弃未落盘暂存（dispose 后不再写盘）。 */
+        try { this.persist.dispose(); } catch { /* ignore */ }
         if (revlogFlushError) {
             throw revlogFlushError;
         }
