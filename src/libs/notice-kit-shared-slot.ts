@@ -1,0 +1,10 @@
+/**
+ * W5-B2 路径 C 二轮（cards notice-kit 去重）：
+ * 主包与 chunks/libs.js 共享同一份 lv-notice-kit 的 canonical sharedSlots 槽名。
+ *
+ * 槽挂在既有 canonical 状态树 Symbol.for("xiaolv.runtime.v2") 的 sharedSlots Map 上
+ * （由 src/libs/core/lv-shared-slots.ts 管理），不新增任何 window 字符串全局键 / __LV_*__ 全局。
+ * 写入方：src/libs/notice-kit-shell-share.ts（主包 index.js 启动时同步写入）；
+ * 读取方：chunks/libs.js 构建期由 vite.config.ts 的 cardsShellNoticeKitForLibs() 生成的代理模块。
+ */
+export const CARDS_NOTICE_KIT_SHARED_SLOT = "plugin.siyuan-lv-cards.notice-kit";
