@@ -28,19 +28,21 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.68 · 分包导出全局泄漏修复、Doctor 结果卡片对比度与 Stage B sync-kit）
+## 🚀 本次更新要点（v2026.12.69 · W5-B3 sharedSlots 迁移与 Stage B sync-kit）
 
-> 本版为 2026.12.68 统一发版之闪卡仓：同步根仓 `526bf5dc`（W5-B3 P0：8 个 `public/lv-kit-*.js` 改外层 IIFE 包裹，消除 `__LV_KIT_CHUNK_EXPORT__` 全局泄漏；Doctor 结果卡片浅深主题对比度修复；`lv-notice-kit.ts` 顶栏哨兵改名）；Stage B 同步 `.lv-kit.lock.json`、8 个分包与 notice-kit 投影（PR #134）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
+> 本版为 2026.12.69 统一发版：闪卡仓同步根仓 `d993d1eb`（W5-B3 P1 canonical `sharedSlots` 注册表与旧 `__LV_*__` 双写兼容层 + P2 三波旧全局迁移 + #61 投影修复）；Stage B 同步 `.lv-kit.lock.json`（generated=44）、`public/lv-kit-ai-hub.js`、7 个共享库与新增 `core/lv-runtime-v2.ts` / `core/lv-shared-slots.ts` 投影（PR #138）。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
 
-- **Stage B sync-kit（PR #134，根仓 `526bf5dc`）**：`.lv-kit.lock.json`（generated=42）同步 8 个 `public/lv-kit-*.js`（compass 301,535 B / 85,944 B gzip、compass-settings 130,956 / 40,411、dock 132,075 / 38,016、capture 57,461 / 16,425、vault 84,628 / 30,857、ai-hub 92,237 / 29,619、ba-store 213,288 / 60,655、reconcile 157,105 / 40,161）与 `src/libs/lv-notice-kit.ts` 投影；根仓 `check-kit --lock` 4/4 通过。
-- **分包导出去全局泄漏（W5-B3 P0 / root #54）**：`build-chunks.mjs` 改为外层 `;(function(){ ... })();` IIFE 包裹 + 局部 `lvKitChunkExport`，footer 在函数作用域内回填 `window.__LV_KIT_CHUNKS__[name]` 与 Node `module.exports`，不再产生全局 `var __LV_KIT_CHUNK_EXPORT__`；契约测试覆盖 8 分包 VM 隔离与 require 兼容。
-- **Doctor 结果卡片对比度（root #53）**：浅色 `--lv-lp-text-sub` #64748b→#475569、`--lv-lp-warn` #b45309→#92400e，Doctor 状态胶囊/摘要行/结论行改走语义 token（随 `lv-kit-compass.js` / `lv-kit-compass-settings.js` 同步）；浅深主题 axe 对比度场景清零。
-- **非全局噪音清理（root #54）**：顶栏瞬态哨兵 `__LV_NONE__`→`lv-topbar-display-none`、`__LV_ABSENT__`→`lv-topbar-pinned-absent`（仅内部 DOM 属性值，非全局键）；移除根仓 `__LV_NOTICE_KIT__` 死回退；不改运行时共享键。
-- **本地构建（2026-12-31，Windows，v2026.12.68 发版准备）**：`dist/index.js` 877077 B（gzip 281479 B，ratchet 314206 B 余 32727 B，hard 340000 B 余 58521 B）、`dist/index.css` 145546 B、`dist/kernel.js` 254948 B、`dist/plugin.json` 2982 B（version 2026.12.68）、`package.zip` 2806357 B / SHA-256 `55176eb680eb96f2fd54acf374515c04309bdce46ad31b13c4ada192009f8c95`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.67 官方 sidecar 等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 八 chunk 契约全过）。
-- **验证口径**：`pnpm check`（versions 2026.12.68）、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ui`、`pnpm build`、`pnpm check:bundle` 由 PR CI 复核；制品体积与散列以 `v2026.12.68` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+- **Stage B sync-kit（PR #138，根仓 `d993d1eb`）**：`.lv-kit.lock.json`（generated=44）新增 `lv-runtime-v2.ts` 与 `lv-shared-slots.ts` 投影（checkin 落点 `src/render/core/`）；更新 `public/lv-kit-ai-hub.js`（98,118 B，SHA-256 `1a28c65c…`）及 `lv-notice-kit.ts` / `lv-ai-gate.ts` / `lv-ai-router.ts` / `lv-theme.ts` / `lv-ui-prefs.ts` / `lv-secret-host.ts` / `ecosystem-bridge-kit.ts` 7 个共享库；`tests/ecosystem-reliability.test.cjs` 更新（81 项）；根仓 `check-kit --lock` 4/4 通过。
+- **W5-B3 P1 canonical sharedSlots（root #57）**：在 `Symbol.for("xiaolv.runtime.v2")` canonical 状态树挂载 sharedSlots 命名注册表（`runtime.*` / `ecosystem.*` / `plugin.<id>.*` 命名校验、shared/light-shell 共享、owner 引用计数与幂等释放、版本/冲突策略、诊断计数）；`lv-shared-slots.ts` 提供 get/peek/write/readLegacyOrSlot/delete 与 registerSharedSlotOwner，旧 `__LV_*__` 仍可读写并通过 legacyKey mirror 默认双写；runtime/shim 诊断新增 `sharedSlotCount` / `legacyMirrorWrites` / `legacyFallbackReads`。
+- **W5-B3 P2 三波旧全局迁移（root #58/#59/#60）**：`__LV_BACKUP_HUB__` 停写并收敛到 canonical `runtime.backup.hub`；`__LV_KIT_LEADER_EPOCH__` / `__LV_LAUNCHPAD_LEADER_PROXY__` / `__LV_AI_CONFIG_EPOCH__`（→ `runtime.ai.config-revision`）、`__LV_THEME_SINGLETON_V1__` / `__LV_UI_PREFS_CACHE_V1__` / 3 个 bridge 全局、`__LV_SECRET_HOST_DIAGNOSTICS__` / `__LV_SECRET_HOST_WRITE_QUEUE__` / `__LV_AI_ROUTER_PROTOCOL_CONFLICT__` / `__LV_AI_PUBLIC_FREE_EXPECTED_ORIGIN__` 迁移到 sharedSlots（默认 legacy mirror 双写，旧插件读写 `__LV_*__` 仍兼容）。
+- **投影修复（root #61）**：补投 `core/lv-runtime-v2.ts`；跨目录相对 import 按落点重写；投影统一输出无扩展名 TS import 并通过严格类型检查（`parts[0]!`）。
+- **本地构建（2026-12-31，Windows，v2026.12.69 发版准备）**：`dist/index.js` 884569 B（gzip 283943 B，ratchet 314206 B 余 30263 B，hard 340000 B 余 56057 B）、`dist/index.css` 145546 B、`dist/kernel.js` 261408 B、`dist/plugin.json` 2982 B（version 2026.12.69）、`package.zip` 2792974 B / SHA-256 `7f8b8683db5b88c3c98c875b64c332159ac13cdea516e0ff738f7e27b8eb9c4c`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.68 官方 sidecar 等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 八 chunk 契约全过）。
+- **验证口径**：`pnpm check`（versions 2026.12.69）、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ui`、`pnpm build`、`pnpm check:bundle` 由 PR CI 复核；制品体积与散列以 `v2026.12.69` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.69**：W5-B3 sharedSlots 迁移（P1 canonical 注册表 + P2 三波旧全局）与 Stage B sync-kit（PR #138）。
 - **v2026.12.67**：微核版本注入与 runtime 去重、设置台 a11y 与 W5-A3 属性回归（PR #130/#131）。
 - **v2026.12.66**：微核 shim 接入、axe-core 无障碍门禁与 Stage B Doctor 反馈闭环（PR #125/#126/#127）。
 - **v2026.12.65**：Playwright UI Regression 接入（`playwright@1.66.0` + `test:ui` strict 守卫）、README MCP 互链与 Stage B compass 动作坞顺序修复（PR #119/#120/#122）。
