@@ -41,18 +41,32 @@ for (const key of [
 }
 if (typeof win.getComputedStyle === "function") globalThis.getComputedStyle = win.getComputedStyle.bind(win);
 globalThis.__lvSiyuan = {}; // chunk IIFE 的 siyuan 形参，注册阶段仅透传
-// W5-B2 路径 C 二轮：chunks/libs.js 不再内联 notice-kit，改为从 canonical sharedSlots
-// （主包 index.js 启动时写入 plugin.siyuan-lv-cards.notice-kit）读取；smoke 不执行主包，
-// 因此这里按主包写的同形状 seed 一个最小 kit 对象，验证 libs 确实走共享槽而非内联副本。
+// W5-B2 路径 C 二/三轮：chunks/libs.js 不再内联 notice-kit / lv-ai-router / ecosystem-bridge-kit，
+// 改为从 canonical sharedSlots（主包 index.js 启动时写入 plugin.siyuan-lv-cards.<lib>）读取；
+// smoke 不执行主包，因此这里按主包写的同形状 seed 最小对象，验证 libs 确实走共享槽而非内联副本。
 const NOTICE_KIT_SLOT = "plugin.siyuan-lv-cards.notice-kit";
+const AI_ROUTER_SLOT = "plugin.siyuan-lv-cards.lv-ai-router";
+const BRIDGE_SLOT = "plugin.siyuan-lv-cards.ecosystem-bridge-kit";
 const seededNoticeKit = { lvNotify: () => "seeded-notify" };
+const seededAiRouter = { getSharedAiRouter: () => ({ marker: "seeded-router" }) };
+const seededBridge = { getBridgeSafely: () => ({ marker: "seeded-bridge" }) };
 const runtimeSymbol = Symbol.for("xiaolv.runtime.v2");
-const sharedState = { protocol: 200, abiMajor: 2, sharedSlots: new Map([[NOTICE_KIT_SLOT, { value: seededNoticeKit }]]) };
+const sharedState = {
+    protocol: 200,
+    abiMajor: 2,
+    sharedSlots: new Map([
+        [NOTICE_KIT_SLOT, { value: seededNoticeKit }],
+        [AI_ROUTER_SLOT, { value: seededAiRouter }],
+        [BRIDGE_SLOT, { value: seededBridge }],
+    ]),
+};
 globalThis[runtimeSymbol] = sharedState;
 win[runtimeSymbol] = sharedState;
 const checks = {
     libs: (reg, w) => Boolean(reg?.[PREFIX + "libs"]) && Boolean(w?.__lvLibs?.lvNoticeKit) && Boolean(w?.__lvLibs?.lvAiRouter)
-        && w.__lvLibs.notice.lvNotify === seededNoticeKit.lvNotify,
+        && w.__lvLibs.notice.lvNotify === seededNoticeKit.lvNotify
+        && w.__lvLibs.lvAiRouter.getSharedAiRouter === seededAiRouter.getSharedAiRouter
+        && w.__lvLibs.ecosystemBridgeKit.getBridgeSafely === seededBridge.getBridgeSafely,
     hub: (reg) => typeof reg?.[PREFIX + "hub"]?.mount === "function"
         && ["previewBatchRepair", "confirmBatchRepair", "applyBatchRepair", "findApproximateDuplicateCandidates", "helpMarkdown",
             "renderExamReportMarkdown", "buildDiagnosticsText", "createMaintenanceRepairStorage"]
