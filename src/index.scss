@@ -110,8 +110,8 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     // 视觉层级深化：主数据极大字号（与 11px 辅助字形成 4 倍尺寸落差，字重 600，tabular-nums）
     --lv-type-display-hero: 44px;
     --lv-type-display-hero-line: 1.15;
-    // 页面/指标中的几何字号特例：保留原值，避免迁移时发生视觉跳变。
-    --lv-type-micro-size: 9px;
+    // 全仓字号底线 12px（原 9px 桌面特例已随 WP2 白名单清理）。
+    --lv-type-micro-size: 12px;
     --lv-type-body-sm-size: 14px;
     --lv-type-label-size: 15px;
     --lv-type-title-md-size: 17px;
@@ -354,11 +354,11 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
         --lv-type-display-size: 18px;
         --lv-type-display-hero: 22px;
         --lv-type-metric-size: 18px;
-        /* 手机可读性底线：关键说明/标签字号 >=12px；微小徽章保留 10px */
+        /* 手机可读性底线：关键说明/标签字号 >=12px（微小徽章 10px 特例已随 WP2 清理） */
         --lv-type-caption-size: 12px;
         --lv-type-meta-size: 12px;
         --lv-type-smaller-size: 12px;
-        --lv-type-micro-size: 10px;
+        --lv-type-micro-size: 12px;
     }
 }
 

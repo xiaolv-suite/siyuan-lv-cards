@@ -272,7 +272,7 @@ describe("手机端复习布局与可读性锁", () => {
         const scss = read("src/index.scss");
         expect(scss).toMatch(/--lv-type-caption-size:\s*12px;/);
         expect(scss).toMatch(/--lv-type-meta-size:\s*12px;/);
-        expect(scss).toMatch(/--lv-type-micro-size:\s*10px;/);
+        expect(scss).toMatch(/--lv-type-micro-size:\s*12px;/);
     });
 
     it("突击卡面 KaTeX 不强行放大（不覆盖 .katex 字号）", () => {

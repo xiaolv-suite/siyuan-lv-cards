@@ -1662,7 +1662,7 @@
             font-weight: var(--lv-fw-heading);
         }
         .lv-hub-mobile-icon { position: relative; display: grid; width: 24px; height: 24px; place-items: center; }
-        /* topic#149：移动下计数徽标字号抬到 12px（不动 --lv-type-micro-size token，桌面保持 9px） */
+        /* topic#149：移动下计数徽标字号抬到 12px（不使用 --lv-type-micro-size token） */
         .lv-hub-mobile-count { position: absolute; top: -5px; right: -10px; display: grid; min-width: 18px; height: 18px; place-items: center; padding: 0 4px; border: 1px solid var(--lv-color-surface); border-radius: var(--lv-r-pill); background: var(--lv-color-brand); color: var(--lv-color-on-brand); font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; }
         .lv-hub-mobile-label { line-height: var(--lv-lh-icon); }
     }

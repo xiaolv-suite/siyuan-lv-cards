@@ -1894,7 +1894,7 @@
         font-family: inherit;
         font-variant-numeric: tabular-nums;
     }
-    /* topic#149：移动下坐标轴标签抬到 12px（不动 --lv-type-micro-size token，桌面图表保持 9px） */
+    /* topic#149：移动下坐标轴标签抬到 12px（桌面随 token 已统一 12px） */
     @media (max-width: 680px) {
         .lv-curve-ylabel {
             font-size: 12px;
