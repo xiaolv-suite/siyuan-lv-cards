@@ -507,7 +507,8 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             expect(kit).toMatch(/@media print\{[^}]*#lv-shared-block-capsule/);
 
             const wiz = fs.readFileSync(path.resolve(__dirname, "..", "src", "ui", "ai-wizard.svelte"), "utf-8");
-            expect(wiz).toContain("e.isComposing || e.keyCode === 229");
+            expect(wiz).toContain("isImeComposing(e)");
+            expect(wiz).toContain("@/libs/core/lv-ime");
         });
 
         it("purgeCardFromReviewHistory 清洗撤销栈中已取消制卡或已删块卡片的快照与队列引用", () => {

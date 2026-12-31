@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     /**
      * DeckTreeList · 卡组树渲染/交互引擎（受控组件）
      *
@@ -439,7 +440,7 @@
     }
 
     function onTreeKeydown(event: KeyboardEvent): void {
-        if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+        if (event.defaultPrevented || isImeComposing(event)) return;
         const index = items.findIndex(item => item.id === currentFocusID);
         const item = items[index];
 
@@ -495,7 +496,7 @@
     }
 
     function onSearchKeydown(event: KeyboardEvent): void {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (isImeComposing(event)) return;
         if (event.key === "Enter") {
             event.preventDefault();
             event.stopPropagation();

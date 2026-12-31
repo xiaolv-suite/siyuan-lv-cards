@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     // T13 ⌘K 命令面板（docs/42 §3.10）：输入过滤 + 分组结果 + ↑↓/Enter/Esc 键盘流。
     // 纯展示组件：命令表与执行回调由宿主注入（core/palette.ts 承担过滤逻辑）。
     import { filterPaletteCommands, flattenPaletteGroups, loadRecentCommandIds, recordRecentCommandId, type PaletteCommand } from "@/core/palette";
@@ -72,7 +73,7 @@
     }
 
     function onKeydown(e: KeyboardEvent) {
-        if (composing || e.isComposing || e.keyCode === 229) return;
+        if (composing || isImeComposing(e)) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === "ArrowDown") {
             e.preventDefault();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount } from "svelte";
     import { fade } from "svelte/transition";
@@ -1277,7 +1278,7 @@ TCP 建立连接需要进行三次握手：
     }
 
     function onKeydown(e: KeyboardEvent) {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         if (creating) return;
         if (e.key === "Escape") {
             if (previewOpen) {
@@ -2049,7 +2050,7 @@ TCP 建立连接需要进行三次握手：
                     spellcheck="false"
                     autocomplete="off"
                     onkeydown={(e) => {
-                        if (e.isComposing || e.keyCode === 229) return;
+                        if (isImeComposing(e)) return;
                         if (e.key === "Enter" && canImport && !creating && regenBusy === null) {
                             e.preventDefault();
                             importCards();

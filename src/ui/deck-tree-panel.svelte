@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { tick } from "svelte";
     import type { DeckTree, DeckTreeCardCountResult, DeckTreeDeck, DeckTreeNode } from "@/core/deck-tree";
     import { getDeckSubtreeIDs, type DeckDropZone } from "@/core/deck-tree";
@@ -204,7 +205,7 @@
     }
 
     function onCreateKeydown(event: KeyboardEvent): void {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (isImeComposing(event)) return;
         if (event.key === "Enter") {
             event.preventDefault();
             void submitCreate();

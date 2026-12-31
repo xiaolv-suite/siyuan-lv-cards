@@ -1,6 +1,7 @@
 /**
  * 专注复习全局快捷键调度解析器（纯函数，隔离 DOM 事件与组件生命周期）
  */
+import { isImeComposing } from "../libs/core/lv-ime";
 
 export type ReviewKeyAction =
     | "close-peek"
@@ -250,7 +251,7 @@ export function shouldIgnoreReviewKeydown(e: {
     key?: string;
     target?: EventTarget | null;
 }): boolean {
-    if (e.defaultPrevented || e.isComposing || e.altKey || e.repeat) {
+    if (e.defaultPrevented || isImeComposing(e) || e.altKey || e.repeat) {
         return true;
     }
     // 允许 Ctrl+D / Cmd+D（解散/归档卡片）与 Ctrl+Z / Cmd+Z（撤销上一张评分），其他修饰键组合默认忽略
@@ -291,7 +292,7 @@ export function shouldHandleWindowShortcut(
     options: WindowShortcutGuardOptions = {},
 ): boolean {
     if (!e) return false;
-    if (e.isComposing || (typeof e.keyCode === "number" && e.keyCode === 229)) {
+    if (isImeComposing(e)) {
         return false;
     }
     if (e.repeat && !options.allowRepeat) {
@@ -370,7 +371,7 @@ export function resolveModalKeydownAction(
     isAnyModalOpen: boolean,
     isModalBusy: boolean
 ): ModalKeyboardResolution | null {
-    if (e.isComposing || e.keyCode === 229) return null;
+    if (isImeComposing(e)) return null;
     if (!isAnyModalOpen) return null;
     if (e.key === "Escape") {
         return { shouldIntercept: true, shouldClose: !isModalBusy, isBusy: isModalBusy };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -77,7 +78,7 @@
     });
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         if (e.key === "Escape" && cartDrawerOpen && !e.defaultPrevented) {
             e.preventDefault();
             e.stopPropagation();

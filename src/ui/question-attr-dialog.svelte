@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { onMount, onDestroy } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
     import { showMessage } from "@/libs/notice";
@@ -554,7 +555,7 @@
     }
 
     function handleKeydown(e: KeyboardEvent) {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
             e.preventDefault();
             void handleSave();
@@ -566,7 +567,7 @@
     }
 
     function handleDialogKeydown(e: KeyboardEvent) {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         const isInputField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
             e.preventDefault();

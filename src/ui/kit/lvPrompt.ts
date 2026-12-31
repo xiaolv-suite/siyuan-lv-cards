@@ -1,3 +1,4 @@
+import { isImeComposing } from "../../libs/core/lv-ime";
 import { lvSurfaceStack } from "@/libs/lv-notice-kit";
 import { resolvePromptZ, reserveSiyuanZ } from "@/libs/layer-z";
 
@@ -52,7 +53,7 @@ export function lvPrompt(title: string, message: string, defaultValue = ""): Pro
             resolve(value);
         };
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.isComposing || event.keyCode === 229) return;
+            if (isImeComposing(event)) return;
             // 上层浮层优先：Esc 由 lvSurfaceStack 栈顶仲裁，Enter 不得穿透误提交本层。
             const top = lvSurfaceStack.top();
             if (top && top.id !== surfaceId) return;

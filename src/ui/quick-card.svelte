@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount, tick } from "svelte";
     import { type RiffDeck } from "@/api/riff";
@@ -292,7 +293,7 @@
     }
 
     function onSourceSearchKeydown(e: KeyboardEvent): void {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         if (e.key === "ArrowDown") {
             e.preventDefault();
             moveSourceActive(1);
@@ -1257,7 +1258,7 @@
     });
 
     function onKeydown(e: KeyboardEvent) {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         const inEditor = editorRoot && !editorRoot.closest("[hidden], [inert]")
             && safeNodeContains(editorRoot, e.target);
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat && !e.defaultPrevented && inEditor) {

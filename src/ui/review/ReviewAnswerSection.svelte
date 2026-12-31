@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import LvIcon from "../kit/LvIcon.svelte";
     import LvChip from "../kit/LvChip.svelte";
     import type { AnswerVariant } from "@/core/question-rotation";
@@ -56,7 +57,7 @@
 
     function handleTypingKeyDown(e: KeyboardEvent) {
         /* IME 合成期让路：Enter 属确认选字，误触会以拼音半成品判定答案。 */
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         if (e.key === "Enter") {
             e.preventDefault();
             e.stopPropagation();

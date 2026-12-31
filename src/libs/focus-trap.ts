@@ -6,6 +6,7 @@
  * AR-2 关闭一次性与焦点归还；svelteDialog 接线时 restoreOnRelease=false 防双重归还）。
  */
 
+import { isImeComposing } from "./core/lv-ime";
 import { lvSurfaceStack, safeNodeContains, type LvSurfaceHandle } from "./lv-notice-kit";
 
 const FOCUSABLE_SELECTOR = "a[href],button,input,select,textarea,[tabindex]";
@@ -184,7 +185,7 @@ export function trapFocus(container: HTMLElement, opts: TrapOptions = {}): Focus
         const ke = e as KeyboardEvent;
         // IME composition owns Escape/Tab while the candidate window is active;
         // do not close the dialog or move focus until composition is complete.
-        if (ke.isComposing || ke.keyCode === 229) {
+        if (isImeComposing(ke)) {
             return;
         }
         if (ke.key === "Escape") {
