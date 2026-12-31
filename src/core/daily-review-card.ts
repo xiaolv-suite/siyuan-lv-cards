@@ -7,6 +7,8 @@
  * 4. 受控 IAL 属性注入 {: custom-type="flashcard-review-summary" }
  */
 
+import { formatIalLine } from "../libs/core/lv-ial";
+
 export interface DailyReviewDeckStat {
     deckId: string;
     deckName: string;
@@ -97,6 +99,10 @@ export function formatDailyReviewSummaryCardMarkdown(input: DailyReviewSummaryIn
         }
     }
 
-    lines.push(`{: custom-type="flashcard-review-summary" custom-cards-reviewed="${totalReviewed}" custom-retention="${retention}" }`);
+    lines.push(formatIalLine({
+        "custom-type": "flashcard-review-summary",
+        "custom-cards-reviewed": totalReviewed,
+        "custom-retention": retention,
+    }));
     return lines.join("\n") + "\n";
 }

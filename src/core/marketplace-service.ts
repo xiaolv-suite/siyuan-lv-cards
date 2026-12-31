@@ -19,6 +19,7 @@ import { getNotebooks, createDocWithMd, appendBlock, setBlockAttrs, findDocIDByH
 import { lvLog } from "@/libs/log";
 import { withDocLock, sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import { applyPackageCardMetadata } from "./lvcards-import";
+import { appendIalLine } from "@/libs/core/lv-ial";
 
 export interface CustomMarketplaceSource {
   id: string;
@@ -258,7 +259,7 @@ export async function installMarketplaceItemToDeck(
       const blockIds: string[] = [];
       for (const card of pkg.cards) {
         // 组装格式良好的卡片内容（包含问答结构和卡片标记）
-        const cardMd = `${card.markdown}\n{: custom-riff-decks="${targetDeckId}" }`;
+        const cardMd = appendIalLine(String(card.markdown ?? ""), { "custom-riff-decks": targetDeckId });
         const blockRes = await _appendBlock("markdown", cardMd, docId);
         if (Array.isArray(blockRes) && blockRes.length > 0) {
           const blkId = typeof blockRes[0] === "string" ? blockRes[0] : (blockRes[0] as any)?.id;

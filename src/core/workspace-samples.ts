@@ -20,6 +20,7 @@ import { allTypeSampleCards } from "./sample-cards";
 import { parseInteractiveQuiz } from "./quiz-interactive";
 import { parseSequenceCard } from "./sequence-card";
 import { parseIalAttrs } from "./block-attributes";
+import { appendIalLine } from "../libs/core/lv-ial";
 import { getChildBlocks } from "../api/siyuan";
 import { createNativeAdvancedSource, createNativeBasicSource } from "../api/native-source-create";
 import { createPluginCardSource, normalizeExamQuizData, normalizeSequenceData, type FlashcardPluginTransport } from "../api/v2-plugin-types";
@@ -343,7 +344,7 @@ export async function createLegacyFiveSamples(docID: string, i18n: Record<string
             ids.push(String(found.id));
             continue;
         }
-        const r = await appendBlock("markdown", `${samples[i]}\n{: custom-lv-sample="legacy-${kind}"}`, docID);
+        const r = await appendBlock("markdown", appendIalLine(samples[i], { "custom-lv-sample": `legacy-${kind}` }), docID);
         if (r?.length) ids.push(r[0]);
     }
     return ids;

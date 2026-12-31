@@ -20,6 +20,9 @@ import {
     LEGACY_EXAM_REPAIR_HISTORY_KEY,
     saveRepairBackupWithHistory,
 } from "@/bootstrap/legacy-exam-repair-host";
+import { readPluginJsonFile } from "@/api/plugin-json-file";
+import { formatDailyReviewSummaryCardMarkdown } from "@/core/daily-review-card";
+import { hasConsecutiveIalLines, parseIalLine } from "@/libs/core/lv-ial";
 
 function hangingFetchFactory(capture: { aborted: boolean; signal: AbortSignal | null }) {
     return ((_url: RequestInfo | URL, init?: RequestInit) => {
@@ -160,14 +163,52 @@ describe("T-W2-16 第二批：闪卡 fetch 超时 abort", () => {
         expect(capturedSignal).toBeInstanceOf(AbortSignal);
     });
 
-    it("legacy-exam-repair-host 源码显式 signal 与 finally clearTimeout", () => {
+    it("legacy-exam-repair-host 改用 lv-http 共享超时原语并 cleanup", () => {
         const source = fs.readFileSync(
             path.resolve(__dirname, "../src/bootstrap/legacy-exam-repair-host.ts"),
             "utf8",
         );
         expect(source).toContain("LEGACY_EXAM_REPAIR_FETCH_TIMEOUT_MS");
-        expect(source).toMatch(/controller\.abort\(\)/);
-        expect(source).toMatch(/signal: controller\.signal/);
-        expect(source).toMatch(/finally\s*\{\s*if \(timer\) clearTimeout\(timer\);/);
+        expect(source).toContain("createLinkedTimeoutSignal(null, LEGACY_EXAM_REPAIR_FETCH_TIMEOUT_MS)");
+        expect(source).toMatch(/signal: linked\.signal/);
+        expect(source).toMatch(/finally\s*\{\s*linked\.cleanup\(\);/);
+    });
+
+    it("plugin-json-file 读取挂起时按 lv-http 10s 超时 abort 并拒绝", async () => {
+        vi.useFakeTimers();
+        let aborted = false;
+        let capturedSignal: AbortSignal | null = null;
+        const fetcher = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => {
+            capturedSignal = init?.signal ?? null;
+            return new Promise<Response>((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => {
+                    aborted = true;
+                    reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+                });
+            });
+        }) as unknown as typeof fetch;
+        const pending = readPluginJsonFile("siyuan-lv-cards", "timeout-probe.json", fetcher);
+        const assertion = expect(pending).rejects.toThrow();
+        await vi.advanceTimersByTimeAsync(10010);
+        await assertion;
+        expect(aborted).toBe(true);
+        expect(capturedSignal).toBeInstanceOf(AbortSignal);
+    });
+
+    it("daily-review-card 经 formatIalLine 输出规范 IAL 且无连续 IAL", () => {
+        const md = formatDailyReviewSummaryCardMarkdown({
+            date: "2026-11-08",
+            totalReviewed: 35,
+            masteryCount: 28,
+            reviewAgainCount: 2,
+        });
+        expect(hasConsecutiveIalLines(md)).toBe(false);
+        const ial = md.split("\n").find((line) => line.startsWith("{: "));
+        expect(ial).toBeTruthy();
+        expect(parseIalLine(ial!)).toMatchObject({
+            "custom-type": "flashcard-review-summary",
+            "custom-cards-reviewed": "35",
+            "custom-retention": "80",
+        });
     });
 });
