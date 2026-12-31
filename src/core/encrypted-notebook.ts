@@ -16,12 +16,9 @@
 
 import {
     createEncryptedNotebookGate as createSharedEncryptedNotebookGate,
-    getWorkspaceWriteBanner,
     type EncryptedCheckResult,
     type EncryptedNotebookGate,
     type EncryptedNotebookGateDeps,
-    type WorkspaceWriteBanner,
-    type WorkspaceWriteBannerInput,
 } from "@/libs/lv-encrypted-notebook";
 
 export type {
@@ -34,6 +31,8 @@ export type {
 export {
     isEncryptedNotebook,
     isEncryptedNotebookBlocked,
+    isKernel38Host,
+    kernel38WriteBanner,
 } from "@/libs/lv-encrypted-notebook";
 
 /**
@@ -75,28 +74,4 @@ export function encryptedNotebookSkippedMessage(
     return template.replace("${n}", String(Math.max(0, skipped)));
 }
 
-/* ---------- GH6：3.8 宿主能力受限提示 ---------- */
-
-/**
- * GH6：3.8 内核的 `lsNotebooks` 不带 `encrypted` / `unlocked` / `state`，
- * 写入口按契约 A fail-open 放行，加密本识别与只读判断都不可用。
- * 只读宿主版本，不发起任何内核调用；3.9 及以上返回 false。
- */
-export function isKernel38Host(): boolean {
-    const version = (globalThis as unknown as {siyuan?: {config?: {system?: {kernelVersion?: unknown}}}})
-        .siyuan?.config?.system?.kernelVersion;
-    return typeof version === "string" && /^3\.8(?:\.|$)/.test(version.trim());
-}
-
-/**
- * GH6：工作区写入横幅 + 3.8 降级提示。
- * `degradedText` 由调用方从 i18n 取；只在「降级」是唯一原因时替换共享实现的中文兜底文案，
- * 其余原因原样返回，3.9 及以上不显示。
- */
-export function kernel38WriteBanner(
-    input: Omit<WorkspaceWriteBannerInput, "degraded38">,
-    degradedText: string,
-): WorkspaceWriteBanner {
-    const banner = getWorkspaceWriteBanner({...input, degraded38: isKernel38Host()});
-    return banner.reasons.length === 1 && banner.reasons[0] === "degraded_3_8" ? {...banner, text: degradedText} : banner;
-}
+/* ---------- GH6：3.8 宿主能力受限提示（归位共享 lv-encrypted-notebook） ---------- */
