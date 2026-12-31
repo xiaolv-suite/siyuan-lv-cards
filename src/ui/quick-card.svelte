@@ -1946,7 +1946,7 @@
                             <div class="lv-card-answer-divider"></div>
                             {#if a.trim()}
                                 <div class="lv-seq-preview-items" style="display: flex; flex-direction: column; gap: 6px;">
-                                    {#each a.split("\n").map(l => l.trim()).filter(Boolean) as item, idx}
+                                    {#each a.split("\n").map(l => l.trim()).filter(Boolean) as item, idx (item + ":" + idx)}
                                         <div class="lv-seq-prev-row" style="display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 4px; background: color-mix(in srgb, var(--lv-color-brand) 6%, transparent);">
                                             <span style="font-size: var(--lv-type-meta-size); font-weight: 700; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--lv-color-brand) 18%, transparent); display: flex; align-items: center; justify-content: center; color: var(--lv-color-brand);">{idx + 1}</span>
                                             <span style="font-size: 13px;">{previewAnswer ? item : "［ 阶梯骨架 · 按空格逐行展开 ］"}</span>

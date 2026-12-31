@@ -4327,7 +4327,7 @@
     {#if showTargetCelebration}
         <div class="lv-target-celebration" data-testid="target-celebration-banner" role="status">
             <div class="lv-celebration-particles" aria-hidden="true">
-                {#each [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as i}
+                {#each [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as i (i)}
                     <span class={`lv-particle lv-p-${i}`} style={`--i:${i}`}></span>
                 {/each}
             </div>

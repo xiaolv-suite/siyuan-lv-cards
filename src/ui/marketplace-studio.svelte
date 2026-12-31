@@ -576,7 +576,7 @@
                         <p class="lv-deck-card-desc">{item.description}</p>
 
                         <div class="lv-deck-card-tags">
-                            {#each item.tags.slice(0, 4) as tag}
+                            {#each item.tags.slice(0, 4) as tag, i (tag + ":" + i)}
                                 <span class="lv-chip sm tag-chip">#{tag}</span>
                             {/each}
                         </div>
@@ -605,7 +605,7 @@
                                     <div class="lv-quality-section">
                                         <div class="lv-quality-label">{text("studio.typeComposition", "题卡类型构成：")}</div>
                                         <div class="lv-metrics-bar">
-                                            {#each metrics.typeDistribution as td}
+                                            {#each metrics.typeDistribution as td (td.type)}
                                                 <div
                                                     class="lv-metrics-bar-segment"
                                                     style="width: {td.pct}%; background: {td.color};"
@@ -614,7 +614,7 @@
                                             {/each}
                                         </div>
                                         <div class="lv-metrics-legend">
-                                            {#each metrics.typeDistribution as td}
+                                            {#each metrics.typeDistribution as td (td.type)}
                                                 <span style="display: inline-flex; align-items: center; gap: 3px;">
                                                     <span class="lv-dot" style="background: {td.color};"></span>
                                                     <span>{td.label} {td.pct}%</span>
@@ -627,7 +627,7 @@
                                     <div class="lv-quality-section">
                                         <div class="lv-quality-label">{text("studio.difficultyLadder", "推荐难度阶梯：")}</div>
                                         <div class="lv-metrics-bar">
-                                            {#each metrics.difficultyDistribution as dd}
+                                            {#each metrics.difficultyDistribution as dd (dd.level)}
                                                 <div
                                                     class="lv-metrics-bar-segment"
                                                     style="width: {dd.pct}%; background: {dd.color};"
@@ -636,7 +636,7 @@
                                             {/each}
                                         </div>
                                         <div class="lv-metrics-legend">
-                                            {#each metrics.difficultyDistribution as dd}
+                                            {#each metrics.difficultyDistribution as dd (dd.level)}
                                                 <span style="display: inline-flex; align-items: center; gap: 3px;">
                                                     <span class="lv-dot" style="background: {dd.color};"></span>
                                                     <span>{dd.label} {dd.pct}%</span>
@@ -685,7 +685,7 @@
                                             <span class="lv-muted" style="font-size: var(--lv-type-meta-size);">{text("studio.fsrsDifficulty", "推荐难度")}</span>
                                         </div>
 
-                                        {#each cartCandidates.slice(0, 2) as prev, pi}
+                                        {#each cartCandidates.slice(0, 2) as prev, pi (prev.id)}
                                             {@const flipKey = `${item.id}-${pi}`}
                                             {@const isFlipped = Boolean(previewFlipped[flipKey])}
                                             <div class="lv-interactive-preview-card-wrap">

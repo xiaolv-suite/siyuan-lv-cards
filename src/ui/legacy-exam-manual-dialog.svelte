@@ -402,7 +402,7 @@
     {:else if snapshot}
         {#if snapshot.warnings.length > 0}
             <ul class="lvm-warnings">
-                {#each snapshot.warnings as warning}
+                {#each snapshot.warnings as warning, i (warning + ":" + i)}
                     <li>{warning}</li>
                 {/each}
             </ul>
