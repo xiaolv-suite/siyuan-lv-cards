@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, untrack } from "svelte";
     import { scale } from "svelte/transition";
@@ -274,7 +275,7 @@
 </script>
 
 <svelte:window onkeydown={(e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (isImeComposing(e)) return;
     // 上层浮层/输入法已消费的 Esc 不再触发退出确认（lvSurfaceStack 栈顶优先）
     if (e.defaultPrevented) return;
     if (e.key === "Escape") { e.preventDefault(); void exit(); }

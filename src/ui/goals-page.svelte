@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     // BI-1 学习目标页（Hub 懒加载 chunk）：只记录目标不强迫建卡。
     // 品质线对齐 inbox 页：LvPage 页头 + 行卡 + LvChip 状态 + LvEmpty + 破坏性确认。
     import { confirmDialog } from "@/libs/dialog";
@@ -206,7 +207,7 @@
 
     function onWindowKeydown(e: KeyboardEvent) {
         if (editing) {
-            if (e.isComposing || e.keyCode === 229) return;
+            if (isImeComposing(e)) return;
             if (!shouldHandleWindowShortcut(e, pageRootEl, { allowInputs: true })) return;
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !saving && !actionBusy) {
                 e.preventDefault();

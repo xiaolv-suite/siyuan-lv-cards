@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     /** BX-2 W2（v0.162.0）：卡片人工编辑 + 写前差异预览（Kit 级，props 注入可测）。
      * 单字段=块 markdown 整体（三字段级 diff 待字段↔块映射设计定稿后接入 BX-9）。
@@ -97,7 +98,7 @@
             disabled={saving}
             spellcheck="false"
             onkeydown={(e: KeyboardEvent) => {
-                if (e.isComposing || e.keyCode === 229) return;
+                if (isImeComposing(e)) return;
                 if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "h") {
                     e.preventDefault();
                     e.stopPropagation();

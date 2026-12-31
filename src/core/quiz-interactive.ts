@@ -4,6 +4,7 @@
  * 提取结构化题干、选项列表、对错标记与参考解析，供复习端呈现精美可点击的选项卡片与互动槽位。
  */
 
+import { isImeComposing } from "../libs/core/lv-ime";
 import { gradeTyping, type TypingGrade, type Rating1to4 } from "./card-types";
 
 export type QuizInteractiveKind = "choice" | "judge" | "fill" | "free-recall";
@@ -695,7 +696,7 @@ export function resolveQuizKeyboardAction(
     showAnswer: boolean
 ): QuizKeyboardAction {
     if (showAnswer || !interactiveQuiz) return null;
-    if (e.isComposing || e.keyCode === 229) return null;
+    if (isImeComposing(e)) return null;
     if (e.ctrlKey || e.metaKey || e.altKey) return null;
     if (isInputOrEditable(e.target)) return null;
 

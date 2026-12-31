@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount } from "svelte";
     import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault } from "@/libs/notice";
@@ -1618,7 +1619,7 @@
                 spellcheck="false"
                 autocomplete="off"
                 bind:value={searchQuery}
-                onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
+                onkeydown={(e) => { if (isImeComposing(e)) return; if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
             />
             {#if searchQuery.trim()}
                 <button

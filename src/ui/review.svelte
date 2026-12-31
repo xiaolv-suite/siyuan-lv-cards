@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount, tick } from "svelte";
     import { rafThrottle } from "@/libs/throttle";
@@ -3376,7 +3377,7 @@
 
     function onKeydown(e: KeyboardEvent) {
         if (sourcePreviewIsolated) return;
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         if (sessionPaused) return;
         if (zoomedImage) {
             if (e.key === "Escape") {
@@ -3413,7 +3414,7 @@
             return;
         }
         // CF-10: 长按 H 或 Alt+Space / Alt+H 临时透视答案（严禁在任意模态弹窗或更多菜单打开时穿透触发）
-        if (!e.defaultPrevented && !e.isComposing && !showAnswer && current && faceReady && !isInputOrEditable(e.target)) {
+        if (!e.defaultPrevented && !isImeComposing(e) && !showAnswer && current && faceReady && !isInputOrEditable(e.target)) {
             if (((e.key === "h" || e.key === "H") && (e.repeat || e.altKey)) || (e.code === "Space" && e.altKey)) {
                 isPeekingAnswer = true;
                 e.preventDefault();

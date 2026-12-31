@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import { showMessage, lvSurfaceStack } from "@/libs/notice";
@@ -553,7 +554,7 @@
     }
 
     function onWindowKeydown(e: KeyboardEvent) {
-        if (e.key === "Escape" && moreMenuDeckId && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
+        if (e.key === "Escape" && moreMenuDeckId && !e.defaultPrevented && !isImeComposing(e)) {
             e.preventDefault();
             e.stopPropagation();
             moreMenuDeckId = null;
@@ -878,11 +879,6 @@
         }
     }
 
-    /** 输入法合成期让路：候选确认键不应触发提交/取消 */
-    function isImeComposing(e: KeyboardEvent): boolean {
-        const keyCode = e.keyCode;
-        return e.isComposing || keyCode === 229;
-    }
 
     /**
      * 新建卡组
@@ -1259,7 +1255,7 @@
                 bind:value={newDeckName}
                 placeholder="输入新卡组名称，例如「考研英语核心词」"
                 aria-label="新卡组名称"
-                onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") handleCreateDeck(); }}
+                onkeydown={(e) => { if (isImeComposing(e)) return; if (e.key === "Enter") handleCreateDeck(); }}
             />
             <button
                 type="button"
@@ -1678,7 +1674,7 @@
 	                                            bind:value={editingDeckName}
 	                                            aria-label="修改卡组名称"
                                             onkeydown={(e) => {
-                                                if (e.isComposing || e.keyCode === 229) return;
+                                                if (isImeComposing(e)) return;
                                                 if (e.key === "Enter") handleRenameDeck(deck.id);
                                                 else if (e.key === "Escape") editingDeckId = "";
                                             }}

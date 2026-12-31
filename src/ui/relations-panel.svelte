@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     /** BK-2 关系面板（Kit 级，props 注入可测）：查看/新建/删除某实体的语义关联。
      *  数据与持久化全部由宿主注入（onadd/onremove 回调），本组件零 siyuan 依赖。 */
     import LvError from "./kit/LvError.svelte";
@@ -132,7 +133,7 @@
                 aria-label={t.relations.targetPlaceholder}
                 bind:value={newTarget}
                 disabled={busy}
-                onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") { submit(); } }}
+                onkeydown={(e) => { if (isImeComposing(e)) return; if (e.key === "Enter") { submit(); } }}
             />
             <select
                 class="b3-select"

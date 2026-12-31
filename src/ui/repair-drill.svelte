@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     /**
      * T10 修卡演练（docs/13 §12，starline help 面）：独立样例上的五步修卡练习。
@@ -115,7 +116,7 @@
     draft = samples[0].brokenQ;
 
     function onKeydown(e: KeyboardEvent) {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         // 已被上层浮层（lvSurfaceStack 栈顶 / 输入法 / 其他捕获者）消费的 Esc 不再重复关窗
         if (e.defaultPrevented) return;
         if (e.key === "Escape") {

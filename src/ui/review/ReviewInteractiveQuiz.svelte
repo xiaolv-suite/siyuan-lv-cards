@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import LvIcon from "@/ui/kit/LvIcon.svelte";
     import type { InteractiveQuizData } from "@/core/quiz-interactive";
     import { ensureKatex } from "@/libs/math-render";
@@ -359,7 +360,7 @@
                     autocomplete="off"
                     oninput={(e) => onTypingInput?.((e.target as HTMLInputElement).value)}
                     placeholder={qt("quizFillPlaceholder", "在此输入作答...")}
-                    onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") onFillCheck(); }}
+                    onkeydown={(e) => { if (isImeComposing(e)) return; if (e.key === "Enter") onFillCheck(); }}
                 />
                 <button type="button" class="b3-button lv-btn-primary lv-btn-tool lv-fill-submit-btn" aria-keyshortcuts="Enter" onclick={onFillCheck}>
                     <LvIcon name="check" size={13} /> <span>{qt("quizFillSubmit", "判定")}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import { type RiffDeck } from "@/api/riff";
@@ -216,7 +217,7 @@
     function onKeydown(e: KeyboardEvent) {
         if (busy) return;
         /* IME 合成期让路：Enter 属确认选字，误触会以未确认的名称建卡包。 */
-        if (e.isComposing || e.keyCode === 229) return;
+        if (isImeComposing(e)) return;
         const target = e.target instanceof HTMLElement ? e.target : null;
         if (e.key !== "Escape" && target?.closest(".lv-dp-tree, .lv-dp-search")) return;
         if (e.key === "Escape") {

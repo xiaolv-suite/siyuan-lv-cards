@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     let pickerUID = 0;
 </script>
 
@@ -290,7 +291,7 @@
     }
 
     function onSearchKeydown(event: KeyboardEvent): void {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (isImeComposing(event)) return;
         if (event.key === "Enter") {
             event.preventDefault();
             event.stopPropagation();
@@ -315,7 +316,7 @@
     }
 
     function onTriggerKeydown(event: KeyboardEvent): void {
-        if (event.isComposing || event.keyCode === 229) return;
+        if (isImeComposing(event)) return;
         if (event.key === "Escape" && open) {
             event.preventDefault();
             event.stopPropagation();

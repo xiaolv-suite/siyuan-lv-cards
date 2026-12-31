@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { onMount, tick, untrack } from "svelte";
     import { openTab } from "siyuan";
     import * as siyuanApi from "@/api/siyuan";
@@ -2790,7 +2791,7 @@
                 autocomplete="off"
                 bind:value={filterText}
                 oninput={() => { selected = []; filterDirty = true; }}
-                onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape" && filterText) { e.stopPropagation(); filterText = ""; selected = []; filterDirty = true; } }}
+                onkeydown={(e) => { if (isImeComposing(e)) return; if (e.key === "Escape" && filterText) { e.stopPropagation(); filterText = ""; selected = []; filterDirty = true; } }}
             />
             {#if filterText}
                 <button
@@ -3241,7 +3242,7 @@
                     bind:value={newDeckNameInput}
                     disabled={deckActionBusy}
                     onkeydown={(e) => {
-                        if (e.isComposing || e.keyCode === 229) return;
+                        if (isImeComposing(e)) return;
                         if (e.key === "Enter" && !deckActionBusy && newDeckNameInput.trim()) {
                             e.preventDefault();
                             submitBatchDeckAction();

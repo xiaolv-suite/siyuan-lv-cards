@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isImeComposing } from "@/libs/core/lv-ime";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     // BI-4 材料筛选收件箱子页（Hub 懒加载 chunk，不占主包预算）。
     // 品质线对齐 manager 页：LvPage 页头 + LvSegmented 筛选 + 毛玻璃批量条（LvChip 计数）
@@ -409,7 +410,7 @@
             spellcheck="false"
             autocomplete="off"
             bind:value={searchQuery}
-            onkeydown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
+            onkeydown={(e) => { if (isImeComposing(e)) return; if (e.key === "Escape" && searchQuery) { e.stopPropagation(); searchQuery = ""; } }}
         />
         <LvSegmented
             options={FILTERS.map(f => ({ value: f.id, label: `${t[f.labelKey]} (${counts[f.id]})` }))}
