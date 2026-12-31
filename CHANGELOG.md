@@ -1,5 +1,19 @@
 # Changelog
 
+## v2026.12.70 - 2026-12-31
+
+### 2026.12.70 · 统一发版（闪卡）：路径 C 二/三轮去重与 12.70 Stage B sync-kit
+
+> 承接 `v2026.12.69`。本版为 2026.12.70 统一发版之闪卡仓：W5-B2 路径 C 二/三轮将 kernel.js 的 notice-kit 改为轻量等价替身、chunks/libs.js 经 canonical sharedSlots 复用主包 notice-kit / lv-ai-router / ecosystem-bridge-kit（PR #141/#142，dist gzip 累计 -149,842）；基于根仓冻结 master `7bee932a` 执行 Stage B `sync-kit --emit-lock`（PR #143），`.lv-kit.lock.json`（generated=45）新增 `public/lv-kit-compass-daily.js` 分包，同步 notice-kit #67 host bridge 修复、P2 第四波 6 键迁入 sharedSlots 与 P3-0 死清理。不改用户 Markdown、卡片 schema/复习排期、预算 JSON 与 tracked `package.zip.sha256`。
+
+- **W5-B2 路径 C 第二轮（PR #141）**：新增 `src/kernel/notice-kit-fallback.ts` 作为 kernel.js 轻量 notice-kit 替身（含 parity 对拍测试）；新增 `plugin.siyuan-lv-cards.notice-kit` sharedSlots 槽与 `notice-kit-shell-share.ts`，chunks/libs.js 经虚拟代理复用主包导出；`kernel.js` 261,408→83,053 B raw（gzip -61,419），dist 总 gzip 1,953,194→1,835,185（-118,009），`package.zip` 2,793,404→2,675,887 B。
+- **W5-B2 路径 C 第三轮（PR #142）**：扩展 `plugin.siyuan-lv-cards.lv-ai-router` / `plugin.siyuan-lv-cards.ecosystem-bridge-kit` 共享槽，`cardsShellSharedLibsForLibs()` 同时代理三库（`lv-secret-host` 随 router 共享后不再打包）；`chunks/libs.js` 169,560→70,935 B raw（gzip 56,151→24,040），dist 总 gzip 1,835,185→1,803,352（-31,833），`package.zip` 2,675,887→2,644,476 B。
+- **Stage B sync-kit（PR #143，根仓 `7bee932a`）**：`.lv-kit.lock.json` generated=45（新增 `public/lv-kit-compass-daily.js` 47,518 B raw / 17,056 B gzip）；同步 `public/lv-kit-ai-hub.js` / `lv-kit-compass.js` / `lv-kit-compass-settings.js` 与 `src/libs/core/lv-shared-slots.ts` / `lv-focus-trap.ts` / `lv-notice-kit.ts` / `lv-safe-mode.ts`；`plugin.json` `publish.resources` 收录 daily；`tests/setup-lv-kit-chunks.ts` 预注册 daily，`tests/ecosystem-reliability.test.cjs` 按 P3-0 死清理更新断言。
+- **12.70 公共底座**：随锁同步 P2 第四波 6 键（`__LV_SAFE_MODE__` / `__LV_SAFE_MODE_RECOVER__` / `__LV_FOCUS_TRAP_STACK__` / `__LV_PORTAL_CLOSERS__` / `__LV_ECOSYSTEM_TOGGLES_CACHE_V1__` / `__LV_MUTE_SYNC_BAG__`）迁入 sharedSlots、P3-0 死清理与 #67 `buildChunkHostBridge` 修复；未改预算阈值。
+- **本地构建（2026-12-31，Windows，v2026.12.70 发版准备）**：`dist/index.js` 885,543 B（gzip 284,054 B，ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,546 B、`dist/kernel.js` 83,053 B、`dist/plugin.json` 3,015 B（version 2026.12.70）、`package.zip` 2,651,630 B / SHA-256 `ccd630d0cdaee81165bfd1a5de3a29515cafa2dd74258877e33d4f6eebfaef98`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.69 官方 sidecar 等 Linux Release 回写）；dist JS+CSS 合计 6,200,534 B raw / 1,807,140 B gzip；`pnpm build` PASS（smoke-dist 契约全过）。
+- **版本与文档**：`package.json`、`plugin.json`、`src/core/lvcards-package.ts`、`src/bootstrap/dialog-actions.ts`、`tests/wave2-cards-1260.spec.ts`、中英文 README、`CHANGELOG.md`、`docs/CURRENT-STATUS.md` 同步 `2026.12.70`；README 仅最新 `v2026.12.70` 直显，旧版保留在折叠区。
+- **验证口径**：`pnpm check`（versions 2026.12.70）、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`（545 files / 4,648 tests）、`pnpm test:ecosystem:reliability`（81/81）、`pnpm run test:ui`、`pnpm build`、`pnpm check:bundle` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品体积与散列以 `v2026.12.70` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+
 ## v2026.12.69 - 2026-12-31
 
 ### 2026.12.69 · 统一发版（闪卡）：W5-B3 sharedSlots 迁移与 Stage B sync-kit
