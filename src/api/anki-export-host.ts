@@ -17,6 +17,9 @@ export interface AnkiExportHostProbe {
     reason?: string;
 }
 
+/** 读取宿主媒体文件的默认超时，避免导出在单个缺失/挂起资源上无限等待。 */
+export const ANKI_ASSET_FETCH_TIMEOUT_MS = 15_000;
+
 /** 探测渲染端是否具备写 .apkg 所需的 Node 能力（node:sqlite + node:fs） */
 export function detectAnkiExportHost(): AnkiExportHostProbe {
     try {
@@ -129,12 +132,19 @@ function assetPathOf(name: string): string {
  * 内核取文件失败时返回 JSON 错误体（HTTP 200），所以必须按 content-type 判别，
  * 不能只看 `res.ok` —— 否则会把错误 JSON 当成图片塞进 .apkg。
  */
-async function readOneAsset(name: string): Promise<Uint8Array | null> {
+async function readOneAsset(name: string, timeoutMs: number = ANKI_ASSET_FETCH_TIMEOUT_MS): Promise<Uint8Array | null> {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : ANKI_ASSET_FETCH_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (controller) {
+        timer = setTimeout(() => controller.abort(), effectiveTimeout);
+    }
     try {
         const res = await fetch("/api/file/getFile", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ path: assetPathOf(name) }),
+            ...(controller ? { signal: controller.signal } : {}),
         });
         if (!res.ok) return null;
         const contentType = String(res.headers.get("content-type") ?? "").toLowerCase();
@@ -143,11 +153,18 @@ async function readOneAsset(name: string): Promise<Uint8Array | null> {
         return buffer.length > 0 ? buffer : null;
     } catch {
         return null;
+    } finally {
+        if (timer) clearTimeout(timer);
     }
 }
 
 /** 并发受限地读取多个资产；读不到的条目不出现在 Map 里（调用方据此报「缺少媒体」） */
-export async function readAssetsAsBytes(names: readonly string[], concurrency = 4): Promise<Map<string, Uint8Array>> {
+export async function readAssetsAsBytes(
+    names: readonly string[],
+    concurrency = 4,
+    options: { timeoutMs?: number } = {},
+): Promise<Map<string, Uint8Array>> {
+    const timeoutMs = options.timeoutMs ?? ANKI_ASSET_FETCH_TIMEOUT_MS;
     const unique = [...new Set((names ?? []).map(name => String(name ?? "").trim()).filter(Boolean))];
     const out = new Map<string, Uint8Array>();
     const limit = Math.max(1, Math.min(8, Math.floor(concurrency) || 4));
@@ -156,7 +173,7 @@ export async function readAssetsAsBytes(names: readonly string[], concurrency = 
         while (cursor < unique.length) {
             const index = cursor++;
             const name = unique[index]!;
-            const bytes = await readOneAsset(name);
+            const bytes = await readOneAsset(name, timeoutMs);
             if (bytes) out.set(name, bytes);
         }
     });

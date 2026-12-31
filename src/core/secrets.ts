@@ -13,6 +13,8 @@ export const CARDS_SECRET_SLOTS = {
     ankiClientKey: "lv_cards_anki_client_key",
 } as const;
 
+export const CARDS_SECRET_FETCH_TIMEOUT_MS = 10_000;
+
 export type CardsSecretField = keyof typeof CARDS_SECRET_SLOTS;
 export type CardsSecretSlot = (typeof CARDS_SECRET_SLOTS)[CardsSecretField];
 
@@ -187,6 +189,8 @@ export async function bindCardsSecretSlots(options: {
     host?: any;
     fetchFn?: typeof fetch;
     plugin?: SecretPluginHost;
+    /** 单次 setSecrets 写入超时（毫秒），默认 CARDS_SECRET_FETCH_TIMEOUT_MS。 */
+    timeoutMs?: number;
 }): Promise<{ ok: boolean; readOnlyFallback: boolean; reason: string }> {
     const entries = Object.entries(options.updates).filter(
         (pair): pair is [CardsSecretSlot, string] => typeof pair[0] === "string" && typeof pair[1] === "string",
@@ -242,18 +246,35 @@ export async function bindCardsSecretSlots(options: {
         }
 
         let resp: Response;
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        const timeoutMs = Number.isFinite(options.timeoutMs) && (options.timeoutMs ?? 0) > 0
+            ? options.timeoutMs!
+            : CARDS_SECRET_FETCH_TIMEOUT_MS;
+        let timedOut = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        if (controller) {
+            timer = setTimeout(() => {
+                timedOut = true;
+                controller.abort();
+            }, timeoutMs);
+        }
         try {
-            resp = await fetchImpl("/api/setting/setSecrets", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ items: nextItems }),
-            });
-        } catch (err) {
-            return {
-                ok: false,
-                readOnlyFallback: true,
-                reason: err instanceof Error ? err.message : "network_error",
-            };
+            try {
+                resp = await fetchImpl("/api/setting/setSecrets", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ items: nextItems }),
+                    ...(controller ? { signal: controller.signal } : {}),
+                });
+            } catch (err) {
+                return {
+                    ok: false,
+                    readOnlyFallback: true,
+                    reason: timedOut ? "request_timeout" : (err instanceof Error ? err.message : "network_error"),
+                };
+            }
+        } finally {
+            if (timer) clearTimeout(timer);
         }
 
         if (resp.status === 401 || resp.status === 403) {
