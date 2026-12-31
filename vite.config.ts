@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { resolve } from "path";
+import { dirname, resolve } from "path";
+import ts from "typescript";
 import { defineConfig, type Plugin } from "vite";
 import { viteStaticCopy } from "vite-plugin-static-copy";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -41,6 +42,88 @@ function resolveSharedKitGlobal(id: string): string | undefined {
     if (!/(?:^|\/)(?:libs|core)\//.test(normalized)) return undefined;
     const base = normalized.split("/").pop() ?? "";
     return SHARED_KIT_GLOBALS[base];
+}
+
+// W5-B2 路径 C 二轮：cards notice-kit 去重。槽名与 src/libs/notice-kit-shared-slot.ts 保持一致，
+// 挂在 canonical Symbol.for("xiaolv.runtime.v2").sharedSlots，不新增 window 字符串全局键。
+const CARDS_NOTICE_KIT_SHARED_SLOT = "plugin.siyuan-lv-cards.notice-kit";
+
+/** kernel 构建：把 kernel 依赖图对 notice-kit 的静态导入重定向到轻量本地替身（goja 独立上下文）。 */
+function kernelNoticeKitFallback(): Plugin {
+    const targetAbs = resolve(import.meta.dirname, "src/libs/lv-notice-kit.ts").replace(/\\/g, "/");
+    const fallback = resolve(import.meta.dirname, "src/kernel/notice-kit-fallback.ts").replace(/\\/g, "/");
+    const isNoticeKit = (source: string, importer?: string): boolean => {
+        if (source === "@/libs/lv-notice-kit" || source === "@/libs/lv-notice-kit.ts") return true;
+        if (!importer) return false;
+        if (!source.endsWith("lv-notice-kit") && !source.endsWith("lv-notice-kit.ts")) return false;
+        const resolved = resolve(dirname(importer), source).replace(/\\/g, "/");
+        return resolved === targetAbs || `${resolved}.ts` === targetAbs;
+    };
+    return {
+        name: "cards-kernel-notice-kit-fallback",
+        enforce: "pre",
+        resolveId(source, importer) {
+            return isNoticeKit(source, importer) ? fallback : null;
+        },
+    };
+}
+
+/**
+ * libs 构建：把 chunks/libs.js 对 lv-notice-kit 的导入重定向到虚拟代理模块，
+ * 运行时从 canonical sharedSlots 槽位（主包 index.js 启动时写入）读取同一份接口，
+ * 避免 libs 再内联第二份完整 notice-kit。
+ */
+function cardsShellNoticeKitForLibs(): Plugin {
+    const targetAbs = resolve(import.meta.dirname, "src/libs/lv-notice-kit.ts").replace(/\\/g, "/");
+    const VIRTUAL_ID = "\0virtual:cards-shell-notice-kit";
+    const collectValueExports = (): string[] => {
+        const src = readFileSync(targetAbs, "utf8");
+        const sf = ts.createSourceFile(targetAbs, src, ts.ScriptTarget.Latest, true);
+        const names = new Set<string>();
+        for (const st of sf.statements) {
+            const mods = ts.canHaveModifiers(st) ? (ts.getModifiers(st) ?? []) : [];
+            const isExported = mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+            if (!isExported) {
+                if (ts.isExportDeclaration(st) && !st.isTypeOnly && st.exportClause && ts.isNamedExports(st.exportClause)) {
+                    for (const el of st.exportClause.elements) {
+                        if (!el.isTypeOnly) names.add(el.name.text);
+                    }
+                }
+                continue;
+            }
+            if (ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st)) {
+                if (st.name) names.add(st.name.text);
+            } else if (ts.isVariableStatement(st)) {
+                for (const decl of st.declarationList.declarations) {
+                    if (ts.isIdentifier(decl.name)) names.add(decl.name.text);
+                }
+            }
+        }
+        return [...names];
+    };
+    return {
+        name: "cards-shell-notice-kit-for-libs",
+        enforce: "pre",
+        resolveId(source, importer) {
+            if (source === "@/libs/lv-notice-kit" || source === "@/libs/lv-notice-kit.ts") return VIRTUAL_ID;
+            if (!importer) return null;
+            if (!source.endsWith("lv-notice-kit") && !source.endsWith("lv-notice-kit.ts")) return null;
+            const resolved = resolve(dirname(importer), source).replace(/\\/g, "/");
+            if (resolved === targetAbs || `${resolved}.ts` === targetAbs) return VIRTUAL_ID;
+            return null;
+        },
+        load(id) {
+            if (id !== VIRTUAL_ID) return null;
+            this.addWatchFile(targetAbs);
+            const exports = collectValueExports();
+            const lines = [
+                `import { peekSharedSlot } from "@/libs/core/lv-shared-slots";`,
+                `const __kit = (peekSharedSlot(typeof globalThis !== "undefined" ? globalThis : window, ${JSON.stringify(CARDS_NOTICE_KIT_SHARED_SLOT)}) || {});`,
+                ...exports.map((name) => `export const ${name} = __kit.${name};`),
+            ];
+            return lines.join("\n");
+        },
+    };
 }
 
 function resolveReleaseZipMtime(): Date {
@@ -151,22 +234,25 @@ export default defineConfig(buildTarget === "kernel" ? {
             formats: ["iife"],
         },
         rollupOptions: {
-            plugins: isDev ? [
-                watchExternalFiles(["src/kernel.ts"])
-            ] : [
-                cleanupDistFiles({
-                    patterns: ["i18n/*.yaml", "i18n/*.md"],
-                    distDir: outputDir
-                }),
-                syncZhCnAlias({
-                    distDir: outputDir
-                }),
-                deterministicZipPack({
-                    inDir: "./dist",
-                    outDir: "./",
-                    outFileName: "package.zip",
-                    shaFile: "package.zip.sha256"
-                })
+            plugins: [
+                kernelNoticeKitFallback(),
+                ...(isDev ? [
+                    watchExternalFiles(["src/kernel.ts"])
+                ] : [
+                    cleanupDistFiles({
+                        patterns: ["i18n/*.yaml", "i18n/*.md"],
+                        distDir: outputDir
+                    }),
+                    syncZhCnAlias({
+                        distDir: outputDir
+                    }),
+                    deterministicZipPack({
+                        inDir: "./dist",
+                        outDir: "./",
+                        outFileName: "package.zip",
+                        shaFile: "package.zip.sha256"
+                    })
+                ]),
             ],
 
             external: [],
@@ -184,7 +270,7 @@ export default defineConfig(buildTarget === "kernel" ? {
             "@": resolve(import.meta.dirname, "src"),
         }
     },
-    plugins: [svelte()],
+    plugins: chunkTarget === "libs" ? [svelte(), cardsShellNoticeKitForLibs()] : [svelte()],
     define: {
         "process.env.DEV_MODE": JSON.stringify(isDev),
         "process.env.NODE_ENV": JSON.stringify(env.NODE_ENV),

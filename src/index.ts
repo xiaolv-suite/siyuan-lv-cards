@@ -1,4 +1,7 @@
 import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
+// W5-B2 路径 C 二轮：主包启动时把内联的 lv-notice-kit 写入 canonical sharedSlots，供 chunks/libs.js 复用
+// （side-effect 导入，必须先于任何懒分包加载求值；不新增 window 字符串全局键）。
+import "@/libs/notice-kit-shell-share";
 import "./index.scss";
 import { tx } from "@/libs/i18n-tx";
 import { Plugin, type subMenu } from "siyuan";
