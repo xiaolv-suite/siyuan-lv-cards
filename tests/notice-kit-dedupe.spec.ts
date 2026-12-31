@@ -15,7 +15,7 @@ describe("W5-B2 路径 C 二轮：cards notice-kit 去重", () => {
         const indexSrc = readFileSync(join(ROOT, "src/index.ts"), "utf8");
         const shareSrc = readFileSync(join(ROOT, "src/libs/notice-kit-shell-share.ts"), "utf8");
         expect(CARDS_NOTICE_KIT_SHARED_SLOT).toBe("plugin.siyuan-lv-cards.notice-kit");
-        expect(config).toContain(`CARDS_NOTICE_KIT_SHARED_SLOT = "${CARDS_NOTICE_KIT_SHARED_SLOT}"`);
+        expect(config).toContain(`slot: "${CARDS_NOTICE_KIT_SHARED_SLOT}"`);
         expect(shareSrc).toContain("CARDS_NOTICE_KIT_SHARED_SLOT");
         expect(shareSrc).toContain("writeSharedSlot");
         expect(shareSrc).not.toMatch(/__LV_[A-Z0-9_]+__/);
@@ -49,8 +49,8 @@ describe("W5-B2 路径 C 二轮：cards notice-kit 去重", () => {
     it("__lvLibs 12 键契约保持不变，libs 构建接入共享槽代理与 kernel 轻量替身插件", () => {
         expect(CARDS_LIB_REQUIRED_KEYS).toHaveLength(12);
         const config = readFileSync(join(ROOT, "vite.config.ts"), "utf8");
-        expect(config).toContain("cardsShellNoticeKitForLibs");
-        expect(config).toContain('chunkTarget === "libs" ? [svelte(), cardsShellNoticeKitForLibs()] : [svelte()]');
+        expect(config).toContain("cardsShellSharedLibsForLibs");
+        expect(config).toContain('chunkTarget === "libs" ? [svelte(), ...cardsShellSharedLibsForLibs()] : [svelte()]');
         expect(config).toContain("kernelNoticeKitFallback");
         expect(config).toContain("src/kernel/notice-kit-fallback.ts");
         // libs 代理通过 peekSharedSlot 读取 canonical 槽位，而不是内联第二份 kit。

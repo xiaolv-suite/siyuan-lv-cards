@@ -44,9 +44,13 @@ function resolveSharedKitGlobal(id: string): string | undefined {
     return SHARED_KIT_GLOBALS[base];
 }
 
-// W5-B2 路径 C 二轮：cards notice-kit 去重。槽名与 src/libs/notice-kit-shared-slot.ts 保持一致，
+// W5-B2 路径 C 二/三轮：cards 共享 kit 库去重。槽名与 src/libs/notice-kit-shared-slot.ts 保持一致，
 // 挂在 canonical Symbol.for("xiaolv.runtime.v2").sharedSlots，不新增 window 字符串全局键。
-const CARDS_NOTICE_KIT_SHARED_SLOT = "plugin.siyuan-lv-cards.notice-kit";
+const CARDS_SHARED_LIBS_FOR_LIBS = [
+    { name: "notice-kit", target: "src/libs/lv-notice-kit.ts", slot: "plugin.siyuan-lv-cards.notice-kit" },
+    { name: "lv-ai-router", target: "src/libs/lv-ai-router.ts", slot: "plugin.siyuan-lv-cards.lv-ai-router" },
+    { name: "ecosystem-bridge-kit", target: "src/libs/ecosystem-bridge-kit.ts", slot: "plugin.siyuan-lv-cards.ecosystem-bridge-kit" },
+];
 
 /** kernel 构建：把 kernel 依赖图对 notice-kit 的静态导入重定向到轻量本地替身（goja 独立上下文）。 */
 function kernelNoticeKitFallback(): Plugin {
@@ -69,61 +73,72 @@ function kernelNoticeKitFallback(): Plugin {
 }
 
 /**
- * libs 构建：把 chunks/libs.js 对 lv-notice-kit 的导入重定向到虚拟代理模块，
- * 运行时从 canonical sharedSlots 槽位（主包 index.js 启动时写入）读取同一份接口，
- * 避免 libs 再内联第二份完整 notice-kit。
+ * libs 构建：把 chunks/libs.js 对共享 kit 库（notice-kit / lv-ai-router / ecosystem-bridge-kit）
+ * 的导入重定向到虚拟代理模块，运行时从 canonical sharedSlots 槽位（主包 index.js 启动时写入）
+ * 读取同一份接口，避免 libs 再内联第二份完整实现。
  */
-function cardsShellNoticeKitForLibs(): Plugin {
-    const targetAbs = resolve(import.meta.dirname, "src/libs/lv-notice-kit.ts").replace(/\\/g, "/");
-    const VIRTUAL_ID = "\0virtual:cards-shell-notice-kit";
-    const collectValueExports = (): string[] => {
-        const src = readFileSync(targetAbs, "utf8");
-        const sf = ts.createSourceFile(targetAbs, src, ts.ScriptTarget.Latest, true);
-        const names = new Set<string>();
-        for (const st of sf.statements) {
-            const mods = ts.canHaveModifiers(st) ? (ts.getModifiers(st) ?? []) : [];
-            const isExported = mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
-            if (!isExported) {
-                if (ts.isExportDeclaration(st) && !st.isTypeOnly && st.exportClause && ts.isNamedExports(st.exportClause)) {
-                    for (const el of st.exportClause.elements) {
-                        if (!el.isTypeOnly) names.add(el.name.text);
+function cardsShellSharedLibsForLibs(): Plugin[] {
+    return CARDS_SHARED_LIBS_FOR_LIBS.map(({ name, target, slot }) => {
+        const targetAbs = resolve(import.meta.dirname, target).replace(/\\/g, "/");
+        const basename = target.split("/").pop()!.replace(/\.ts$/, "");
+        const VIRTUAL_ID = `\0virtual:cards-shell-${name}`;
+        const collectValueExports = (): string[] => {
+            const src = readFileSync(targetAbs, "utf8");
+            const sf = ts.createSourceFile(targetAbs, src, ts.ScriptTarget.Latest, true);
+            const names = new Set<string>();
+            for (const st of sf.statements) {
+                const mods = ts.canHaveModifiers(st) ? (ts.getModifiers(st) ?? []) : [];
+                const isExported = mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+                if (!isExported) {
+                    if (ts.isExportDeclaration(st) && !st.isTypeOnly && st.exportClause && ts.isNamedExports(st.exportClause)) {
+                        for (const el of st.exportClause.elements) {
+                            if (!el.isTypeOnly) names.add(el.name.text);
+                        }
+                    }
+                    continue;
+                }
+                if (ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st)) {
+                    if (st.name) names.add(st.name.text);
+                } else if (ts.isVariableStatement(st)) {
+                    for (const decl of st.declarationList.declarations) {
+                        if (ts.isIdentifier(decl.name)) names.add(decl.name.text);
                     }
                 }
-                continue;
             }
-            if (ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st)) {
-                if (st.name) names.add(st.name.text);
-            } else if (ts.isVariableStatement(st)) {
-                for (const decl of st.declarationList.declarations) {
-                    if (ts.isIdentifier(decl.name)) names.add(decl.name.text);
+            return [...names];
+        };
+        const isTargetImport = (source: string, importer?: string): boolean => {
+            // Vite 8 的 alias 插件可能先把 "@/libs/..." 解析为绝对路径再进入本 hook，两种形态都要命中。
+            const normalizedSource = String(source).replace(/\\/g, "/");
+            if (normalizedSource === targetAbs || normalizedSource === targetAbs.replace(/\.ts$/, "")) return true;
+            if (source.endsWith(`/${basename}`) || source.endsWith(`/${basename}.ts`)) {
+                if (source.startsWith("@/")) return true;
+                if (importer && (source.startsWith("./") || source.startsWith("../"))) {
+                    const resolved = resolve(dirname(importer), source).replace(/\\/g, "/");
+                    return resolved === targetAbs || `${resolved}.ts` === targetAbs;
                 }
             }
-        }
-        return [...names];
-    };
-    return {
-        name: "cards-shell-notice-kit-for-libs",
-        enforce: "pre",
-        resolveId(source, importer) {
-            if (source === "@/libs/lv-notice-kit" || source === "@/libs/lv-notice-kit.ts") return VIRTUAL_ID;
-            if (!importer) return null;
-            if (!source.endsWith("lv-notice-kit") && !source.endsWith("lv-notice-kit.ts")) return null;
-            const resolved = resolve(dirname(importer), source).replace(/\\/g, "/");
-            if (resolved === targetAbs || `${resolved}.ts` === targetAbs) return VIRTUAL_ID;
-            return null;
-        },
-        load(id) {
-            if (id !== VIRTUAL_ID) return null;
-            this.addWatchFile(targetAbs);
-            const exports = collectValueExports();
-            const lines = [
-                `import { peekSharedSlot } from "@/libs/core/lv-shared-slots";`,
-                `const __kit = (peekSharedSlot(typeof globalThis !== "undefined" ? globalThis : window, ${JSON.stringify(CARDS_NOTICE_KIT_SHARED_SLOT)}) || {});`,
-                ...exports.map((name) => `export const ${name} = __kit.${name};`),
-            ];
-            return lines.join("\n");
-        },
-    };
+            return false;
+        };
+        return {
+            name: `cards-shell-${name}-for-libs`,
+            enforce: "pre",
+            resolveId(source, importer) {
+                return isTargetImport(source, importer) ? VIRTUAL_ID : null;
+            },
+            load(id) {
+                if (id !== VIRTUAL_ID) return null;
+                this.addWatchFile(targetAbs);
+                const exports = collectValueExports();
+                const lines = [
+                    `import { peekSharedSlot } from "@/libs/core/lv-shared-slots";`,
+                    `const __kit = (peekSharedSlot(typeof globalThis !== "undefined" ? globalThis : window, ${JSON.stringify(slot)}) || {});`,
+                    ...exports.map((exp) => `export const ${exp} = __kit.${exp};`),
+                ];
+                return lines.join("\n");
+            },
+        } as Plugin;
+    });
 }
 
 function resolveReleaseZipMtime(): Date {
@@ -270,7 +285,7 @@ export default defineConfig(buildTarget === "kernel" ? {
             "@": resolve(import.meta.dirname, "src"),
         }
     },
-    plugins: chunkTarget === "libs" ? [svelte(), cardsShellNoticeKitForLibs()] : [svelte()],
+    plugins: chunkTarget === "libs" ? [svelte(), ...cardsShellSharedLibsForLibs()] : [svelte()],
     define: {
         "process.env.DEV_MODE": JSON.stringify(isDev),
         "process.env.NODE_ENV": JSON.stringify(env.NODE_ENV),
