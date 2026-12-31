@@ -1,4 +1,5 @@
 import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
+import { createLinkedTimeoutSignal } from "@/libs/core/lv-http";
 // W5-B2 路径 C 二轮：主包启动时把内联的 lv-notice-kit 写入 canonical sharedSlots，供 chunks/libs.js 复用
 // （side-effect 导入，必须先于任何懒分包加载求值；不新增 window 字符串全局键）。
 import "@/libs/notice-kit-shell-share";
@@ -1434,8 +1435,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             offset: 0,
         };
         const queryOne = async (field: "blockID" | "primaryBlockID"): Promise<boolean | null> => {
-            const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-            const timer = ctrl ? setTimeout(() => ctrl.abort(), 1500) : null;
+            const linked = createLinkedTimeoutSignal(null, 1500);
             try {
                 const res = await fetch("/api/flashcard/queryCards", {
                     method: "POST",
@@ -1444,7 +1444,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                         query: { version: 1, root: { operator: "predicate", field, comparator: "equal", value: id } },
                         options,
                     }),
-                    ...(ctrl ? { signal: ctrl.signal } : {}),
+                    signal: linked.signal,
                 });
                 if (!res.ok || this.isUnloading || this.isUnloaded) return null;
                 const resp: any = await res.json();
@@ -1454,7 +1454,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             } catch {
                 return null;
             } finally {
-                if (timer) clearTimeout(timer);
+                linked.cleanup();
             }
         };
         const byBlock = await queryOne("blockID");
@@ -1467,9 +1467,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         await this.v2SourceIndex.ensureFresh(async (offset, limit) => {
             if (this.isUnloading || this.isUnloaded) return null;
             if (typeof fetch !== "function") return null;
-            const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-            const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
-            const abortOnUnload = () => { try { ctrl?.abort(); } catch {} };
+            const outer = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const linked = createLinkedTimeoutSignal(outer?.signal, 8000);
+            const abortOnUnload = () => { try { outer?.abort(); } catch {} };
             const disposeAbort = typeof this.disposerRegistry?.register === "function"
                 ? this.disposerRegistry.register(abortOnUnload)
                 : null;
@@ -1480,7 +1480,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
                     body: JSON.stringify({
                         options: { now: Date.now(), includeInactive: false, includeSuspended: true, includeBuried: true, includePaused: true, groupBySource: true, limit, offset },
                     }),
-                    ...(ctrl ? { signal: ctrl.signal } : {}),
+                    signal: linked.signal,
                 });
                 if (!res.ok || this.isUnloading || this.isUnloaded) return null;
                 const resp: any = await res.json();
@@ -1488,7 +1488,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
             } catch {
                 return null;
             } finally {
-                if (timer) clearTimeout(timer);
+                linked.cleanup();
                 if (typeof disposeAbort === "function") disposeAbort();
             }
         });

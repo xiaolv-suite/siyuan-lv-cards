@@ -14,6 +14,7 @@ import {
   installMarketplaceItemToDeck,
   type CustomMarketplaceSource,
 } from "../src/core/marketplace-service";
+import { hasConsecutiveIalLines, parseIalAttrMap } from "../src/libs/core/lv-ial";
 
 describe("公共集市核心协议与契约 (marketplace.ts)", () => {
   it("默认精选集市包含完整的 8 大零版权学科卡包，全域已认证", () => {
@@ -263,6 +264,53 @@ describe("公共集市核心协议与契约 (marketplace.ts)", () => {
       expect(addedToDeckId).toBe("deck-mock-123");
       expect(addedBlockIds.length).toBe(testItem.embeddedQuestions!.length);
       expect(appendedCards.length).toBe(testItem.embeddedQuestions!.length);
+    });
+
+    it("T-W2-16 安装卡片时 IAL 合并到末尾并转义牌组 id，避免连续 IAL", async () => {
+      const deckId = 'deck-"引"&<x>\n{: evil="1" }';
+      const item: any = {
+        id: "t216-item",
+        title: "T216 测试卡包",
+        description: "描述",
+        kind: "flashcards",
+        category: "general",
+        tags: [],
+        author: { name: "测试" },
+        version: "1.0.0",
+        itemCount: 1,
+        license: "MIT",
+        downloadUrl: "https://example.com/t216.json",
+        updatedAt: "2026-01-01",
+        embeddedCards: [{
+          id: "c1",
+          kind: "qa",
+          markdown: '题干 "A&B" <x>\n{: custom-exam-type="single" }',
+        }],
+      };
+      const appended: string[] = [];
+      const mockDeps = {
+        getRiffDecks: async () => [],
+        createRiffDeck: async (name: string) => ({ id: deckId, name, size: 0, created: "2026", updated: "2026" }),
+        getNotebooks: async () => [{ id: "nb-1", name: "主笔记本" }],
+        createDocWithMd: async () => "doc-t216",
+        appendBlock: async (_type: "markdown", data: string) => {
+          appended.push(data);
+          return ["block-t216"];
+        },
+        addRiffCards: async () => null,
+        setBlockAttrs: async () => {},
+      };
+      const result = await installMarketplaceItemToDeck(item, mockDeps as any);
+      expect(result.success).toBe(true);
+      expect(appended).toHaveLength(1);
+      const md = appended[0];
+      expect(hasConsecutiveIalLines(md)).toBe(false);
+      const ialLines = md.split("\n").filter((line) => line.startsWith("{: "));
+      expect(ialLines).toHaveLength(1);
+      const attrs = parseIalAttrMap(ialLines[0]);
+      expect(attrs["custom-exam-type"]).toBe("single");
+      expect(attrs["custom-riff-decks"]).toBe('deck-"引"&<x> {: evil="1" }');
+      expect(ialLines[0]).not.toContain("\n");
     });
   });
 });

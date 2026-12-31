@@ -11,6 +11,7 @@ import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
  */
 
 import { buildAnkiCollectionSql, type AnkiCollectionRows } from "@/core/anki-export";
+import { fetchWithTimeout } from "@/libs/core/lv-http";
 
 export interface AnkiExportHostProbe {
     available: boolean;
@@ -133,28 +134,24 @@ function assetPathOf(name: string): string {
  * 不能只看 `res.ok` —— 否则会把错误 JSON 当成图片塞进 .apkg。
  */
 async function readOneAsset(name: string, timeoutMs: number = ANKI_ASSET_FETCH_TIMEOUT_MS): Promise<Uint8Array | null> {
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
     const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : ANKI_ASSET_FETCH_TIMEOUT_MS;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (controller) {
-        timer = setTimeout(() => controller.abort(), effectiveTimeout);
-    }
     try {
-        const res = await fetch("/api/file/getFile", {
+        return await fetchWithTimeout<Uint8Array | null>("/api/file/getFile", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ path: assetPathOf(name) }),
-            ...(controller ? { signal: controller.signal } : {}),
+        }, {
+            timeoutMs: effectiveTimeout,
+            read: async (res) => {
+                if (!res.ok) return null;
+                const contentType = String(res.headers.get("content-type") ?? "").toLowerCase();
+                if (contentType.includes("application/json")) return null;
+                const buffer = new Uint8Array(await res.arrayBuffer());
+                return buffer.length > 0 ? buffer : null;
+            },
         });
-        if (!res.ok) return null;
-        const contentType = String(res.headers.get("content-type") ?? "").toLowerCase();
-        if (contentType.includes("application/json")) return null;
-        const buffer = new Uint8Array(await res.arrayBuffer());
-        return buffer.length > 0 ? buffer : null;
     } catch {
         return null;
-    } finally {
-        if (timer) clearTimeout(timer);
     }
 }
 

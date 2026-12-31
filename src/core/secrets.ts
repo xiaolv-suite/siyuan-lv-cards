@@ -6,6 +6,7 @@
  * 2. 统一通过 plugin.getSecret(slot) 读取，通过单窗单飞合并 POST /api/setting/setSecrets 写入；
  * 3. settings.json 仅保留脱敏后的状态标记（*Configured: boolean），密钥字段持久化前强制置空。
  */
+import { fetchWithTimeout, isLvFetchTimeoutError } from "../libs/core/lv-http";
 
 export const CARDS_SECRET_SLOTS = {
     aiKey: "lv_ai_secret_tier2_apikey",
@@ -246,35 +247,25 @@ export async function bindCardsSecretSlots(options: {
         }
 
         let resp: Response;
-        const controller = typeof AbortController === "function" ? new AbortController() : null;
         const timeoutMs = Number.isFinite(options.timeoutMs) && (options.timeoutMs ?? 0) > 0
             ? options.timeoutMs!
             : CARDS_SECRET_FETCH_TIMEOUT_MS;
-        let timedOut = false;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        if (controller) {
-            timer = setTimeout(() => {
-                timedOut = true;
-                controller.abort();
-            }, timeoutMs);
-        }
         try {
-            try {
-                resp = await fetchImpl("/api/setting/setSecrets", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ items: nextItems }),
-                    ...(controller ? { signal: controller.signal } : {}),
-                });
-            } catch (err) {
-                return {
-                    ok: false,
-                    readOnlyFallback: true,
-                    reason: timedOut ? "request_timeout" : (err instanceof Error ? err.message : "network_error"),
-                };
-            }
-        } finally {
-            if (timer) clearTimeout(timer);
+            resp = await fetchWithTimeout("/api/setting/setSecrets", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ items: nextItems }),
+            }, {
+                timeoutMs,
+                fetchFn: fetchImpl,
+            });
+        } catch (err) {
+            const timedOut = isLvFetchTimeoutError(err);
+            return {
+                ok: false,
+                readOnlyFallback: true,
+                reason: timedOut ? "request_timeout" : (err instanceof Error ? err.message : "network_error"),
+            };
         }
 
         if (resp.status === 401 || resp.status === 403) {

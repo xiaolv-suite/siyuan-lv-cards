@@ -4,6 +4,7 @@
  */
 import { getBlockAttrs, getBlockMarkdown, setBlockAttrs, sqlQuery, updateBlock } from "@/api/siyuan";
 import { readPluginJsonFile, writePluginJsonFile } from "@/api/plugin-json-file";
+import { createLinkedTimeoutSignal } from "@/libs/core/lv-http";
 import { getRiffCardsByBlockIDs } from "@/api/riff";
 import { fetchV2CardBlockIDs, hasV2TransportAvailable } from "@/api/v2-adapter";
 import { confirmDialogBool } from "@/libs/dialog";
@@ -276,17 +277,13 @@ export async function previewLegacyExamCardRepair(): Promise<LegacyExamRepairPre
 async function readRepairHistory(plugin: any): Promise<unknown> {
     const raw = await readPluginJsonFile(plugin.name, LEGACY_EXAM_REPAIR_HISTORY_KEY).catch(() => null);
     if (raw) return raw;
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (controller) {
-        timer = setTimeout(() => controller.abort(), LEGACY_EXAM_REPAIR_FETCH_TIMEOUT_MS);
-    }
+    const linked = createLinkedTimeoutSignal(null, LEGACY_EXAM_REPAIR_FETCH_TIMEOUT_MS);
     try {
         const path = `/data/storage/petal/${plugin.name}/${LEGACY_EXAM_REPAIR_HISTORY_KEY}`;
         const res = await fetch("/api/file/getFile", {
             method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }),
-            ...(controller ? { signal: controller.signal } : {}),
+            signal: linked.signal,
         });
         if (res.status === 200) {
             const value = JSON.parse(await res.text());
@@ -295,7 +292,7 @@ async function readRepairHistory(plugin: any): Promise<unknown> {
     } catch {
         // 原始回退读取失败按无历史处理，不影响新备份写入。
     } finally {
-        if (timer) clearTimeout(timer);
+        linked.cleanup();
     }
     return null;
 }
