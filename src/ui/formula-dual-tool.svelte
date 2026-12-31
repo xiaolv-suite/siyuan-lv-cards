@@ -255,7 +255,7 @@
             {#if formulaPlan.answerMarkdown !== formulaPlan.questionMarkdown}
                 <div><span>{tx(t, "c1254_cards_0212", "答案块")}</span><code>{formulaPlan.answerMarkdown}</code></div>
             {/if}
-            {#each formulaPlan.warnings as warning}
+            {#each formulaPlan.warnings as warning, i (warning + ":" + i)}
                 <div class="lv-tool-warn">{warning}</div>
             {/each}
         </div>
@@ -269,7 +269,7 @@
                     <code>{card.questionMarkdown}</code>
                 </div>
             {/each}
-            {#each dualPlan.warnings as warning}
+            {#each dualPlan.warnings as warning, i (warning + ":" + i)}
                 <div class="lv-tool-warn">{warning}</div>
             {/each}
         </div>

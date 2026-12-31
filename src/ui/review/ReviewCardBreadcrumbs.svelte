@@ -99,7 +99,7 @@
         >
             <span class="lv-breadcrumb-icon"><LvIcon name="book" size={14} /></span>
             <span class="lv-breadcrumb-text">
-                {#each (hideParentPath && breadcrumbs.nodes.length > 1 ? [breadcrumbs.nodes[breadcrumbs.nodes.length - 1]] : breadcrumbs.nodes) as node, idx}
+                {#each (hideParentPath && breadcrumbs.nodes.length > 1 ? [breadcrumbs.nodes[breadcrumbs.nodes.length - 1]] : breadcrumbs.nodes) as node, idx (node.id + ":" + idx)}
                     {#if idx > 0}<span class="lv-breadcrumb-sep" aria-hidden="true">❯</span>{/if}
                     {#if node.targetId}
                         <span

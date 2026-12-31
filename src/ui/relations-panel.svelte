@@ -141,7 +141,7 @@
                 disabled={busy}
                 onchange={(e) => (newType = (e.target as HTMLSelectElement).value)}
             >
-                {#each Object.keys(TYPE_KEYS) as type}
+                {#each Object.keys(TYPE_KEYS) as type (type)}
                     <option value={type}>{typeName(type)}</option>
                 {/each}
             </select>
