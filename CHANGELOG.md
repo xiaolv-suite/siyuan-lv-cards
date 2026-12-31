@@ -1,5 +1,22 @@
 # Changelog
 
+## v2026.12.72 - 2027-01-01
+
+### 2026.12.72 · 统一发版（闪卡）：T-W2-16/lv-http/lv-ial、T-W2-12 sync-safe、T-W2-17 kernel-readonly 薄壳与 12.72 sync-kit
+
+> 承接 `v2026.12.71`。本版为 2026.12.72 统一发版之闪卡仓：完成 T-W2-16 fetch 超时 / IME / lv-ial+lv-http Phase 2、T-W2-12 `createPersist` 复用 `lvSyncSafePersist`、T-W2-17 wave2 `kernel-readonly` 薄适配器、T-W2-13 keyed `{#each}` 清零、T-W3-11 micro token 12px 清理与 T-W4-02 `ecosystem-reliability` 分片 sync-kit（lock generated=54）。不改用户 Markdown、卡片 schema/复习排期、预算阈值、lv-kit 托管内容与 tracked `package.zip.sha256`。
+
+- **T-W2-12 同步安全写盘（PR #154）**：`createPersist` 按 key 复用 `lvSyncSafePersist`；`sync-start` 暂存不写盘，`sync-end` 后默认 2500ms 合并写一次（只落最新值），稳定摘要短路径 0 写盘；保留重试 / stats / `onOk` / `onFail`；`waitAll` 兼 flush；新增 `dispose()` 清理监听与定时器并在 `onunload` flush 后调用；新增 `tests/w5-t-w2-12-sync-safe-persist.spec.ts`。
+- **T-W2-16 fetch 超时 / IME / Phase 2（PR #150/#152/#155）**：导出宿主与旧考试修复宿主 `getFile`、secrets `setSecrets`、capability `kernelPost` 补默认 `AbortController` 超时并 finally 清理（`tests/w5-t216-fetch-timeout.spec.ts`）；keydown IME 守卫统一复用共享 `isImeComposing`；接入共享 `lv-ial` / `lv-http` 投影原语。
+- **T-W2-17 wave2（PR #156）**：本地 `kernel-readonly` transport 与 `isKernel38Host` / `kernel38WriteBanner` 收敛为共享 lv-kit 投影上的薄适配器，保留既有导出名、transport 形态与错误文案。
+- **T-W2-13 无障碍（PR #149）**：13 处未带 key 的 `{#each}` 全部补齐稳定键（达到 0），新增 `tests/t-w2-13-keyed-each.spec.ts` 静态守门。
+- **T-W3-11 / WP2（PR #153）**：micro token 统一 12px，清除 `flashcards-type-micro` 白名单条目。
+- **T-W4-02 共享测试分片（PR #151）**：`ecosystem-reliability` 拆为 5 分片 + `_helpers` + 薄 shim，`.lv-kit.lock.json` 同步 generated=54（sourceCommit `2397956b`）；不新增 public 文件名。
+- **T-W3-03 / T-W4-07 生态基线**：沿用既有确定性 CalVer zip 与构建指纹（不改打包脚本/预算/sidecar）；根仓 T-W4-07 API 契约基线与 `--live`/`--compare-schema`、纯离线 0 外网 guard 纳入 12.72 生态基线（根仓 PR #85/#86/#87）。
+- **本地构建（2027-01-01，Windows，v2026.12.72 发版准备）**：`dist/index.js` 895,928 B（gzip 287,878 B，ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,547 B、`dist/kernel.js` 83,529 B、`dist/plugin.json` 3,015 B（version 2026.12.72）、`package.zip` 2,668,728 B / SHA-256 `4534e584c2878a2a8a7354078c6991649d5ef45a0bc14ea0432b7884b3e46a6f`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.71 Release 值等 Linux Release 回写）；dist JS+CSS 合计 6,250,130 B raw / 1,839,111 B gzip；`pnpm build` PASS（smoke-dist 契约全过）。
+- **版本与文档**：`package.json`、`plugin.json`、`src/core/lvcards-package.ts`、`src/bootstrap/dialog-actions.ts`、`tests/wave2-cards-1260.spec.ts`、中英文 README、`CHANGELOG.md`、`docs/CURRENT-STATUS.md`、`docs/releases/release-notes-2026.12.72.md`、`docs/v2026.12.72-change-log.md` 同步 `2026.12.72`；README 仅最新 `v2026.12.72` 直显，`v2026.12.71` 移入折叠区。
+- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；发布资产以 `v2026.12.72` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+
 ## v2026.12.71 - 2026-12-31
 
 ### 2026.12.71 · 统一发版（闪卡）：W5-B3 P3-2a–2g sharedSlots 迁移与 12.71 Stage B sync-kit
