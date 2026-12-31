@@ -4,6 +4,7 @@
  */
 
 import { createPersist, type PersistQueue } from "@/libs/persist";
+import type { LvSyncSafeEventTarget } from "@/libs/core/lv-sync-safe-persist";
 import { createStorageCoordinator, type StorageCoordinator } from "@/core/storage-coordinator";
 import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
 import { loadHubServices } from "@/bootstrap/chunk-loaders";
@@ -52,6 +53,16 @@ export class AiJobsPersistenceCoordinator {
     }
 }
 
+/** T-W2-12：把思源 plugin.eventBus 适配为 lvSyncSafePersist 的 sync-start/sync-end 事件目标。 */
+function createPersistSyncEventTarget(plugin: any): LvSyncSafeEventTarget | null {
+    const bus = plugin?.eventBus;
+    if (!bus || typeof bus.on !== "function" || typeof bus.off !== "function") return null;
+    return {
+        addEventListener: (type, listener) => bus.on(type, listener),
+        removeEventListener: (type, listener) => bus.off(type, listener),
+    };
+}
+
 export function setupStorageInfrastructure(plugin: any) {
     let hadPersistFail = false;
     let lastPersistToast = 0;
@@ -86,6 +97,7 @@ export function setupStorageInfrastructure(plugin: any) {
             lvLog("error", `persist ${k} failed: ${err.message}`);
             notifyPersistFail(err);
         },
+        syncSafeEventTarget: createPersistSyncEventTarget(plugin),
     });
 
     const storageCoordinator: StorageCoordinator = createStorageCoordinator({
