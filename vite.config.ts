@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { resolve } from "path";
+import { dirname, resolve } from "path";
 import { defineConfig, type Plugin } from "vite";
 import { viteStaticCopy } from "vite-plugin-static-copy";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -41,6 +41,26 @@ function resolveSharedKitGlobal(id: string): string | undefined {
     if (!/(?:^|\/)(?:libs|core)\//.test(normalized)) return undefined;
     const base = normalized.split("/").pop() ?? "";
     return SHARED_KIT_GLOBALS[base];
+}
+
+/** kernel 构建：把 kernel 依赖图对 notice-kit 的静态导入重定向到轻量本地替身（goja 独立上下文）。 */
+function kernelNoticeKitFallback(): Plugin {
+    const targetAbs = resolve(import.meta.dirname, "src/libs/lv-notice-kit.ts").replace(/\\/g, "/");
+    const fallback = resolve(import.meta.dirname, "src/kernel/notice-kit-fallback.ts").replace(/\\/g, "/");
+    const isNoticeKit = (source: string, importer?: string): boolean => {
+        if (source === "@/libs/lv-notice-kit" || source === "@/libs/lv-notice-kit.ts") return true;
+        if (!importer) return false;
+        if (!source.endsWith("lv-notice-kit") && !source.endsWith("lv-notice-kit.ts")) return false;
+        const resolved = resolve(dirname(importer), source).replace(/\\/g, "/");
+        return resolved === targetAbs || `${resolved}.ts` === targetAbs;
+    };
+    return {
+        name: "cards-kernel-notice-kit-fallback",
+        enforce: "pre",
+        resolveId(source, importer) {
+            return isNoticeKit(source, importer) ? fallback : null;
+        },
+    };
 }
 
 function resolveReleaseZipMtime(): Date {
@@ -151,22 +171,25 @@ export default defineConfig(buildTarget === "kernel" ? {
             formats: ["iife"],
         },
         rollupOptions: {
-            plugins: isDev ? [
-                watchExternalFiles(["src/kernel.ts"])
-            ] : [
-                cleanupDistFiles({
-                    patterns: ["i18n/*.yaml", "i18n/*.md"],
-                    distDir: outputDir
-                }),
-                syncZhCnAlias({
-                    distDir: outputDir
-                }),
-                deterministicZipPack({
-                    inDir: "./dist",
-                    outDir: "./",
-                    outFileName: "package.zip",
-                    shaFile: "package.zip.sha256"
-                })
+            plugins: [
+                kernelNoticeKitFallback(),
+                ...(isDev ? [
+                    watchExternalFiles(["src/kernel.ts"])
+                ] : [
+                    cleanupDistFiles({
+                        patterns: ["i18n/*.yaml", "i18n/*.md"],
+                        distDir: outputDir
+                    }),
+                    syncZhCnAlias({
+                        distDir: outputDir
+                    }),
+                    deterministicZipPack({
+                        inDir: "./dist",
+                        outDir: "./",
+                        outFileName: "package.zip",
+                        shaFile: "package.zip.sha256"
+                    })
+                ]),
             ],
 
             external: [],
