@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import vm from "node:vm";
 import { beforeEach } from "vitest";
 
-const CHUNK_NAMES = ["lv-kit-compass", "lv-kit-ba-store", "lv-kit-ai-hub", "lv-kit-vault"] as const;
+const CHUNK_NAMES = ["lv-kit-compass", "lv-kit-compass-daily", "lv-kit-ba-store", "lv-kit-ai-hub", "lv-kit-vault"] as const;
 const loadedEntries: Record<string, any> = {};
 
 // T-W4-01：微核金丝雀 onload 会按需注入 /plugins/<id>/lv-kit-runtime.js；单测无真实宿主资源，
