@@ -6,6 +6,8 @@
  * 存储：ai-killswitch.json（宿主经 STORE_KEYS 批量加载，本模块只做状态与判定）。
  */
 
+import { trimBoundedLogEntries } from "../../../libs/core/lv-bounded-log";
+
 export const AI_KILL_TARGET_KINDS = ["provider", "model", "task", "template"] as const;
 export type AIKillTargetKind = (typeof AI_KILL_TARGET_KINDS)[number];
 
@@ -35,10 +37,10 @@ export function emptyKillSwitch(): AIKillSwitchData {
 }
 
 function pushEvent(data: AIKillSwitchData, kind: SafetyEvent["kind"], scope: string, now: number): void {
-    data.events.push({ at: now, kind, scope });
-    if (data.events.length > KILL_EVENT_CAP) {
-        data.events = data.events.slice(-KILL_EVENT_CAP);
-    }
+    data.events = trimBoundedLogEntries([...data.events, { at: now, kind, scope }], {
+        maxEntries: KILL_EVENT_CAP,
+        timestampKeys: ["at"],
+    });
 }
 
 function sanitizeScope(scope: string): string {
@@ -63,12 +65,18 @@ export function normalizeKillSwitch(raw: unknown): AIKillSwitchData {
     out.disabledTargets = normalizeTargets(d.disabledTargets);
     out.quarantinedJobs = normalizeTargets(d.quarantinedJobs);
     if (Array.isArray(d.events)) {
-        for (const e of d.events.slice(-KILL_EVENT_CAP)) {
+        for (const e of d.events) {
             if (!e || typeof e !== "object") continue;
             if (typeof e.at !== "number" || !Number.isFinite(e.at)) continue;
             if (typeof e.scope !== "string") continue;
             out.events.push({ at: e.at, kind: e.kind ?? "disable", scope: sanitizeScope(e.scope) });
         }
+        // 先清洗再按 at 升序裁最新 50 条：坏条目不会占掉有效事件的名额。
+        out.events = trimBoundedLogEntries(out.events, {
+            maxEntries: KILL_EVENT_CAP,
+            timestampKeys: ["at"],
+            missingTimestampPolicy: "drop",
+        });
     }
     return out;
 }

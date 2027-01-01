@@ -7,6 +7,7 @@
  * 3. settings.json 仅保留脱敏后的状态标记（*Configured: boolean），密钥字段持久化前强制置空。
  */
 import { fetchWithTimeout, isLvFetchTimeoutError } from "../libs/core/lv-http";
+import { isHostReadOnly } from "../libs/core/lv-host-readonly";
 import { installLvSecretHost, type SecretWriteResult } from "../libs/lv-secret-host";
 
 export const CARDS_SECRET_SLOTS = {
@@ -85,9 +86,11 @@ export function readCardsSecretSlotState(
         }
     }
     try {
-        const siyuan = (globalThis as any)?.window?.siyuan;
-        // 只读工作区 / 发布模式：内核会返回空的密钥表（HideConfSecret），此时「空」不代表未配置
-        if (siyuan?.isPublish === true || siyuan?.config?.readonly === true) {
+        const win = (globalThis as any)?.window;
+        const siyuan = win?.siyuan;
+        // 只读工作区 / 发布模式 / 非管理员：内核会返回空的密钥表（HideConfSecret），此时「空」不代表未配置。
+        // isHostReadOnly 需要传 window 级对象（它内部会读 siyuan.config.readonly / isAdmin 等信号）。
+        if (siyuan && win && isHostReadOnly(win)) {
             return { value: getSecretValue, available: false };
         }
         const secrets = siyuan?.config?.secrets;
@@ -232,9 +235,7 @@ export async function bindCardsSecretSlots(options: {
     const globalWin = typeof window !== "undefined" ? (window as any) : null;
     const host = options.host ?? (globalWin ?? {});
     const isReadOnly =
-        host?.isReadOnly === true ||
-        host?.siyuan?.isReadOnly === true ||
-        host?.isAdmin === false ||
+        isHostReadOnly(host) ||
         host?.settingsWindow === true ||
         host?.openInWindow === true;
 

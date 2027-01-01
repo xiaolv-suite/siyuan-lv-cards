@@ -7,6 +7,8 @@
  * 模型配置快照不含密钥（key 永不进入 provenance）；文本 hash 用 FNV-1a（快速去重指纹，非安全摘要）。
  */
 
+import { trimBoundedLogEntries } from "../../../libs/core/lv-bounded-log";
+
 export type ProvenanceVia = "ai" | "user";
 
 export interface ProvenanceVersion {
@@ -43,12 +45,20 @@ export function fnv1a(text: string): string {
 
 const VERSIONS_CAP = 20;
 
+/** 版本链裁剪：只按条数（保留 at 最新的 20 条），不传 TTL——版本链不因时间久被清空。 */
+function trimVersionChain(versions: ProvenanceVersion[]): ProvenanceVersion[] {
+    return trimBoundedLogEntries(versions, {
+        maxEntries: VERSIONS_CAP,
+        timestampKeys: ["at"],
+    });
+}
+
 /** 追加版本（最新在后，截上限）；ai 版本无 gen 快照视为非法剔除 */
 export function appendVersion(card: CardProvenance, v: ProvenanceVersion): CardProvenance {
     if (v.via === "ai" && !v.gen) {
         return card;
     }
-    const versions = [...card.versions, { ...v }].slice(-VERSIONS_CAP);
+    const versions = trimVersionChain([...card.versions, { ...v }]);
     return { ...card, versions };
 }
 
@@ -94,8 +104,9 @@ export function normalizeProvenance(raw: unknown, cap = 500): CardProvenance[] {
         }
         const prev = byIndex.get(c.index);
         if (!prev || prev.versions.length < versions.length) {
-            byIndex.set(c.index, { index: c.index, versions: versions.slice(-VERSIONS_CAP) });
+            byIndex.set(c.index, { index: c.index, versions: trimVersionChain(versions) });
         }
     }
+    // 外层卡级上限按输入（index）顺序保留前 cap 张：卡对象没有统一时间戳，不适用 lv-bounded-log 的时间排序，保持原逻辑。
     return [...byIndex.values()].slice(0, cap);
 }

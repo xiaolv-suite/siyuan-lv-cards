@@ -28,6 +28,7 @@ import {
     type McpCardsChangedNotice,
 } from "../core/mcp-card-sync";
 import type { StructuredExamType } from "../core/structured-exam-card";
+import { trimBoundedLogEntries } from "../libs/core/lv-bounded-log";
 import {
     McpToolError,
     createKernelMcpRuntime,
@@ -1004,11 +1005,24 @@ async function readJournalEntries(api: LvCardsKernelApi): Promise<WriteBackupEnt
     return entries.filter((entry: any) => isRecord(entry) && typeof entry.id === "string");
 }
 
+const JOURNAL_ENTRIES_CAP = 50;
+
+/**
+ * 写备份日志裁剪：统一走 lv-bounded-log，只按条数（保留最新 50 条）不传 TTL——
+ * pending / rolledBack 等活跃记录不会因时间久被误删；缺 createdAt 的记录按「最新」保留。
+ */
+function trimJournalEntries(entries: WriteBackupEntry[]): WriteBackupEntry[] {
+    return trimBoundedLogEntries(entries, {
+        maxEntries: JOURNAL_ENTRIES_CAP,
+        timestampKeys: ["createdAt"],
+    });
+}
+
 async function saveJournalEntryStrict(api: LvCardsKernelApi, entry: WriteBackupEntry): Promise<void> {
     const entries = await readJournalEntries(api);
     const next = entries.filter((item) => item.id !== entry.id);
     next.push({ ...entry });
-    await writeStorageJson(api, LV_CARDS_BACKUP_FILE, { version: 1, entries: next.slice(-50) });
+    await writeStorageJson(api, LV_CARDS_BACKUP_FILE, { version: 1, entries: trimJournalEntries(next) });
     const verify = await readStorageJson(api, LV_CARDS_BACKUP_FILE);
     const persisted = isRecord(verify) && Array.isArray(verify.entries)
         ? verify.entries.find((item: any) => item && item.id === entry.id)
@@ -1023,7 +1037,7 @@ async function saveJournalEntryBestEffort(api: LvCardsKernelApi, entry: WriteBac
         const entries = await readJournalEntries(api);
         const next = entries.filter((item) => item.id !== entry.id);
         next.push({ ...entry });
-        await writeStorageJson(api, LV_CARDS_BACKUP_FILE, { version: 1, entries: next.slice(-50) });
+        await writeStorageJson(api, LV_CARDS_BACKUP_FILE, { version: 1, entries: trimJournalEntries(next) });
     } catch {
         // The in-memory backup map still supports rollback for the current kernel lifetime.
     }
