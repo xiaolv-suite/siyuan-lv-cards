@@ -135,4 +135,24 @@ describe("review-queue-quality 出题队列卡片质量过滤", () => {
             { blockID: "20261203120000-emp0001", cardID: "riff-empty", issue: "empty-card" },
         ]);
     });
+
+    it("大卡组按 ≤64 分片查源块并带显式 LIMIT（规避内核默认 64 行截断）", async () => {
+        const bigCards: ReviewQualityCard[] = Array.from({ length: 120 }, (_, i) => ({
+            cardID: `card-${i}`,
+            blockID: `block-${i}`,
+        }));
+        const sqlCalls: string[] = [];
+        const queryBlocks = async (sql: string) => {
+            sqlCalls.push(sql);
+            return [{ id: "block-0", markdown: "问题 ==答案==", ial: '{: id="block-0"}' }];
+        };
+        const res = await filterReviewQueueByQuality(bigCards, queryBlocks, async () => ({}), () => null);
+        expect(res.invalid.length).toBe(119);
+        expect(sqlCalls).toHaveLength(3);
+        for (const sql of sqlCalls) {
+            const count = sql.match(/IN \(([^)]+)\)/)![1].split(",").length;
+            expect(count).toBeLessThanOrEqual(64);
+            expect(sql).toContain(`LIMIT ${count}`);
+        }
+    });
 });

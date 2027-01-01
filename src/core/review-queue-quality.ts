@@ -151,7 +151,8 @@ export async function filterReviewQueueByQuality<T extends ReviewQualityCard>(
     if (blockIDs.length === 0) {
         return partitionReviewCardsByQuality(cards, [], new Set(), { allowLegacyFormat: true });
     }
-    const chunkSize = 400;
+    // 单块 ≤64 且带显式 LIMIT，规避内核 /api/query/sql 默认 64 行截断。
+    const chunkSize = 50;
     const concurrency = 3;
     const chunks: string[][] = Array.from({ length: Math.ceil(blockIDs.length / chunkSize) }, (_, index) =>
         blockIDs.slice(index * chunkSize, (index + 1) * chunkSize)
@@ -161,7 +162,7 @@ export async function filterReviewQueueByQuality<T extends ReviewQualityCard>(
         chunks,
         (ids: string[]) => {
             const safeIDs = ids.map(id => `'${String(id).replace(/'/g, "''")}'`).join(",");
-            return queryBlocks(`SELECT id, ial, markdown FROM blocks WHERE id IN (${safeIDs})`);
+            return queryBlocks(`SELECT id, ial, markdown FROM blocks WHERE id IN (${safeIDs}) LIMIT ${ids.length}`);
         },
         concurrency
     );

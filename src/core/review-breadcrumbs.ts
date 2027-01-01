@@ -229,7 +229,7 @@ export function buildRecursiveAncestorSql(blockID: string): string {
   JOIN ancestors a ON b.id = a.parent_id
   WHERE a.parent_id != '' AND a.depth < 10
 )
-SELECT id, parent_id, root_id, type, subtype, content, hpath, sort, depth FROM ancestors ORDER BY depth DESC;`;
+SELECT id, parent_id, root_id, type, subtype, content, hpath, sort, depth FROM ancestors ORDER BY depth DESC LIMIT 12;`;
 }
 
 /**

@@ -48,8 +48,10 @@ describe("report-writer 考试复盘与周期报告生成引擎", () => {
     });
 
     describe("queryNotebookBlockIDs 分批检索笔记本块归属", () => {
-        it("分批检索并收集所有返回的块 ID", async () => {
+        it("分批检索并收集所有返回的块 ID（≤64 分片 + 显式 LIMIT）", async () => {
+            const sqlCalls: string[] = [];
             const sqlExecutor = vi.fn().mockImplementation((sql: string) => {
+                sqlCalls.push(sql);
                 if (sql.includes("'b-1'")) {
                     return Promise.resolve([{ id: "b-1" }]);
                 }
@@ -60,8 +62,13 @@ describe("report-writer 考试复盘与周期报告生成引擎", () => {
             const ids = Array.from({ length: 450 }, (_, i) => `b-${i}`);
             const result = await queryNotebookBlockIDs("nb-test", ids, sqlExecutor);
 
-            // 450 条按 400 分片应触发 2 次查询
-            expect(sqlExecutor).toHaveBeenCalledTimes(2);
+            // 450 条按 50 分片应触发 9 次查询，每批 IN ≤64 且显式 LIMIT
+            expect(sqlExecutor).toHaveBeenCalledTimes(9);
+            for (const sql of sqlCalls) {
+                const count = sql.match(/IN \(([^)]+)\)/)![1].split(",").length;
+                expect(count).toBeLessThanOrEqual(64);
+                expect(sql).toContain(`LIMIT ${count}`);
+            }
             expect(result.has("b-1")).toBe(true);
             expect(result.has("b-2")).toBe(true);
         });

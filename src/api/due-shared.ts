@@ -295,7 +295,7 @@ async function validateRiffCardEntries(blockIDs: string[], allowLegacyFormat = f
         );
         const rowsByChunk = await mapChunksOrdered(chunks, ids => {
             const safeIDs = ids.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-            return sqlQuery(`SELECT id, type, markdown, ial FROM blocks WHERE id IN (${safeIDs})`);
+            return sqlQuery(`SELECT id, type, markdown, ial FROM blocks WHERE id IN (${safeIDs}) LIMIT ${ids.length}`);
         }, SQL_QUERY_CONCURRENCY);
         const rows = rowsByChunk.flat();
         for (const row of rows) {

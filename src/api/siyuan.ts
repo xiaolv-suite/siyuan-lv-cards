@@ -14,8 +14,8 @@ import { parseHeadingLevel, type HeadingNode } from "@/core/heading-hierarchy";
 /** 通用内核请求上限：避免文档/DOM/SQL 请求永久挂起。 */
 export const SIYUAN_API_TIMEOUT_MS = 15000;
 
-/** SQL IN 查询分块与并发上限，避免大批量卡片刷新时串行放大等待时间。 */
-export const SQL_QUERY_CHUNK_SIZE = 400;
+/** SQL IN 查询分块与并发上限：单块 ≤64 且查询带显式 LIMIT，避免内核默认 64 行截断；并发上限降低大批量刷新等待。 */
+export const SQL_QUERY_CHUNK_SIZE = 50;
 export const SQL_QUERY_CONCURRENCY = 3;
 
 async function kernelPost<T>(
@@ -607,7 +607,7 @@ export const getBlockDocMap = async (blockIDs: string[]): Promise<Map<string, Bl
     );
     const rowsByChunk = await mapChunksOrdered(chunks, chunkIDs => {
         const chunk = chunkIDs.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-        return sqlQuery(`SELECT id, root_id, box FROM blocks WHERE id IN (${chunk})`);
+        return sqlQuery(`SELECT id, root_id, box FROM blocks WHERE id IN (${chunk}) LIMIT ${chunkIDs.length}`);
     }, SQL_QUERY_CONCURRENCY);
     for (const rows of rowsByChunk) {
         for (const r of rows) {
@@ -625,7 +625,7 @@ export const getDocTitles = async (docIDs: string[]): Promise<Map<string, string
     );
     const rowsByChunk = await mapChunksOrdered(chunks, chunkIDs => {
         const chunk = chunkIDs.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-        return sqlQuery(`SELECT id, content FROM blocks WHERE id IN (${chunk})`);
+        return sqlQuery(`SELECT id, content FROM blocks WHERE id IN (${chunk}) LIMIT ${chunkIDs.length}`);
     }, SQL_QUERY_CONCURRENCY);
     for (const rows of rowsByChunk) {
         for (const r of rows) {

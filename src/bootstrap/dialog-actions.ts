@@ -21,6 +21,7 @@ import {
     getBlockDocMap,
     deleteBlock,
     getBlockMarkdown,
+    SQL_QUERY_CHUNK_SIZE,
 } from "@/api/siyuan";
 import { getAllEditor } from "siyuan";
 import { addRiffCards, enrollCardsDualTrack, formatRiffCardEntryError, invalidateDueCache } from "@/api/due-shared";
@@ -227,8 +228,15 @@ export async function openPluginDeckPicker(plugin: any, blockIDs: string[], opts
                 } catch {
                     await new Promise(r => setTimeout(r, 300));
                 }
-                const escapedIDs = blockIDs.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-                const rows = await sqlQuery(`SELECT id, markdown, ial FROM blocks WHERE id IN (${escapedIDs})`);
+                // 单块 ≤64 且带显式 LIMIT，避免批量制卡/入组校验被内核默认 64 行截断。
+                const uniqueIDs = [...new Set(blockIDs.map(id => String(id ?? "")).filter(Boolean))];
+                const rows: any[] = [];
+                for (let offset = 0; offset < uniqueIDs.length; offset += SQL_QUERY_CHUNK_SIZE) {
+                    const chunk = uniqueIDs.slice(offset, offset + SQL_QUERY_CHUNK_SIZE);
+                    const escapedIDs = chunk.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
+                    const part = await sqlQuery(`SELECT id, markdown, ial FROM blocks WHERE id IN (${escapedIDs}) LIMIT ${chunk.length}`);
+                    if (Array.isArray(part)) rows.push(...part);
+                }
                 const rowsById = new Map(rows.map((row: any) => [String(row.id), row]));
                 const invalidIds: string[] = [];
                 for (const id of blockIDs) {

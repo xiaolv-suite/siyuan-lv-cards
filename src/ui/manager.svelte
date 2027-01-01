@@ -760,12 +760,12 @@
         const ids = Array.from(new Set(list.map(b => b.id).filter(id => /^[0-9a-zA-Z-]+$/.test(String(id)))));
         if (ids.length === 0) return;
         const byId = new Map<string, { tag?: string; ial?: string }>();
-        for (let i = 0; i < ids.length; i += 200) {
-            const chunk = ids.slice(i, i + 200);
+        for (let i = 0; i < ids.length; i += 50) {
+            const chunk = ids.slice(i, i + 50);
             const inList = chunk.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
             try {
                 const rows = await sqlFn(
-                    `SELECT id, tag, ial FROM blocks WHERE id IN (${inList}) AND (tag != '' OR ial LIKE '%custom-card-tags=%' OR ial LIKE '%custom-riff-tags=%' OR ial LIKE '%tags=%' OR ial LIKE '%tag=%')`,
+                    `SELECT id, tag, ial FROM blocks WHERE id IN (${inList}) AND (tag != '' OR ial LIKE '%custom-card-tags=%' OR ial LIKE '%custom-riff-tags=%' OR ial LIKE '%tags=%' OR ial LIKE '%tag=%') LIMIT ${chunk.length}`,
                 );
                 if (Array.isArray(rows)) {
                     for (const r of rows) {
