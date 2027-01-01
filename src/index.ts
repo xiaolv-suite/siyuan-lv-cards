@@ -665,6 +665,13 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     public async onunload(): Promise<void> {
         const unloadStart = Date.now();
         this.isUnloading = true;
+        // B1：卸载入口最先冲刷持久化队列（必须早于 dispose，避免生命周期结束后 saveData 410 丢弃最后写入）。
+        try {
+            const flushed = await this.persist.waitAll(3000);
+            if (!flushed) lvLog("warn", "[unload] persist flush deadline exceeded");
+        } catch (err) {
+            lvLog("warn", `[unload] persist flush failed: ${sanitizeLvUserError(err)}`);
+        }
         try { disposeWave4CanaryShim(); } catch { /* ignore */ }
         // 制卡回执条自带 8s timeout 与 250ms 轮询，卸载时必须显式销毁，避免 interval 带出插件生命周期。
         const receiptExtras = loadedDialogExtrasModule();

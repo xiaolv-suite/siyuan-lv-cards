@@ -43,7 +43,9 @@ describe("topic#150 LV-B-09 · 绑定失败明文不落盘", () => {
 
     it("saveSettingsNow 绑定失败：saveData 无明文、会话内存保留明文、显式 error 告警、无 localStorage 明文", async () => {
         const saved: Array<{ key: string; data: any }> = [];
-        const fetchFail = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+        const fetchFail = vi.fn(async (url: string) => url === "/api/system/getConf"
+            ? { ok: true, status: 200, clone() { return this; }, json: async () => ({ code: 0, data: { conf: { secrets: { items: [] } } } }) }
+            : { ok: false, status: 500, json: async () => ({}) });
         const plugin: any = {
             settings: { ...defaultSettings(), aiKey: SECRET, aiKeyConfigured: false },
             persistedSettingsSnapshot: null,

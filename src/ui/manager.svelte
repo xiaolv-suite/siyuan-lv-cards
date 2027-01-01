@@ -585,14 +585,23 @@
                 const deckClause = deckIDs.length > 0
                     ? ` AND (${deckIDs.map(id => `ial LIKE '%${escDeck(id)}%' ESCAPE '\\'`).join(" OR ")})`
                     : "";
-                const distinctTagRows = await sqlFn(
-                    `SELECT DISTINCT tag FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND tag != ''`,
-                );
-                if (disposed || seq !== tagCatalogSeq) return;
-                if (Array.isArray(distinctTagRows)) {
+                const tagPageSize = 500;
+                const maxTagBatches = 200;
+                let lastTagBatchSig = "";
+                for (let batch = 0; batch < maxTagBatches; batch++) {
+                    const offset = batch * tagPageSize;
+                    const distinctTagRows = await sqlFn(
+                        `SELECT DISTINCT tag FROM blocks WHERE ial LIKE '%custom-riff-decks=%'${deckClause} AND tag != '' ORDER BY tag LIMIT ${tagPageSize} OFFSET ${offset}`,
+                    );
+                    if (disposed || seq !== tagCatalogSeq) return;
+                    if (!Array.isArray(distinctTagRows) || distinctTagRows.length === 0) break;
+                    const sig = `${distinctTagRows.length}:${String(distinctTagRows[0]?.tag ?? "")}:${String(distinctTagRows[distinctTagRows.length - 1]?.tag ?? "")}`;
+                    if (batch > 0 && sig === lastTagBatchSig) break;
+                    lastTagBatchSig = sig;
                     for (const row of distinctTagRows) {
                         if (typeof row?.tag === "string") parseTagText(row.tag, collected);
                     }
+                    if (distinctTagRows.length < tagPageSize) break;
                 }
                 const ialPageSize = 1000;
                 const maxIalBatches = 500;

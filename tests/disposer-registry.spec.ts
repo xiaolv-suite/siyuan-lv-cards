@@ -153,7 +153,7 @@ describe("S3: DisposerRegistry 资源治理中枢与真实生产插件生命周�
             expect(plugin.disposerRegistry.size).toBeGreaterThanOrEqual(3);
 
             // 执行生产插件卸载
-            plugin.onunload();
+            await plugin.onunload();
 
             expect(plugin.disposerRegistry.isDisposed).toBe(true);
             expect(bridgeCleaned).toBe(true);
@@ -162,7 +162,7 @@ describe("S3: DisposerRegistry 资源治理中枢与真实生产插件生命周�
 
             // 验证 20 次连续调用 onunload 幂等安全（无内存泄漏与报错）
             for (let i = 0; i < 20; i++) {
-                expect(() => plugin.onunload()).not.toThrow();
+                await expect(plugin.onunload()).resolves.toBeUndefined();
             }
         });
 
@@ -183,14 +183,14 @@ describe("S3: DisposerRegistry 资源治理中枢与真实生产插件生命周�
             expect(plugin.disposerRegistry.size).toBeGreaterThan(0);
 
             // 执行生产卸载
-            plugin.onunload();
+            await plugin.onunload();
 
             expect(cleanupsRan).toBe(1);
             expect(plugin.disposerRegistry.isDisposed).toBe(true);
 
             // 再次调用 10 次 onunload，断言清理函数绝不重复触发（精确单次释放）
             for (let i = 0; i < 10; i++) {
-                plugin.onunload();
+                await plugin.onunload();
             }
             expect(cleanupsRan).toBe(1);
         });

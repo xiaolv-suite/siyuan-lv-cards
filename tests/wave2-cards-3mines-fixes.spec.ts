@@ -213,6 +213,29 @@ describe("Wave 2 路2 · 小驴闪卡 3 项同类地雷全清回归", () => {
         });
         r1.unmount();
 
+        // 4A-2 (B6): 假内核对无 LIMIT 的 SELECT DISTINCT tag 截断至 64 行，验证 120 个标签全部入目录
+        const allDistinctTags = Array.from({ length: 120 }, (_, i) => ({ tag: `#标签${String(i + 1).padStart(3, "0")}#` }));
+        mocks.sqlQuery.mockImplementation(async (sql: string) => {
+            if (sql.includes("SELECT DISTINCT tag FROM blocks")) {
+                const limM = sql.match(/LIMIT\s+(\d+)\s+OFFSET\s+(\d+)/i);
+                if (!limM) return allDistinctTags.slice(0, 64);
+                const lim = Number(limM[1]);
+                const off = Number(limM[2]);
+                return allDistinctTags.slice(off, off + lim);
+            }
+            return [];
+        });
+        const rTags = render(Manager, { ctx: baseCtx });
+        await screen.findByRole("button", { name: /第1页卡片/ });
+        const tagSelect = screen.getByRole("combobox", { name: "按标签筛选" }) as HTMLSelectElement;
+        await waitFor(() => {
+            const opts = Array.from(tagSelect.options).map((o) => o.value);
+            expect(opts).toContain("标签001");
+            expect(opts).toContain("标签065");
+            expect(opts).toContain("标签120");
+        });
+        rTags.unmount();
+
         // 4B. V2: 11 页共 1001 张卡，第 11 页第 1001 张卡含独有标签
         mocks.hasV2TransportAvailable.mockReturnValue(true);
         mocks.listDecksDualTrack.mockResolvedValue([{ id: "d1", name: "牌组一", size: 1001, created: "", updated: "" }]);

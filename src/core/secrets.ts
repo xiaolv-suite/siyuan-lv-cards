@@ -7,6 +7,7 @@
  * 3. settings.json 仅保留脱敏后的状态标记（*Configured: boolean），密钥字段持久化前强制置空。
  */
 import { fetchWithTimeout, isLvFetchTimeoutError } from "../libs/core/lv-http";
+import { installLvSecretHost, type SecretWriteResult } from "../libs/lv-secret-host";
 
 export const CARDS_SECRET_SLOTS = {
     aiKey: "lv_ai_secret_tier2_apikey",
@@ -32,6 +33,32 @@ export interface SecretPluginHost {
 
 const singleFlightQueues = new WeakMap<object, Promise<unknown>>();
 const fallbackQueueOwner = {};
+
+function normalizeSecretReadbackItems(raw: unknown): SecretItemRecord[] | null {
+    if (!Array.isArray(raw)) return null;
+    return raw
+        .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === "object"))
+        .map((it) => ({
+            name: String(it.name || it.key || ""),
+            value: typeof it.value === "string" ? it.value : "",
+            allowedHosts: Array.isArray(it.allowedHosts) ? it.allowedHosts.slice() : null,
+        }))
+        .filter((it) => Boolean(it.name));
+}
+
+function extractSecretItemsFromPayload(json: any): SecretItemRecord[] | null {
+    const candidates = [
+        json?.data?.items,
+        json?.data?.secrets?.items,
+        json?.data?.conf?.secrets?.items,
+        json?.data?.conf?.secrets,
+    ];
+    for (const c of candidates) {
+        const norm = normalizeSecretReadbackItems(c);
+        if (norm) return norm;
+    }
+    return null;
+}
 
 export interface CardsSecretSlotState {
     value: string;
@@ -190,8 +217,10 @@ export async function bindCardsSecretSlots(options: {
     host?: any;
     fetchFn?: typeof fetch;
     plugin?: SecretPluginHost;
-    /** 单次 setSecrets 写入超时（毫秒），默认 CARDS_SECRET_FETCH_TIMEOUT_MS。 */
+    /** 单次请求超时（毫秒），默认 CARDS_SECRET_FETCH_TIMEOUT_MS。 */
     timeoutMs?: number;
+    /** 可选绑定目标槽位的 allowedHosts；未传则保留已有值或默认 null。 */
+    allowedHosts?: string[];
 }): Promise<{ ok: boolean; readOnlyFallback: boolean; reason: string }> {
     const entries = Object.entries(options.updates).filter(
         (pair): pair is [CardsSecretSlot, string] => typeof pair[0] === "string" && typeof pair[1] === "string",
@@ -200,7 +229,8 @@ export async function bindCardsSecretSlots(options: {
         return { ok: true, readOnlyFallback: false, reason: "no_changes" };
     }
 
-    const host = options.host ?? (typeof window !== "undefined" ? (window as any) : {});
+    const globalWin = typeof window !== "undefined" ? (window as any) : null;
+    const host = options.host ?? (globalWin ?? {});
     const isReadOnly =
         host?.isReadOnly === true ||
         host?.siyuan?.isReadOnly === true ||
@@ -220,84 +250,110 @@ export async function bindCardsSecretSlots(options: {
             return { ok: false, readOnlyFallback: true, reason: "fetch_unavailable" };
         }
 
-        const existingItems: SecretItemRecord[] = Array.isArray(host?.siyuan?.config?.secrets?.items)
-            ? host.siyuan.config.secrets.items
-                .filter(Boolean)
-                .map((it: any) => ({
-                    name: it.name || it.key || "",
-                    value: typeof it.value === "string" ? it.value : "",
-                    allowedHosts: it.allowedHosts ?? null,
-                }))
-            : [];
-
-        const nextItems = [...existingItems];
-        for (const [slot, val] of entries) {
-            const idx = nextItems.findIndex((it) => it.name === slot);
-            if (!val) {
-                if (idx >= 0) nextItems.splice(idx, 1);
-            } else {
-                const record: SecretItemRecord = {
-                    name: slot,
-                    value: val,
-                    allowedHosts: idx >= 0 ? (nextItems[idx].allowedHosts ?? null) : null,
-                };
-                if (idx >= 0) nextItems[idx] = record;
-                else nextItems.push(record);
-            }
-        }
-
-        let resp: Response;
         const timeoutMs = Number.isFinite(options.timeoutMs) && (options.timeoutMs ?? 0) > 0
             ? options.timeoutMs!
             : CARDS_SECRET_FETCH_TIMEOUT_MS;
+        let requestTimedOut = false;
+        let lastVerifiedItems: SecretItemRecord[] | null = null;
+        let lastApiError: { code?: number; msg?: string } | null = null;
+
+        // 统一委托 lv-secret-host：Web Locks / 同窗队列 + 锁内 /api/system/getConf 新鲜回读 + 槽位合并 + 写后核验。
+        // 外层仍通过 lv-http fetchWithTimeout 严格执行传入 timeoutMs（支持 <50ms 测试与真正 abort）。
+        const wrappedFetch: typeof fetch = async (input, init) => {
+            const url = typeof input === "string" ? input : (input instanceof URL ? input.toString() : input.url);
+            let resp: Response;
+            try {
+                resp = await fetchWithTimeout(url, init, {
+                    timeoutMs,
+                    fetchFn: fetchImpl,
+                });
+            } catch (err) {
+                if (isLvFetchTimeoutError(err)) requestTimedOut = true;
+                throw err;
+            }
+            // Note: mock responses in unit tests may implement clone() as `return this` with a one-shot json()
+            // body, or simply be reusable stubs. Inspect a safe wrapper only when clone() returns a distinct object.
+            const hasDistinctClone = typeof resp.clone === "function" && (() => {
+                try { return resp.clone() !== resp; } catch { return false; }
+            })();
+            const cacheJson = async () => {
+                try {
+                    const target = hasDistinctClone ? resp.clone() : resp;
+                    const body = await target.json() as { code?: number; msg?: string; data?: unknown };
+                    if (url === "/api/setting/setSecrets" && body && typeof body.code === "number" && body.code !== 0) {
+                        lastApiError = { code: body.code, msg: typeof body.msg === "string" ? body.msg : undefined };
+                    } else if (body && (body.code === undefined || body.code === 0)) {
+                        const extracted = extractSecretItemsFromPayload(body);
+                        if (extracted) lastVerifiedItems = extracted;
+                    }
+                    return body;
+                } catch {
+                    return undefined;
+                }
+            };
+            if (!resp.ok || (url !== "/api/setting/setSecrets" && url !== "/api/system/getConf")) {
+                return resp;
+            }
+            if (hasDistinctClone) {
+                await cacheJson();
+                return resp;
+            }
+            const cachedBody = await cacheJson();
+            if (cachedBody === undefined) return resp;
+            return {
+                ok: resp.ok,
+                status: resp.status,
+                statusText: resp.statusText,
+                headers: resp.headers,
+                clone() { return this; },
+                async json() { return cachedBody; },
+                async text() { return JSON.stringify(cachedBody); },
+            } as unknown as Response;
+        };
+
+        const updatesMap: Record<string, string> = {};
+        for (const [slot, val] of entries) updatesMap[slot] = val;
+
+        const session = installLvSecretHost({
+            owner: "siyuan-lv-cards",
+            allowedSlots: Object.values(CARDS_SECRET_SLOTS),
+            plugin: options.plugin,
+        });
+        let result: SecretWriteResult;
         try {
-            resp = await fetchWithTimeout("/api/setting/setSecrets", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ items: nextItems }),
-            }, {
-                timeoutMs,
-                fetchFn: fetchImpl,
+            result = await session.saveSlots(updatesMap, {
+                fetch: wrappedFetch,
+                timeoutMs: Math.max(50, timeoutMs),
+                readOnly: false,
+                applyLocalCache: Boolean(globalWin && host === globalWin),
+                source: "siyuan-lv-cards",
+                purpose: "cards-secret-bind",
+                ...(options.allowedHosts !== undefined ? { allowedHosts: options.allowedHosts } : {}),
             });
-        } catch (err) {
-            const timedOut = isLvFetchTimeoutError(err);
-            return {
-                ok: false,
-                readOnlyFallback: true,
-                reason: timedOut ? "request_timeout" : (err instanceof Error ? err.message : "network_error"),
-            };
+        } finally {
+            session.dispose();
         }
 
-        if (resp.status === 401 || resp.status === 403) {
-            return { ok: false, readOnlyFallback: true, reason: `http_${resp.status}` };
+        if (requestTimedOut) {
+            return { ok: false, readOnlyFallback: true, reason: "request_timeout" };
         }
-        if (!resp.ok) {
-            return { ok: false, readOnlyFallback: false, reason: `http_${resp.status}` };
-        }
-
-        let json: { code?: number; msg?: string; data?: unknown } | null = null;
-        try {
-            const cloned = typeof resp.clone === "function" ? resp.clone() : resp;
-            json = await cloned.json() as { code?: number; msg?: string; data?: unknown };
-        } catch {
-            // 响应不可解析 = 无法证明落库
-            return { ok: false, readOnlyFallback: false, reason: "secret_unverified" };
-        }
-        if (typeof json?.code === "number" && json.code !== 0) {
+        if (!result.ok) {
+            if (lastApiError?.msg && result.reason?.startsWith("api_code_")) {
+                return {
+                    ok: false,
+                    readOnlyFallback: Boolean(result.readOnlyFallback) || lastApiError.code === 401 || lastApiError.code === 403,
+                    reason: lastApiError.msg,
+                };
+            }
             return {
                 ok: false,
-                readOnlyFallback: json.code === 401 || json.code === 403,
-                reason: json.msg || `api_code_${json.code}`,
+                readOnlyFallback: Boolean(result.readOnlyFallback),
+                reason: result.reason || "secret_unverified",
             };
         }
-        // 写后核验只认服务端回显的 data.items：绝不拿「刚 POST 的请求体」回读自证
-        const verification = verifySecretBindReadback(json?.data, options.updates);
-        if (verification.items && host?.siyuan?.config) {
+        if (lastVerifiedItems && host?.siyuan?.config) {
             if (!host.siyuan.config.secrets) host.siyuan.config.secrets = { items: [] };
-            host.siyuan.config.secrets.items = verification.items;
-        }
-        if (!verification.ok) {
-            return { ok: false, readOnlyFallback: false, reason: verification.reason };
+            host.siyuan.config.secrets.items = lastVerifiedItems.map((it) => ({ ...it }));
         }
         return { ok: true, readOnlyFallback: false, reason: "ok" };
     });

@@ -68,21 +68,23 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
             const host: any = {
                 siyuan: { config: { secrets: { items: [] } } },
             };
-            const fetchFn = vi.fn().mockResolvedValue({
+            const fetchFn = vi.fn(async (url: string) => ({
                 ok: true,
                 status: 200,
                 clone() { return this; },
-                json: async () => ({
-                    code: 0,
-                    data: {
-                        items: [
-                            { name: CARDS_SECRET_SLOTS.aiKey, value: "sk-legacy-1" },
-                            { name: CARDS_SECRET_SLOTS.aiFallbackKey, value: "sk-legacy-fb" },
-                            { name: CARDS_SECRET_SLOTS.ankiClientKey, value: "anki-legacy" },
-                        ],
+                json: async () => url === "/api/system/getConf"
+                    ? { code: 0, data: { conf: { secrets: { items: [] } } } }
+                    : {
+                        code: 0,
+                        data: {
+                            items: [
+                                { name: CARDS_SECRET_SLOTS.aiKey, value: "sk-legacy-1" },
+                                { name: CARDS_SECRET_SLOTS.aiFallbackKey, value: "sk-legacy-fb" },
+                                { name: CARDS_SECRET_SLOTS.ankiClientKey, value: "anki-legacy" },
+                            ],
+                        },
                     },
-                }),
-            });
+            }));
             const plugin: any = {
                 secretHost: host,
                 secretFetchFn: fetchFn,
@@ -102,7 +104,9 @@ describe("R9 全生态盲区补查回归测试套件 (P0 / P1 / P2 + msg#3893)",
                 },
             });
 
-            expect(fetchFn).toHaveBeenCalledTimes(1);
+            expect(fetchFn).toHaveBeenCalledTimes(2);
+            expect(fetchFn.mock.calls[0][0]).toBe("/api/system/getConf");
+            expect(fetchFn.mock.calls[1][0]).toBe("/api/setting/setSecrets");
             expect(plugin.settings.aiKey).toBe("sk-legacy-1");
             expect(plugin.settings.aiKeyConfigured).toBe(true);
             expect(plugin.secretSlotBound).toEqual({
