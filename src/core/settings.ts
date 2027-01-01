@@ -215,7 +215,7 @@ export function parseManagerView(raw: string | undefined): ManagerViewState | nu
     }
 }
 
-const SETTINGS_VERSION = 1;
+export const SETTINGS_VERSION = 1;
 
 export function defaultSettings(): LvCardsSettings {
     const modules: Record<string, boolean> = {};

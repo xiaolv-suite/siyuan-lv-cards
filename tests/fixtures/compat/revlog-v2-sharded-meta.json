@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "sharded": true,
+  "entries": [],
+  "days": {
+    "2026-11-01": {
+      "new": 1,
+      "review": 0,
+      "forget": 0
+    },
+    "2026-11-02": {
+      "new": 1,
+      "review": 0,
+      "forget": 1
+    }
+  },
+  "knownCards": [
+    "card-legacy-1",
+    "card-legacy-2"
+  ],
+  "shardKeys": [
+    "revlog-shards/dev-cards-2026-11.json"
+  ],
+  "preShardDays": {
+    "2026-11-01": {
+      "new": 1,
+      "review": 0,
+      "forget": 0
+    },
+    "2026-11-02": {
+      "new": 1,
+      "review": 0,
+      "forget": 1
+    }
+  },
+  "lastMigrationReport": {
+    "originalCount": 2,
+    "migratedCount": 2,
+    "shardTotalCount": 2,
+    "conflictCount": 0,
+    "rollbackAnchor": null,
+    "deviceShardsWritten": [
+      "revlog-shards/dev-cards-2026-11.json"
+    ],
+    "reconciled": true,
+    "summaryText": "legacy revlog v1 migrated to monthly shards"
+  }
+}
