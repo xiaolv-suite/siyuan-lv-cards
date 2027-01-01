@@ -13,6 +13,7 @@ import { lvLog } from "@/libs/log";
 import { zipLoaded, loadStore } from "@/libs/store";
 import { localDate } from "@/core/revlog";
 import { extractLegacyStarredCards, normalizeSettings, stripSecretsForStorage } from "@/core/settings";
+import { createCompatQuarantine, parseRevlogStorageCompat, parseSettingsStorageCompat } from "@/core/compat-read-gate";
 import { CARDS_SECRET_SLOTS, readCardsSecretSlotState, bindCardsSecretSlots, type CardsSecretField, type CardsSecretSlot, type CardsSecretSlotState } from "@/core/secrets";
 import { normalizeRevlog } from "@/core/revlog";
 import { normalizeSuspendToday } from "@/core/suspend-today";
@@ -173,7 +174,19 @@ export async function applyTier1PluginStores(
     plugin: any,
     loaded: Record<string, unknown>,
 ): Promise<void> {
-    const settings = normalizeSettings(loaded[SETTINGS_DATA]);
+    // 兼容读门禁：settings/revlog 先过 lv-boundary-schema 版本边界；
+    // 未知/未来版本 fail-closed + 隔离原文，并把原槽位标为只读防止默认值覆写。
+    const compatQuarantine = createCompatQuarantine(plugin);
+    const settingsCompat = parseSettingsStorageCompat(loaded[SETTINGS_DATA], { quarantine: compatQuarantine });
+    const settingsRejected = !settingsCompat.ok && settingsCompat.code !== "empty";
+    if (settingsRejected) {
+        plugin?.storageCoordinator?.markSlotReadOnly?.(SETTINGS_DATA, `settings compat gate: ${settingsCompat.code}`);
+        lvLog("warn", `[compat-read] settings.json fail-closed (${settingsCompat.code}): ${settingsCompat.error}`);
+    }
+    const settingsInput = settingsCompat.ok
+        ? settingsCompat.value
+        : (settingsRejected ? undefined : loaded[SETTINGS_DATA]);
+    const settings = normalizeSettings(settingsInput);
     const slotAiKey = readCardsSecretSlotState(plugin, CARDS_SECRET_SLOTS.aiKey);
     const slotFallbackKey = readCardsSecretSlotState(plugin, CARDS_SECRET_SLOTS.aiFallbackKey);
     const slotAnkiKey = readCardsSecretSlotState(plugin, CARDS_SECRET_SLOTS.ankiClientKey);
@@ -251,6 +264,7 @@ export async function applyTier1PluginStores(
 
     if (
         shouldPersist
+        && !settingsRejected
         && typeof plugin?.storageCoordinator?.save === "function"
         && !plugin.storageCoordinator.isSlotReadOnly?.(SETTINGS_DATA)
     ) {
@@ -269,19 +283,33 @@ export async function applyTier1PluginStores(
 
     plugin.secretSlotBound = boundFields;
     plugin.settings = settings;
-    const legacyStarred = extractLegacyStarredCards(loaded[SETTINGS_DATA]);
+    const legacyStarred = settingsRejected ? [] : extractLegacyStarredCards(settingsInput);
     if (legacyStarred.length > 0 && typeof plugin.migrateLegacyStarredCards === "function") {
         await plugin.migrateLegacyStarredCards(legacyStarred);
     }
-    if (typeof plugin?.sessionService?.hydrateRevlogShards === "function") {
-        const report = await plugin.sessionService.hydrateRevlogShards(loaded[REVLOG_DATA]);
+    const revlogCompat = parseRevlogStorageCompat(loaded[REVLOG_DATA], { quarantine: compatQuarantine });
+    const revlogRejected = !revlogCompat.ok && revlogCompat.code !== "empty";
+    if (revlogRejected) {
+        plugin?.storageCoordinator?.markSlotReadOnly?.(REVLOG_DATA, `revlog compat gate: ${revlogCompat.code}`);
+        lvLog("warn", `[compat-read] revlog.json fail-closed (${revlogCompat.code}): ${revlogCompat.error}`);
+    }
+    const revlogInput = revlogRejected
+        ? undefined
+        : (revlogCompat.ok ? revlogCompat.value : loaded[REVLOG_DATA]);
+    if (revlogRejected) {
+        // fail-closed：不读分片、不迁移、不写回；内存退化空 revlog，原文件保留并由只读槽保护。
+        plugin.revlog = normalizeRevlog(undefined);
+        plugin.revlogMutationVersion = (plugin.revlogMutationVersion ?? 0) + 1;
+        plugin.persistedRevlogSnapshot = cloneStore(plugin.revlog);
+    } else if (typeof plugin?.sessionService?.hydrateRevlogShards === "function") {
+        const report = await plugin.sessionService.hydrateRevlogShards(revlogInput);
         if (!report) {
-            plugin.revlog = normalizeRevlog(loaded[REVLOG_DATA]);
+            plugin.revlog = normalizeRevlog(revlogInput);
             plugin.revlogMutationVersion = (plugin.revlogMutationVersion ?? 0) + 1;
             plugin.persistedRevlogSnapshot = cloneStore(plugin.revlog);
         }
     } else {
-        plugin.revlog = normalizeRevlog(loaded[REVLOG_DATA]);
+        plugin.revlog = normalizeRevlog(revlogInput);
         plugin.revlogMutationVersion = (plugin.revlogMutationVersion ?? 0) + 1;
         plugin.persistedRevlogSnapshot = cloneStore(plugin.revlog);
     }
@@ -301,7 +329,7 @@ export async function applyTier1PluginStores(
         else seededSettings.ankiClientKeyConfigured = true;
     }
     seedPersisted(plugin, SETTINGS_DATA, seededSettings);
-    if (loaded[REVLOG_DATA] !== undefined && loaded[REVLOG_DATA] !== null) {
+    if (!revlogRejected && loaded[REVLOG_DATA] !== undefined && loaded[REVLOG_DATA] !== null) {
         seedPersisted(plugin, REVLOG_DATA, loaded[REVLOG_DATA]);
     }
     seedPersisted(plugin, SUSPEND_TODAY_DATA, plugin.suspendToday);

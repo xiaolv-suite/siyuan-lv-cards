@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "ts": 1793533200000,
+      "cardID": "card-legacy-1",
+      "deckID": "deck-1",
+      "blockID": "20261101-aaaaaaa",
+      "rating": 3,
+      "source": "plugin"
+    },
+    {
+      "ts": 1793619600000,
+      "cardID": "card-legacy-2",
+      "deckID": "deck-1",
+      "blockID": "20261102-bbbbbbb",
+      "rating": 1,
+      "source": "native"
+    }
+  ],
+  "days": {
+    "2026-11-01": {
+      "new": 1,
+      "review": 0,
+      "forget": 0
+    },
+    "2026-11-02": {
+      "new": 1,
+      "review": 0,
+      "forget": 1
+    }
+  },
+  "knownCards": [
+    "card-legacy-1",
+    "card-legacy-2"
+  ]
+}
