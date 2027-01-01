@@ -3,7 +3,7 @@
 - 版本：`2026.12.75`（三段 CalVer，高于 v2026.12.74）
 - 发布日期：2027-01-01
 - 适用：思源笔记 3.8.4+（原生闪卡 V2 双轨）
-- 兼容性：不改变用户 Markdown、卡片 schema、ReviewSet/排期数据、预算阈值与 tracked `package.zip.sha256`（保持 v2026.12.74 Release 值）
+- 兼容性：不改变用户 Markdown、卡片 schema、ReviewSet/排期数据、预算阈值与 lv-kit 托管内容；tracked `package.zip.sha256` 已按 Release 实际资产回写
 
 ## 本版亮点
 
@@ -21,7 +21,13 @@
 - `dist/index.js` 897,113 B（gzip 288,349 B；ratchet 314,206 B / hard 340,000 B）
 - `dist/index.css` 145,547 B；`dist/kernel.js` 83,529 B；`dist/plugin.json` 3,015 B（version `2026.12.75`）
 - `package.zip` 2,677,865 B / SHA-256 `6b0cb61a212c297c3df19c261507708a9be2ff7787f80007e48172712a846bcb`
-- 本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.74 Release 值，正式发版资产以 `v2026.12.75` tag CI Release 为准并回写
+- 本地 Windows 快照留档；正式发版资产见下方「发布回执」，tracked `package.zip.sha256` 已按 Release 实际资产回写
+
+## 发布回执（已发布）
+
+- v2026.12.75 已发布 GitHub Release（release id `506317203`，published 2027-01-01T09:31:53Z）。
+- Release 实际资产（tag CI Linux）：`index.js` 897,113 B / SHA-256 `5648f5b1342a7898d153ba85c6ccbd8e33126ace1c365826d978680687e91915`；`index.css` 145,547 B / SHA-256 `92a1ee55bc5a0ce37151648980ab02e6577fee883249dec1ea7c0d869613c1a9`；`package.zip` 2,678,655 B / SHA-256 `3752616e3d31b95b3becb04f0a3252b755f556905fc0eb1c09b978d810fdc919`；`package.zip.sha256` 78 B / asset digest `804d7249c575567c756ef488716f991d4f776c8913efc28092ff63139b3079ed`；`plugin.json` 3,015 B / SHA-256 `fde01775174a3b0f75f9f961ff3b08220462033e46b9d6bc9361bb879c0321e1`；`release-provenance.json` 10,691 B / SHA-256 `debfbb1040c162f38cb5245d2002220c4f6d258727fc8b724e01c1bb4a8a3b09`。
+- tracked `package.zip.sha256` 与 `docs/CURRENT-STATUS.md` 已按上述 Release 实际资产回写；回写 PR 为 STOP-BEFORE-MERGE，不改业务代码、版本号、预算阈值、共享 kit 或 tag。
 
 ## 验证清单
 
