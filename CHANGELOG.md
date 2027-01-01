@@ -1,5 +1,20 @@
 # Changelog
 
+## v2026.12.75 - 2027-01-01
+
+### 2026.12.75 · 闪卡修复（B6/B4/B1）：标签目录分页、密钥写入迁移 lv-secret-host、卸载前持久化冲刷与 kit #94 同步
+
+> 承接 `v2026.12.74`。本版修复闪卡 3 项缺陷并同步 12.75 共享底座：B6 标签目录 SQL 显式 `LIMIT/OFFSET` 分页，避免内核 64 行截断；B4 密钥槽写入迁移共享 `lv-secret-host` 单写入口（锁内 getConf 回读、槽位合并、allowedHosts 保留、空值删槽、写后核验）；B1 `onunload` 入口先 `persist.waitAll(3000)` 冲刷持久化队列（`sync-start` 暂存期也强制落盘）再释放 disposer/lifecycle；同步根仓 kit #94 投影（`lv-batch-write` / `lv-http` / `lv-sync-safe-persist`）与 `.lv-kit.lock.json`。不改用户 Markdown、卡片 schema/复习排期、预算阈值与 tracked `package.zip.sha256`。
+
+- **B6 标签目录分页（PR #162）**：`src/ui/manager.svelte` `SELECT DISTINCT tag ...` 改为 `ORDER BY tag LIMIT 500 OFFSET ...` 分批（最多 200 批、重复签名早停），避免 >64 标签目录被内核默认截断；补 64+ 标签目录回归夹具。
+- **B4 密钥托管写入（PR #162）**：`src/core/secrets.ts` 迁移至共享 `lv-secret-host`（`installLvSecretHost` / `SecretWriteResult`）：统一 Web Locks/同窗队列，锁内 `/api/system/getConf` 新鲜回读、槽位合并、`allowedHosts` 保留、空值删槽、写后核验；保留 readOnly 回退、超时与测试注入语义，补密钥并发回归。
+- **B1 卸载前持久化冲刷（PR #162）**：`src/index.ts` `onunload` 入口先 `await this.persist.waitAll(3000)`，再释放 disposer/lifecycle；`src/libs/persist.ts` `waitAll` 在 `sync-start` 暂存期强制 flush（`syncing=false` + `handleSyncEnd`），避免卸载丢最后写入；更新卸载冲刷回归。
+- **Stage B kit #94 投影同步**：同步 `src/libs/core/lv-batch-write.ts` / `lv-http.ts` / `lv-sync-safe-persist.ts` 与 `.lv-kit.lock.json`（kit #94：B1 sync-safe dispose/flush 能力、B9 lv-http clone 超时竞争、B10 batch-write 默认/错误处理加固；generated=54 不变）。
+- **O6 SQL 无 LIMIT 静态门禁**：根仓 PR #95 纳入 `sql-select-without-limit`（默认 warn + strict 开关；本仓 B6 命中已随本版修复，存量批量 >64 命中留待后续清理/白名单）。
+- **本地构建（2027-01-01，Windows，TZ=UTC，v2026.12.75 发版准备）**：`dist/index.js` 897,113 B（gzip 288,349 B；ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,547 B、`dist/kernel.js` 83,529 B、`dist/plugin.json` 3,015 B（version 2026.12.75）、`package.zip` 2,677,865 B / SHA-256 `6b0cb61a212c297c3df19c261507708a9be2ff7787f80007e48172712a846bcb`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.74 Release 值等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 契约全过）。
+- **版本与文档**：`package.json`、`plugin.json`、`src/core/lvcards-package.ts`、`src/bootstrap/dialog-actions.ts`、`tests/wave2-cards-1260.spec.ts`、中英文 README、`CHANGELOG.md`、`docs/CURRENT-STATUS.md`、`docs/releases/release-notes-2026.12.75.md`、`docs/v2026.12.75-change-log.md` 同步 `2026.12.75`；README 仅最新 `v2026.12.75` 直显，`v2026.12.74` 移入折叠区。
+- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；发布资产以 `v2026.12.75` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+
 ## v2026.12.74 - 2027-01-01
 
 ### 2026.12.74 · WP2 共享 kit 收尾（闪卡）：lv-ui 浅色 muted 对比度 + notice-kit 12px 与 Stage B sync-kit
