@@ -51,7 +51,7 @@ vi.mock("../src/api/siyuan", () => ({
     getBlockMarkdown: h.getBlockMarkdown,
     sqlQuery: h.sqlQuery,
     flushTransaction: h.flushTransaction,
-    SQL_QUERY_CHUNK_SIZE: 400,
+    SQL_QUERY_CHUNK_SIZE: 50,
     SQL_QUERY_CONCURRENCY: 3,
 }));
 

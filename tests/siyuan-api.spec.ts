@@ -106,7 +106,8 @@ describe("siyuan.ts: 通用思源 API 契约与大库韧性测试", () => {
             expect(mocks.fetchSyncPost).not.toHaveBeenCalled();
         });
 
-        it("chunks queries by 400 and preserves concurrency cap for large libraries", async () => {
+        it("chunks queries by <=64 with explicit LIMIT and preserves concurrency cap for large libraries", async () => {
+            expect(SQL_QUERY_CHUNK_SIZE).toBeLessThanOrEqual(64);
             const totalIDs = 850;
             const ids = Array.from({ length: totalIDs }, (_, i) => `block-${i + 1}`);
 
@@ -130,8 +131,15 @@ describe("siyuan.ts: 通用思源 API 契约与大库韧性测试", () => {
 
             const map = await getBlockDocMap(ids);
 
-            // 850 个 ID 应切分为 400 + 400 + 50 共 3 批
-            expect(sqlCalls).toHaveLength(3);
+            // 850 个 ID 按 50 分片共 17 批，且每批显式 LIMIT（规避内核默认 64 行截断）
+            expect(sqlCalls).toHaveLength(Math.ceil(totalIDs / SQL_QUERY_CHUNK_SIZE));
+            for (const stmt of sqlCalls) {
+                const inMatch = stmt.match(/IN \(([^)]+)\)/);
+                expect(inMatch).toBeTruthy();
+                const count = inMatch![1].split(",").length;
+                expect(count).toBeLessThanOrEqual(64);
+                expect(stmt).toContain(`LIMIT ${count}`);
+            }
             expect(map.size).toBe(850);
             expect(map.get("block-1")).toEqual({ rootID: "doc-of-block-1", notebookID: "notebook-1" });
             expect(map.get("block-850")).toEqual({ rootID: "doc-of-block-850", notebookID: "notebook-1" });
@@ -264,6 +272,27 @@ describe("siyuan.ts: 通用思源 API 契约与大库韧性测试", () => {
             expect(map.get("d1")).toBe("计算机网络体系结构");
             expect(map.get("d2")).toBe("单行标题");
             expect(map.get("d3")).toBe("");
+        });
+
+        it("chunks large doc ID lists <=64 with explicit LIMIT", async () => {
+            const ids = Array.from({ length: 120 }, (_, i) => `doc-${i + 1}`);
+            const sqlCalls: string[] = [];
+            mocks.fetchSyncPost.mockImplementation(async (_url: string, payload: { stmt: string }) => {
+                sqlCalls.push(payload.stmt);
+                const matched = payload.stmt.match(/IN \(([^)]+)\)/);
+                const inIds = matched ? matched[1].split(",").map(s => s.replace(/'/g, "")) : [];
+                return { code: 0, data: inIds.map(id => ({ id, content: `${id}-title\nbody` })) };
+            });
+
+            const map = await getDocTitles(ids);
+            expect(sqlCalls).toHaveLength(3);
+            for (const stmt of sqlCalls) {
+                const count = stmt.match(/IN \(([^)]+)\)/)![1].split(",").length;
+                expect(count).toBeLessThanOrEqual(64);
+                expect(stmt).toContain(`LIMIT ${count}`);
+            }
+            expect(map.get("doc-1")).toBe("doc-1-title");
+            expect(map.get("doc-120")).toBe("doc-120-title");
         });
     });
 

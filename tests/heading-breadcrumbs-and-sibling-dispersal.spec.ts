@@ -20,7 +20,7 @@ describe("Heading Breadcrumbs Context & Sibling Dispersal Engine", () => {
             const sql1 = buildRecursiveAncestorSql("20261108-block-1");
             expect(sql1).toContain("WITH RECURSIVE ancestors");
             expect(sql1).toContain("WHERE id = '20261108-block-1'");
-            expect(sql1).toContain("ORDER BY depth DESC");
+            expect(sql1).toContain("ORDER BY depth DESC LIMIT 12");
 
             const sqlEscape = buildRecursiveAncestorSql("block'with'quote");
             expect(sqlEscape).toContain("WHERE id = 'block''with''quote'");

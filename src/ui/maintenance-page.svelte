@@ -599,8 +599,8 @@
     async function loadGraphNeighbors(nodeID: string): Promise<GraphEdge[]> {
         const escaped = String(nodeID ?? "").replace(/'/g, "''");
         const [outgoing, incoming] = await Promise.all([
-            sqlQuery(`SELECT DISTINCT def_block_id AS id FROM refs WHERE block_id = '${escaped}'`).catch(() => []),
-            sqlQuery(`SELECT DISTINCT block_id AS id FROM refs WHERE def_block_id = '${escaped}'`).catch(() => []),
+            sqlQuery(`SELECT DISTINCT def_block_id AS id FROM refs WHERE block_id = '${escaped}' ORDER BY def_block_id LIMIT 200`).catch(() => []),
+            sqlQuery(`SELECT DISTINCT block_id AS id FROM refs WHERE def_block_id = '${escaped}' ORDER BY block_id LIMIT 200`).catch(() => []),
         ]);
         const edges: GraphEdge[] = [];
         const seen = new Set<string>();

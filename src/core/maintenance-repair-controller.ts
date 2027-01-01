@@ -17,9 +17,20 @@ interface RepairControllerHost extends Omit<MaintenanceRepairHost, "readCard"> {
 
 /** One operation at a time across all tabs; journal writes are part of the transaction. */
 export function createMaintenanceRepairController(host: RepairControllerHost) {
-    const readSources = (ids: string[]) => host.querySources(
-        `SELECT id, markdown, root_id FROM blocks WHERE id IN (${ids.map(id => `'${id.replace(/'/g, "''")}'`).join(",")})`,
-    );
+    const readSources = async (ids: string[]): Promise<Array<Record<string, unknown>>> => {
+        if (ids.length === 0) return [];
+        const rows: Array<Record<string, unknown>> = [];
+        // 单块 ≤64 且带显式 LIMIT，规避内核 /api/query/sql 默认 64 行截断。
+        for (let offset = 0; offset < ids.length; offset += 50) {
+            const chunk = ids.slice(offset, offset + 50);
+            const inList = chunk.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
+            const part = await host.querySources(
+                `SELECT id, markdown, root_id FROM blocks WHERE id IN (${inList}) LIMIT ${chunk.length}`,
+            );
+            if (Array.isArray(part)) rows.push(...part);
+        }
+        return rows;
+    };
     const storageHost: MaintenanceRepairHost = {
         saveMarkdown: host.saveMarkdown,
         logError: host.logError,

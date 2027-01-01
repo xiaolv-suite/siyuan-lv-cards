@@ -8,7 +8,7 @@ import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
  */
 
 import { lvLog } from "@/libs/log";
-import { exportMdContent, sqlQuery } from "@/api/siyuan";
+import { exportMdContent, sqlQuery, SQL_QUERY_CHUNK_SIZE } from "@/api/siyuan";
 import { createSnapshotMutationQueue } from "@/core/snapshot-mutation-queue";
 import { ensureLifecycle, transition, type ContentLifecyclesData, type ContentState } from "@/core/content-lifecycle";
 import { type ExamPlan, type ExamPlansData } from "@/core/exam";
@@ -329,8 +329,15 @@ export function getHostDelegates(plugin: TabRegistrarHost): HostDelegates {
 
     const loadInboxSources = async (blockIDs: string[]): Promise<InboxSourceEntry[]> => {
         if (blockIDs.length === 0) return [];
-        const ids = blockIDs.map((id) => `'${id.replace(/'/g, "''")}'`).join(",");
-        const rows = await sqlQuery(`SELECT id, type, content, root_id FROM blocks WHERE id IN (${ids})`);
+        // 单块 ≤64 且带显式 LIMIT，避免批量来源读取被内核默认 64 行截断。
+        const uniqueIDs = [...new Set(blockIDs.map((id) => String(id ?? "")).filter(Boolean))];
+        const rows: any[] = [];
+        for (let offset = 0; offset < uniqueIDs.length; offset += SQL_QUERY_CHUNK_SIZE) {
+            const chunk = uniqueIDs.slice(offset, offset + SQL_QUERY_CHUNK_SIZE);
+            const ids = chunk.map((id) => `'${id.replace(/'/g, "''")}'`).join(",");
+            const part = await sqlQuery(`SELECT id, type, content, root_id FROM blocks WHERE id IN (${ids}) LIMIT ${chunk.length}`);
+            if (Array.isArray(part)) rows.push(...part);
+        }
         const byID = new Map(rows.map((r: any) => [String(r.id), {
             type: String(r.type ?? ""),
             content: String(r.content ?? "").trim(),

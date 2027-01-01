@@ -47,15 +47,16 @@ export async function queryNotebookBlockIDs(
 ): Promise<Set<string>> {
     const safe = nbId.replace(/'/g, "''");
     const out = new Set<string>();
-    const chunkSize = 400;
+    // 单块 ≤64 且带显式 LIMIT，规避内核 /api/query/sql 默认 64 行截断。
+    const chunkSize = 50;
 
     for (let i = 0; i < blockIDs.length; i += chunkSize) {
-        const chunk = blockIDs
-            .slice(i, i + chunkSize)
+        const slice = blockIDs.slice(i, i + chunkSize);
+        const chunk = slice
             .map(id => `'${id.replace(/'/g, "''")}'`)
             .join(",");
         if (!chunk) continue;
-        const rows = await sqlExecutor(`SELECT id FROM blocks WHERE box='${safe}' AND id IN (${chunk})`);
+        const rows = await sqlExecutor(`SELECT id FROM blocks WHERE box='${safe}' AND id IN (${chunk}) LIMIT ${slice.length}`);
         for (const r of rows) {
             if (r?.id) {
                 out.add(String(r.id));

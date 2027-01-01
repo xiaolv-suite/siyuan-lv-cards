@@ -120,4 +120,33 @@ describe("durable maintenance repair controller", () => {
         expect(host.current.a).toBe("用户刚改的问题 ==新答案==");
         expect(host.journal().entries[0].diffRecord.status).toBe("applied");
     });
+
+    it("批量修复预览按 ≤64 分片读取源块并带显式 LIMIT", async () => {
+        const sqlCalls: string[] = [];
+        const controller = createMaintenanceRepairController({
+            previews: new Map(),
+            getJournal: () => createEmptyRepairJournal(),
+            setJournal: () => {},
+            saveJournal: async () => {},
+            querySources: async (sql: string) => {
+                sqlCalls.push(sql);
+                const matched = sql.match(/IN \(([^)]+)\)/);
+                const ids = matched ? matched[1].split(",").map(x => x.replace(/'/g, "")) : [];
+                return ids.map(id => ({ id, markdown: "旧问题 ==答案==", root_id: "doc" }));
+            },
+            hasValidOcclusion: async () => false,
+            saveMarkdown: async () => true,
+        });
+        const proposals = Array.from({ length: 120 }, (_, i) => ({
+            blockID: `b-${i}`,
+            afterMarkdown: "修复后的问题 ==答案==",
+        }));
+        await controller.preview(proposals);
+        expect(sqlCalls).toHaveLength(3);
+        for (const sql of sqlCalls) {
+            const count = sql.match(/IN \(([^)]+)\)/)![1].split(",").length;
+            expect(count).toBeLessThanOrEqual(64);
+            expect(sql).toContain(`LIMIT ${count}`);
+        }
+    });
 });
