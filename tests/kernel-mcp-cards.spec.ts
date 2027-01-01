@@ -611,6 +611,72 @@ describe("kernel MCP capability lv_cards", () => {
         expect(mock.cards.has("card-1")).toBe(false);
     });
 
+    it("write-backups 走 lv-bounded-log：只按条数保留最新 50 条，不带 TTL 误删活跃/陈旧记录", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true, targetNotebookId: "nb-1" },
+            decks: [{ id: "deck-1", name: "默认卡组" }],
+            notebooks: [{ id: "nb-1", name: "测试本", closed: false, encrypted: false }],
+        });
+        // 60 条历史备份（createdAt 升序）中混入一条很旧且缺 createdAt 的 pending 活跃记录
+        const seeded = Array.from({ length: 60 }, (_, i) => ({
+            id: `old-${i}`,
+            action: "create_card",
+            createdAt: 1_000 + i,
+            status: "done",
+        }));
+        seeded.push({ id: "pending-ancient", action: "create_card", createdAt: 1, status: "pending" } as any);
+        seeded.push({ id: "pending-no-ts", action: "create_card", status: "pending" } as any);
+        mock.files.set(LV_CARDS_BACKUP_FILE, JSON.stringify({ version: 1, entries: seeded }));
+
+        const handler = createLvCardsHandler(mock.api);
+        const preview = await handler({ action: "create_card", content: "问题三:: 答案三" });
+        const confirm = await handler({
+            action: "create_card",
+            content: "问题三:: 答案三",
+            dryRun: false,
+            confirmToken: preview.data.confirmToken,
+        });
+        expect(confirm.ok).toBe(true);
+
+        const saved = JSON.parse(mock.files.get(LV_CARDS_BACKUP_FILE)!) as { version: number; entries: any[] };
+        expect(saved.entries).toHaveLength(50);
+        // 新的这次写前备份一定在（verify 需要回读命中）
+        const newest = saved.entries.find((e) => typeof e.createdAt === "number" && e.createdAt > 1_700_000_000_000);
+        expect(newest).toBeTruthy();
+        expect(newest.status).toBe("done");
+        // 缺 createdAt 的活跃记录按「最新」保留，不因排在最前被裁掉
+        expect(saved.entries.some((e) => e.id === "pending-no-ts")).toBe(true);
+        // 按 createdAt 保留最新：最老的 old-0 被裁，old-59 保留（没有 TTL，陈旧但较新的记录仍在）
+        expect(saved.entries.some((e) => e.id === "old-0")).toBe(false);
+        expect(saved.entries.some((e) => e.id === "old-59")).toBe(true);
+    });
+
+    it("write-backups 不按时间淘汰：仅有陈旧记录时全部保留（不传 TTL）", async () => {
+        const mock = createMockKernel({
+            settings: { mcpWritesEnabled: true, targetNotebookId: "nb-1" },
+            decks: [{ id: "deck-1", name: "默认卡组" }],
+            notebooks: [{ id: "nb-1", name: "测试本", closed: false, encrypted: false }],
+        });
+        const ancient = [
+            { id: "ancient-pending", action: "create_card", createdAt: 1, status: "pending" },
+            { id: "ancient-rollback", action: "create_card", createdAt: 2, status: "pending" },
+        ];
+        mock.files.set(LV_CARDS_BACKUP_FILE, JSON.stringify({ version: 1, entries: ancient }));
+        const handler = createLvCardsHandler(mock.api);
+        const preview = await handler({ action: "create_card", content: "问题四:: 答案四" });
+        const confirm = await handler({
+            action: "create_card",
+            content: "问题四:: 答案四",
+            dryRun: false,
+            confirmToken: preview.data.confirmToken,
+        });
+        expect(confirm.ok).toBe(true);
+        const saved = JSON.parse(mock.files.get(LV_CARDS_BACKUP_FILE)!) as { entries: any[] };
+        expect(saved.entries.length).toBe(3);
+        expect(saved.entries.some((e) => e.id === "ancient-pending")).toBe(true);
+        expect(saved.entries.some((e) => e.id === "ancient-rollback")).toBe(true);
+    });
+
     it("rechecks write switch at confirm time and rejects unknown rollback tokens", async () => {
         const mock = createMockKernel({
             settings: { mcpWritesEnabled: true },

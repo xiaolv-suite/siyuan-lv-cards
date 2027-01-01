@@ -4,6 +4,8 @@
  * 口径：只记「保存成功」的版本；版本号 = 该块快照数，不伪造。
  */
 
+import { trimBoundedLogEntries } from "../libs/core/lv-bounded-log";
+
 export interface ContentVersion {
     md: string;
     at: number;
@@ -47,14 +49,18 @@ export function normalizeContentVersions(raw: unknown): ContentVersionsData {
             versions.push({ md: v.md, at: v.at, via: asVia(v.via), accepted: v.accepted === true ? true : undefined });
         }
         if (versions.length === 0) continue;
-        versions.sort((a, b) => a.at - b.at);
-        blocks.push({ blockID, versions: versions.slice(-VERSIONS_PER_BLOCK) });
+        // 每块版本链统一走 lv-bounded-log：只按条数保留 at 最新 10 版，不传 TTL（历史版本不因时间久被清）。
+        blocks.push({
+            blockID,
+            versions: trimBoundedLogEntries(versions, { maxEntries: VERSIONS_PER_BLOCK, timestampKeys: ["at"] }),
+        });
     }
     blocks.sort((a, b) => {
         const la = a.versions[a.versions.length - 1]?.at ?? 0;
         const lb = b.versions[b.versions.length - 1]?.at ?? 0;
         return lb - la;
     });
+    // 块级上限保留最近写入的 2000 块：块对象没有单一时间戳字段（最近写入序由块内最新版本的 at 决定），保持原逻辑。
     return { version: 1, blocks: blocks.slice(0, BLOCKS_CAP) };
 }
 
@@ -77,7 +83,7 @@ export function appendVersion(
     if (last && last.md === md) return data;
     block.versions.push({ md, at, via });
     if (block.versions.length > VERSIONS_PER_BLOCK) {
-        block.versions = block.versions.slice(-VERSIONS_PER_BLOCK);
+        block.versions = trimBoundedLogEntries(block.versions, { maxEntries: VERSIONS_PER_BLOCK, timestampKeys: ["at"] });
     }
     return normalizeContentVersions({ version: 1, blocks });
 }

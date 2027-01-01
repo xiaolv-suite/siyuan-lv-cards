@@ -10,6 +10,7 @@ import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
  */
 
 import { normalizeExamAnswer } from "./exam-answer";
+import { trimBoundedLogEntries } from "../libs/core/lv-bounded-log";
 
 export type LegacyExamType = "single" | "multiple" | "judge" | "fill";
 
@@ -705,7 +706,13 @@ export function appendBackupHistory(
         }
         deduped.push(item);
     }
-    return deduped.slice(0, Math.max(1, limit));
+    // 统一走 lv-bounded-log 做条数截断：历史顺序是「操作先后」（新归档的 previous 永远在最前，见上），
+    // 不是 createdAt 大小（旧数据可能 createdAt 更小），所以用 -插入下标 作排序键（越靠前越大）按原顺序保留前 limit 条；不传 TTL。
+    const kept = trimBoundedLogEntries(
+        deduped.map((item, index) => ({ item, order: -index })),
+        { maxEntries: Math.max(1, limit), order: "newest-first", timestampKeys: ["order"] },
+    );
+    return kept.map((wrapped) => wrapped.item);
 }
 
 export interface LegacyRepairRollbackResult {

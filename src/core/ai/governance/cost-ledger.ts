@@ -9,6 +9,8 @@
  * 隐私：只存 token 数/hash/模型 ID——**key 与材料原文永不入账本**。
  */
 
+import { trimBoundedLogEntries } from "../../../libs/core/lv-bounded-log";
+
 export const COST_LEDGER_VERSION = 1;
 
 export interface CostEntry {
@@ -91,13 +93,23 @@ export function normalizeCostLedger(raw: unknown, cap = ENTRIES_CAP): CostLedger
             priceVersion: typeof x.priceVersion === "string" && x.priceVersion ? x.priceVersion.slice(0, 16) : "unknown",
         });
     }
-    entries.sort((a, b) => a.at - b.at);
-    return { version: COST_LEDGER_VERSION, entries: entries.slice(-cap) };
+    // 统一走 lv-bounded-log：按数值 at 升序排序、保留最新 cap 条；不传 TTL，避免把当月旧账误裁掉（当月预算统计必须完整）。
+    const kept = trimBoundedLogEntries(entries, {
+        maxEntries: cap,
+        timestampKeys: ["at"],
+        missingTimestampPolicy: "drop",
+    });
+    return { version: COST_LEDGER_VERSION, entries: kept };
 }
 
 /** 记一笔（最新在后；上限截断） */
 export function recordEntry(ledger: CostLedgerData, entry: CostEntry, cap = ENTRIES_CAP): CostLedgerData {
-    return { ...ledger, entries: [...ledger.entries, entry].slice(-cap) };
+    const entries = trimBoundedLogEntries([...ledger.entries, entry], {
+        maxEntries: cap,
+        timestampKeys: ["at"],
+        missingTimestampPolicy: "drop",
+    });
+    return { ...ledger, entries };
 }
 
 /** 本地时区年月键（YYYY-MM） */
