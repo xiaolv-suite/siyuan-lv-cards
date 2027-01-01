@@ -28,21 +28,19 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.72 · T-W2-16/lv-http/lv-ial、T-W2-12 sync-safe、T-W2-17 kernel-readonly 薄壳与 12.72 sync-kit）
+## 🚀 本次更新要点（v2026.12.74 · WP2 共享 kit 收尾：lv-ui 浅色 muted 对比度 + notice-kit 12px）
 
-> 本版为 2026.12.72 统一发版：闪卡仓完成 T-W2-16 fetch 超时 / IME / lv-ial+lv-http Phase 2、T-W2-12 `createPersist` 复用 `lvSyncSafePersist`、T-W2-17 wave2 `kernel-readonly` 薄适配器、T-W2-13 keyed `{#each}` 清零、T-W3-11 micro token 12px 清理与 T-W4-02 `ecosystem-reliability` 分片 sync-kit（lock generated=54）。不改用户 Markdown、卡片 schema/复习排期、预算阈值、lv-kit 托管内容与 tracked `package.zip.sha256`。
+> 本版为 2026.12.74 统一发版：闪卡仓同步根仓 WP2 共享 kit 修复（lv-ui 浅色 `--lvx-text-muted` `#26262ea3 → #26262eb0`、notice-kit 7 处 <12px 字体统一 12px）与 Stage B `sync-kit` 投影/lock 哈希更新；根仓 wp2 白名单清到剩 4 条已批准例外。不改用户 Markdown、卡片 schema/复习排期、业务代码、预算阈值与 tracked `package.zip.sha256`（保持 v2026.12.72 Release 值）。
 
-- **T-W2-12 同步安全写盘（PR #154）**：`createPersist` 复用 `lvSyncSafePersist`，`sync-start` 暂存不写盘、`sync-end` 后 2500ms 合并写一次、稳定摘要短路 0 写盘；保留重试/stats/`onOk`/`onFail`；新增 `dispose()` 清理监听/定时器与 `tests/w5-t-w2-12-sync-safe-persist.spec.ts`。
-- **T-W2-16 fetch 超时 / IME / Phase 2（PR #150/#152/#155）**：导出宿主、旧考试修复宿主、secrets 与 capability 补默认 `AbortController` 超时；keydown IME 守卫统一复用共享 `isImeComposing`；接入共享 `lv-ial` / `lv-http` 投影原语。
-- **T-W2-17 wave2（PR #156）**：`kernel-readonly` transport、`isKernel38Host` 与 `kernel38WriteBanner` 收敛为共享 lv-kit 薄适配器，保留既有导出名、transport 形态与错误文案。
-- **T-W2-13 / T-W3-11（PR #149/#153）**：13 处未带 key 的 `{#each}` 清零并新增静态守门；micro token 统一 12px，清除 `flashcards-type-micro` 白名单。
-- **T-W4-02 / T-W3-03 / T-W4-07**：`ecosystem-reliability` 拆为 5 分片 + helpers + 薄 shim（lock generated=54，sourceCommit `2397956b`）；沿用既有确定性 CalVer zip；根仓 API 契约基线、`--live`/`--compare-schema` 与纯离线 0 外网 guard（PR #85/#86/#87）纳入 12.72 生态基线。
-- **本地构建（2027-01-01，Windows，v2026.12.72 发版准备）**：`dist/index.js` 895,928 B（gzip 287,878 B，ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,547 B、`dist/kernel.js` 83,529 B、`dist/plugin.json` 3,015 B（version 2026.12.72）、`package.zip` 2,668,728 B / SHA-256 `4534e584c2878a2a8a7354078c6991649d5ef45a0bc14ea0432b7884b3e46a6f`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.71 Release 值等 Linux Release 回写）；dist JS+CSS 合计 6,250,130 B raw / 1,839,111 B gzip；`pnpm build` PASS（smoke-dist 契约全过）。
-- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品体积与散列以 `v2026.12.72` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+- **WP2 共享 kit 同步（根仓 PR #90 / 本仓 PR #159）**：lv-ui 浅色 muted 对比度由 4.48→5.23（surface 4.63→5.44、sunken 4.30→4.99；暗色 `#ececf3a8` 不变）；notice-kit `.lv-notice-more` / `.lv-notice-source-badge` / `.lv-notice-repeat` / `.lv-notice-btn` / `.lv-notice-btn--mute` / capsule-action / `.lv-entry-moon` 7 处小字号统一 12px；`.lv-kit.lock.json` 同步 3 个投影哈希（generated=54）。
+- **WP2 白名单收口**：根仓 `scripts/gates/wp2-whitelist.json` 8→4（清 4 条打卡 B 类项，保留 4 条已批准例外）；本仓 `wp2-gates` 0 failures / 0 unused（保留 cards 2 条已批准例外）。
+- **本地构建（2027-01-01，Windows，v2026.12.74 发版准备）**：`dist/index.js` 895,924 B（gzip 287,872 B，ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,547 B、`dist/kernel.js` 83,529 B、`dist/plugin.json` 3,015 B（version 2026.12.74）、`package.zip` 2,668,958 B / SHA-256 `8a23b58654b2a1b21551f8816a67222f5eafd21a99e9d166e0a3c38da12bacb8`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.72 Release 值等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 契约全过）。
+- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品体积与散列以 `v2026.12.74` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.72**：T-W2-16/lv-http/lv-ial、T-W2-12 sync-safe、T-W2-17 kernel-readonly 薄壳、T-W2-13 keyed `{#each}` 清零、T-W3-11 12px 与 12.72 sync-kit（PR #149–#156）。
 - **v2026.12.71**：W5-B3 P3-2a–2g sharedSlots 迁移（55 键）与 12.71 Stage B sync-kit（PR #146）。
 - **v2026.12.70**：路径 C 二/三轮去重（kernel.js notice-kit 替身 + libs 三库共享槽）、compass-daily 分包与 Stage B sync-kit（PR #141/#142/#143）。
 - **v2026.12.69**：W5-B3 sharedSlots 迁移（P1 canonical 注册表 + P2 三波旧全局）与 Stage B sync-kit（PR #138）。
