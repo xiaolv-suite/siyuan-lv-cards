@@ -24,7 +24,13 @@
 - `dist/index.css` 145,547 B；`dist/kernel.js` 83,529 B；`dist/plugin.json` 3,015 B（version `2026.12.72`）
 - `package.zip` 2,668,728 B / SHA-256 `4534e584c2878a2a8a7354078c6991649d5ef45a0bc14ea0432b7884b3e46a6f`
 - dist JS+CSS 合计 6,250,130 B raw / 1,839,111 B gzip（gzip level 6）
-- tracked `package.zip.sha256` 保持 v2026.12.71 Release 值（不预写未发布散列），正式发版资产以 `v2026.12.72` tag CI Linux Release 实测为准
+- 本地 Windows 快照留档；正式发版资产见下方「发布回执」，tracked `package.zip.sha256` 已按 Release 实际资产回写
+
+## 发布回执（已发布）
+
+- v2026.12.72 已发布 GitHub Release（release id `505957836`，published 2027-01-01T00:06:43Z）。
+- Release 实际资产（tag CI Linux）：`index.js` 895,928 B / SHA-256 `6e69ee8a3990d0ddacd2dc8f256f638e7cfb7cedebf9361bb84619f0d904f77e`；`index.css` 145,547 B / SHA-256 `92a1ee55bc5a0ce37151648980ab02e6577fee883249dec1ea7c0d869613c1a9`；`package.zip` 2,668,966 B / SHA-256 `4c2dc917bed34c4851db2b9122911dee36cc2bcd48b602bd6668481d72cd139c`；`package.zip.sha256` 78 B / asset digest `a89a5e9bd5fc2f9d031195b0a588077ab52ae4f36f58291034b83f8d071d3408`；`plugin.json` 3,015 B / SHA-256 `c926a8348775b6c15315f5ceb41fd0b21d28705146a6721ec91dbe88ddafa538`；`release-provenance.json` 10,691 B / SHA-256 `4495f2645aaf46cf83e8e793c5af77edc9f3e5b3d5321b316a7f3b10294d31e5`。
+- tracked `package.zip.sha256` 与 `docs/CURRENT-STATUS.md` 已按上述 Release 实际资产回写；回写 PR 为 STOP-BEFORE-MERGE，不改业务代码、版本号、预算阈值、共享 kit 或 tag。
 
 ## 验证清单
 
