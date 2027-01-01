@@ -28,20 +28,23 @@
 
 ---
 
-## 🚀 本次更新要点（v2026.12.75 · 修复 B6/B4/B1：标签目录分页、密钥托管写入与卸载前持久化冲刷）
+## 🚀 本次更新要点（v2027.1.0 · 2027.1.0 统一大版本：SQL 清零 + 四原语接入 + kernel timeout 清理）
 
-> 本版为 2026.12.75 统一发版：闪卡仓修复 B6 标签目录 SQL 显式 `LIMIT/OFFSET` 分页防内核 64 行截断、B4 密钥写入迁移共享 `lv-secret-host` 单写入口（锁内 getConf 回读、槽位合并、allowedHosts 保留、空值删槽、写后核验）、B1 `onunload` 前 `persist.waitAll(3000)` 冲刷持久化队列（`sync-start` 暂存期强制落盘）；同步根仓 kit #94 投影与 `.lv-kit.lock.json`；根仓 O6 SQL 无 LIMIT 静态门禁（PR #95）纳入 12.75 生态基线。不改用户 Markdown、卡片 schema/复习排期、预算阈值与 tracked `package.zip.sha256`（保持 v2026.12.74 Release 值）。
+> 本版为 2027.1.0 统一发版之闪卡仓：O6 SQL 无 LIMIT 12 处清零并纳入根仓 O6 默认 strict；四原语首批接入（`src/core/secrets.ts` 宿主只读收口 `isHostReadOnly`，AI 治理/备份/修复 history 接 `trimBoundedLogEntries`）；同步根仓 kit #99/#100 四原语加固 + B8 bridge fail-closed 与 kit #102 host-readonly 收口投影；清理 `kernel.js` 2 处 `setTimeout`（goja 沙箱无宿主定时器）；同步 `!important` 基线 6,697/138。不改用户 Markdown、卡片 schema/复习排期、预算阈值与 tracked `package.zip.sha256`（保持 v2026.12.75 Release 值）。
 
-- **B6 标签目录分页（PR #162）**：`SELECT DISTINCT tag ...` 改为 `ORDER BY tag LIMIT 500 OFFSET ...` 分批（最多 200 批、重复签名早停），避免 >64 标签目录截断并补 64+ 标签回归夹具。
-- **B4 密钥托管写入（PR #162）**：`src/core/secrets.ts` 迁移共享 `lv-secret-host` 单写入口（Web Locks/同窗队列、锁内 `/api/system/getConf` 新鲜回读、槽位合并、`allowedHosts` 保留、空值删槽、写后核验），保留 readOnly 回退/超时/测试注入语义并补并发回归。
-- **B1 卸载前持久化冲刷（PR #162）**：`onunload` 先 `await persist.waitAll(3000)`（`sync-start` 暂存期强制 flush 落盘）再释放 disposer 与 lifecycle，避免卸载丢最后写入。
-- **Stage B kit #94 / O6**：同步 `src/libs/core/lv-batch-write.ts` / `lv-http.ts` / `lv-sync-safe-persist.ts` 与 lock（generated=54 不变）；根仓 PR #95 O6 门禁（默认 warn + `--sql-limit-strict` / `XIAOLV_SQL_LIMIT_MODE=strict` 开关）上线，本仓 B6 命中随本版清零。
-- **本地构建（2027-01-01，Windows TZ=UTC，v2026.12.75 发版准备）**：`dist/index.js` 897,113 B（gzip 288,349 B，ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,547 B、`dist/kernel.js` 83,529 B、`dist/plugin.json` 3,015 B（version 2026.12.75）、`package.zip` 2,677,865 B / SHA-256 `6b0cb61a212c297c3df19c261507708a9be2ff7787f80007e48172712a846bcb`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.74 Release 值等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 契约全过）。
-- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品体积与散列以 `v2026.12.75` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+- **O6 SQL 无 LIMIT 清零（PR #165）**：12 处查询改为分片 ≤64 / 显式 `LIMIT`（`due-shared`、`siyuan` API、`dialog-actions`/`host-delegates`、维护修复控制器、报告写入、复习面包屑/队列质量、维护页与标签管理），新增 `tests/o6-cards-sql-limit.spec.ts`；根仓 O6 门禁默认 strict，8 仓实跑 0 命中。
+- **四原语首批接入（PR #169）**：`src/core/secrets.ts` 宿主只读判断换 `isHostReadOnly`（保留 `settingsWindow`/`openInWindow` 与 `readOnlyFallback` 结构）；`cost-ledger.ts`（cap 2000，按数值 `at` 保留当月完整性）、`kill-switch.ts`（events cap 50）、`mcp-write-backups`（`status=active` 不被 TTL 误删）、`legacy-exam-repair.ts`（history cap 10）、`provenance.ts`/`content-versions.ts`（仅 `maxEntries` 保护回滚版本）接 `trimBoundedLogEntries`。
+- **kit #99/#100/#102 同步（PR #167 / #168）**：同步 `lv-boundary-schema`/`lv-bounded-log`/`lv-host-readonly`/`lv-window-bus`、B8 `ecosystem-bridge-kit` unknown fail-closed 与 `lv-ai-router`/`lv-secret-host` host-readonly 收口投影；`.lv-kit.lock.json` 刷新（generated=54 不变）。
+- **kernel.js setTimeout 清理（PR #170）**：`src/kernel/lv-cards-capability.ts` 移除 2 处 `setTimeout`（goja 无宿主定时器），新增 `kernel-goja-env-guard` 守卫 `kernel.js` 无 `setTimeout`/DOM/require。
+- **红线基线（PR #166）**：`scripts/important-baseline.json` 同步 `!important` 6,697/138。
+- **生态同发版（2027.1.0）**：SQL 无 LIMIT 清零 + O6 默认 strict、B8 unknown fail-closed、四原语加固与 8 仓首批接入、雷切 JS→TS 70/70、T-W4-07 PR4 共享契约 fixture 与 speed 首仓接入、`!important` 6,697/138、lv-cards kernel timeout 清理。
+- **本地构建（2027-01-01，Windows TZ=UTC，v2027.1.0 发版准备）**：`dist/index.js` 899,375 B（gzip 289,049 B，ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,547 B、`dist/kernel.js` 84,675 B、`dist/plugin.json` 3,013 B（version 2027.1.0）、`package.zip` 2,682,509 B / SHA-256 `9e631ef62c686ec30d558681b153ddc3d67e2875b605ef50dac02e06e3c469f9`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.75 Release 值等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 契约全过）。
+- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品体积与散列以 `v2027.1.0` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2026.12.75**：B6/B4/B1 缺陷修复——标签目录分页、密钥托管写入迁移 `lv-secret-host`、卸载前持久化冲刷与 kit #94 同步（PR #162）。
 - **v2026.12.74**：WP2 共享 kit 收尾——lv-ui 浅色 muted 对比度 `#26262ea3 → #26262eb0`、notice-kit 7 处小字号统一 12px 与 Stage B sync-kit（PR #159）。
 - **v2026.12.72**：T-W2-16/lv-http/lv-ial、T-W2-12 sync-safe、T-W2-17 kernel-readonly 薄壳、T-W2-13 keyed `{#each}` 清零、T-W3-11 12px 与 12.72 sync-kit（PR #149–#156）。
 - **v2026.12.71**：W5-B3 P3-2a–2g sharedSlots 迁移（55 键）与 12.71 Stage B sync-kit（PR #146）。
