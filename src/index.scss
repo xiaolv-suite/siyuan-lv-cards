@@ -3912,7 +3912,7 @@ pre,
         padding: 6px 12px;
         border-radius: 999px;
         border: 1px solid color-mix(in srgb, var(--lv-color-brand, #5e59cb) 26%, var(--lv-border, rgba(39, 38, 53, 0.12)));
-        background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb) 8%);
+        background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb));
         color: var(--lv-color-text, #272635);
         font-size: 12.5px;
         font-weight: 600;
@@ -3946,7 +3946,7 @@ pre,
 
         &:hover {
             transform: none;
-            background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb) 8%);
+            background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb));
         }
     }
 }
@@ -3974,7 +3974,7 @@ pre,
 @media (hover: none) {
     .lv-doc-micro-root .lv-doc-micro-badge:hover {
         transform: none;
-        background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb) 8%);
+        background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb));
         box-shadow: var(--lv-shadow-2, 0 4px 12px rgba(20, 18, 40, 0.14));
     }
 }
