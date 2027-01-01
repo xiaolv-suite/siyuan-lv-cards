@@ -11,7 +11,6 @@ import {
     bindCardsSecretSlots,
 } from "@/core/secrets";
 import {
-    LV_CARDS_KERNEL_FETCH_TIMEOUT_MS,
     createLvCardsHandler,
 } from "@/kernel/lv-cards-capability";
 import {
@@ -128,11 +127,11 @@ describe("T-W2-16 第二批：闪卡 fetch 超时 abort", () => {
         expect([...files.keys()].some((key) => key.endsWith(LEGACY_EXAM_REPAIR_BACKUP_KEY))).toBe(true);
     });
 
-    it("内核 capability 的 client.fetch 默认有界超时并 abort signal", async () => {
-        expect(LV_CARDS_KERNEL_FETCH_TIMEOUT_MS).toBeGreaterThan(0);
+    it("内核 capability 不自设超时（goja 无 setTimeout/AbortController）：只转发 client.fetch，由宿主调用方超时兜底", async () => {
         vi.useFakeTimers();
-        let aborted = false;
-        let capturedSignal: AbortSignal | null = null;
+        let capturedPath = "";
+        let capturedInit: Record<string, unknown> | undefined;
+        let resolveFetch: ((value: any) => void) | null = null;
         const api = {
             plugin: { name: "siyuan-lv-cards" },
             storage: {
@@ -140,27 +139,33 @@ describe("T-W2-16 第二批：闪卡 fetch 超时 abort", () => {
                 put: async () => {},
             },
             client: {
-                fetch: (_path: string, init?: Record<string, unknown>) => {
-                    capturedSignal = (init?.signal as AbortSignal) ?? null;
-                    return new Promise((_resolve, reject) => {
-                        capturedSignal?.addEventListener("abort", () => {
-                            aborted = true;
-                            reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
-                        });
-                    });
+                fetch: (path: string, init?: Record<string, unknown>) => {
+                    capturedPath = path;
+                    capturedInit = init;
+                    return new Promise((resolve) => { resolveFetch = resolve; });
                 },
             },
         };
         const handler = createLvCardsHandler(api as any);
         const pending = handler({ action: "stats" });
-        await Promise.resolve();
-        await Promise.resolve();
-        await Promise.resolve();
-        await vi.advanceTimersByTimeAsync(LV_CARDS_KERNEL_FETCH_TIMEOUT_MS + 10);
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+
+        expect(capturedPath).toBe("/api/flashcard/getStatistics");
+        // 不自带 signal（AbortController 是宿主 API，goja 不一定有），也不传入自定义超时字段
+        expect(capturedInit).toMatchObject({ method: "POST", headers: { "Content-Type": "application/json" } });
+        expect(capturedInit && "signal" in capturedInit).toBe(false);
+
+        // 假时钟推进到原 15s 超时点之后：kernel 侧没有 timer，既不会 reject 出 kernel_timeout，也不提前结束
+        let settled = false;
+        void pending.then(() => { settled = true; }, () => { settled = true; });
+        await vi.advanceTimersByTimeAsync(60_000);
+        for (let i = 0; i < 6; i += 1) await Promise.resolve();
+        expect(settled).toBe(false);
+
+        // 由宿主调用方（client.fetch 自身）决定何时返回/超时；返回后 kernel 正常走完信封
+        resolveFetch?.({ status: 200, text: async () => JSON.stringify({ code: 0, data: {} }) });
         const res = await pending;
-        expect(res).toMatchObject({ ok: false, error: { code: "kernel_timeout" } });
-        expect(aborted).toBe(true);
-        expect(capturedSignal).toBeInstanceOf(AbortSignal);
+        expect(res).toMatchObject({ ok: true, action: "stats" });
     });
 
     it("legacy-exam-repair-host 改用 lv-http 共享超时原语并 cleanup", () => {
