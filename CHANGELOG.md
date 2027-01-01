@@ -1,5 +1,21 @@
 # Changelog
 
+## v2027.1.0 - 2027-01-01
+
+### 2027.1.0 · 统一大版本（闪卡）：O6 SQL 无 LIMIT 清零、四原语首批接入与 kernel timeout 清理
+
+> 承接 `v2026.12.75`。本版为 2027.1.0 统一发版之闪卡仓：O6 SQL 无 LIMIT 12 处清零并同步根仓 O6 默认 strict；四原语首批接入（`src/core/secrets.ts` 宿主只读统一 `isHostReadOnly`，AI 治理日志/备份/修复 history 接 `trimBoundedLogEntries`）；同步根仓 kit #99/#100 四原语加固 + B8 bridge fail-closed 与 kit #102 host-readonly 收口投影；清理 `kernel.js` 2 处 `setTimeout`（goja 沙箱无宿主定时器）；`!important` 基线同步 6,697/138。不改用户 Markdown、卡片 schema/复习排期、预算阈值与 tracked `package.zip.sha256`（保持 v2026.12.75 Release 值）。
+
+- **O6 SQL 无 LIMIT 清零（PR #165）**：`src/api/due-shared.ts`、`src/api/siyuan.ts`、`src/bootstrap/dialog-actions.ts`、`src/bootstrap/host-delegates.ts`、`src/core/maintenance-repair-controller.ts`、`src/core/report-writer.ts`、`src/core/review-breadcrumbs.ts`、`src/core/review-queue-quality.ts`、`src/ui/maintenance-page.svelte`、`src/ui/manager.svelte` 等 12 处改为分片 ≤64 / 显式 `LIMIT`，新增 `tests/o6-cards-sql-limit.spec.ts`；根仓 O6 门禁默认 strict，8 仓实跑 0 命中。
+- **四原语首批接入（PR #169）**：`src/core/secrets.ts` 手写宿主只读检查换 `isHostReadOnly`（保留 `settingsWindow`/`openInWindow` 本地条件与 `readOnlyFallback` 结构）；`cost-ledger.ts`（cap 2000，按数值 `at` 且保留当月完整性）、`kill-switch.ts`（events cap 50）、`mcp-write-backups`（`kernel/lv-cards-capability.ts`，`status=active` 不被 TTL 误删）、`legacy-exam-repair.ts`（repair history cap 10）、`provenance.ts` / `content-versions.ts`（仅 `maxEntries` 保护回滚版本）统一接 `trimBoundedLogEntries`。
+- **kit 投影同步（PR #167 / #168）**：同步根仓 kit #99/#100 四原语加固（`lv-boundary-schema` / `lv-bounded-log` / `lv-host-readonly` / `lv-window-bus` 与 B8 `ecosystem-bridge-kit` unknown fail-closed）及 kit #102 `lv-ai-router` / `lv-secret-host` host-readonly 收口投影；`.lv-kit.lock.json` 同步刷新（generated=54 不变）。
+- **kernel.js setTimeout 清理（PR #170）**：`src/kernel/lv-cards-capability.ts` 移除 2 处 `setTimeout` 超时比赛（改由宿主调用方超时并保留 app 侧 fetch 超时语义），新增 `tests/kernel-goja-env-guard.spec.ts` 守卫 `kernel.js` 无 `setTimeout`/DOM/require。
+- **红线基线（PR #166）**：`scripts/important-baseline.json` 同步根仓 PR #98 的 `!important` 基线 6,697/138。
+- **生态同发版（2027.1.0）**：八仓统一——SQL 无 LIMIT 清零 + O6 默认 strict、B8 unknown fail-closed、四原语加固与 8 仓只读/有界日志首批接入、雷切 JS→TS 70/70、T-W4-07 PR4 共享内核契约 fixture 与 speed 首仓接入、`!important` 6,697/138、lv-cards kernel timeout 清理。
+- **本地构建（2027-01-01，Windows，TZ=UTC，v2027.1.0 发版准备）**：`dist/index.js` 899,375 B（gzip 289,049 B；ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,547 B、`dist/kernel.js` 84,675 B、`dist/plugin.json` 3,013 B（version 2027.1.0）、`package.zip` 2,682,509 B / SHA-256 `9e631ef62c686ec30d558681b153ddc3d67e2875b605ef50dac02e06e3c469f9`（本地 Windows 快照留档；tracked `package.zip.sha256` 保持 v2026.12.75 Release 值等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 契约全过）。
+- **版本与文档**：`package.json`、`plugin.json`、`src/core/lvcards-package.ts`、`src/bootstrap/dialog-actions.ts`、`tests/wave2-cards-1260.spec.ts`、中英文 README、`CHANGELOG.md`、`docs/CURRENT-STATUS.md`、`docs/releases/release-notes-2027.1.0.md`、`docs/v2027.1.0-change-log.md` 同步 `2027.1.0`；README 仅最新 `v2027.1.0` 直显，`v2026.12.75` 移入折叠区。
+- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；发布资产以 `v2027.1.0` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+
 ## v2026.12.75 - 2027-01-01
 
 ### 2026.12.75 · 闪卡修复（B6/B4/B1）：标签目录分页、密钥写入迁移 lv-secret-host、卸载前持久化冲刷与 kit #94 同步
