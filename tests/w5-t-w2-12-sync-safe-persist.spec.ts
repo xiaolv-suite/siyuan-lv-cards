@@ -120,12 +120,29 @@ describe("T-W2-12 小驴闪卡：createPersist 复用 lvSyncSafePersist（保留
         }
     });
 
-    it("生产接线：setupStorageInfrastructure 用 plugin.eventBus 适配器，onunload 调 persist.dispose()", () => {
+    it("waitAll 在 sync-start 暂存期强制冲刷 pending（卸载前不丢最后写入）", async () => {
+        const writes: Array<{ key: string; data: any }> = [];
+        const target = makeTarget();
+        const q = createPersist(async (key, data) => { writes.push({ key, data }); }, { syncSafeEventTarget: target });
+        target.fire("sync-start");
+        await q.save("cards.json", { step: 1 });
+        expect(writes).toHaveLength(0);
+        const ok = await q.waitAll(1000);
+        expect(ok).toBe(true);
+        expect(writes).toEqual([{ key: "cards.json", data: { step: 1 } }]);
+        q.dispose();
+    });
+
+    it("生产接线：setupStorageInfrastructure 用 plugin.eventBus 适配器，onunload 先 waitAll 再 dispose", () => {
         const setupSource = fs.readFileSync(path.resolve(__dirname, "../src/bootstrap/storage-setup.ts"), "utf8");
         const indexSource = fs.readFileSync(path.resolve(__dirname, "../src/index.ts"), "utf8");
         expect(setupSource).toMatch(/function createPersistSyncEventTarget\(plugin: any\): LvSyncSafeEventTarget \| null/);
         expect(setupSource).toMatch(/bus\.on\(type, listener\)/);
         expect(setupSource).toMatch(/syncSafeEventTarget: createPersistSyncEventTarget\(plugin\)/);
-        expect(indexSource).toMatch(/this\.persist\.dispose\(\)/);
+        const unloadSource = indexSource.slice(indexSource.indexOf("public async onunload()"));
+        const waitAllIndex = unloadSource.indexOf("this.persist.waitAll(3000)");
+        const disposeIndex = unloadSource.indexOf("this.persist.dispose()");
+        expect(waitAllIndex).toBeGreaterThan(0);
+        expect(disposeIndex).toBeGreaterThan(waitAllIndex);
     });
 });

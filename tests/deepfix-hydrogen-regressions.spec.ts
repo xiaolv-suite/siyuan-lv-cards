@@ -327,15 +327,14 @@ describe("Hydrogen-3/4 全生态实机复现缺陷回归套件 (P0 / P1 / P2)", 
 
         it("bindCardsSecretSlots 写后回读核验不一致时拒绝返回 ok", async () => {
             const host: any = { siyuan: { config: { secrets: { items: [] } } } };
-            const fetchFn = vi.fn().mockResolvedValue({
+            const fetchFn = vi.fn(async (url: string) => ({
                 ok: true,
                 status: 200,
                 clone() { return this; },
-                json: async () => ({
-                    code: 0,
-                    data: { items: [] }, // 模拟服务端未实际落库
-                }),
-            });
+                json: async () => url === "/api/system/getConf"
+                    ? { code: 0, data: { conf: { secrets: { items: [] } } } }
+                    : { code: 0, data: { items: [] } }, // 模拟服务端未实际落库
+            }));
 
             const res = await bindCardsSecretSlots({
                 updates: { [CARDS_SECRET_SLOTS.aiKey]: "sk-must-verify" },

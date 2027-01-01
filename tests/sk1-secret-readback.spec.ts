@@ -239,10 +239,12 @@ describe("SK1 · setSecrets 真实回读", () => {
 
     it("保存：服务端回显 items 才成功，显示跟随回显", async () => {
         const host = makeHost([]);
-        const fetchFn = vi.fn().mockResolvedValue(makeResponse({
-            code: 0,
-            data: { items: [{ name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null }] },
-        }));
+        const fetchFn = vi.fn(async (url: string) => url === "/api/system/getConf"
+            ? makeResponse({ code: 0, data: { conf: { secrets: { items: [] } } } })
+            : makeResponse({
+                code: 0,
+                data: { items: [{ name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null }] },
+            }));
         const res = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: SECRET },
             host,
@@ -259,11 +261,17 @@ describe("SK1 · setSecrets 真实回读", () => {
     });
 
     it("清空：回显已无目标槽才成功，显示转为未配置", async () => {
-        const host = makeHost([{ name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null }]);
-        const fetchFn = vi.fn().mockResolvedValue(makeResponse({
-            code: 0,
-            data: { items: [{ name: "other", value: "keep", allowedHosts: null }] },
-        }));
+        const initial = [
+            { name: "other", value: "keep", allowedHosts: null },
+            { name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null },
+        ];
+        const host = makeHost(initial);
+        const fetchFn = vi.fn(async (url: string) => url === "/api/system/getConf"
+            ? makeResponse({ code: 0, data: { conf: { secrets: { items: initial } } } })
+            : makeResponse({
+                code: 0,
+                data: { items: [{ name: "other", value: "keep", allowedHosts: null }] },
+            }));
         const res = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: "" },
             host,
@@ -280,11 +288,14 @@ describe("SK1 · setSecrets 真实回读", () => {
     });
 
     it("清空未落库：回显仍含目标槽 → 失败，不当作已清空", async () => {
-        const host = makeHost([{ name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null }]);
-        const fetchFn = vi.fn().mockResolvedValue(makeResponse({
-            code: 0,
-            data: { items: [{ name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null }] },
-        }));
+        const initial = [{ name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null }];
+        const host = makeHost(initial);
+        const fetchFn = vi.fn(async (url: string) => url === "/api/system/getConf"
+            ? makeResponse({ code: 0, data: { conf: { secrets: { items: initial } } } })
+            : makeResponse({
+                code: 0,
+                data: { items: initial },
+            }));
         const res = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: "" },
             host,
@@ -298,7 +309,16 @@ describe("SK1 · setSecrets 真实回读", () => {
 
     it("无回显：fail-closed，不把待写值写进缓存自证", async () => {
         const host = makeHost([]);
-        const fetchFn = vi.fn().mockResolvedValue(makeResponse({ code: 0 }));
+        let confReads = 0;
+        const fetchFn = vi.fn(async (url: string) => {
+            if (url === "/api/system/getConf") {
+                confReads += 1;
+                return confReads === 1
+                    ? makeResponse({ code: 0, data: { conf: { secrets: { items: [] } } } })
+                    : makeResponse({ code: 0 });
+            }
+            return makeResponse({ code: 0 });
+        });
         const res = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: SECRET },
             host,
@@ -364,12 +384,14 @@ describe("SK1 · 日志与错误原因不含敏感值", () => {
         ];
         const host = makeHost([]);
 
-        const saveOk = vi.fn().mockResolvedValue({
+        const saveOk = vi.fn(async (url: string) => ({
             ok: true,
             status: 200,
             clone() { return this; },
-            json: async () => ({ code: 0, data: { items: [{ name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null }] } }),
-        });
+            json: async () => url === "/api/system/getConf"
+                ? { code: 0, data: { conf: { secrets: { items: [] } } } }
+                : { code: 0, data: { items: [{ name: CARDS_SECRET_SLOTS.aiKey, value: SECRET, allowedHosts: null }] } },
+        }));
         await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: SECRET },
             host,
@@ -377,12 +399,21 @@ describe("SK1 · 日志与错误原因不含敏感值", () => {
             plugin: { getSecret: () => "" },
         });
 
-        const noEcho = vi.fn().mockResolvedValue({
+        let confReads = 0;
+        const noEcho = vi.fn(async (url: string) => ({
             ok: true,
             status: 200,
             clone() { return this; },
-            json: async () => ({ code: 0 }),
-        });
+            json: async () => {
+                if (url === "/api/system/getConf") {
+                    confReads += 1;
+                    return confReads === 1
+                        ? { code: 0, data: { conf: { secrets: { items: [] } } } }
+                        : { code: 0 };
+                }
+                return { code: 0 };
+            },
+        }));
         const failed = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: SECRET },
             host,

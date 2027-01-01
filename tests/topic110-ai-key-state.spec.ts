@@ -290,7 +290,16 @@ describe("topic#110 · 4. setSecrets readback 校验", () => {
 
     it("响应不含 items：不当成功，且不拿请求体污染本地缓存", async () => {
         const host = makeHost();
-        const fetchFn = vi.fn().mockResolvedValue(makeResponse({ code: 0 }));
+        let confReads = 0;
+        const fetchFn = vi.fn(async (url: string) => {
+            if (url === "/api/system/getConf") {
+                confReads += 1;
+                return confReads === 1
+                    ? makeResponse({ code: 0, data: { conf: { secrets: { items: [] } } } })
+                    : makeResponse({ code: 0 });
+            }
+            return makeResponse({ code: 0 });
+        });
         const res = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: "sk-new" },
             host,
@@ -305,10 +314,12 @@ describe("topic#110 · 4. setSecrets readback 校验", () => {
 
     it("响应 items 缺目标槽 → secret_readback_mismatch", async () => {
         const host = makeHost();
-        const fetchFn = vi.fn().mockResolvedValue(makeResponse({
-            code: 0,
-            data: { items: [{ name: "other_secret", value: "keep", allowedHosts: null }] },
-        }));
+        const fetchFn = vi.fn(async (url: string) => url === "/api/system/getConf"
+            ? makeResponse({ code: 0, data: { conf: { secrets: { items: [{ name: "other_secret", value: "keep", allowedHosts: null }] } } } })
+            : makeResponse({
+                code: 0,
+                data: { items: [{ name: "other_secret", value: "keep", allowedHosts: null }] },
+            }));
         const res = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: "sk-new" },
             host,
@@ -322,15 +333,17 @@ describe("topic#110 · 4. setSecrets readback 校验", () => {
 
     it("响应 items 含目标槽 → 成功，并以服务端回显表更新缓存", async () => {
         const host = makeHost();
-        const fetchFn = vi.fn().mockResolvedValue(makeResponse({
-            code: 0,
-            data: {
-                items: [
-                    { name: "existing_other_secret", value: "keep-me", allowedHosts: null },
-                    { name: CARDS_SECRET_SLOTS.aiKey, value: "sk-new", allowedHosts: null },
-                ],
-            },
-        }));
+        const fetchFn = vi.fn(async (url: string) => url === "/api/system/getConf"
+            ? makeResponse({ code: 0, data: { conf: { secrets: { items: [{ name: "existing_other_secret", value: "keep-me", allowedHosts: null }] } } } })
+            : makeResponse({
+                code: 0,
+                data: {
+                    items: [
+                        { name: "existing_other_secret", value: "keep-me", allowedHosts: null },
+                        { name: CARDS_SECRET_SLOTS.aiKey, value: "sk-new", allowedHosts: null },
+                    ],
+                },
+            }));
         const res = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: "sk-new" },
             host,
@@ -346,12 +359,15 @@ describe("topic#110 · 4. setSecrets readback 校验", () => {
     });
 
     it("清除槽位：响应仍含目标槽 → 失败（删除未落库）", async () => {
-        setWindowSecrets([{ name: CARDS_SECRET_SLOTS.aiKey, value: "sk-old" }]);
-        const host = { siyuan: { config: { secrets: { items: [{ name: CARDS_SECRET_SLOTS.aiKey, value: "sk-old", allowedHosts: null }] } } } } as any;
-        const fetchFn = vi.fn().mockResolvedValue(makeResponse({
-            code: 0,
-            data: { items: [{ name: CARDS_SECRET_SLOTS.aiKey, value: "sk-old", allowedHosts: null }] },
-        }));
+        const initial = [{ name: CARDS_SECRET_SLOTS.aiKey, value: "sk-old", allowedHosts: null }];
+        setWindowSecrets(initial);
+        const host = { siyuan: { config: { secrets: { items: initial } } } } as any;
+        const fetchFn = vi.fn(async (url: string) => url === "/api/system/getConf"
+            ? makeResponse({ code: 0, data: { conf: { secrets: { items: initial } } } })
+            : makeResponse({
+                code: 0,
+                data: { items: initial },
+            }));
         const res = await bindCardsSecretSlots({
             updates: { [CARDS_SECRET_SLOTS.aiKey]: "" },
             host,

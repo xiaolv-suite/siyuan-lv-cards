@@ -201,7 +201,7 @@ describe("plugin command palette lifecycle", () => {
         const opening = host.open();
         // T-W1-03：dialog-extras 懒 chunk 引入一个异步模块加载边界；等待真正的 loadChunk 发起后再卸载。
         await vi.waitFor(() => expect(loadChunk).toHaveBeenCalled());
-        host.unload();
+        await host.unload();
         if (outcome === "resolve") pending.resolve(chunk);
         else pending.reject(new Error("late chunk failure"));
         await opening;
@@ -218,7 +218,7 @@ describe("plugin command palette lifecycle", () => {
         const host = createHost();
         await host.open();
         const active = dialogs[0];
-        host.unload();
+        await host.unload();
         expect(active.close).toHaveBeenCalledTimes(1);
         expect(document.contains(active.element)).toBe(false);
         await host.open();
@@ -274,7 +274,7 @@ describe("plugin command palette lifecycle", () => {
             old.close();
             await host.open();
         } else {
-            host.unload();
+            await host.unload();
         }
 
         old.props.onrun(wizard);
@@ -295,7 +295,7 @@ describe("plugin command palette lifecycle", () => {
         await first.open();
         expect(dialogs).toHaveLength(2);
         expect(document.activeElement).toBe(dialogs[0].input);
-        first.unload();
+        await first.unload();
         expect(dialogs[0].close).toHaveBeenCalledTimes(1);
         expect(dialogs[1].close).not.toHaveBeenCalled();
         await second.open();

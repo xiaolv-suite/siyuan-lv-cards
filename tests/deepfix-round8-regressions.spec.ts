@@ -78,34 +78,67 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
                     },
                 },
             };
-            const fetchFn = vi.fn().mockResolvedValue({
+            const fetchFn = vi.fn(async (url: string) => ({
                 ok: true,
                 status: 200,
                 clone() { return this; },
-                json: async () => ({
-                    code: 0,
-                    data: {
-                        items: [
-                            { name: "existing_other_secret", value: "keep-me", allowedHosts: null },
-                            { name: CARDS_SECRET_SLOTS.aiKey, value: "sk-bound-999", allowedHosts: null },
-                        ],
+                json: async () => url === "/api/system/getConf"
+                    ? { code: 0, data: { conf: { secrets: { items: [{ name: "existing_other_secret", value: "keep-me", allowedHosts: null }] } } } }
+                    : {
+                        code: 0,
+                        data: {
+                            items: [
+                                { name: "existing_other_secret", value: "keep-me", allowedHosts: null },
+                                { name: CARDS_SECRET_SLOTS.aiKey, value: "sk-bound-999", allowedHosts: null },
+                            ],
+                        },
                     },
-                }),
-            });
+            }));
             const res = await bindCardsSecretSlots({
                 updates: { [CARDS_SECRET_SLOTS.aiKey]: "sk-bound-999" },
                 host,
                 fetchFn: fetchFn as any,
             });
             expect(res.ok).toBe(true);
-            expect(fetchFn).toHaveBeenCalledTimes(1);
-            const [url, init] = fetchFn.mock.calls[0];
+            expect(fetchFn).toHaveBeenCalledTimes(2);
+            expect(fetchFn.mock.calls[0][0]).toBe("/api/system/getConf");
+            const [url, init] = fetchFn.mock.calls[1];
             expect(url).toBe("/api/setting/setSecrets");
             const sent = JSON.parse(init.body);
             expect(sent.items).toEqual([
                 { name: "existing_other_secret", value: "keep-me", allowedHosts: null },
-                { name: CARDS_SECRET_SLOTS.aiKey, value: "sk-bound-999", allowedHosts: null },
+                { name: CARDS_SECRET_SLOTS.aiKey, value: "sk-bound-999" },
             ]);
+        });
+
+        it("B4 bindCardsSecretSlots 走共享锁回读：两写者并发交错时双方槽位均保留", async () => {
+            let serverItems: Array<{ name: string; value: string; allowedHosts: string[] | null }> = [
+                { name: "existing_other_secret", value: "keep-me", allowedHosts: null },
+            ];
+            const makeMockFetch = (delayMs: number) => vi.fn(async (url: string, init?: any) => {
+                if (url === "/api/system/getConf") {
+                    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+                    const snapshot = serverItems.map((it) => ({ ...it }));
+                    return { ok: true, status: 200, clone() { return this; }, json: async () => ({ code: 0, data: { conf: { secrets: { items: snapshot } } } }) };
+                }
+                const body = JSON.parse(String(init?.body ?? "{}"));
+                serverItems = body.items.map((it: any) => ({ ...it }));
+                const echoed = serverItems.map((it) => ({ ...it }));
+                return { ok: true, status: 200, clone() { return this; }, json: async () => ({ code: 0, data: { items: echoed } }) };
+            });
+            const staleHostA: any = { siyuan: { config: { secrets: { items: [{ name: "existing_other_secret", value: "keep-me", allowedHosts: null }] } } } };
+            const staleHostB: any = { siyuan: { config: { secrets: { items: [{ name: "existing_other_secret", value: "keep-me", allowedHosts: null }] } } } };
+            const [resA, resB] = await Promise.all([
+                bindCardsSecretSlots({ updates: { [CARDS_SECRET_SLOTS.aiKey]: "sk-writer-a" }, host: staleHostA, fetchFn: makeMockFetch(15) as any }),
+                bindCardsSecretSlots({ updates: { [CARDS_SECRET_SLOTS.ankiClientKey]: "anki-writer-b" }, host: staleHostB, fetchFn: makeMockFetch(0) as any }),
+            ]);
+            expect(resA.ok).toBe(true);
+            expect(resB.ok).toBe(true);
+            expect(serverItems.map((it) => `${it.name}=${it.value}`).sort()).toEqual([
+                "existing_other_secret=keep-me",
+                `${CARDS_SECRET_SLOTS.aiKey}=sk-writer-a`,
+                `${CARDS_SECRET_SLOTS.ankiClientKey}=anki-writer-b`,
+            ].sort());
         });
 
         it("settings.svelte 已移除 v0.1 内部版本标签与重复外观挂载，并规范双行顶栏与通栏底栏结构", () => {

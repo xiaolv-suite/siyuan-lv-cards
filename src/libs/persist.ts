@@ -187,7 +187,13 @@ export function createPersist(impl: (key: string, data: unknown) => Promise<void
             getStore(key).markPersisted(snapshot(data));
         },
         async waitAll(deadlineMs = 3000): Promise<boolean> {
-            const all = Promise.all([...stores.values()].map((store) => store.flush().catch(() => undefined))).then(() => true);
+            // 卸载/重载前强制冲刷：即使正处于 sync-start 暂存期，也必须把 pending 写盘，
+            // 不能因 syncing=true 让 flush() 直接返回 "syncing" 而丢失最后改动。
+            syncing = false;
+            const all = Promise.all([...stores.values()].map((store) => {
+                if (store.isSyncing()) store.handleSyncEnd();
+                return store.flush().catch(() => undefined);
+            })).then(() => true);
             let timer: ReturnType<typeof setTimeout> | undefined;
             const deadline = new Promise<boolean>(resolve => {
                 timer = setTimeout(() => resolve(false), Math.max(0, deadlineMs));

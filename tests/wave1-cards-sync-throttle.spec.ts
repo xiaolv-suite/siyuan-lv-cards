@@ -49,6 +49,42 @@ describe("T-W1-12 cards: 序列化内容哈希短路 / 启动静置零无变更�
         await coordinator.flush();
     });
 
+    it("B1：syncing=true 时 save 后立即卸载，onunload 冲刷持久化队列并调用 saveData writer", async () => {
+        const listeners = new Map<string, Array<(event: unknown) => void>>();
+        const syncTarget = {
+            addEventListener(type: string, fn: (event: unknown) => void) {
+                if (!listeners.has(type)) listeners.set(type, []);
+                listeners.get(type)!.push(fn);
+            },
+            removeEventListener(type: string, fn: (event: unknown) => void) {
+                const list = listeners.get(type) || [];
+                const i = list.indexOf(fn);
+                if (i >= 0) list.splice(i, 1);
+            },
+            fire(type: string) {
+                for (const fn of (listeners.get(type) || []).slice()) fn({ type });
+            },
+        };
+        const plugin = new LvCardsPlugin({ app: {}, name: "siyuan-lv-cards" } as any);
+        plugin.i18n = {} as any;
+        plugin.loadData = vi.fn(async () => null);
+        const saveSpy = vi.fn(async () => undefined);
+        plugin.saveData = saveSpy;
+
+        const q = createPersist((key, data) => plugin.saveData(key, data), { syncSafeEventTarget: syncTarget });
+        (plugin as any).persist = q;
+        const disposeSpy = vi.spyOn(q, "dispose");
+
+        syncTarget.fire("sync-start");
+        await q.save("unload-flush.json", { n: 1 });
+        expect(saveSpy).not.toHaveBeenCalled();
+
+        await plugin.onunload();
+
+        expect(saveSpy).toHaveBeenCalledWith("unload-flush.json", { n: 1 });
+        expect(disposeSpy).toHaveBeenCalledTimes(1);
+    });
+
     it("Tier 1 装载后未变更的 settings 保存被短路，变更后正常落盘", async () => {
         const plugin = new LvCardsPlugin({ app: {}, name: "siyuan-lv-cards" } as any);
         plugin.i18n = {} as any;
