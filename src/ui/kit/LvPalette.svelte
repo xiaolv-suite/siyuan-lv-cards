@@ -288,7 +288,7 @@
         color: var(--lv-color-text-muted);
 
         span {
-            font-family: var(--lv-font-mono, monospace);
+            font-family: var(--b3-font-family-code, monospace);
             font-variant-numeric: tabular-nums;
             padding: var(--lv-space-hairline) calc(var(--lv-space-unit) * 2);
             border-radius: var(--lv-r-tag);

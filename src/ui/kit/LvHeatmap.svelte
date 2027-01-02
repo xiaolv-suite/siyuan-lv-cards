@@ -227,7 +227,7 @@
         width: 100%;
         max-width: 100%;
         overflow: hidden;
-        font-family: var(--lv-font-sans, Inter, "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif);
+        font-family: var(--b3-font-family, Inter, "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif);
         font-variant-numeric: tabular-nums;
     }
     .lv-heat-surface {

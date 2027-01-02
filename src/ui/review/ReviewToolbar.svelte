@@ -904,8 +904,8 @@
                 max-width: 132px;
                 min-width: 0;
                 flex: 0 1 auto;
-                height: 36px !important;
-                min-height: 36px !important;
+                height: 44px !important;
+                min-height: 44px !important;
                 padding: 0 6px;
                 overflow: visible;
                 .lv-scope-summary-text {
@@ -925,15 +925,15 @@
                     transform: translateY(-50%);
                 }
             }
-            /* 闪卡-M 返修：36px 视觉 + 8px 间距 = 44px 节距（热区边界零重叠），overflow 放开避免 ::after 被裁 */
+            /* T-P1-12：44px 真实按钮（原 36px 视觉靠 ::after 扩热区），overflow 放开避免 ::after 被裁 */
             .lv-tool-btn-label { display: inline; }
             .lv-tool-btn {
                 position: relative;
                 overflow: visible !important;
                 box-sizing: border-box;
-                min-width: 36px !important;
-                min-height: 36px !important;
-                height: 36px !important;
+                min-width: 44px !important;
+                min-height: 44px !important;
+                height: 44px !important;
                 padding: 0 6px !important;
                 justify-content: center;
                 gap: calc(var(--lv-space-unit) * 1);
@@ -949,7 +949,7 @@
                 }
             }
             .lv-tool-btn:not(.lv-cram-btn) {
-                width: 36px;
+                width: 44px;
                 padding: 0 !important;
             }
             .lv-tool-btn:not(.lv-cram-btn) .lv-tool-btn-label { display: none; }
@@ -982,8 +982,8 @@
                 max-width: 132px;
                 min-width: 0;
                 flex: 0 1 auto;
-                height: 36px !important;
-                min-height: 36px !important;
+                height: 44px !important;
+                min-height: 44px !important;
                 padding: 0 6px;
                 overflow: visible;
                 .lv-scope-summary-text {
@@ -1003,15 +1003,15 @@
                     transform: translateY(-50%);
                 }
             }
-            /* 闪卡-M 返修：36px 视觉 + 8px 间距 = 44px 节距（热区边界零重叠），overflow 放开避免 ::after 被裁 */
+            /* T-P1-12：44px 真实按钮（原 36px 视觉靠 ::after 扩热区），overflow 放开避免 ::after 被裁 */
             .lv-tool-btn-label { display: inline; }
             .lv-tool-btn {
                 position: relative;
                 overflow: visible !important;
                 box-sizing: border-box;
-                min-width: 36px !important;
-                min-height: 36px !important;
-                height: 36px !important;
+                min-width: 44px !important;
+                min-height: 44px !important;
+                height: 44px !important;
                 padding: 0 6px !important;
                 justify-content: center;
                 gap: calc(var(--lv-space-unit) * 1);
@@ -1027,7 +1027,7 @@
                 }
             }
             .lv-tool-btn:not(.lv-cram-btn) {
-                width: 36px;
+                width: 44px;
                 padding: 0 !important;
             }
             .lv-tool-btn:not(.lv-cram-btn) .lv-tool-btn-label { display: none; }
@@ -1046,8 +1046,8 @@
         .lv-head-tools {
             gap: 8px;
             .lv-cram-btn {
-                min-width: 36px !important;
-                width: 36px;
+                min-width: 44px !important;
+                width: 44px;
                 padding: 0 !important;
                 .lv-tool-btn-label { display: none; }
             }
@@ -1057,8 +1057,8 @@
         .lv-head-tools {
             gap: 8px;
             .lv-cram-btn {
-                min-width: 36px !important;
-                width: 36px;
+                min-width: 44px !important;
+                width: 44px;
                 padding: 0 !important;
                 .lv-tool-btn-label { display: none; }
             }

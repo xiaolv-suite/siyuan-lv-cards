@@ -407,7 +407,7 @@
     .lv-src-history__item.is-current { border-color: var(--lv-color-primary, var(--b3-theme-primary, #3575f0)); }
     .lv-src-history__item.is-selected { box-shadow: inset 0 0 0 1px var(--lv-color-primary, var(--b3-theme-primary, #3575f0)); }
     .lv-src-history__item-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .lv-src-history__rid { font-family: var(--lv-font-mono, ui-monospace, monospace); font-size: 12px; }
+    .lv-src-history__rid { font-family: var(--b3-font-family-code, ui-monospace, monospace); font-size: 12px; }
     .lv-src-history__preview { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 84px; overflow: auto; }
     .lv-src-history__item-actions { display: flex; justify-content: flex-end; }
     .lv-src-history__restore { align-self: flex-start; }

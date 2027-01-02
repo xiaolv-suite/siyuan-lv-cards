@@ -610,7 +610,7 @@
         display: inline-block;
         padding: 1px 5px;
         font-size: var(--lv-type-caption-size);
-        font-family: monospace;
+        font-family: var(--b3-font-family-code, monospace);
         font-weight: 700;
         border-radius: 3px;
         background: color-mix(in srgb, var(--lv-color-canvas, #fff) 80%, rgba(0,0,0,0.06));

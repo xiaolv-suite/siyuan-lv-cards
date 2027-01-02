@@ -143,7 +143,7 @@
     .lv-cal {
         container-type: inline-size;
         min-width: 0;
-        font-family: var(--lv-font-sans, Inter, "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif);
+        font-family: var(--b3-font-family, Inter, "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif);
         font-variant-numeric: tabular-nums;
     }
     .lv-cal-grid {

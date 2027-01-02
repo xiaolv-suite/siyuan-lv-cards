@@ -2,7 +2,7 @@
  * 闪卡-M 移动复习屏回归（原闪卡-21 规则已随 M-Cards 返修更新）：
  *   1) 窄屏（media + container ≤680）主行只留 范围(132px 省略) + 突击 + 撤销/跳过/星标/更多；
  *      低频「编辑」收进「更多」菜单（review-menu-edit-card-btn 常驻可达）；
- *   2) 图标按钮 36px 视觉 + 8px 间距 = 44px 非重叠节距；::after 44×44 热区，容器 overflow 不裁切；
+ *   2) 图标按钮 44px 真实按钮 + 8px 间距（≥44px 非重叠节距）；::after 44×44 热区，容器 overflow 不裁切；
  *   3) 进度头隐藏元信息标签行、进度条 3px/紧凑间距、突击芯片折叠为「突击」且保留非空无障碍名；
  *      菜单项/卡组项保持 ≥44px 触控高度。
  */
@@ -53,7 +53,7 @@ describe("闪卡-M · 移动复习屏 chrome 收口、非重叠 44px 热区与�
         vi.restoreAllMocks();
     });
 
-    it("ReviewToolbar ≤680 双段规则：36px 图标 + 8px gap（44px 非重叠热区）、overflow 可见不裁、编辑移入更多菜单", () => {
+    it("ReviewToolbar ≤680 双段规则：44px 真实按钮 + 8px gap、overflow 可见不裁、编辑移入更多菜单", () => {
         const toolbar = read("src/ui/review/ReviewToolbar.svelte");
         expect(toolbar).not.toContain("max-width: 112px");
         expect(toolbar).not.toContain("max-width: 640px");
@@ -81,15 +81,17 @@ describe("闪卡-M · 移动复习屏 chrome 收口、非重叠 44px 热区与�
             expect(scopeText).toMatch(/text-overflow:\s*ellipsis;/);
             const btn = extractRule(tools, ".lv-tool-btn {");
             expect(btn).toMatch(/overflow:\s*visible !important;/);
-            expect(btn).toMatch(/min-width:\s*36px !important;/);
-            expect(btn).toMatch(/min-height:\s*36px !important;/);
-            expect(btn).toMatch(/height:\s*36px !important;/);
+            expect(btn).toMatch(/min-width:\s*44px !important;/);
+            expect(btn).toMatch(/min-height:\s*44px !important;/);
+            expect(btn).toMatch(/height:\s*44px !important;/);
             const after = extractRule(btn, "&::after {");
             expect(after).toMatch(/width:\s*44px;/);
             expect(after).toMatch(/height:\s*44px;/);
             const gap = Number(scroll.match(/gap:\s*(\d+)px;/)?.[1] ?? 0);
             const btnW = Number(btn.match(/min-width:\s*(\d+)px !important;/)?.[1] ?? 0);
+            expect(btnW, `${name} real tool button width must be >= 44px`).toBeGreaterThanOrEqual(44);
             expect(btnW + gap, `${name} adjacent icon pitch must be >= 44px`).toBeGreaterThanOrEqual(44);
+            expect(tools).toMatch(/\.lv-tool-btn:not\(\.lv-cram-btn\)\s*\{\s*width:\s*44px;/);
             expect(tools).toMatch(/\.lv-edit-btn\s*\{\s*display:\s*none !important;\s*\}/);
             expect(tools).toMatch(/\.lv-tool-btn:not\(\.lv-cram-btn\) \.lv-tool-btn-label\s*\{\s*display:\s*none;\s*\}/);
             expect(tools).toMatch(/\.lv-toolbar-menu-item\s*\{\s*min-height:\s*44px;\s*\}/);
@@ -98,7 +100,7 @@ describe("闪卡-M · 移动复习屏 chrome 收口、非重叠 44px 热区与�
         const narrowMedia = extractScopedBlock(toolbar, "@media (max-width: 340px)");
         const narrowContainer = extractScopedBlock(toolbar, "@container (max-width: 340px)");
         for (const block of [narrowMedia, narrowContainer]) {
-            expect(block).toMatch(/\.lv-cram-btn\s*\{[\s\S]*?width:\s*36px;[\s\S]*?\.lv-tool-btn-label\s*\{\s*display:\s*none;\s*\}/);
+            expect(block).toMatch(/\.lv-cram-btn\s*\{[\s\S]*?width:\s*44px;[\s\S]*?\.lv-tool-btn-label\s*\{\s*display:\s*none;\s*\}/);
         }
         expect(toolbar).toContain('data-testid="review-menu-edit-card-btn"');
     });

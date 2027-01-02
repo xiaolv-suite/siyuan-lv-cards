@@ -860,7 +860,7 @@
         padding: var(--lv-sp-2);
         max-height: 260px;
         overflow: auto;
-        font-family: var(--lv-font-mono, monospace);
+        font-family: var(--b3-font-family-code, monospace);
         font-size: var(--lv-type-caption-size);
         display: flex;
         flex-direction: column;

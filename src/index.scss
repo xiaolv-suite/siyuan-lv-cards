@@ -39,7 +39,9 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     --lv-data-border: rgba(2, 132, 199, 0.25);
 
     // 雾靛（Mist Indigo）分析与热力图语义令牌（与小驴打卡一致：扁平轻盈 5 阶单色阶梯）
-    --lv-font-sans: Inter, "PingFang SC", "Microsoft YaHei", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --lv-font-sans:var(--b3-font-family,Inter,"PingFang SC","Microsoft YaHei",ui-sans-serif,sans-serif);
+    --lv-font-mono:var(--b3-font-family-code,monospace);
+    --lvf:var(--b3-font-size,16px);
     --lv-heat-0: #F5F6FA;
     --lv-heat-0-border: rgba(100, 116, 139, 0.12);
     --lv-heat-1: #E4E8FD;
@@ -77,48 +79,48 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     // 类型档位：组件默认组合与字号清单见 docs/47。
     // topic#158 WP2：桌面端 caption/meta/smaller 统一 12px 可读性底线（与移动分支一致）；
     // micro 仅统计曲线纵轴标签 1 处保留 9px 特例，该组件移动断点已显式抬到 12px。
-    --lv-type-caption-size: 12px;
+    --lv-type-caption-size:calc(var(--lvf) * .75);
     --lv-type-caption-line: 1.4;
     --lv-type-caption-weight: 400;
-    --lv-type-meta-size: 12px;
-    --lv-type-small-size: 12px;
-    --lv-type-smaller-size: 12px;
+    --lv-type-meta-size:calc(var(--lvf) * .75);
+    --lv-type-small-size:calc(var(--lvf) * .75);
+    --lv-type-smaller-size:calc(var(--lvf) * .75);
     --lv-type-meta-line: 1.5;
     --lv-type-meta-weight: 400;
-    --lv-type-control-size: 12px;
+    --lv-type-control-size:calc(var(--lvf) * .75);
     --lv-type-control-line: 1.5;
     --lv-type-control-weight: 500;
-    --lv-type-body-size: 13px;
+    --lv-type-body-size:calc(var(--lvf) * .8125);
     --lv-type-body-line: 1.6;
     --lv-type-body-weight: 400;
-    --lv-type-title-size: 16px;
+    --lv-type-title-size:calc(var(--lvf) * 1);
     --lv-type-title-line: 1.45;
     --lv-type-title-weight: 600;
-    --lv-type-section-size: 18px;
+    --lv-type-section-size:calc(var(--lvf) * 1.125);
     --lv-type-section-line: 1.35;
     --lv-type-section-weight: 600;
-    --lv-type-heading-size: 20px;
+    --lv-type-heading-size:calc(var(--lvf) * 1.25);
     --lv-type-heading-line: 1.4;
     --lv-type-heading-weight: 600;
-    --lv-type-display-size: 24px;
+    --lv-type-display-size:calc(var(--lvf) * 1.5);
     --lv-type-display-line: 1.4;
     --lv-type-display-weight: 600;
-    --lv-type-hero-size: 28px;
+    --lv-type-hero-size:calc(var(--lvf) * 1.75);
     --lv-type-hero-line: 1.35;
     --lv-type-hero-weight: 600;
-    --lv-type-hero-lg-size: 32px;
+    --lv-type-hero-lg-size:calc(var(--lvf) * 2);
     // 视觉层级深化：主数据极大字号（与 11px 辅助字形成 4 倍尺寸落差，字重 600，tabular-nums）
-    --lv-type-display-hero: 44px;
+    --lv-type-display-hero:calc(var(--lvf) * 2.75);
     --lv-type-display-hero-line: 1.15;
     // 全仓字号底线 12px（原 9px 桌面特例已随 WP2 白名单清理）。
-    --lv-type-micro-size: 12px;
-    --lv-type-body-sm-size: 14px;
-    --lv-type-label-size: 15px;
-    --lv-type-title-md-size: 17px;
-    --lv-type-title-lg-size: 17px;
-    --lv-type-section-lg-size: 19px;
-    --lv-type-page-size: 22px;
-    --lv-type-metric-size: 29px;
+    --lv-type-micro-size:calc(var(--lvf) * .75);
+    --lv-type-body-sm-size:calc(var(--lvf) * .875);
+    --lv-type-label-size:calc(var(--lvf) * .9375);
+    --lv-type-title-md-size:calc(var(--lvf) * 1.0625);
+    --lv-type-title-lg-size:calc(var(--lvf) * 1.0625);
+    --lv-type-section-lg-size:calc(var(--lvf) * 1.1875);
+    --lv-type-page-size:calc(var(--lvf) * 1.375);
+    --lv-type-metric-size:calc(var(--lvf) * 1.8125);
     --lv-type-fluid-size: 0.9em;
 
     // 行高以用途分档；中文正文不加字距，行高严格控制在 1:1.6 到 1:1.75
@@ -146,18 +148,18 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     // 2px 基础栅格；常用语义间距由 --lv-sp-* 提供，奇数像素作光学校准。
     --lv-space-unit: 2px;
     --lv-space-hairline: 1px;
-    --lv-space-1: calc(var(--lv-space-unit) * 1);
-    --lv-space-2: calc(var(--lv-space-unit) * 2);
-    --lv-space-3: calc(var(--lv-space-unit) * 3);
-    --lv-space-4: calc(var(--lv-space-unit) * 4);
-    --lv-space-5: calc(var(--lv-space-unit) * 5);
-    --lv-space-6: calc(var(--lv-space-unit) * 6);
-    --lv-space-7: calc(var(--lv-space-unit) * 7);
-    --lv-space-8: calc(var(--lv-space-unit) * 8);
-    --lv-space-9: calc(var(--lv-space-unit) * 9);
-    --lv-space-10: calc(var(--lv-space-unit) * 10);
-    --lv-space-11: calc(var(--lv-space-unit) * 11);
-    --lv-space-12: calc(var(--lv-space-unit) * 12);
+    --lv-space-1: 2px;
+    --lv-space-2: 4px;
+    --lv-space-3: 6px;
+    --lv-space-4: 8px;
+    --lv-space-5: 10px;
+    --lv-space-6: 12px;
+    --lv-space-7: 14px;
+    --lv-space-8: 16px;
+    --lv-space-9: 18px;
+    --lv-space-10: 20px;
+    --lv-space-11: 22px;
+    --lv-space-12: 24px;
 
     // 缓动与时长：非对称进出曲线（进入偏快偏缓出 160ms，退出更快更干脆 100ms）
     --lv-ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -258,6 +260,7 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     --lv-z-modal-backdrop: 1000;
     --lv-z-modal-card: 1001;
     --lv-z-popover: 1002;
+    font-family: var(--lv-font-sans);
 }
 
 :is(:root[data-theme-mode="dark"], body[data-theme-mode="dark"], [data-theme-mode="dark"], .theme--dark, .body--dark) #{$lv-cards-scope},
@@ -351,14 +354,14 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
 
 @media (max-width: 680px) {
     #{$lv-cards-scope} {
-        --lv-type-display-size: 18px;
-        --lv-type-display-hero: 22px;
-        --lv-type-metric-size: 18px;
+        --lv-type-display-size:calc(var(--lvf) * 1.125);
+        --lv-type-display-hero:calc(var(--lvf) * 1.375);
+        --lv-type-metric-size:calc(var(--lvf) * 1.125);
         /* 手机可读性底线：关键说明/标签字号 >=12px（微小徽章 10px 特例已随 WP2 清理） */
-        --lv-type-caption-size: 12px;
-        --lv-type-meta-size: 12px;
-        --lv-type-smaller-size: 12px;
-        --lv-type-micro-size: 12px;
+        --lv-type-caption-size:calc(var(--lvf) * .75);
+        --lv-type-meta-size:calc(var(--lvf) * .75);
+        --lv-type-smaller-size:calc(var(--lvf) * .75);
+        --lv-type-micro-size:calc(var(--lvf) * .75);
     }
 }
 
@@ -527,7 +530,7 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     margin: var(--lv-sp-4) 0;
     max-width: 48em;
     text-wrap: pretty;
-    line-height: var(--lv-lh-reading, 1.65);
+    line-height: var(--lv-lh-reading);
 
     &--warn { background: var(--lv-warn-soft); color: var(--lv-color-warning); border-color: transparent; }
     &--good { background: var(--lv-good-soft); color: var(--lv-color-success); border-color: transparent; }
@@ -1075,12 +1078,12 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
 // ══ 输入框专项精修：光标 / 占位符 / 自旋钮 / 搜索清除钮 / 禁用态 ══
 & {
     :is(input[type="text"], input[type="search"], input[type="number"], input[type="time"], input[type="date"], input:not([type]), textarea, .b3-text-field) {
-        caret-color: var(--lv-color-brand, var(--b3-theme-primary));
+        caret-color: var(--lv-color-brand);
         min-width: 0;
     }
 
     :is(input, textarea, .b3-text-field)::placeholder {
-        color: var(--lv-color-text-muted, var(--b3-theme-on-surface-light));
+        color: var(--lv-color-text-muted);
         opacity: 1;
     }
 
@@ -1106,7 +1109,7 @@ $lv-cards-ui-scope: ":is(.lv-cards-root, .lv-cards-dialog)";
     }
 
     ::selection {
-        background: color-mix(in srgb, var(--lv-color-brand, var(--b3-theme-primary)) 26%, transparent);
+        background: color-mix(in srgb, var(--lv-color-brand) 26%, transparent);
     }
 }
 
@@ -1360,7 +1363,7 @@ pre,
         .ft__breakword {
             max-width: 48em;
             text-wrap: pretty;
-            line-height: var(--lv-lh-reading, 1.65);
+            line-height: var(--lv-lh-reading);
         }
     }
     .b3-dialog__action {
@@ -1503,14 +1506,14 @@ pre,
 // 问题态遮罩：优雅内联胶囊挖空，替代生硬大黄块，提供清晰边界与软阴影
 .lv-masked mark,
 .lv-masked span[data-type="mark"] {
-    background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 14%, var(--lv-color-surface)) !important;
-    border: 1.5px dashed color-mix(in srgb, var(--lv-color-brand, #5E59CB) 60%, transparent) !important;
-    border-radius: var(--lv-r-pill, 999px) !important;
-    color: var(--lv-color-brand, #5E59CB) !important;
+    background: color-mix(in srgb, var(--lv-color-brand) 14%, var(--lv-color-surface)) !important;
+    border: 1.5px dashed color-mix(in srgb, var(--lv-color-brand) 60%, transparent) !important;
+    border-radius: var(--lv-r-pill) !important;
+    color: var(--lv-color-brand) !important;
     font-weight: 600 !important;
     padding: 1px 12px !important;
     margin: 0 4px !important;
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--lv-color-brand, #5E59CB) 12%, transparent);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--lv-color-brand) 12%, transparent);
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -1519,8 +1522,8 @@ pre,
     transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, box-shadow 0.15s ease-out, transform 0.15s ease-out, opacity 0.15s ease-out;
 
     &:hover {
-        background: color-mix(in srgb, var(--lv-color-brand, #5E59CB) 22%, var(--lv-color-surface)) !important;
-        border-color: var(--lv-color-brand, #5E59CB) !important;
+        background: color-mix(in srgb, var(--lv-color-brand) 22%, var(--lv-color-surface)) !important;
+        border-color: var(--lv-color-brand) !important;
     }
 }
 
@@ -1740,8 +1743,8 @@ pre,
 // 统一卡面排版与遮蔽槽样式（R54 原型规范，统一候选、编辑与复习卡面）
 .lv-unified-face,
 .lv-card-content {
-    font-size: var(--lv-type-body-size, 14px);
-    line-height: var(--lv-lh-reading-loose, 1.8);
+    font-size: var(--lv-type-body-size);
+    line-height: var(--lv-lh-reading-loose);
     overflow-wrap: anywhere;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -1829,7 +1832,7 @@ pre,
             opacity: 0.78;
 
             .lv-card-a-label {
-                color: var(--lv-color-text-muted, var(--b3-theme-on-surface));
+                color: var(--lv-color-text-muted);
             }
         }
     }
@@ -2091,7 +2094,7 @@ pre,
     .lv-mermaid-fallback-hint {
         margin: 0 0 var(--lv-sp-2);
         color: var(--lv-color-text-muted);
-        font-size: var(--lv-type-meta-size, 12px);
+        font-size: var(--lv-type-meta-size);
     }
 
     // 块级公式横向自适应（移动端与窄屏防溢出）
@@ -2140,7 +2143,7 @@ pre,
         border: 1px solid var(--lv-border);
         margin: var(--lv-sp-2) 0;
         font-family: var(--b3-font-family-code, monospace);
-        line-height: var(--lv-lh-code, 1.5);
+        line-height: var(--lv-lh-code);
     }
 
     // 引用块排版与温和品牌色边线
@@ -2428,7 +2431,7 @@ pre,
 
     .lv-choice-kbd-badge {
         font-size: var(--lv-type-caption-size);
-        font-family: var(--lv-font-mono, monospace);
+        font-family: var(--lv-font-mono);
         padding: var(--lv-space-hairline) calc(var(--lv-space-unit) * 2 + var(--lv-space-hairline));
         border-radius: var(--lv-r-tag);
         background: color-mix(in srgb, var(--lv-color-text) 5%, transparent);
@@ -2447,7 +2450,7 @@ pre,
 
     .lv-choice-orig-badge {
         font-size: var(--lv-type-caption-size);
-        font-family: var(--lv-font-mono, monospace);
+        font-family: var(--lv-font-mono);
         padding: var(--lv-space-hairline) calc(var(--lv-space-unit) * 2);
         border-radius: var(--lv-r-tag);
         background: color-mix(in srgb, var(--lv-color-text) 6%, transparent);
@@ -2616,7 +2619,7 @@ pre,
 
     .lv-judge-kbd-badge {
         font-size: var(--lv-type-caption-size);
-        font-family: var(--lv-font-mono, monospace);
+        font-family: var(--lv-font-mono);
         padding: var(--lv-space-hairline) calc(var(--lv-space-unit) * 3);
         border-radius: var(--lv-r-tag);
         background: color-mix(in srgb, var(--lv-color-text) 5%, transparent);
@@ -3449,8 +3452,8 @@ pre,
     }
 
     :is(select, .b3-select) :is(option, optgroup) {
-        background-color: var(--lv-color-surface, var(--b3-theme-background));
-        color: var(--lv-color-text, var(--b3-theme-on-background));
+        background-color: var(--lv-color-surface);
+        color: var(--lv-color-text);
     }
 
     /* ══════════ 文字专项：等宽数字对齐 / 行高节奏 / 换行保护 ══════════ */
@@ -3600,11 +3603,11 @@ pre,
         overflow-y: auto;
         padding: var(--lv-sp-2) var(--lv-sp-3);
         border-radius: var(--lv-r-s);
-        background: var(--lv-color-canvas, var(--b3-theme-background));
-        border: 1px solid var(--lv-border, var(--b3-border-color));
+        background: var(--lv-color-canvas);
+        border: 1px solid var(--lv-border);
         color: var(--lv-color-text-muted);
         font-size: var(--lv-type-body-size);
-        line-height: var(--lv-lh-reading, 1.6);
+        line-height: var(--lv-lh-reading);
         word-break: break-all;
     }
 }
@@ -3911,23 +3914,23 @@ pre,
         min-height: 36px;
         padding: 6px 12px;
         border-radius: 999px;
-        border: 1px solid color-mix(in srgb, var(--lv-color-brand, #5e59cb) 26%, var(--lv-border, rgba(39, 38, 53, 0.12)));
-        background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb));
-        color: var(--lv-color-text, #272635);
+        border: 1px solid color-mix(in srgb, var(--lv-color-brand) 26%, var(--lv-border));
+        background: color-mix(in srgb, var(--lv-color-surface) 92%, var(--lv-color-brand));
+        color: var(--lv-color-text);
         font-size: 12.5px;
         font-weight: 600;
         line-height: 1.2;
         letter-spacing: 0.01em;
         white-space: nowrap;
-        box-shadow: var(--lv-shadow-2, 0 4px 12px rgba(20, 18, 40, 0.14));
+        box-shadow: var(--lv-shadow-2);
         cursor: pointer;
         touch-action: manipulation;
         transition: transform 140ms ease, box-shadow 160ms ease, background-color 140ms ease, opacity 140ms ease;
 
         &:hover {
             transform: translateY(-1px);
-            background: color-mix(in srgb, var(--lv-color-surface, #fff) 84%, var(--lv-color-brand, #5e59cb) 16%);
-            box-shadow: var(--lv-shadow-3, 0 8px 20px rgba(20, 18, 40, 0.18));
+            background: color-mix(in srgb, var(--lv-color-surface) 84%, var(--lv-color-brand) 16%);
+            box-shadow: var(--lv-shadow-3);
         }
 
         &:active {
@@ -3935,7 +3938,7 @@ pre,
         }
 
         &:focus-visible {
-            outline: 2px solid var(--lv-color-brand, #5e59cb);
+            outline: 2px solid var(--lv-color-brand);
             outline-offset: 2px;
         }
     }
@@ -3946,7 +3949,7 @@ pre,
 
         &:hover {
             transform: none;
-            background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb));
+            background: color-mix(in srgb, var(--lv-color-surface) 92%, var(--lv-color-brand));
         }
     }
 }
@@ -3974,7 +3977,7 @@ pre,
 @media (hover: none) {
     .lv-doc-micro-root .lv-doc-micro-badge:hover {
         transform: none;
-        background: color-mix(in srgb, var(--lv-color-surface, #fff) 92%, var(--lv-color-brand, #5e59cb));
-        box-shadow: var(--lv-shadow-2, 0 4px 12px rgba(20, 18, 40, 0.14));
+        background: color-mix(in srgb, var(--lv-color-surface) 92%, var(--lv-color-brand));
+        box-shadow: var(--lv-shadow-2);
     }
 }
