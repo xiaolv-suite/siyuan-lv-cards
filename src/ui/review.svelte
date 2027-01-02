@@ -43,6 +43,8 @@
     import { getNotebooks, getBlockAttrs, getBlockDOM, getBlockMarkdown, updateBlock, getDoc, sqlQuery, canOpenMobileFile, openMobileFile, type Notebook } from "@/api/siyuan";
     import * as siyuanApi from "@/api/siyuan";
     import { isCardNew, calcStreak, isLeechCard, DEFAULT_LEECH_THRESHOLD, type RevlogData } from "@/core/revlog";
+    import { buildLeechSplitMaterial, clearLeechRescue, recordRatingForRescue, shouldOfferLeechRescue, type WrongStreakMap } from "@/core/leech-rescue";
+    import { checkAiEgressAllowed } from "@/core/ai-egress-guard";
     import type { Rating1to4 } from "@/core/card-types";
     import { parseOcclusion, calculateOcclusionBox, findOcclusionTarget, buildOcclusionFromImageConfig, resolveReviewOcclusion, type OcclusionData, type V2ImageOcclusionFaceData } from "@/core/occlusion";
     import { filterReviewQueueByQuality } from "@/core/review-queue-quality";
@@ -300,6 +302,18 @@
     let reviewedIDs: string[] = $state([]);
     let current: QueueCard | null = $state(null);
     let showAnswer = $state(false);
+    // T-P2-11 水蛭急救条：本场复习内单卡连续遗忘（rating=1）计数，只存内存，不写 revlog/卡片属性（数据零污染）
+    let wrongStreaks = $state<WrongStreakMap>({});
+    let rescueBusy = $state(false);
+    const rescueVisible = $derived(Boolean(current?.cardID) && shouldOfferLeechRescue(wrongStreaks, current?.cardID ?? ""));
+    function recordRescueRating(cardID: string | undefined, rating: number) {
+        if (!cardID) return;
+        wrongStreaks = recordRatingForRescue(wrongStreaks, cardID, rating);
+    }
+    function clearRescueFor(cardID: string | undefined) {
+        if (!cardID) return;
+        wrongStreaks = clearLeechRescue(wrongStreaks, cardID);
+    }
     // 混合题型轮换（v0.179.0）：混合开时按本场张数提名本题形态；关时保持既有静态设置
     const answerVariant = $derived.by(() => {
         void settingsRev; // 设置保存 → settings-changed → rev++ → 出题形态立即重算
@@ -2817,6 +2831,7 @@
             if (cramActive || isCramMode) {
                 settleRateOp(ratingOpStream, rateOpId, "applied");
                 writeSucceeded = true;
+                recordRescueRating(card.cardID, rating);
                 playSfx(rating);
                 reviewedIDs = [...reviewedIDs, card.cardID];
                 if (rating === 1) {
@@ -2882,6 +2897,7 @@
             }
             settleRateOp(ratingOpStream, rateOpId, "applied", { v2EventID });
             writeSucceeded = true;
+            recordRescueRating(card.cardID, rating);
             // SK3（pendingAdvance）：内核回执已到即视为本卡已作答。
             // 先更新会话（reviewedIDs/计数/快照）再做本地明细——后者失败也绝不能把同一张卡留在可再评状态。
             reviewedIDs = [...reviewedIDs, card.cardID];
@@ -3062,6 +3078,7 @@
         try {
             await Promise.resolve(ctx.suspendToday(cardID));
             persisted = true;
+            clearRescueFor(cardID);
             // 本地「今天不学」之外同步内核：V2 卡写原生 bury（到今天结束），V1 走内核今日跳过，
             // 这样原生复习界面、别的设备当天也不会再推这张卡；失败只降级，不影响本地暂缓。
             void buryNativelyForSuspend(suspendedCard);
@@ -3350,11 +3367,76 @@
         if (ok !== true && typeof ok === "string") return ok;
         if (!ok) return false;
         inlineEditOpen = false;
+        clearRescueFor(current?.cardID);
         answerCache.delete(blockID);
         await loadBlockDOM(blockID);
         resumeStopwatch();
         showMessage(tx("c1254_cards_0134", "已原地更新卡片并刷新卡面 ✓"), 1800, "info");
         return true;
+    }
+
+    /** T-P2-11 水蛭急救条：AI 拆成 2 张短卡——读原卡 Markdown → 出网门禁 → 交给 AI 制卡向导（不改原文） */
+    function rescueLang(): "zh" | "en" {
+        try {
+            const lang = String((globalThis as any)?.siyuan?.config?.lang ?? (typeof navigator !== "undefined" ? navigator.language : "zh"));
+            return /^en/i.test(lang) ? "en" : "zh";
+        } catch {
+            return "zh";
+        }
+    }
+    async function rescueSplitWithAI() {
+        const card = current;
+        if (!card || rescueBusy) return;
+        rescueBusy = true;
+        try {
+            const plugin: any = (globalThis as any).__lvCardsPlugin;
+            const openWizard = plugin?.openAIWizard;
+            if (typeof openWizard !== "function") {
+                showMessage(tx("review.leechRescueNoPlugin", "AI 制卡向导暂不可用，请改用「原地改写」。"), 3200, "error");
+                return;
+            }
+            const blockID = String(card.blockID || "").trim();
+            try {
+                const egress = await checkAiEgressAllowed(
+                    { blockIDs: blockID ? [blockID] : [], label: "水蛭卡拆卡" },
+                    { i18n: plugin?.i18n ?? t },
+                );
+                if (!egress.ok) {
+                    showMessage(
+                        egress.message || tx("review.leechRescueNoContent", "读取原卡内容失败，请改用「原地改写」。"),
+                        3500,
+                        "error",
+                    );
+                    return;
+                }
+            } catch {
+                // 门禁不可用（旧宿主/单测）：fail-open 放行，与 tab-registrars 的 AI 入口一致
+            }
+            let md = "";
+            try {
+                if (blockID) md = await getBlockMarkdown(blockID);
+            } catch {}
+            if (!String(md || "").trim() && blockID) {
+                try {
+                    const safeId = blockID.replace(/'/g, "''");
+                    const rows: any[] = await sqlQuery(`SELECT content, markdown FROM blocks WHERE id = '${safeId}' LIMIT 1`);
+                    md = String(rows?.[0]?.markdown || rows?.[0]?.content || "");
+                } catch {}
+            }
+            if (!String(md || "").trim()) {
+                showMessage(tx("review.leechRescueNoContent", "读取原卡内容失败，请改用「原地改写」。"), 3200, "error");
+                return;
+            }
+            void Promise.resolve(openWizard(buildLeechSplitMaterial(md, { lang: rescueLang() }))).catch(() => undefined);
+            clearRescueFor(card.cardID);
+            const msg = tx("review.leechRescueSplitOpened", "已把原卡带入 AI 制卡向导，请核对拆分后的 2 张短卡。");
+            showMessage(msg, 3000, "info");
+            announce(msg, "polite");
+        } catch {
+            showMessage(tx("review.leechRescueNoContent", "读取原卡内容失败，请改用「原地改写」。"), 3200, "error");
+        } finally {
+            rescueBusy = false;
+        }
     }
 
     /** 源上下文预览（M3 / T-W3-05）：走共享 requestScope，切卡/关闭自动丢弃旧响应 */
@@ -4650,6 +4732,45 @@
                         </div>
                     {/if}
                     <div class="lv-card b3-typography" class:lv-anim-glow={showAnswer} bind:this={cardEl} style={`max-width:${eff().cardMaxWidth}px; width:100%;`}>
+                        {#if rescueVisible && current}
+                            <div class="lv-rescue-bar" role="status" data-testid="leech-rescue-bar" data-prevent-swipe="true">
+                                <span class="lv-rescue-copy">
+                                    <LvIcon name="zap" size={14} />
+                                    <span>{t?.review?.leechRescueHint ?? "这张卡总忘，换种记法？"}</span>
+                                </span>
+                                <span class="lv-rescue-actions">
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small lv-btn-primary"
+                                        data-testid="leech-rescue-ai-split"
+                                        disabled={rescueBusy || submitting}
+                                        onclick={() => void rescueSplitWithAI()}
+                                    >
+                                        <span>{rescueBusy
+                                            ? (t?.review?.leechRescueSplitting ?? "正在准备拆卡…")
+                                            : (t?.review?.leechRescueSplit ?? "AI 拆成 2 张短卡")}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small b3-button--outline"
+                                        data-testid="leech-rescue-rewrite"
+                                        disabled={rescueBusy || inlineEditLoading || submitting}
+                                        onclick={() => void openInlineEditor()}
+                                    >
+                                        <span>{t?.review?.leechRescueRewrite ?? "原地改写"}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="b3-button b3-button--small b3-button--outline"
+                                        data-testid="leech-rescue-pause"
+                                        disabled={rescueBusy || submitting}
+                                        onclick={() => void suspendToday()}
+                                    >
+                                        <span>{t?.review?.leechRescuePause ?? "先暂停"}</span>
+                                    </button>
+                                </span>
+                            </div>
+                        {/if}
                         {#if current && isLeechCard(current, eff().leechThreshold ?? DEFAULT_LEECH_THRESHOLD)}
                             <div class="lv-leech-warning-banner" role="alert" aria-live="assertive" data-testid="review-leech-warning">
                                 <span class="lv-leech-icon"><LvIcon name="warning" size={15} /></span>
@@ -5279,6 +5400,57 @@
             &.lv-anim-glow {
                 border-color: color-mix(in srgb, var(--lv-color-brand) 55%, var(--lv-border));
                 box-shadow: 0 0 0 1px color-mix(in srgb, var(--lv-color-brand) 25%, transparent), 0 14px 34px -4px color-mix(in srgb, var(--lv-color-brand) 16%, transparent);
+            }
+        }
+
+        /* T-P2-11 水蛭急救条：连错 ≥4 次当场顶部轻提示（桌面/390 自适应，主操作 ≥44px 热区） */
+        .lv-rescue-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: var(--lv-sp-1) var(--lv-sp-2);
+            padding: calc(var(--lv-space-unit) * 2) calc(var(--lv-space-unit) * 4);
+            margin-bottom: var(--lv-sp-3);
+            border-radius: var(--lv-r-m);
+            background: color-mix(in srgb, var(--lv-color-brand) 8%, var(--lv-color-surface));
+            border: 1px solid color-mix(in srgb, var(--lv-color-brand) 32%, transparent);
+            color: var(--lv-color-text);
+            font-size: var(--lv-type-meta-size);
+            line-height: var(--lv-lh-meta);
+            box-shadow: var(--lv-shadow-1);
+            min-width: 0;
+
+            .lv-rescue-copy {
+                display: inline-flex;
+                align-items: center;
+                gap: var(--lv-sp-1);
+                flex: 1 1 200px;
+                min-width: 0;
+                font-weight: var(--lv-fw-heading);
+                overflow-wrap: anywhere;
+                svg { flex: none; color: var(--lv-color-brand); }
+            }
+            .lv-rescue-actions {
+                display: inline-flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: var(--lv-sp-1);
+                min-width: 0;
+            }
+            .b3-button {
+                touch-action: manipulation;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+        }
+        @media (max-width: 680px) {
+            .lv-rescue-bar {
+                flex-direction: column;
+                align-items: stretch;
+                .lv-rescue-actions {
+                    display: flex;
+                    .b3-button { flex: 1 1 auto; min-height: 44px; }
+                }
             }
         }
 

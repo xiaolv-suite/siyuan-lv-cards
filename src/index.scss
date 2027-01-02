@@ -2065,15 +2065,29 @@ pre,
     }
 
     .lv-mermaid-rendered {
-        width: 100%;
+        display: block;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
         overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: thin;
         text-align: center;
 
         svg {
             display: inline-block;
             max-width: 100%;
             height: auto;
+            vertical-align: top;
         }
+    }
+
+    // T-P2-11：宽 Mermaid 图按自然宽度装入画布，由 .lv-mermaid-rendered 独立横滑，不撑宽卡面/整页
+    .lv-mermaid-canvas {
+        max-width: none;
+        margin-inline: auto;
+        text-align: center;
     }
 
     .lv-mermaid-fallback {
@@ -2097,9 +2111,13 @@ pre,
         font-size: var(--lv-type-meta-size);
     }
 
-    // 块级公式横向自适应（移动端与窄屏防溢出）
+    // 块级公式横向自适应（移动端与窄屏防溢出；块级公式独立横滑，不撑宽卡面）
     .language-math,
     .katex-display {
+        display: block;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
         overflow-x: auto;
         overflow-y: hidden;
         -webkit-overflow-scrolling: touch;
@@ -2134,6 +2152,9 @@ pre,
 
     // 代码块自适应与圆角背景
     pre {
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
         scrollbar-width: thin;
@@ -2172,12 +2193,16 @@ pre,
         }
     }
 
-    // 表格卡面自适应（超宽表格卡内滚动，保护 880px 舞台不被撑破，且彻底根治短列被压成单字竖条的严重布局 Bug）
+    // 表格卡面自适应（超宽表格卡内/包装内独立横滑，保护 880px 舞台不被撑破，且彻底根治短列被压成单字竖条的严重布局 Bug）
     .table,
     [data-type="NodeTable"],
     .lv-table-wrap {
+        display: block;
         max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
         overflow-x: auto;
+        overflow-y: hidden;
         -webkit-overflow-scrolling: touch;
         margin: var(--lv-sp-3) 0;
         border-radius: var(--lv-r-m);
