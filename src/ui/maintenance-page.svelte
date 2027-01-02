@@ -17,8 +17,8 @@
     import type { MisconceptionCluster } from "@/core/misconception-cluster";
     import { proposeLegacyCardUpgrades } from "@/core/delimited-qa";
     import { shouldHandleWindowShortcut } from "@/core/review-shortcuts";
-    import { fetchV2CardBlockIDs, hasV2TransportAvailable, isV2Active, listV2SchedulerPresets, openNativeV2ReviewTab, queryCardsDualTrack } from "@/api/v2-adapter";
-    import { getFlashcardEntity, mutateFlashcardEntities, queryFlashcards } from "@/api/v2-client";
+    import { hasV2TransportAvailable, isV2Active, listV2SchedulerPresets, openNativeV2ReviewTab } from "@/api/v2-adapter";
+    import { getFlashcardEntity, inspectFlashcardInvalidSources, listFlashcardConflicts, mutateFlashcardEntities, queryFlashcards } from "@/api/v2-client";
     import { sqlQuery } from "@/api/siyuan";
     import { createPluginRevlogShardStorage } from "@/api/revlog-shard-storage";
     import { showMessage } from "@/libs/notice";
@@ -46,10 +46,12 @@
 
     import type { FlashcardV2State } from "@/api/v2-contract";
     import {
-        collectV2InvalidSources,
-        summarizeInvalidSources,
-        type InvalidSourceSummary,
-    } from "@/core/maintenance-v2-sources";
+        normalizeConflictGroups,
+        normalizeInvalidSourcesReport,
+        summarizeNativeInvalidSources,
+        type NativeConflictGroup,
+        type NativeInvalidSourcesReport,
+    } from "@/core/native-maintenance";
 
     let pageRootEl = $state<HTMLElement | null>(null);
 
@@ -126,16 +128,17 @@
     let similarDecisions = $state<Record<string, SimilarDecision>>({});
     let misconceptionClusters = $state<MisconceptionCluster[]>([]);
 
-    // ---- V2（SiYuan 3.9 原生闪卡）失效源：卡还在、源块已删 ----
-    // 检测全程只读：遍历卡组的原生卡 → 批量反查 blockID/primaryBlockID 是否仍被引用 → 差集即失效源。
-    // 修复入口沿用既有链路（打开源块 / 查看并编辑），不新造任何写入逻辑。
-    const V2_INVALID_PAGE_SIZE = 100;
-    const V2_INVALID_MAX_PAGES = 20;
+    // ---- V2（SiYuan 3.9 原生闪卡）维护：失效源与未解决冲突（T-NC-03 全切原生端点）----
+    // 直接调 /api/flashcard/inspectInvalidSources 与 /api/flashcard/listConflicts；
+    // 不再通过 queryCards 客户端扫描推断。只读展示，修复/冲突解决沿用原生管理处。
     const V2_INVALID_SAMPLE_LIMIT = 50;
-    let v2Invalid = $state<{ summary: InvalidSourceSummary; scannedAt: number } | null>(null);
+    const V2_CONFLICT_PAGE_LIMIT = 100;
+    let v2Invalid = $state<{ report: NativeInvalidSourcesReport; summary: ReturnType<typeof summarizeNativeInvalidSources>; scannedAt: number } | null>(null);
+    let v2Conflicts = $state<{ groups: NativeConflictGroup[]; scannedAt: number } | null>(null);
     let v2InvalidBusy = $state(false);
     let v2InvalidError = $state("");
-    let v2InvalidSeq = 0;
+    let v2ConflictsError = $state("");
+    let v2NativeSeq = 0;
 
     function resolveV2(): FlashcardV2State | null {
         if (getV2State) return getV2State();
@@ -146,51 +149,44 @@
         }
     }
 
-    /** 采集原生卡可解析到的源块 ID（只收能解析到真实块引用的卡，避免把 sourceID/cardID 误判成失效源）。 */
-    async function collectV2CardSourceBlockIDs(v2State: FlashcardV2State | null): Promise<string[]> {
-        const blockIDs: string[] = [];
-        for (let page = 1; page <= V2_INVALID_MAX_PAGES; page++) {
-            const res = await queryCardsDualTrack({ v2State, deckID: "", page, pageSize: V2_INVALID_PAGE_SIZE });
-            const blocks = res?.blocks ?? [];
-            for (const block of blocks) {
-                const card: any = (block as any).riffCard;
-                if (!card || card.hasBlockRef === false) continue;
-                const blockID = String(block?.id ?? "").trim();
-                if (blockID) blockIDs.push(blockID);
-            }
-            const pageCount = Number(res?.pageCount);
-            if (blocks.length === 0 || !Number.isSafeInteger(pageCount) || page >= pageCount) break;
-        }
-        return blockIDs;
-    }
-
-    async function scanV2InvalidSources() {
-        const seq = ++v2InvalidSeq;
+    async function scanV2NativeHealth() {
+        const seq = ++v2NativeSeq;
         v2InvalidError = "";
+        v2ConflictsError = "";
         const v2State = resolveV2();
         if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
             // 非 V2 轨道：整块隐藏，既有 V1 扫描结果保持不变。
             v2Invalid = null;
+            v2Conflicts = null;
             v2InvalidBusy = false;
             return;
         }
         v2InvalidBusy = true;
-        try {
-            const cardBlockIDs = await collectV2CardSourceBlockIDs(v2State);
-            if (seq !== v2InvalidSeq) return;
-            const collection = await collectV2InvalidSources({
-                cardBlockIDs,
-                probe: (blockIDs) => fetchV2CardBlockIDs(blockIDs),
-            });
-            if (seq !== v2InvalidSeq) return;
-            v2Invalid = { summary: summarizeInvalidSources(collection, { sampleLimit: V2_INVALID_SAMPLE_LIMIT }), scannedAt: Date.now() };
-        } catch (e) {
-            if (seq === v2InvalidSeq) {
+        const invalidTask = (async () => {
+            const raw = await inspectFlashcardInvalidSources({});
+            if (seq !== v2NativeSeq) return;
+            const report = normalizeInvalidSourcesReport(raw);
+            v2Invalid = { report, summary: summarizeNativeInvalidSources(report, V2_INVALID_SAMPLE_LIMIT), scannedAt: Date.now() };
+        })().catch((e) => {
+            if (seq === v2NativeSeq) {
                 v2Invalid = null;
                 v2InvalidError = sanitizeLvUserError(e);
             }
+        });
+        const conflictTask = (async () => {
+            const raw = await listFlashcardConflicts({ limit: V2_CONFLICT_PAGE_LIMIT, offset: 0 });
+            if (seq !== v2NativeSeq) return;
+            v2Conflicts = { groups: normalizeConflictGroups(raw), scannedAt: Date.now() };
+        })().catch((e) => {
+            if (seq === v2NativeSeq) {
+                v2Conflicts = null;
+                v2ConflictsError = sanitizeLvUserError(e);
+            }
+        });
+        try {
+            await Promise.all([invalidTask, conflictTask]);
         } finally {
-            if (seq === v2InvalidSeq) v2InvalidBusy = false;
+            if (seq === v2NativeSeq) v2InvalidBusy = false;
         }
     }
 
@@ -393,8 +389,8 @@
         scanning = true;
         repairPreview = null;
         errorMsg = "";
-        // V2 失效源与 V1 体检并行，互不阻塞：非 V2 轨道时立即返回，不改动既有结果。
-        void scanV2InvalidSources();
+        // V2 失效源/冲突（原生端点）与 V1 体检并行，互不阻塞：非 V2 轨道时立即返回，不改动既有结果。
+        void scanV2NativeHealth();
         try {
             const result = await maintenance.scan();
             if (seq !== scanSeq) return;
@@ -969,7 +965,7 @@
         loadSimilarDecisions();
         void runScan();
     });
-    onDestroy(() => { scanSeq += 1; v2InvalidSeq += 1; fsrsFitScope.dispose(); });
+    onDestroy(() => { scanSeq += 1; v2NativeSeq += 1; fsrsFitScope.dispose(); });
 
     function onKeydown(e: KeyboardEvent) {
         if (!shouldHandleWindowShortcut(e, pageRootEl)) return;
@@ -1142,7 +1138,7 @@
         {#if errorMsg}<LvError message={errorMsg} onretry={runScan} retryLabel={i18n.dashboard.refresh} />{/if}
         {#if sourceError}<LvError message={sourceError} onretry={sourceErrorId && !sourcePendingId ? () => openSource(sourceErrorId) : undefined} retryLabel={t.retry} />{/if}
         {#if sourceHealthError}<LvError message={sourceHealthError} onretry={sourceHealthErrorId && !sourceHealthPendingId ? () => acknowledgeSource(sourceHealthErrorId) : undefined} retryLabel={t.retry} />{/if}
-        {#if total() === 0 && !errorMsg && !v2Invalid?.summary.invalid && !v2InvalidError}<LvEmpty text={t.none} />{/if}
+        {#if total() === 0 && !errorMsg && !v2Invalid?.summary.sourceCount && !v2InvalidError && !v2Conflicts?.groups.length && !v2ConflictsError}<LvEmpty text={t.none} />{/if}
         {#each DEBT_KINDS as kind (kind)}
             {#if groups[kind].length > 0}
                 <div class="lv-maint-group">
@@ -1267,20 +1263,20 @@
         {#if v2InvalidBusy || v2Invalid || v2InvalidError}
             <section class="lv-card2 lv-maint-v2" aria-labelledby="lv-maint-v2-note">
                 <div class="lv-maint-group-head">
-                    <LvChip tone={v2Invalid?.summary.invalid ? "error" : "primary"}>
-                        {tx("c1252_cards_0011", "V2 失效源卡片")} {v2Invalid?.summary.invalid ?? 0} {tx("c1252_cards_0012", "张")}
+                    <LvChip tone={v2Invalid?.summary.sourceCount ? "error" : "primary"}>
+                        {tx("c1252_cards_0011", "V2 失效源卡片")} {v2Invalid?.summary.cardCount ?? 0} {tx("c1252_cards_0012", "张")}
                     </LvChip>
                     {#if v2InvalidBusy}
                         <span class="ft__smaller ft__on-surface" role="status" aria-busy="true">{tx("c1252_cards_0013", "正在检测原生闪卡失效源…")}</span>
                     {:else if v2Invalid}
-                        <span class="ft__smaller ft__on-surface">{v2Invalid.summary.valid} {tx("c1252_cards_0014", "张卡源正常 · 共检测")} {v2Invalid.summary.total} {tx("c1252_cards_0015", "张原生卡")}</span>
+                        <span class="ft__smaller ft__on-surface">{v2Invalid.summary.sourceCount} {tx("maintV2InvalidSummary", "个失效源（缺失 ${missing} / 已关闭 ${closed} / 未知 ${unknown}）", { missing: v2Invalid.summary.missing, closed: v2Invalid.summary.closed, unknown: v2Invalid.summary.unknown })}</span>
                     {/if}
                     <div class="fn__flex-1"></div>
                     <button
                         type="button"
                         class="b3-button b3-button--small b3-button--outline lv-btn-tool"
                         disabled={v2InvalidBusy || scanning || !!pendingAction}
-                        onclick={() => void scanV2InvalidSources()}
+                        onclick={() => void scanV2NativeHealth()}
                     >
                         <LvIcon name="refresh" size={12} />
                         <span>{tx("c1252_cards_0016", "重新检测")}</span>
@@ -1291,13 +1287,11 @@
                 </p>
                 {#if v2InvalidError}
                     <div class="lv-maint-repair-error" role="alert" aria-live="assertive">{tx("c1252_cards_0018", "检测 V2 失效源失败：")}{v2InvalidError}</div>
-                {:else if v2Invalid?.summary.degraded}
-                    <p class="lv-maint-v2-degraded ft__smaller" role="status">{tx("c1252_cards_0019", "内核暂未返回可用的卡源信息，本次判定已按「未失效」放行，可稍后重新检测。")}</p>
-                {:else if v2Invalid && v2Invalid.summary.invalid === 0}
+                {:else if v2Invalid && v2Invalid.summary.sourceCount === 0}
                     <p class="ft__smaller ft__on-surface">{tx("c1252_cards_0020", "未发现失效源，原生卡与来源块一一对应。")}</p>
                 {:else if v2Invalid}
                     <ul class="lv-maint-v2-list">
-                        {#each v2Invalid.summary.samples as blockID (blockID)}
+                        {#each v2Invalid.summary.blockSamples as blockID (blockID)}
                             <li class="lv-maint-v2-item">
                                 <code class="lv-maint-v2-block">{blockID}</code>
                                 <button
@@ -1313,9 +1307,50 @@
                             </li>
                         {/each}
                     </ul>
-                    {#if v2Invalid.summary.hasMore}
-                        <p class="ft__smaller ft__on-surface">{tx("c1252_cards_0021", "仅列出前")} {V2_INVALID_SAMPLE_LIMIT} {tx("c1252_cards_0022", "张，共")} {v2Invalid.summary.invalid} {tx("c1252_cards_0023", "张失效源。")}</p>
+                    {#if v2Invalid.summary.hasMoreBlocks}
+                        <p class="ft__smaller ft__on-surface">{tx("c1252_cards_0021", "仅列出前")} {V2_INVALID_SAMPLE_LIMIT} {tx("c1252_cards_0022", "个失效块，共")} {v2Invalid.summary.blockCount} {tx("c1252_cards_0023", "个失效块。")}</p>
                     {/if}
+                {/if}
+            </section>
+        {/if}
+        {#if v2InvalidBusy || v2Conflicts || v2ConflictsError}
+            <section class="lv-card2 lv-maint-v2 lv-maint-v2-conflicts" aria-labelledby="lv-maint-v2-conflicts-note">
+                <div class="lv-maint-group-head">
+                    <LvChip tone={v2Conflicts?.groups.length ? "error" : "primary"}>
+                        {tx("maintV2ConflictTitle", "V2 未解决冲突")} {v2Conflicts?.groups.length ?? 0} {tx("maintV2ConflictGroups", "组")}
+                    </LvChip>
+                    {#if v2InvalidBusy}
+                        <span class="ft__smaller ft__on-surface" role="status" aria-busy="true">{tx("maintV2ConflictScanning", "正在读取原生冲突列表…")}</span>
+                    {:else if v2Conflicts}
+                        <span class="ft__smaller ft__on-surface">{tx("maintV2ConflictSummary", "来自原生 listConflicts · 只读展示，不自动合并")}</span>
+                    {/if}
+                    <div class="fn__flex-1"></div>
+                    <button
+                        type="button"
+                        class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                        disabled={v2InvalidBusy || scanning || !!pendingAction}
+                        onclick={() => void scanV2NativeHealth()}
+                    >
+                        <LvIcon name="refresh" size={12} />
+                        <span>{tx("c1252_cards_0016", "重新检测")}</span>
+                    </button>
+                </div>
+                <p id="lv-maint-v2-conflicts-note" class="ft__smaller ft__on-surface lv-maint-v2-note">
+                    {tx("maintV2ConflictNote", "原生闪卡里未解决的实体冲突组；请在思源「管理闪卡 → 冲突」中选择要保留的版本。")}
+                </p>
+                {#if v2ConflictsError}
+                    <div class="lv-maint-repair-error" role="alert" aria-live="assertive">{tx("maintV2ConflictError", "读取 V2 冲突失败：")}{v2ConflictsError}</div>
+                {:else if v2Conflicts && v2Conflicts.groups.length === 0}
+                    <p class="ft__smaller ft__on-surface">{tx("maintV2ConflictNone", "未发现未解决冲突，原生卡实体一致。")}</p>
+                {:else if v2Conflicts}
+                    <ul class="lv-maint-v2-list">
+                        {#each v2Conflicts.groups as group (`${group.entityType}:${group.entityID}`)}
+                            <li class="lv-maint-v2-item">
+                                <code class="lv-maint-v2-block">{group.entityType || "entity"}:{group.entityID}</code>
+                                <span class="ft__smaller ft__on-surface">{group.revisions.length} {tx("maintV2ConflictRevisions", "个分支")} · {group.selectedRevisionID || "—"}</span>
+                            </li>
+                        {/each}
+                    </ul>
                 {/if}
             </section>
         {/if}

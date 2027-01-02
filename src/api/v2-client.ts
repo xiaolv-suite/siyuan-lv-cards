@@ -19,7 +19,7 @@ export function hasV2TransportAvailable(): boolean {
 }
 
 async function v2Post<T>(endpoint: string, payload: Record<string, unknown> = {}, options: RequestOptions = {}): Promise<T> {
-    const isRead = endpoint.startsWith("get") || endpoint.startsWith("query") || endpoint.startsWith("list") || endpoint === "summarizeReviewSets" || endpoint === "previewReviewSet";
+    const isRead = endpoint.startsWith("get") || endpoint.startsWith("query") || endpoint.startsWith("list") || endpoint === "summarizeReviewSets" || endpoint === "previewReviewSet" || endpoint === "inspectInvalidSources";
     const postFn = (siyuanMod as any).fetchSyncPost;
     const resp: any = await requestWithPolicy(
         () => postFn(`/api/flashcard/${endpoint}`, payload),
@@ -339,10 +339,34 @@ export const getFlashcardCardHistory = (
     options: RequestOptions = {},
 ) => v2Post<Record<string, unknown>>("getCardHistory", payload as unknown as Record<string, unknown>, options);
 
+export interface FlashcardV2InvalidSource {
+    sourceID: string;
+    revisionID: string;
+    blockIDs: string[];
+    cardCount: number;
+    reason: string;
+}
+
+export interface FlashcardV2InvalidSourcesReport {
+    sources?: FlashcardV2InvalidSource[];
+    [key: string]: unknown;
+}
+
+export const inspectFlashcardInvalidSources = (
+    payload: { limit?: number; offset?: number } = {},
+    options: RequestOptions = {},
+) => v2Post<FlashcardV2InvalidSourcesReport>("inspectInvalidSources", payload as unknown as Record<string, unknown>, options);
+
+export const deleteFlashcardInvalidSources = (payload: {
+    operationID: string;
+    sources: FlashcardV2InvalidSource[];
+    changedAt: number;
+}) => v2Post<{ deleted?: string[]; skipped?: string[] }>("deleteInvalidSources", payload as unknown as Record<string, unknown>);
+
 export const listFlashcardConflicts = (
     payload: { limit?: number; reviewSetID?: string; offset?: number } = {},
     options: RequestOptions = {},
-) => v2Post<Record<string, unknown>>("listConflicts", payload as unknown as Record<string, unknown>, options);
+) => v2Post<unknown>("listConflicts", payload as unknown as Record<string, unknown>, options);
 
 export const resolveFlashcardConflict = (payload: {
     operationID: string;

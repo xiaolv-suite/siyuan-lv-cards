@@ -207,13 +207,15 @@ describe("v4.3 · 闪卡 0 张线上问题：3.9.0 冲突卡（hasUnresolvedConf
         expect(decks[0]).toMatchObject({ id: "rs-a", name: "阶段2 · 异常处理与调度", size: 3, legacyDeckID: "legacy-a" });
 
         const overview = await summarizeV2OverviewDualTrack("Active", decks);
-        expect(overview.totalCards).toBe(3);
-        expect(overview.dueCount).toBe(2);
-        expect(overview.newCount).toBe(1);
-        expect(overview.oldCount).toBe(1);
+        // T-NC-03：getStatistics 是唯一数字源（原生排除未解决冲突卡），冲突卡仅作为差额说明计数。
+        expect(overview.totalCards).toBe(0);
+        expect(overview.dueCount).toBe(0);
+        expect(overview.newCount).toBe(0);
+        expect(overview.oldCount).toBe(0);
+        expect(overview.dueSource).toBe("statistics");
         expect(overview.conflictCards).toBe(3);
         expect(overview.conflictDueCount).toBe(2);
-        expect(overview.perDeckSummary["rs-a"]).toMatchObject({ cards: 3, due: 2 });
+        expect(overview.perDeckSummary["rs-a"]).toMatchObject({ cards: 3, due: 0 });
     });
 
     it("[P0] 总览有冲突待学而内核会话不排冲突卡：摘要只读返回冲突/到期冲突数（不创建会话）", async () => {

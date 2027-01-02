@@ -1,11 +1,10 @@
 /**
  * 维护中心 · V2（SiYuan 3.9 原生闪卡）失效源检测与双轨读取原语。
  *
- * 背景：路线图里的 `inspectInvalidSources` / `listConflicts` 在 3.9 内核**并不存在**
- * （`src/api/v2-client.ts` 无对应端点），所以「V2 失效源」必须用已有能力自建：
- * 先拿到 V2 卡片可解析的 blockID 列表，再用 `queryCards(blockID/primaryBlockID)`
- * 批量反查「这些块当前是否仍被 V2 卡引用」，差集即「卡还在、源块已删」的失效源。
- *
+ * T-NC-03 起：3.9 内核已提供原生 `/api/flashcard/inspectInvalidSources` 与
+ * `/api/flashcard/listConflicts`，维护页直接调用原生接口（解析见 `core/native-maintenance.ts`）。
+ * 本模块仅保留历史纯函数原语与 `runDualTrackSource` 双轨读取工具，供旧调用方兼容与单测，
+ * 不再作为 V2 失效源的运行时推断入口。
  * 设计约束：
  * - 本模块**零依赖、纯函数优先**：所有内核调用由调用方注入（`probe`），便于单测、
  *   便于在无内核环境复用，也避免把 api 层拖进不该进的包。

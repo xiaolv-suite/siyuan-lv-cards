@@ -1532,7 +1532,10 @@
     "span26w": "6M",
     "span52w": "1Y",
     "less": "Less",
-    "more": "More"
+    "more": "More",
+    "localEstimate": "Local estimate",
+    "officialRetention": "Native statistics · ${n} rated",
+    "retentionLocalNote": "Totals and overall retention come from native getStatistics; tier retention, curve and heatmap are local estimates."
   },
   "learningPage": {
     "title": "Learning and review",
@@ -4871,5 +4874,14 @@
   "sandboxClearFailed": "Failed to clear sandbox, please retry",
   "sandboxTopbarClear": "30-second sandbox active · click to clear completely",
   "sandboxMenuEnter": "Enter 30-second sandbox",
-  "sandboxMenuClear": "Clear 30-second sandbox (zero residue)"
+  "sandboxMenuClear": "Clear 30-second sandbox (zero residue)",
+  "maintV2InvalidSummary": "invalid source(s) (missing ${missing} / closed ${closed} / unknown ${unknown})",
+  "maintV2ConflictTitle": "V2 unresolved conflicts",
+  "maintV2ConflictGroups": "groups",
+  "maintV2ConflictScanning": "Reading native conflict list…",
+  "maintV2ConflictSummary": "From native listConflicts · read-only, no auto-merge",
+  "maintV2ConflictNote": "Unresolved entity conflict groups in native flashcards; choose the version to keep in SiYuan Manage flashcards → Conflicts.",
+  "maintV2ConflictError": "Failed to read V2 conflicts: ",
+  "maintV2ConflictNone": "No unresolved conflicts; native card entities are consistent.",
+  "maintV2ConflictRevisions": "branches"
 }

@@ -1532,7 +1532,10 @@
     "span26w": "近半年",
     "span52w": "近一年",
     "less": "少",
-    "more": "多"
+    "more": "多",
+    "localEstimate": "本地估算",
+    "officialRetention": "原生统计 · 已评分 ${n}",
+    "retentionLocalNote": "总数与总保持率取自原生 getStatistics；分档保持率、保持曲线与热力为本地估算。"
   },
   "learningPage": {
     "title": "学习与回顾",
@@ -4871,5 +4874,14 @@
   "sandboxClearFailed": "清空体验沙盒失败，请重试",
   "sandboxTopbarClear": "30 秒体验沙盒进行中 · 点击一键彻底清空",
   "sandboxMenuEnter": "进入 30 秒体验沙盒",
-  "sandboxMenuClear": "一键清空体验沙盒（零残留）"
+  "sandboxMenuClear": "一键清空体验沙盒（零残留）",
+  "maintV2InvalidSummary": "个失效源（缺失 ${missing} / 已关闭 ${closed} / 未知 ${unknown}）",
+  "maintV2ConflictTitle": "V2 未解决冲突",
+  "maintV2ConflictGroups": "组",
+  "maintV2ConflictScanning": "正在读取原生冲突列表…",
+  "maintV2ConflictSummary": "来自原生 listConflicts · 只读展示，不自动合并",
+  "maintV2ConflictNote": "原生闪卡里未解决的实体冲突组；请在思源「管理闪卡 → 冲突」中选择要保留的版本。",
+  "maintV2ConflictError": "读取 V2 冲突失败：",
+  "maintV2ConflictNone": "未发现未解决冲突，原生卡实体一致。",
+  "maintV2ConflictRevisions": "个分支"
 }
