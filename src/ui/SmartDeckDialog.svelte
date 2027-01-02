@@ -9,6 +9,7 @@
         createSmartDeckTemplate,
         normalizeSmartDecks,
         normalizeSmartDeck,
+        parseSmartDeckNativeQueryText,
         smartDeckHasFilter,
         validateSmartDeckForSave,
         type SmartDeckCondition,
@@ -48,6 +49,8 @@
         return tx("c1254_cards_0003", "智能牌组需要思源 3.9+ 闪卡 V2 引擎");
     });
 
+    let nativeQueryText = $state("");
+    let nativeQueryError = $state("");
     let view = $state<"list" | "edit">("list");
     let draft = $state<SmartDeckRule | null>(null);
     let editingExisting = $state(false);
@@ -156,6 +159,8 @@
         editingExisting = false;
         formError = "";
         saveError = "";
+        nativeQueryText = "";
+        nativeQueryError = "";
         preview = null;
         view = "edit";
     }
@@ -165,6 +170,8 @@
         editingExisting = false;
         formError = "";
         saveError = "";
+        nativeQueryText = "";
+        nativeQueryError = "";
         preview = null;
         view = "edit";
     }
@@ -174,6 +181,8 @@
         editingExisting = true;
         formError = "";
         saveError = "";
+        nativeQueryText = rule.query ? JSON.stringify(rule.query, null, 2) : "";
+        nativeQueryError = "";
         preview = null;
         view = "edit";
     }
@@ -184,7 +193,35 @@
         preview = null;
         formError = "";
         saveError = "";
+        nativeQueryText = "";
+        nativeQueryError = "";
         confirmDeleteId = "";
+    }
+
+    /** 高级：原生思源 3.9 Flashcard QueryAST(v1) 检索表达式输入；空文本表示不使用。 */
+    function applyNativeQueryText(text: string): void {
+        nativeQueryText = text;
+        if (!draft) return;
+        const trimmed = text.trim();
+        if (!trimmed) {
+            delete draft.query;
+            nativeQueryError = "";
+            return;
+        }
+        const parsed = parseSmartDeckNativeQueryText(trimmed);
+        if ("query" in parsed) {
+            draft.query = parsed.query;
+            nativeQueryError = "";
+        } else {
+            delete draft.query;
+            nativeQueryError = parsed.error;
+        }
+    }
+
+    function retryPreview(): void {
+        if (!draft) return;
+        const seq = ++previewSeq;
+        void runPreview(JSON.parse(JSON.stringify(draft)) as SmartDeckRule, seq);
     }
 
     function addCondition(type: SmartDeckCondition["type"]): void {
@@ -236,7 +273,21 @@
     $effect(() => {
         if (view !== "edit" || !draft) return;
         const payload = JSON.stringify(draft);
+        const queryError = nativeQueryError;
         const seq = ++previewSeq;
+        if (queryError) {
+            preview = {
+                ruleId: draft.id || "preview",
+                eligibleCount: 0,
+                matchedTotal: 0,
+                conflictCount: 0,
+                notDueCount: 0,
+                sessionCardIDs: [],
+                loading: false,
+                error: `原生 Query 表达式无效：${queryError}`,
+            };
+            return;
+        }
         const timer = setTimeout(() => { void runPreview(JSON.parse(payload) as SmartDeckRule, seq); }, 300);
         return () => clearTimeout(timer);
     });
@@ -291,16 +342,14 @@
         }
     }
 
-    function retryPreview(): void {
-        if (!draft) return;
-        const seq = ++previewSeq;
-        void runPreview(JSON.parse(JSON.stringify(draft)) as SmartDeckRule, seq);
-    }
-
     async function saveDraft(startAfter: boolean): Promise<void> {
         if (!draft || saving) return;
         formError = "";
         saveError = "";
+        if (nativeQueryError) {
+            saveError = `原生 Query 表达式无效：${nativeQueryError}`;
+            return;
+        }
         const errors = validateSmartDeckForSave(draft);
         if (errors.length > 0) {
             formError = errors[0];
@@ -387,6 +436,7 @@
                 parts.push(labels.join("/"));
             }
         }
+        if (rule.query) parts.push(tx("c1254_cards_0303", "原生 Query"));
         if (parts.length === 0) return tx("c1254_cards_0099", "无附加条件");
         return parts.join(" · ");
     }
@@ -539,6 +589,28 @@
                     </div>
                     <div class="lv-smart-deck__field">
                         <span>{tx("c1254_cards_0022", "条件（全部满足）")}</span>
+                        <details class="lv-smart-deck__cond" open={Boolean(nativeQueryText.trim())}>
+                            <summary class="ft__smaller">{tx("c1254_cards_0103", "高级：思源原生 query 检索表达式（3.9 QueryAST v1）")}</summary>
+                            <p class="ft__smaller ft__on-surface">{tx("c1254_cards_0104", "可选。直接填写思源 3.9 原生闪卡 query JSON（version/root），与上方条件及范围取交集；留空则不使用。")}</p>
+                            <textarea
+                                class="b3-text-field fn__block ft__smaller"
+                                rows="4"
+                                spellcheck="false"
+                                aria-label={tx("c1254_cards_0103", "高级：思源原生 query 检索表达式（3.9 QueryAST v1）")}
+                                placeholder={'{"version":1,"root":{"operator":"predicate","field":"lapses","comparator":"greaterOrEqual","value":2}}'}
+                                value={nativeQueryText}
+                                oninput={(e) => applyNativeQueryText((e.currentTarget as HTMLTextAreaElement).value)}
+                                disabled={saving}
+                                data-testid="smart-deck-native-query-input"
+                            ></textarea>
+                            {#if nativeQueryError}
+                                <div class="lv-form__error" role="alert" data-testid="smart-deck-native-query-error">
+                                    {tx("c1254_cards_0304", "Query 表达式无效：${error}", { error: nativeQueryError })}
+                                </div>
+                            {:else if nativeQueryText.trim()}
+                                <span class="ft__smaller ft__on-surface" data-testid="smart-deck-native-query-ok">{tx("c1254_cards_0305", "原生 Query 校验通过，将合并进预览统计")}</span>
+                            {/if}
+                        </details>
                         {#if draft.conditions.length === 0}
                             <p class="ft__smaller ft__on-surface">{tx("c1254_cards_0102", "可添加逾期、状态、遗忘次数、标签等条件；也可只按指定卡组范围筛选。")}</p>
                         {/if}

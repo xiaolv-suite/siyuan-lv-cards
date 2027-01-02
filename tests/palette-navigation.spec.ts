@@ -46,8 +46,30 @@ describe("palette-navigation 命令面板与回源路由引擎", () => {
             expect(ids).toContain("goals");
             expect(ids).toContain("inbox");
             expect(ids).toContain("cram");
+            expect(ids).toContain("cram-session");
             expect(ids).toContain("exam");
             expect(ids).toContain("maintenance");
+        });
+
+        it("T-P0-06：17 个低频命令迁移项全部进入命令面板，且可经 available 隐藏", () => {
+            const all = computePaletteCommands({ modules: {}, uiMode: "advanced", i18n: mockI18n });
+            const ids = all.map(c => c.id);
+            for (const id of [
+                "block-action-center", "drill", "open-exam", "cram-new", "challenge", "marker-cards",
+                "pairing", "dynamic-board", "anki-export", "print-sheet", "template-editor",
+                "external-import", "presentation-privacy", "sample-workspace", "open-help",
+                "diagnostics", "repair-legacy-exam-cards",
+            ]) {
+                expect(ids, `missing palette command ${id}`).toContain(id);
+            }
+            const hidden = computePaletteCommands({
+                modules: {},
+                uiMode: "advanced",
+                i18n: mockI18n,
+                available: { "anki-export": false, "dynamic-board": true },
+            }).map(c => c.id);
+            expect(hidden).not.toContain("anki-export");
+            expect(hidden).toContain("dynamic-board");
         });
 
         it("简易模式（simple）下自动隐藏考试与维护高级入口", () => {
@@ -63,6 +85,8 @@ describe("palette-navigation 命令面板与回源路由引擎", () => {
             expect(ids).not.toContain("exam");
             expect(ids).toContain("imports");
             expect(ids).not.toContain("cram");
+            // T-P0-06：突击快刷在 ⌥K 面板中始终可达（不依赖考试模块/高级模式）
+            expect(ids).toContain("cram-session");
             expect(ids).not.toContain("maintenance");
         });
 

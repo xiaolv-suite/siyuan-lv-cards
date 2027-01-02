@@ -1,7 +1,8 @@
 /**
  * 插件快捷命令集中注册模块（CommandRegistry）
- * 统筹思源命令面板、快捷键（如 Ctrl+K 命令面板直达）以及动作入口，
- * 与具体的 Plugin 实例生命周期解耦，便于单测与跨端环境复核。
+ * T-P0-06：顶层命令收敛为 8 个高频入口（命令面板 / 快捷键列表 −68%）；
+ * 其余 17 个功能收进 ⌥K 命令面板，并在检测到旧用户自配过快捷键时动态注册兼容命令，
+ * 保证老用户的自定义键位继续生效，而新用户不再被低频命令淹没。
  */
 
 export interface CommandHost {
@@ -43,211 +44,264 @@ export interface CommandHost {
     openExternalImport?: () => void | Promise<void>;
     /** 旧版考试联动卡修复：预览→备份→确认应用 */
     repairLegacyExamCards?: () => void | Promise<void>;
+    /**
+     * 动态兼容旧自配键：返回传入 langKey 中在思源快捷键设置里存在自定义绑定的键。
+     * 宿主从 window.siyuan.config.keymap.plugin[pluginName] 读取；单测可不传。
+     */
+    listLegacyHotkeyBindings?: (langKeys: readonly string[]) => readonly string[];
 }
 
-export const REGISTERED_COMMAND_KEYS = [
+/** 顶层保留的 8 个高频命令（顺序即思源设置中的展示顺序）。 */
+export const TOP_LEVEL_COMMAND_KEYS = [
     "setCardQuestion",
-    "blockActionCenter",
-    "openDashboard",
-    "openManager",
+    "palette",
     "startReview",
     "quickCard",
+    "microReviewCurrentDoc",
+    "openDashboard",
+    "openManager",
     "openAIWizard",
+] as const;
+
+/** 收进 ⌥K 命令面板的 17 个低频命令（旧 langKey 保留用于动态兼容旧自配键）。 */
+export const PALETTE_COMMAND_KEYS = [
+    "blockActionCenter",
     "drill",
-    "palette",
     "openExam",
     "cramNew",
-    "diagnostics",
     "challenge",
     "markerCards",
     "pairing",
-    "openHelp",
-    "sampleWorkspace",
     "dynamicBoard",
-    "microReviewCurrentDoc",
+    "ankiExport",
+    "printSheet",
+    "templateEditor",
+    "externalImport",
+    "presentationPrivacy",
+    "sampleWorkspace",
+    "openHelp",
+    "diagnostics",
+    "repairLegacyExamCards",
 ] as const;
 
-export type RegisteredCommandKey = typeof REGISTERED_COMMAND_KEYS[number];
+/** 向后兼容导出：现在只包含顶层 8 个命令键。 */
+export const REGISTERED_COMMAND_KEYS = TOP_LEVEL_COMMAND_KEYS;
+
+export type RegisteredCommandKey = typeof TOP_LEVEL_COMMAND_KEYS[number];
+export type PaletteCommandKey = typeof PALETTE_COMMAND_KEYS[number];
 
 /**
- * 注册小驴闪卡所有命令面板入口与快捷键
+ * 从思源配置中读取插件旧命令键里存在用户自定义绑定（custom 或 bindings 热键）的键。
+ * 纯函数便于单测；handle 可为 window.siyuan.config.keymap.plugin[pluginName]。
+ */
+export function collectLegacyBoundCommandKeys(
+    pluginKeymap: Record<string, any> | null | undefined,
+    langKeys: readonly string[] = PALETTE_COMMAND_KEYS,
+): string[] {
+    if (!pluginKeymap || typeof pluginKeymap !== "object") return [];
+    const out: string[] = [];
+    for (const key of langKeys) {
+        const entry = pluginKeymap[key];
+        if (!entry || typeof entry !== "object") continue;
+        const custom = typeof entry.custom === "string" ? entry.custom.trim() : "";
+        const bindings = Array.isArray(entry.bindings) ? entry.bindings : [];
+        if (custom || bindings.length > 0) out.push(key);
+    }
+    return out;
+}
+
+interface CommandSpec {
+    langKey: string;
+    langText: string;
+    callback: () => void | Promise<void>;
+}
+
+/**
+ * 注册小驴闪卡命令：顶层 8 个 + 仅为旧自配键用户动态补回被收起的 17 个命令。
  */
 export function registerPluginCommands(host: CommandHost): void {
-    // 快捷设题与制卡（Alt+Q 极速直达）
-    host.addCommand({
-        langKey: "setCardQuestion",
-        langText: host.i18n.cmdSetCardQuestion,
-        hotkey: "⌥Q",
-        callback: () => host.openCurrentBlockQuestionDialog?.(),
-    });
-    // 块助手操作中心命令：Alt+B 由全生态块助手底座统一接管，这里不再重复绑定快捷键，
-    // 避免与 kit 全局 keydown 双触发（关闭态也绝不呼出菜单）。
-    if (typeof host.openBlockActionCenter === "function") {
-        host.addCommand({
-            langKey: "blockActionCenter",
-            langText: host.i18n.cmdBlockActionCenter,
-            hotkey: "",
-            callback: () => {
-                if (host.isBlockAssistantEnabled && !host.isBlockAssistantEnabled()) {
-                    return;
-                }
-                host.openBlockActionCenter!();
-            },
-        });
-    }
-    host.addCommand({
-        langKey: "openDashboard",
-        langText: host.i18n.cmdOpenDashboard ?? host.i18n.menuDashboard,
-        hotkey: "",
-        callback: () => host.openDashboard(),
-    });
-    host.addCommand({
-        langKey: "openManager",
-        langText: host.i18n.cmdOpenManager ?? host.i18n.menuManager,
-        hotkey: "",
-        callback: () => (host.openManager ? host.openManager() : host.openDashboard("manage")),
-    });
-    host.addCommand({
-        langKey: "startReview",
-        langText: host.i18n.cmdStartReview ?? host.i18n.menuReview,
-        hotkey: "",
-        callback: () => host.openReview(),
-    });
-    host.addCommand({
-        langKey: "quickCard",
-        langText: host.i18n.cmdQuickCard ?? host.i18n.menuQuickCard,
-        hotkey: "",
-        callback: () => host.openQuickCard(),
-    });
-    host.addCommand({
-        langKey: "openAIWizard",
-        langText: host.i18n.cmdOpenAIWizard ?? host.i18n.menuAICard,
-        hotkey: "",
-        callback: () => (host.openAIWizard ? host.openAIWizard() : host.openDashboard("authoring")),
-    });
-    // T10 修卡演练（docs/13 §12）：独立样例入口
-    host.addCommand({
-        langKey: "drill",
-        langText: host.i18n.cmdDrill,
-        hotkey: "",
-        callback: () => host.openRepairDrill(),
-    });
-    // T13 命令面板：动作+导航键盘直达（思源标准 ⌥K，规避思源富文本插入超链接冲突）
-    host.addCommand({
-        langKey: "palette",
-        langText: host.i18n.cmdPalette,
-        hotkey: "⌥K",
-        callback: () => host.openPalette(),
-    });
-    host.addCommand({
-        langKey: "openExam",
-        langText: host.i18n.cmdOpenExam,
-        hotkey: "",
-        callback: () => host.openDashboard("exam"),
-    });
-    host.addCommand({
-        langKey: "cramNew",
-        langText: host.i18n.cmdCramNew,
-        hotkey: "",
-        callback: () => host.openReview({ scope: "new" }),
-    });
-    host.addCommand({
-        langKey: "diagnostics",
-        langText: host.i18n.cmdDiagnostics,
-        hotkey: "",
-        callback: () => host.copyDiagnostics(),
-    });
-    host.addCommand({
-        langKey: "challenge",
-        langText: host.i18n.cmdChallenge,
-        hotkey: "",
-        callback: () => host.openChallenge(),
-    });
-    host.addCommand({
-        langKey: "markerCards",
-        langText: host.i18n.cmdMarkerCards,
-        hotkey: "",
-        callback: () => host.openMarkerCards(),
-    });
-    host.addCommand({
-        langKey: "pairing",
-        langText: host.i18n.cmdPairing,
-        hotkey: "",
-        callback: () => host.openPairing(),
-    });
-    host.addCommand({
-        langKey: "openHelp",
-        langText: host.i18n.cmdOpenHelp,
-        hotkey: "",
-        callback: () => host.openHelpDoc(),
-    });
-    host.addCommand({
-        langKey: "sampleWorkspace",
-        langText: host.i18n.cmdSampleWorkspace,
-        hotkey: "",
-        callback: () => host.createSampleWorkspace(),
-    });
-    if (typeof host.openDynamicBoard === "function") {
-        host.addCommand({
-            langKey: "dynamicBoard",
-            langText: host.i18n.cmdDynamicBoard,
-            hotkey: "",
-            callback: () => host.openDynamicBoard!(),
-        });
-    }
-
-    // WO-13 双向导出 / 模板设计器 / 外部导入：按宿主能力注册（老宿主无这些方法时不出现，
-    // 也不写进 REGISTERED_COMMAND_KEYS 这个「核心必备集」，避免把可选能力变成启动硬依赖）。
-    if (typeof host.openAnkiExport === "function") {
-        host.addCommand({
-            langKey: "ankiExport",
-            langText: host.i18n.cmdAnkiExport,
-            hotkey: "",
-            callback: () => host.openAnkiExport!(),
-        });
-    }
-    if (typeof host.openPrintSheet === "function") {
-        host.addCommand({
-            langKey: "printSheet",
-            langText: host.i18n.cmdPrintSheet,
-            hotkey: "",
-            callback: () => host.openPrintSheet!(),
-        });
-    }
-    if (typeof host.openTemplateEditor === "function") {
-        host.addCommand({
-            langKey: "templateEditor",
-            langText: host.i18n.cmdTemplateEditor,
-            hotkey: "",
-            callback: () => host.openTemplateEditor!(),
-        });
-    }
-    if (typeof host.openExternalImport === "function") {
-        host.addCommand({
-            langKey: "externalImport",
-            langText: host.i18n.cmdExternalImport,
-            hotkey: "",
-            callback: () => host.openExternalImport!(),
-        });
-    }
-
-    if (typeof host.togglePresentationPrivacy === "function") {
-        host.addCommand({
-            langKey: "presentationPrivacy",
-            langText: host.i18n.menuPresentationPrivacy,
-            hotkey: "",
-            callback: () => host.togglePresentationPrivacy!(),
-        });
-    }
-
-    if (host.repairLegacyExamCards) host.addCommand({ langKey: "repairLegacyExamCards", langText: host.i18n.cmdRepairLegacyExamCards, hotkey: "", callback: () => host.repairLegacyExamCards!() });
-
-    if (typeof host.openDocMicroReview === "function") {
-        host.addCommand({
+    const topLevel: CommandSpec[] = [
+        {
+            langKey: "setCardQuestion",
+            langText: host.i18n.cmdSetCardQuestion,
+            callback: () => host.openCurrentBlockQuestionDialog?.(),
+        },
+        {
+            // T13 命令面板：动作+导航键盘直达（思源标准 ⌥K，规避思源富文本插入超链接冲突）
+            langKey: "palette",
+            langText: host.i18n.cmdPalette,
+            callback: () => host.openPalette(),
+        },
+        {
+            langKey: "startReview",
+            langText: host.i18n.cmdStartReview ?? host.i18n.menuReview,
+            callback: () => host.openReview(),
+        },
+        {
+            langKey: "quickCard",
+            langText: host.i18n.cmdQuickCard ?? host.i18n.menuQuickCard,
+            callback: () => host.openQuickCard(),
+        },
+        {
             langKey: "microReviewCurrentDoc",
             langText: host.i18n.cmdDocMicroReview ?? "文档内微复习：打开当前文档微复习浮窗",
-            hotkey: "",
             callback: () => host.openDocMicroReview!(),
-        });
+        },
+        {
+            langKey: "openDashboard",
+            langText: host.i18n.cmdOpenDashboard ?? host.i18n.menuDashboard,
+            callback: () => host.openDashboard(),
+        },
+        {
+            langKey: "openManager",
+            langText: host.i18n.cmdOpenManager ?? host.i18n.menuManager,
+            callback: () => (host.openManager ? host.openManager() : host.openDashboard("manage")),
+        },
+        {
+            langKey: "openAIWizard",
+            langText: host.i18n.cmdOpenAIWizard ?? host.i18n.menuAICard,
+            callback: () => (host.openAIWizard ? host.openAIWizard() : host.openDashboard("authoring")),
+        },
+    ];
+
+    // microReviewCurrentDoc 依赖宿主提供文档微复习能力；老宿主缺失时保持旧行为（不注册）。
+    for (const spec of topLevel) {
+        if (spec.langKey === "microReviewCurrentDoc" && typeof host.openDocMicroReview !== "function") continue;
+        host.addCommand({ langKey: spec.langKey, langText: spec.langText, hotkey: commandHotkey(spec.langKey), callback: spec.callback });
     }
+
+    // 17 个低频命令统一走 ⌥K 命令面板；仅当旧用户曾在思源里给它们自配过快捷键时，
+    // 才动态注册同名命令（hotkey 传空串，思源 addCommand 会沿用 keymap 中已有 custom 绑定）。
+    const legacySpecs = paletteCommandSpecs(host);
+    const legacyAvailable = legacySpecs.filter((spec) => spec.available);
+    const candidateKeys = legacyAvailable.map((spec) => spec.langKey);
+    const boundKeys = host.listLegacyHotkeyBindings
+        ? host.listLegacyHotkeyBindings(candidateKeys)
+        : [];
+    const boundSet = new Set(Array.isArray(boundKeys) ? boundKeys : []);
+    for (const spec of legacyAvailable) {
+        if (!boundSet.has(spec.langKey)) continue;
+        host.addCommand({ langKey: spec.langKey, langText: spec.langText, hotkey: "", callback: spec.callback });
+    }
+}
+
+function commandHotkey(langKey: string): string {
+    if (langKey === "setCardQuestion") return "⌥Q";
+    if (langKey === "palette") return "⌥K";
+    return "";
+}
+
+/**
+ * 17 个已收进 ⌥K 面板的命令定义（同时供旧自配键动态兼容与命令面板 runner 对齐）。
+ */
+export function paletteCommandSpecs(host: CommandHost): Array<CommandSpec & { langKey: PaletteCommandKey; available: boolean }> {
+    const i18n = host.i18n ?? {};
+    const hasBlockActionCenter = typeof host.openBlockActionCenter === "function";
+    return [
+        {
+            langKey: "blockActionCenter",
+            langText: i18n.cmdBlockActionCenter,
+            available: hasBlockActionCenter,
+            callback: () => {
+                if (host.isBlockAssistantEnabled && !host.isBlockAssistantEnabled()) return;
+                host.openBlockActionCenter!();
+            },
+        },
+        {
+            langKey: "drill",
+            langText: i18n.cmdDrill,
+            available: typeof host.openRepairDrill === "function",
+            callback: () => host.openRepairDrill(),
+        },
+        {
+            langKey: "openExam",
+            langText: i18n.cmdOpenExam,
+            available: typeof host.openDashboard === "function",
+            callback: () => host.openDashboard("exam"),
+        },
+        {
+            langKey: "cramNew",
+            langText: i18n.cmdCramNew,
+            available: typeof host.openReview === "function",
+            callback: () => host.openReview({ scope: "new" }),
+        },
+        {
+            langKey: "challenge",
+            langText: i18n.cmdChallenge,
+            available: typeof host.openChallenge === "function",
+            callback: () => host.openChallenge(),
+        },
+        {
+            langKey: "markerCards",
+            langText: i18n.cmdMarkerCards,
+            available: typeof host.openMarkerCards === "function",
+            callback: () => host.openMarkerCards(),
+        },
+        {
+            langKey: "pairing",
+            langText: i18n.cmdPairing,
+            available: typeof host.openPairing === "function",
+            callback: () => host.openPairing(),
+        },
+        {
+            langKey: "dynamicBoard",
+            langText: i18n.cmdDynamicBoard,
+            available: typeof host.openDynamicBoard === "function",
+            callback: () => host.openDynamicBoard!(),
+        },
+        {
+            langKey: "ankiExport",
+            langText: i18n.cmdAnkiExport,
+            available: typeof host.openAnkiExport === "function",
+            callback: () => host.openAnkiExport!(),
+        },
+        {
+            langKey: "printSheet",
+            langText: i18n.cmdPrintSheet,
+            available: typeof host.openPrintSheet === "function",
+            callback: () => host.openPrintSheet!(),
+        },
+        {
+            langKey: "templateEditor",
+            langText: i18n.cmdTemplateEditor,
+            available: typeof host.openTemplateEditor === "function",
+            callback: () => host.openTemplateEditor!(),
+        },
+        {
+            langKey: "externalImport",
+            langText: i18n.cmdExternalImport,
+            available: typeof host.openExternalImport === "function",
+            callback: () => host.openExternalImport!(),
+        },
+        {
+            langKey: "presentationPrivacy",
+            langText: i18n.menuPresentationPrivacy,
+            available: typeof host.togglePresentationPrivacy === "function",
+            callback: () => host.togglePresentationPrivacy!(),
+        },
+        {
+            langKey: "sampleWorkspace",
+            langText: i18n.cmdSampleWorkspace,
+            available: typeof host.createSampleWorkspace === "function",
+            callback: () => host.createSampleWorkspace(),
+        },
+        {
+            langKey: "openHelp",
+            langText: i18n.cmdOpenHelp,
+            available: typeof host.openHelpDoc === "function",
+            callback: () => host.openHelpDoc(),
+        },
+        {
+            langKey: "diagnostics",
+            langText: i18n.cmdDiagnostics,
+            available: typeof host.copyDiagnostics === "function",
+            callback: () => host.copyDiagnostics(),
+        },
+        {
+            langKey: "repairLegacyExamCards",
+            langText: i18n.cmdRepairLegacyExamCards,
+            available: typeof host.repairLegacyExamCards === "function",
+            callback: () => host.repairLegacyExamCards!(),
+        },
+    ];
 }

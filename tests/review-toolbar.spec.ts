@@ -143,9 +143,9 @@ describe("ReviewToolbar 复习顶栏与更多命令气泡组件", () => {
         expect(onPause).toHaveBeenCalledOnce();
     });
 
-    it("点击突击快刷按钮触发 onOpenCramModal 回调，并支持突击状态渲染", async () => {
+    it("顶栏移除常驻突击按钮，突击快刷收进更多菜单且保留回调与突击状态渲染", async () => {
         const onOpenCramModal = vi.fn();
-        const { getByTestId, rerender } = render(ReviewToolbar, {
+        const { getByTestId, queryByTestId, getByRole, rerender } = render(ReviewToolbar, {
             props: {
                 scopeKey: "all",
                 current: { cardID: "c1" },
@@ -169,7 +169,11 @@ describe("ReviewToolbar 复习顶栏与更多命令气泡组件", () => {
             },
         });
 
-        const cramBtn = getByTestId("review-tb-cram-btn");
+        // T-P0-06：顶栏不再常驻突击按钮，避免与「上限一键进 Cram」重复
+        expect(queryByTestId("review-tb-cram-btn")).toBeNull();
+
+        await fireEvent.click(getByRole("button", { name: /更多/ }));
+        const cramBtn = getByTestId("review-menu-cram-btn");
         expect(cramBtn).toBeTruthy();
         expect(cramBtn.textContent).toContain("考前突击快刷");
         expect(cramBtn.textContent).not.toContain("⚡");
@@ -177,10 +181,12 @@ describe("ReviewToolbar 复习顶栏与更多命令气泡组件", () => {
         await fireEvent.click(cramBtn);
         expect(onOpenCramModal).toHaveBeenCalledOnce();
 
-        // 重新渲染为 isCramMode: true
+        // 重新渲染为 isCramMode: true：菜单项高亮且显示突击中
         rerender({ isCramMode: true });
-        expect(cramBtn.classList.contains("lv-cram-btn-active")).toBe(true);
-        expect(cramBtn.textContent).toContain("突击中");
+        await fireEvent.click(getByRole("button", { name: /更多/ }));
+        const cramBtnActive = getByTestId("review-menu-cram-btn");
+        expect(cramBtnActive.classList.contains("lv-active")).toBe(true);
+        expect(cramBtnActive.textContent).toContain("突击快刷中");
     });
 
     it("更多菜单「调整所属卡组」展开卡组列表：当前卡组禁用并标注当前，选择目标卡组触发 onMoveToDeck", async () => {

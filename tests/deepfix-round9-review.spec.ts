@@ -200,9 +200,10 @@ describe("R9 review.svelte 专项回归 (P0-R9-CARDS-2 / P1-R9-CARDS-1 / msg#389
         // 此时 formal 当前在 blk-1；进入 Cram 突击模式
         await waitFor(() => expect(getBlockDOM).toHaveBeenCalledWith("blk-1"));
         await waitFor(() => expect((screen.getByTestId("review-reveal-btn") as HTMLButtonElement).disabled).toBe(false));
-        const cramToolbarBtn = await screen.findByTestId("review-tb-cram-btn");
-        await waitFor(() => expect((cramToolbarBtn as HTMLButtonElement).disabled).toBe(false));
-        await fireEvent.click(cramToolbarBtn);
+        await fireEvent.click(screen.getByRole("button", { name: /t\.review\.tbMore/ }));
+        const cramMenuBtn = await screen.findByTestId("review-menu-cram-btn");
+        await waitFor(() => expect((cramMenuBtn as HTMLButtonElement).disabled).toBe(false));
+        await fireEvent.click(cramMenuBtn);
 
         const startBtn = await screen.findByTestId("cram-start-btn");
         await fireEvent.click(startBtn);
@@ -298,7 +299,8 @@ describe("R9 review.svelte 专项回归 (P0-R9-CARDS-2 / P1-R9-CARDS-1 / msg#389
         await waitFor(() => expect(getBlockDOM).toHaveBeenCalled());
 
         // 打开 Cram 模式选择并选「水蛭卡」
-        const modeBtn = await screen.findByTestId("review-tb-cram-btn");
+        await fireEvent.click(await screen.findByRole("button", { name: /t\.review\.tbMore/ }));
+        const modeBtn = await screen.findByTestId("review-menu-cram-btn");
         await fireEvent.click(modeBtn);
         const leechOption = await screen.findByTestId("cram-scope-leech");
         await fireEvent.click(leechOption);
@@ -326,7 +328,8 @@ describe("R9 review.svelte 专项回归 (P0-R9-CARDS-2 / P1-R9-CARDS-1 / msg#389
         await waitFor(() => expect((screen.getByTestId("review-reveal-btn") as HTMLButtonElement).disabled).toBe(false));
 
         // 切到「仅水蛭卡」（0 命中）
-        const modeBtn = await screen.findByTestId("review-tb-cram-btn");
+        await fireEvent.click(await screen.findByRole("button", { name: /t\.review\.tbMore/ }));
+        const modeBtn = await screen.findByTestId("review-menu-cram-btn");
         await fireEvent.click(modeBtn);
         const leechOption = await screen.findByTestId("cram-scope-leech");
         await fireEvent.click(leechOption);

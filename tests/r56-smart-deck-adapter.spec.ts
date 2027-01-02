@@ -109,6 +109,29 @@ describe("R56 smart-deck adapter contract", () => {
         expect(calls[0].payload.options).toMatchObject({ includeConflicts: true, returnCards: true, groupBySource: false });
     });
 
+    it("T-P0-06 native query: preview merges raw query AST into native queryCards request and returns preview count", async () => {
+        const calls = installKernel((url, payload) => {
+            if (url !== "/api/flashcard/queryCards") throw new Error(`unexpected ${url}`);
+            if (payload.options.limit === 1) return { cards: [], total: 4 };
+            return { total: 4, cards: [cardItem("c-native", NOW - 300)] };
+        });
+        const rule = makeRule({
+            query: { version: 1, root: { operator: "predicate", field: "content", comparator: "contains", value: "药理" } },
+            limit: 5,
+        });
+        const preview = await previewSmartDeckDualTrack({ v2State: "Active", rule, now: NOW });
+        expect(preview).toBeTruthy();
+        expect(preview!.eligibleCount).toBe(1);
+        expect(preview!.matchedTotal).toBe(4);
+        expect(preview!.sessionCardIDs).toEqual(["c-native"]);
+        const scan = calls.find((c) => c.url === "/api/flashcard/queryCards" && c.payload.options.limit === 1000)!;
+        expect(scan).toBeTruthy();
+        const rootJson = JSON.stringify(scan.payload.query.root);
+        expect(rootJson).toContain('"field":"content","comparator":"contains","value":"药理"');
+        expect(rootJson).toContain('"field":"lapses","comparator":"greaterOrEqual","value":2');
+        expect(calls.some((c) => c.url === "/api/flashcard/startSession")).toBe(false);
+    });
+
     it("loadSmartDeckDualTrack: startSession {cardIDs ordered, normal, no reviewSetID(s)}, propagates presetDailyLimited + session scope", async () => {
         const queueCards = [
             {

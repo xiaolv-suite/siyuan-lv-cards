@@ -159,6 +159,19 @@ describe("ReviewDonePanel 复习完成面板组件", () => {
         expect(onOpenManager).toHaveBeenCalledTimes(2);
     });
 
+    it("T-P0-06 今日上限/队列清空后可一键切入 Cram，且 Cram 模式下不重复展示", async () => {
+        const onStartCram = vi.fn();
+        const { getByTestId, rerender, queryByTestId } = render(ReviewDonePanel, {
+            props: { ...defaultProps, onStartCram },
+        });
+        await fireEvent.click(getByTestId("done-start-cram-btn"));
+        expect(onStartCram).toHaveBeenCalledOnce();
+
+        rerender({ ...defaultProps, onStartCram, isCramMode: true });
+        expect(queryByTestId("done-start-cram-btn")).toBeNull();
+        expect(getByTestId("cram-done-summary")).toBeTruthy();
+    });
+
     it("突击快刷模式 (isCramMode: true) 结算卡契约与操作按钮响应", async () => {
         const onReturnHome = vi.fn();
         const onReviewAgain = vi.fn();
