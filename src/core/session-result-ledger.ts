@@ -84,6 +84,11 @@ export class SessionResultLedger {
         return entry ? this.snapshot(entry) : null;
     }
 
+    public recent(limit = MAX_SESSIONS): SessionResultSnapshot[] {
+        const max = Math.max(0, Math.trunc(limit));
+        return [...this.entries.values()].slice(-max).map((entry) => this.snapshot(entry));
+    }
+
     public reset(): void {
         this.entries.clear();
     }
