@@ -120,6 +120,7 @@
 
     // 保持率与曲线
     let retention = $state<RetentionResult | null>(null);
+    let nativeStats = $state<Record<string, any> | null>(null);
     let curve = $state<CurvePoint[]>([]);
     let curveEl: SVGSVGElement | null = $state(null);
     let aiQuality = $state<{ date: string; cards: number; reviews: number; rate: number | null }[]>([]);
@@ -394,7 +395,19 @@
     let writeBusy = $state(false);
     let writeError = $state("");
 
+    // T-NC-03：总保持率优先取原生 getStatistics.history.trueRetention；分档/曲线原生无数据时本地估算并显式标注。
+    const officialRetention = $derived.by(() => {
+        const history = nativeStats?.history;
+        if (!history || typeof history !== "object") return null;
+        const raw = Number((history as any).trueRetention);
+        if (!Number.isFinite(raw) || raw < 0) return null;
+        const reviewsRaw = Number((history as any).retentionReviews ?? (history as any).reviews);
+        const reviews = Number.isFinite(reviewsRaw) && reviewsRaw > 0 ? Math.round(reviewsRaw) : 0;
+        if (reviews === 0 && raw === 0) return null;
+        return { pct: Math.round(raw <= 1 ? raw * 100 : raw), reviews };
+    });
     const overallRetentionPct = $derived.by(() => {
+        if (officialRetention) return officialRetention.pct;
         if (!retention) return null;
         const tiers = [retention.new, retention.young, retention.mature];
         let weightedSum = 0;
@@ -662,8 +675,12 @@
             if (v2State === "Active" && hasV2TransportAvailable()) {
                 deckList = await listDecksDualTrack(v2State);
                 if (seq !== refreshSeq) return;
-                const v2Overview = await summarizeV2OverviewDualTrack(v2State, deckList).catch(() => null);
+                const [v2Overview, statsRes] = await Promise.all([
+                    summarizeV2OverviewDualTrack(v2State, deckList).catch(() => null),
+                    fetchV2StatisticsSafe().catch(() => null),
+                ]);
                 if (seq !== refreshSeq) return;
+                nativeStats = statsRes;
                 if (v2Overview) {
                     dueSummary = {
                         dueCount: v2Overview.dueCount,
@@ -673,6 +690,7 @@
                     cardsTotal = v2Overview.totalCards;
                 }
             } else {
+                nativeStats = null;
                 const [rawDecks, cardsIndex, dueRes] = await Promise.all([
                     getRiffDecks(),
                     getRiffCards("", 1, 1),
@@ -833,6 +851,9 @@
             {/if}
 
             <!-- 顶部概览条：雾靛克制 4 指标卡 + 分段子视图过滤 -->
+            <div class="lv-hint" data-testid="stats-retention-source-note">
+                {tx("statsPage.retentionLocalNote", "总数与总保持率取自原生 getStatistics；分档保持率、保持曲线与热力为本地估算。")}
+            </div>
             <div class="lv-stats-overview" role="region" aria-label="统计概览指标">
                 <div class="lv-stats-kpi">
                     <span class="lv-stats-kpi-label">{t.dashboard.streak ?? "连续学习"}</span>
@@ -870,7 +891,13 @@
                         <strong>{overallRetentionPct === null ? "—" : `${overallRetentionPct}%`}</strong>
                     </div>
                     <span class="lv-stats-kpi-sub">
-                        {retention?.mature?.reviews ? `成熟卡 ${retention.mature.rate !== null ? Math.round(retention.mature.rate * 100) + "%" : "—"}` : (t.retention.sub ?? "稳定期回忆率")}
+                        {#if officialRetention}
+                            {tx("statsPage.officialRetention", "原生统计 · 已评分 ${n}", { n: officialRetention.reviews })}
+                        {:else if retention?.mature?.reviews}
+                            {tx("statsPage.localEstimate", "本地估算")} · 成熟卡 {retention.mature.rate !== null ? Math.round(retention.mature.rate * 100) + "%" : "—"}
+                        {:else}
+                            {t.retention.sub ?? "稳定期回忆率"}
+                        {/if}
                     </span>
                 </div>
             </div>

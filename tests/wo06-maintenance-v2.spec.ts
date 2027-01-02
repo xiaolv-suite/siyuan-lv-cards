@@ -30,6 +30,19 @@ const riff = vi.hoisted(() => ({
     getRiffCardsByBlockIDs: vi.fn(),
 }));
 const siyuanApi = vi.hoisted(() => ({ getNotebooks: vi.fn() }));
+const v2Client = vi.hoisted(() => ({
+    inspectInvalid: vi.fn(),
+    listConflicts: vi.fn(),
+}));
+
+vi.mock("../src/api/v2-client", async (importOriginal) => {
+    const actual = await importOriginal<any>();
+    return {
+        ...actual,
+        inspectFlashcardInvalidSources: (...args: any[]) => v2Client.inspectInvalid(...args),
+        listFlashcardConflicts: (...args: any[]) => v2Client.listConflicts(...args),
+    };
+});
 
 vi.mock("../src/api/v2-adapter", async (importOriginal) => {
     const actual = await importOriginal<any>();
@@ -58,6 +71,10 @@ beforeEach(() => {
     v2.listDecks.mockReset();
     v2.queryCards.mockReset();
     v2.fetchBlocks.mockReset();
+    v2Client.inspectInvalid.mockReset();
+    v2Client.listConflicts.mockReset();
+    v2Client.inspectInvalid.mockResolvedValue({ sources: [] });
+    v2Client.listConflicts.mockResolvedValue([]);
     riff.getRiffDecks.mockReset();
     riff.getRiffCards.mockReset();
     riff.getRiffCardsByBlockIDs.mockReset();
@@ -423,21 +440,28 @@ describe("maintenance-page · V2 失效源扫描与展示", () => {
         const { container } = render(MaintenancePage, maintenanceProps());
 
         await waitFor(() => expect(container.querySelector(".lv-maint-v2")).toBeNull());
+        expect(v2Client.inspectInvalid).not.toHaveBeenCalled();
+        expect(v2Client.listConflicts).not.toHaveBeenCalled();
         expect(v2.queryCards).not.toHaveBeenCalled();
         expect(v2.fetchBlocks).not.toHaveBeenCalled();
     });
 
-    it("V2 Active 时列出失效源卡片数量并可单条跳转打开源块", async () => {
+    it("V2 Active 时直接调原生 inspectInvalidSources/listConflicts 展示失效源与冲突，并可单条跳转打开源块", async () => {
         v2.active = true;
-        v2.queryCards.mockResolvedValue({
-            blocks: [
-                { id: "blk-alive", riffCard: { hasBlockRef: true } },
-                { id: "blk-gone", riffCard: { hasBlockRef: true } },
+        v2Client.inspectInvalid.mockResolvedValue({
+            sources: [
+                { sourceID: "src-gone", revisionID: "rev-1", blockIDs: ["blk-gone"], cardCount: 1, reason: "missing" },
             ],
-            total: 2,
-            pageCount: 1,
         });
-        v2.fetchBlocks.mockResolvedValue(new Set(["blk-alive"]));
+        v2Client.listConflicts.mockResolvedValue([
+            {
+                entityType: "cardSource",
+                entityID: "src-conflict",
+                selectedRevisionID: "rev-a",
+                detectedAt: Date.now(),
+                revisions: [{ revisionID: "rev-a", updatedAt: 1, deleted: false }, { revisionID: "rev-b", updatedAt: 2, deleted: false }],
+            },
+        ]);
         const openSource = vi.fn(async () => undefined);
         const { container } = render(MaintenancePage, maintenanceProps({ openSource }));
 
@@ -445,6 +469,12 @@ describe("maintenance-page · V2 失效源扫描与展示", () => {
         await waitFor(() => expect(container.textContent?.replace(/\s+/g, " ")).toContain("V2 失效源卡片 1 张"));
         expect(container.textContent).toContain("blk-gone");
         expect(container.textContent).not.toContain("blk-alive");
+        expect(container.textContent).toContain("V2 未解决冲突 1 组");
+        expect(container.textContent).toContain("cardSource:src-conflict");
+        expect(v2Client.inspectInvalid).toHaveBeenCalledWith({});
+        expect(v2Client.listConflicts).toHaveBeenCalledWith({ limit: 100, offset: 0 });
+        expect(v2.queryCards).not.toHaveBeenCalled();
+        expect(v2.fetchBlocks).not.toHaveBeenCalled();
 
         const openButton = Array.from(container.querySelectorAll<HTMLButtonElement>(".lv-maint-v2-item button"))
             .find((button) => button.textContent?.includes("打开源块"));
@@ -453,19 +483,17 @@ describe("maintenance-page · V2 失效源扫描与展示", () => {
         await waitFor(() => expect(openSource).toHaveBeenCalledWith("blk-gone"));
     });
 
-    it("V2 卡源探测降级时给出「按未失效放行」提示，不误报坏卡", async () => {
+    it("原生端点失败时展示明确错误，不伪造坏卡也不回退旧客户端扫描", async () => {
         v2.active = true;
-        v2.queryCards.mockResolvedValue({
-            blocks: [{ id: "blk-1", riffCard: { hasBlockRef: true } }],
-            total: 1,
-            pageCount: 1,
-        });
-        v2.fetchBlocks.mockRejectedValue(new Error("kernel busy"));
+        v2Client.inspectInvalid.mockRejectedValue(new Error("kernel busy"));
+        v2Client.listConflicts.mockRejectedValue(new Error("kernel busy"));
         const { container } = render(MaintenancePage, maintenanceProps());
 
-        await waitFor(() => expect(container.querySelector(".lv-maint-v2-degraded")).toBeTruthy());
-        expect(container.textContent?.replace(/\s+/g, " ")).toContain("V2 失效源卡片 0 张");
-        expect(container.textContent).toContain("未失效");
+        await waitFor(() => expect(container.querySelector(".lv-maint-repair-error")).toBeTruthy());
+        expect(container.textContent).toContain("检测 V2 失效源失败：");
+        expect(container.textContent).toContain("读取 V2 冲突失败：");
+        expect(v2.queryCards).not.toHaveBeenCalled();
+        expect(v2.fetchBlocks).not.toHaveBeenCalled();
     });
 });
 

@@ -1308,11 +1308,11 @@ export async function summarizeV2OverviewDualTrack(
     oldCount: number;
     totalCards: number;
     perDeckSummary: Record<string, { cards: number; due: number }>;
-    /** 到期数口径来源：statistics=思源每日限额统计；sum=统计缺失时的 Σ卡组回退；query=统计把冲突卡排成 0 时的冲突感知查询兜底 */
-    dueSource: "statistics" | "sum" | "query";
-    /** 存在未解决冲突的卡片总数（query 兜底口径；正常 statistics 口径下冲突卡被内核排除，恒为 0） */
+    /** 到期数口径来源：statistics=思源 getStatistics（唯一权威数字源）；sum=统计缺失时的 Σ卡组回退 */
+    dueSource: "statistics" | "sum";
+    /** 存在未解决冲突的卡片总数（仅解释与原生总览差额；不计入 totalCards/dueCount，原生 getStatistics 已排除冲突卡） */
     conflictCards: number;
-    /** 上述冲突卡中按总览到期口径本应今日复习的张数（内核 startSession 不会排入复习队列） */
+    /** 上述冲突卡中按总览到期口径本应今日复习的张数（仅解释用，不覆盖原生统计数字） */
     conflictDueCount: number;
 }> {
     if (!isV2Active(v2State) || !hasV2TransportAvailable()) {
@@ -1402,35 +1402,24 @@ export async function summarizeV2OverviewDualTrack(
     // 旧实现取 max(statDue, Σ各卡组 due)，同一张卡挂在 2 个自定义卡组时会被
     // summarizeReviewSets 重复求和，制造 Dashboard > 0、点进复习却落空态。
     // 现在：getStatistics 的 pastDue + futureDue 今天桶优先；统计缺失才回退 Σ due。
-    let dueCount = statDueTotal !== undefined ? statDueTotal : sumDue;
-    let dueSource: "statistics" | "sum" | "query" = statDueTotal !== undefined ? "statistics" : "sum";
-    let newCount = statNew !== undefined ? Math.min(dueCount, statNew) : 0;
-    let oldCount = statNew !== undefined
+    const dueCount = statDueTotal !== undefined ? statDueTotal : sumDue;
+    const dueSource: "statistics" | "sum" = statDueTotal !== undefined ? "statistics" : "sum";
+    const newCount = statNew !== undefined ? Math.min(dueCount, statNew) : 0;
+    const oldCount = statNew !== undefined
         ? Math.max(0, dueCount - newCount)
         : (statReview !== undefined ? Math.min(dueCount, statReview) : Math.max(0, dueCount - newCount));
-    let totalCards = statTotal ?? sumCards;
+    const totalCards = statTotal ?? sumCards;
     let conflictCards = 0;
     let conflictDueCount = 0;
 
-    // 3.9.0 冲突卡兜底：内核 getStatistics.currentCards=0 / summarizeReviewSets.cards=0，
-    // 但成员计数 included>0（迁移后卡片带 hasUnresolvedConflict 时整库会被算成 0 张 → 新手空态）。
-    // 此时改用 includeConflicts:true 的只读 queryCards 统计真实总卡数/到期数，并回填各卡组到期数。
+    // T-NC-03：getStatistics 是 totalCards/dueCount/newCount 的唯一数字源（原生已排除未解决冲突卡）。
+    // 仅当原生统计缺失/归零而卡组汇总仍有卡时，补一次只读冲突说明计数，用于解释与原生复习页的差额，
+    // 绝不覆盖原生统计数字或卡组到期值。
     if ((statTotal === undefined || statTotal === 0) && sumCards > 0) {
         const conflictTotals = await summarizeV2ConflictCardsFallback(now, deckList);
         if (conflictTotals && conflictTotals.totalCards > 0) {
-            totalCards = conflictTotals.totalCards;
-            dueCount = conflictTotals.dueCount;
-            newCount = conflictTotals.newCount;
-            oldCount = conflictTotals.oldCount;
             conflictCards = conflictTotals.conflictCards;
             conflictDueCount = conflictTotals.conflictDueCount;
-            dueSource = "query";
-            for (const d of deckList) {
-                const deckDue = conflictTotals.perDeckDue[d.id];
-                if (typeof deckDue === "number" && deckDue >= 0 && perDeckSummary[d.id]) {
-                    perDeckSummary[d.id].due = deckDue;
-                }
-            }
         }
     }
 

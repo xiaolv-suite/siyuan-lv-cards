@@ -188,16 +188,18 @@ export async function getDueCardsDualTrack(
     const scopedSummaryDue = deckId
         ? overview?.perDeckSummary?.[deckId]?.due
         : overview?.dueCount;
-    const unreviewedCount = typeof scopedSummaryDue === "number" && scopedSummaryDue >= 0
-        ? scopedSummaryDue
-        : cards.length;
+    // 原生 getStatistics 排除未解决冲突卡（总览以原生为准）；冲突工作区的只读到期队列仍以实查卡数解释。
+    const conflictQueue = (overview?.conflictCards ?? 0) > 0 && cards.length > 0;
+    const unreviewedCount = conflictQueue
+        ? cards.length
+        : (typeof scopedSummaryDue === "number" && scopedSummaryDue >= 0 ? scopedSummaryDue : cards.length);
     const newInCards = cards.filter(c => c.state === 0).length;
-    const unreviewedNewCardCount = !deckId && overview
-        ? overview.newCount
-        : Math.min(unreviewedCount, newInCards);
-    const unreviewedOldCardCount = !deckId && overview
-        ? overview.oldCount
-        : Math.max(0, unreviewedCount - unreviewedNewCardCount);
+    const unreviewedNewCardCount = conflictQueue
+        ? newInCards
+        : (!deckId && overview ? overview.newCount : Math.min(unreviewedCount, newInCards));
+    const unreviewedOldCardCount = conflictQueue
+        ? Math.max(0, unreviewedCount - unreviewedNewCardCount)
+        : (!deckId && overview ? overview.oldCount : Math.max(0, unreviewedCount - unreviewedNewCardCount));
 
     return {
         cards,
