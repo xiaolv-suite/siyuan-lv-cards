@@ -157,7 +157,7 @@ async function findExistingWrongQuestionCardId(qid: string): Promise<string> {
         .replace(/%/g, "\\%")
         .replace(/_/g, "\\_");
     const rows = await sqlQuery(
-        `SELECT id FROM blocks WHERE (ial LIKE '%custom-exam-card-qid="${safeQid}"%' ESCAPE '\\' OR ial LIKE '%custom-exam-qid="${safeQid}"%' ESCAPE '\\' OR ial LIKE '%custom-exam-id="${safeQid}"%' ESCAPE '\\') LIMIT 1`,
+        `SELECT b.id FROM blocks b JOIN attributes a ON a.block_id=b.id AND a.value='${safeQid}' AND a.name IN ('custom-exam-card-qid','custom-exam-qid','custom-exam-id') LIMIT 1`,
     );
     return Array.isArray(rows) && rows[0]?.id ? String(rows[0].id).trim() : "";
 }

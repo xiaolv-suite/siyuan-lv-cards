@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isImeComposing } from "@/libs/core/lv-ime";
   import { resolvePortalRoot, safeCopyText } from "@/libs/core/lv-window-bus";
+    import { computeVirtualRange, createVirtualListState } from "@/libs/core/lv-virtual-list";
     import { onMount, tick, untrack } from "svelte";
     import { openTab } from "siyuan";
     import * as siyuanApi from "@/api/siyuan";
@@ -751,10 +752,26 @@
     }
 
     let libraryQueryActive = $state(false);
-    let filteredBlocks = $derived(
+    const MANAGER_VIRTUAL_THRESHOLD = 200;
+    const MANAGER_ROW_HEIGHT = 68;
+    let managerScrollTop = $state(0);
+    let managerViewportHeight = $state(600);
+    let allFilteredBlocks = $derived(
         libraryQueryActive
             ? blocks
             : applyFilterAndSort(blocks, deferredFilter ? deferredFilter.toLowerCase() : "")
+    );
+    let managerVirtualRange = $derived(computeVirtualRange({
+        itemCount: allFilteredBlocks.length,
+        viewportHeight: managerViewportHeight,
+        rowHeight: MANAGER_ROW_HEIGHT,
+        scrollTop: managerScrollTop,
+        overscan: 6,
+    }));
+    let filteredBlocks = $derived(
+        allFilteredBlocks.length > MANAGER_VIRTUAL_THRESHOLD
+            ? allFilteredBlocks.slice(managerVirtualRange.start, managerVirtualRange.end)
+            : allFilteredBlocks
     );
 
     async function enrichBlocksWithSqlTags(list: SearchBlock[]): Promise<void> {
@@ -1651,7 +1668,7 @@
         if (pendingRestoreSelected) {
             const wanted = new Set(pendingRestoreSelected);
             pendingRestoreSelected = null;
-            const rowKeys = [...new Set(filteredBlocks.map(b => rowKeyOf(b)))];
+            const rowKeys = [...new Set(allFilteredBlocks.map(b => rowKeyOf(b)))];
             selected = rowKeys.filter(k => wanted.has(k));
         } else {
             // 新请求对应新结果，旧页面的选择不能作用于新分页或筛选结果。
@@ -1691,7 +1708,10 @@
     }
 
     function capturePageScroll(event: Event) {
-        liveScrollTop = (event.currentTarget as HTMLElement).scrollTop;
+        const el = event.currentTarget as HTMLElement;
+        liveScrollTop = el.scrollTop;
+        managerScrollTop = el.scrollTop;
+        managerViewportHeight = el.clientHeight || managerViewportHeight;
         scheduleViewSave();
     }
 
@@ -1732,14 +1752,14 @@
         selected = selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id];
     }
 
-    const isAllSelected = $derived(filteredBlocks.length > 0 && filteredBlocks.every(b => selected.includes(rowKeyOf(b))));
+    const isAllSelected = $derived(allFilteredBlocks.length > 0 && allFilteredBlocks.every(b => selected.includes(rowKeyOf(b))));
 
     function toggleSelectAll() {
         if (isAllSelected) {
             selected = [];
         } else {
             // 平铺模式下同源多卡的行键各不相同，这里按行键去重后全选
-            selected = [...new Set(filteredBlocks.map(b => rowKeyOf(b)))];
+            selected = [...new Set(allFilteredBlocks.map(b => rowKeyOf(b)))];
         }
     }
 
@@ -2491,10 +2511,24 @@
         });
     }
 
-    function focusRowAt(index: number) {
-        if (index < 0) return;
+    async function focusRowAt(index: number) {
+        if (index < 0 || index >= allFilteredBlocks.length) return;
+        let rel = index;
+        if (allFilteredBlocks.length > MANAGER_VIRTUAL_THRESHOLD) {
+            const state = createVirtualListState({
+                itemCount: allFilteredBlocks.length, viewportHeight: managerViewportHeight,
+                rowHeight: MANAGER_ROW_HEIGHT, scrollTop: managerScrollTop, overscan: 6,
+            });
+            const top = state.ensureVisible(index, "nearest");
+            managerScrollTop = top;
+            liveScrollTop = top;
+            const pageEl = document.getElementById("lv-manager-page");
+            if (pageEl) pageEl.scrollTop = top;
+            await tick();
+            rel = index - managerVirtualRange.start;
+        }
         const rows = Array.from(document.querySelectorAll<HTMLElement>(".lv-list .lv-row-main"));
-        rows[index]?.focus({ preventScroll: true });
+        rows[rel]?.focus({ preventScroll: true });
     }
 
     function onRowKeydown(event: KeyboardEvent, b: SearchBlock, rowIndex: number) {
@@ -3332,6 +3366,9 @@
         {/if}
     {:else}
         <div class="lv-list" role="list" aria-label={t.manager.title}>
+            {#if allFilteredBlocks.length > MANAGER_VIRTUAL_THRESHOLD}
+                <div aria-hidden="true" style="height:{managerVirtualRange.offsetTop}px"></div>
+            {/if}
             {#each filteredBlocks as b, rowIndex (rowKeyOf(b))}
                 <div
                     class="lv-row"
@@ -3417,6 +3454,9 @@
                                         {#each getCardDeckNames(b.id).slice(0, 2) as deckName (deckName)}
                                             <span class="lv-card-deck-chip">{deckName}</span>
                                         {/each}
+            {#if allFilteredBlocks.length > MANAGER_VIRTUAL_THRESHOLD}
+                <div aria-hidden="true" style="height:{managerVirtualRange.paddingBottom}px"></div>
+            {/if}
                                         {#if getCardDeckNames(b.id).length > 2}
                                             <span class="lv-card-deck-chip">+{getCardDeckNames(b.id).length - 2}</span>
                                         {/if}

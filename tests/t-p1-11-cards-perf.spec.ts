@@ -58,6 +58,14 @@ describe("T-P1-11 Cards B: 原生 FTS / 精确属性 / 虚拟列表", () => {
         const fts = read("src", "api", "doc-fts.ts");
         expect(fts).toContain("/api/search/fullTextSearchBlock");
         expect(read("src", "libs", "core", "lv-virtual-list.ts")).not.toContain("document");
+        const manager = read("src", "ui", "manager.svelte");
+        expect(manager).toContain("computeVirtualRange({");
+        expect(manager).toContain("managerVirtualRange.offsetTop");
+        expect(manager).toContain("managerVirtualRange.paddingBottom");
+        expect(manager).toContain("createVirtualListState({");
+        const setup = read("src", "bootstrap", "ecosystem-setup.ts");
+        expect(setup).toContain("JOIN attributes a ON a.block_id=b.id");
+        expect(setup).not.toContain('ial LIKE \'%custom-exam-card-qid="');
         const budget = JSON.parse(read("bundle-budget.json"));
         expect(budget.ratchetBaselineBytes).toBe(289049);
         expect(JSON.parse(read("plugin.json")).version).toBe("2027.1.1");
