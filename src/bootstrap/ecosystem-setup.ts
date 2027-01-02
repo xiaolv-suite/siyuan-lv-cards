@@ -824,6 +824,7 @@ export function setupEcosystemIntegrations(plugin: any): void {
     }
 
     plugin.disposerRegistry.register(mountCardsBridge({
+        plugin,
         getStats: async () => {
             const day = plugin.revlog.days[todayDate()];
             return {
