@@ -549,7 +549,7 @@
     /** T-NC-02：评分落定后 300ms 幂等锁，防双击/连点把下一次评分重复提交。 */
     let rateLockBusy = $state(false);
     let rateLockUntil = 0;
-    let rateLockTimer: ReturnType<typeof setTimeout> | null = null;
+    let rateLockTimer: any = null;
     let queueV2State: FlashcardV2State | null = null;
     let isDisposed = false;
     // AQ-13：题面呈现时刻（monotonic 按壁钟差），评分时按设置封顶后记入 revlog.dur
