@@ -1,4 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const loadChunkMock = vi.hoisted(() => vi.fn());
+vi.mock("@/libs/chunk-loader", async (importOriginal) => ({
+    ...(await importOriginal() as any),
+    loadChunk: loadChunkMock,
+}));
+import * as bridgeReadService from "../src/core/bridge-read-service";
+
 import {
     buildCardsBridge,
     CARDS_BRIDGE_NAME,
@@ -7,8 +15,13 @@ import {
     mountCardsBridge,
     type CardsBridgeHost,
 } from "../src/api/external-bridge";
+import { dispatchCardsChangedEvent, dispatchSessionEndedEvent } from "../src/core/bridge-read-service";
 
 describe("小驴闪卡对外窗口桥与事件总线（Epoch 6）", () => {
+    beforeEach(() => {
+        loadChunkMock.mockReset();
+        loadChunkMock.mockImplementation(async () => bridgeReadService);
+    });
     const makeHost = (overrides: Partial<CardsBridgeHost> = {}): CardsBridgeHost => ({
         getStats: () => ({
             todayReviews: 12,
@@ -310,6 +323,146 @@ describe("小驴闪卡对外窗口桥与事件总线（Epoch 6）", () => {
         expect(dirty.ok).toBe(true);
         expect(createCard).toHaveBeenCalledTimes(1);
         expect((createCard.mock.calls[0][0] as any).cardAttrs["custom-exam-answer"]).toBe("B");
+    });
+
+    it("T-P2-01 queryCards/getSessionResult/subscribe：只读桥扩展、最小返回与错误语义", async () => {
+        loadChunkMock.mockReset();
+        const queryBridgeCards = vi.fn(async () => ({
+            items: [{ id: "card-1", front: "题干", state: "review" as const, due: 123 }],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+            hasMore: false,
+        }));
+        const getBridgeSessionResult = vi.fn((sessionID: string) => sessionID === "s-1" ? {
+            sessionID,
+            reviewed: 3,
+            again: 1,
+            hard: 0,
+            good: 2,
+            easy: 0,
+            durationMs: 5000,
+        } : null);
+        loadChunkMock.mockResolvedValue({ queryBridgeCards, getBridgeSessionResult });
+        const bridge = buildCardsBridge(makeHost({ plugin: { flashcardV2: { state: "Active" } } }));
+
+        expect(bridge.capabilities).toContain("queryCards");
+        expect(bridge.capabilities).toContain("getSessionResult");
+        expect(bridge.capabilities).toContain("subscribe");
+        expect(bridge.hasCapability("queryCards")).toBe(true);
+
+        const queryRes = await bridge.queryCards({ docID: "doc-1", page: 1 });
+        expect(queryRes.ok).toBe(true);
+        if (queryRes.ok) {
+            expect(queryRes.protocol).toBe(1);
+            expect(queryRes.data.items).toHaveLength(1);
+            expect(queryRes.data.items[0].id).toBe("card-1");
+        }
+        expect(queryBridgeCards).toHaveBeenCalledWith("Active", { docID: "doc-1", page: 1 });
+
+        const sessionRes = await bridge.getSessionResult("  s-1  ");
+        expect(sessionRes.ok).toBe(true);
+        if (sessionRes.ok) {
+            expect(sessionRes.data).toMatchObject({ sessionID: "s-1", reviewed: 3, good: 2, durationMs: 5000 });
+        }
+        expect(getBridgeSessionResult).toHaveBeenCalledWith("s-1");
+
+        const emptyID = await bridge.getSessionResult("   ");
+        expect(emptyID.ok).toBe(false);
+        if (!emptyID.ok) {
+            expect(emptyID.code).toBe("invalid-argument");
+            expect(emptyID.protocol).toBe(1);
+            expect(emptyID.error).toEqual({ code: "invalid-argument", message: emptyID.message });
+        }
+        const notFound = await bridge.getSessionResult("unknown");
+        expect(notFound.ok).toBe(false);
+        if (!notFound.ok) expect(notFound.code).toBe("session-not-found");
+
+        // 服务校验失败抛出的 bridgeCode 应原样映射到固定错误码；chunk 加载失败也要可读降级
+        loadChunkMock.mockResolvedValueOnce({
+            queryBridgeCards: async () => {
+                const err = new Error("pageSize too large") as Error & { bridgeCode?: string };
+                err.bridgeCode = "invalid-argument";
+                throw err;
+            },
+        });
+        const invalidRes = await bridge.queryCards({ pageSize: 101 });
+        expect(invalidRes.ok).toBe(false);
+        if (!invalidRes.ok) expect(invalidRes.code).toBe("invalid-argument");
+        loadChunkMock.mockRejectedValueOnce(new Error("chunk missing"));
+        const chunkFail = await bridge.queryCards();
+        expect(chunkFail.ok).toBe(false);
+        if (!chunkFail.ok) expect(chunkFail.code).toBe("query-cards-failed");
+
+        // subscribe 订阅/取消/未知事件/异常监听隔离
+        const listeners = new Map<string, Function[]>();
+        const fakeWin = {
+            addEventListener: (name: string, handler: Function) => {
+                listeners.set(name, [...(listeners.get(name) ?? []), handler]);
+            },
+            removeEventListener: (name: string, handler: Function) => {
+                listeners.set(name, (listeners.get(name) ?? []).filter((fn) => fn !== handler));
+            },
+        };
+        const eventBridge = buildCardsBridge(makeHost(), fakeWin);
+        const seen: any[] = [];
+        const unsub = eventBridge.subscribe("cards-changed", (detail) => seen.push(detail));
+        eventBridge.subscribe("session-ended", () => { throw new Error("consumer boom"); });
+        for (const handler of listeners.get("lv-cards:cards-changed") ?? []) handler({ detail: { ts: 1, reason: "reviewed" } });
+        for (const handler of listeners.get("lv-cards:session-ended") ?? []) handler({ detail: { sessionID: "s-1", reviewed: 1 } });
+        expect(seen).toEqual([{ ts: 1, reason: "reviewed" }]);
+        unsub();
+        unsub();
+        for (const handler of listeners.get("lv-cards:cards-changed") ?? []) handler({ detail: { ts: 2 } });
+        expect(seen).toHaveLength(1);
+        const noop = eventBridge.subscribe("unknown" as any, () => {});
+        expect(typeof noop).toBe("function");
+        noop();
+    });
+
+    it("dispatchCardsChangedEvent / dispatchSessionEndedEvent：窗口事件信封与字段", () => {
+        const dispatchSpy = vi.spyOn(window, "dispatchEvent");
+        try {
+            dispatchCardsChangedEvent({ reason: "reviewed", cardIDs: ["c-1", ""], deckID: "d-1", source: "plugin" });
+            dispatchSessionEndedEvent({
+                sessionID: "s-1",
+                reviewed: 2,
+                again: 1,
+                hard: 0,
+                good: 1,
+                easy: 0,
+                durationMs: 800,
+                source: "plugin",
+            });
+            expect(dispatchSpy).toHaveBeenCalledTimes(2);
+            const changed = dispatchSpy.mock.calls[0][0] as CustomEvent;
+            expect(changed.type).toBe("lv-cards:cards-changed");
+            expect(changed.detail).toMatchObject({
+                plugin: "lv-cards",
+                v: 1,
+                reason: "reviewed",
+                source: "plugin",
+                cardIDs: ["c-1"],
+                deckID: "d-1",
+            });
+            expect(typeof changed.detail.ts).toBe("number");
+            const ended = dispatchSpy.mock.calls[1][0] as CustomEvent;
+            expect(ended.type).toBe("lv-cards:session-ended");
+            expect(ended.detail).toMatchObject({
+                plugin: "lv-cards",
+                v: 1,
+                sessionID: "s-1",
+                reviewed: 2,
+                again: 1,
+                hard: 0,
+                good: 1,
+                easy: 0,
+                durationMs: 800,
+                source: "plugin",
+            });
+        } finally {
+            dispatchSpy.mockRestore();
+        }
     });
 
     it("dispatchCardReviewedEvent：通过 window.dispatchEvent 派发标准生态事件", () => {

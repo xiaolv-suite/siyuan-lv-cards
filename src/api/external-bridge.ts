@@ -12,6 +12,7 @@ import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import type { IntakeReceipt, IntakeInput } from "@/core/external-card-intake";
 import type { ExtractEnvelope } from "@/core/incremental-learning";
 import { loadHubServices } from "@/bootstrap/chunk-loaders";
+import { loadChunk } from "@/libs/chunk-loader";
 
 export const CARDS_BRIDGE_PROTOCOL = 1;
 export const CARDS_BRIDGE_NAME = "xiaolv-cards" as const;
@@ -27,6 +28,9 @@ export const CARDS_BRIDGE_CAPABILITIES = [
     "createCard",
     "daily-task-export",
     "today-summary",
+    "queryCards",
+    "getSessionResult",
+    "subscribe",
 ] as const;
 
 export const CARDS_BRIDGE_ALIASES = [
@@ -38,17 +42,58 @@ export const CARDS_BRIDGE_ALIASES = [
 
 export interface ActionSuccess<T> {
     ok: true;
+    protocol?: number;
     data: T;
 }
 
 export interface ActionFailure {
     ok: false;
+    protocol?: number;
     code: string;
     message: string;
     details?: unknown;
+    error?: { code: string; message: string };
 }
 
 export type ActionResult<T> = ActionSuccess<T> | ActionFailure;
+
+export type BridgeCardStatus = "new" | "learning" | "review" | "relearning" | "suspended";
+export type CardsBridgeEventName = "cards-changed" | "session-ended";
+
+export interface BridgeCardsQuery {
+    /** 按来源文档（rootID）过滤 */
+    docID?: string;
+    /** 按原生标签 ID 过滤 */
+    tagID?: string;
+    status?: BridgeCardStatus;
+    page?: number;
+    pageSize?: number;
+}
+
+export interface BridgeCardSummary {
+    id: string;
+    front: string;
+    state: BridgeCardStatus;
+    due: number | null;
+}
+
+export interface BridgeCardsQueryResult {
+    items: BridgeCardSummary[];
+    total: number;
+    page: number;
+    pageSize: number;
+    hasMore: boolean;
+}
+
+export interface BridgeSessionResult {
+    sessionID: string;
+    reviewed: number;
+    again: number;
+    hard: number;
+    good: number;
+    easy: number;
+    durationMs: number;
+}
 
 export interface FlashcardStats {
     todayReviews: number;
@@ -103,6 +148,9 @@ export interface CardsBridgeApi {
     }): Promise<ActionResult<IntakeReceipt>>;
     generateDailyTaskMarkdown(options?: { customPrefix?: string }): Promise<ActionResult<{ markdown: string; dueCount: number }>>;
     getTodaySummaryText(options?: { customPrefix?: string }): Promise<ActionResult<{ text: string; dueCount: number }>>;
+    queryCards(options?: BridgeCardsQuery): Promise<ActionResult<BridgeCardsQueryResult>>;
+    getSessionResult(sessionID: string): Promise<ActionResult<BridgeSessionResult>>;
+    subscribe(event: CardsBridgeEventName, listener: (detail: Record<string, any>) => void): () => void;
     openCardQuestionDialog?(blockID?: string): void;
     openBlockActionCenter?(blockID: string, anchor?: HTMLElement): void;
     openDeckPicker?(blockIDs: string[]): void;
@@ -117,6 +165,7 @@ export interface CardsBridgeHost {
     getDueSummary(): Promise<FlashcardDueSummary>;
     openHub(tab?: string): void;
     openReview(options?: ReviewOpenOptions): void;
+    plugin?: any;
     receiveExtract?(envelope: ExtractEnvelope): Promise<ActionResult<IntakeReceipt>>;
     createCard?(input: IntakeInput): Promise<ActionResult<IntakeReceipt>>;
     openCardQuestionDialog?(blockID?: string): void;
@@ -184,16 +233,27 @@ export function dispatchCardReviewedEvent(detail: {
     } catch {}
 }
 
+const fail = (code: string, message: string, details?: unknown): ActionFailure => ({
+    ok: false,
+    protocol: CARDS_BRIDGE_PROTOCOL,
+    code,
+    message,
+    ...(details !== undefined ? { details } : {}),
+    error: { code, message },
+});
+
 const wrap = async <T>(code: string, fn: () => Promise<T> | T): Promise<ActionResult<T>> => {
     try {
-        return { ok: true, data: await fn() };
+        return { ok: true, protocol: CARDS_BRIDGE_PROTOCOL, data: await fn() };
     } catch (e: any) {
-        return { ok: false, code, message: sanitizeLvUserError(e) };
+        const resolvedCode = typeof e?.bridgeCode === "string" && e.bridgeCode ? e.bridgeCode : code;
+        return fail(resolvedCode, sanitizeLvUserError(e));
     }
 };
 
-export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
+export function buildCardsBridge(host: CardsBridgeHost, win?: Record<string, unknown>): CardsBridgeApi {
     const capabilities = CARDS_BRIDGE_CAPABILITIES;
+    const eventWin = (win ?? (typeof window !== "undefined" ? window : undefined)) as any;
     return {
         protocol: CARDS_BRIDGE_PROTOCOL,
         protocolName: CARDS_BRIDGE_NAME,
@@ -213,86 +273,78 @@ export function buildCardsBridge(host: CardsBridgeHost): CardsBridgeApi {
         openHub: (tab?: string) => wrap("open-hub-failed", () => (host.openHub(tab), true)),
         openReview: (opts?: ReviewOpenOptions) => wrap("open-review-failed", () => (host.openReview(opts), true)),
         receiveExtract: async (envelope: ExtractEnvelope) => {
-            if (!host.receiveExtract) return { ok: false, code: "not-supported", message: "receiveExtract is not supported" };
+            if (!host.receiveExtract) return fail("not-supported", "receiveExtract unsupported");
             try {
-                const receipt = await host.receiveExtract(envelope);
-                if (!receipt?.ok) return receipt?.ok === false ? receipt : { ok: false, code: "extract-failed", message: "Extract was not accepted" };
-                if (!receipt.data.createdBlockID || receipt.data.kind !== "extract" || receipt.data.enrolled !== false) return { ok: false, code: "write-unknown", message: "Extract receipt is not verifiable", details: receipt.data };
-                return receipt;
-            } catch (error) { return { ok: false, code: "write-unknown", message: sanitizeLvUserError(error) }; }
+                const svc: any = await loadHubServices();
+                return (await svc.receiveBridgeExtract?.(host, envelope)) ?? fail("write-unknown", "Extract receipt unverifiable");
+            } catch (error) { return fail("write-unknown", sanitizeLvUserError(error)); }
         },
         createCard: async (options) => {
-            if (!host.createCard) return { ok: false, code: "not-supported", message: "Atomic card creation is not supported" };
+            if (!host.createCard) return fail("not-supported", "createCard unsupported");
             try {
-                const prepared = (await loadHubServices()).prepareExternalCardPayload?.(options);
-                if (!prepared) return { ok: false, code: "write-unknown", message: "Card payload preparation is unavailable" };
-                if (prepared.error) return { ok: false, code: "invalid-structured-card", message: prepared.error };
-                const extraAttrs = prepared.extraAttrs ?? {};
-                const receipt = await host.createCard({
-                    content: prepared.content,
-                    sourceDocId: options.sourceDocId,
-                    sourceBlockId: options.sourceBlockId,
-                    sourceTitle: options.deckName,
-                    deckName: options.deckName,
-                    tags: options.tags,
-                    requestId: options.requestId,
-                    ...(Object.keys(extraAttrs).length > 0 ? { cardAttrs: extraAttrs } : {}),
-                });
-                if (!receipt?.ok) return receipt?.ok === false ? receipt : { ok: false, code: "create-card-failed", message: "Atomic card was not created" };
-                if (!receipt.data.createdBlockID || receipt.data.kind !== "atomic" || !receipt.data.enrolled) return { ok: false, code: "write-unknown", message: "Atomic card receipt is not verifiable", details: receipt.data };
-                return receipt;
-            } catch (error) { return { ok: false, code: "write-unknown", message: sanitizeLvUserError(error) }; }
+                const svc: any = await loadHubServices();
+                return (await svc.createBridgeCard?.(host, options)) ?? fail("write-unknown", "createCard unavailable");
+            } catch (error) { return fail("write-unknown", sanitizeLvUserError(error)); }
         },
-        generateDailyTaskMarkdown: (opts?: { customPrefix?: string }) => {
-            return wrap("daily-task-failed", async () => {
-                const dueSummary = await host.getDueSummary();
-                const totalDue = dueSummary.unreviewedCount;
-                const prefix = opts?.customPrefix ?? "记忆复习";
-                const isComplete = totalDue === 0;
-                const markdown = isComplete
-                    ? `- [x] ${prefix}：今日已无待复习闪卡`
-                    : `- [ ] ${prefix}：今日待复习 ${totalDue} 张闪卡`;
-                return {
-                    markdown,
-                    dueCount: totalDue,
-                };
-            });
+        generateDailyTaskMarkdown: (opts?: { customPrefix?: string }) =>
+            loadChunk("bridge-read").then((m: any) => m.generateBridgeDailyTask(host, opts)),
+        getTodaySummaryText: (opts?: { customPrefix?: string }) =>
+            loadChunk("bridge-read").then((m: any) => m.getBridgeTodaySummary(host, opts)),
+        queryCards: async (options?: BridgeCardsQuery) => {
+            try {
+                const mod: any = await loadChunk("bridge-read");
+                return await wrap("query-cards-failed", () => mod.queryBridgeCards(host.plugin?.flashcardV2?.state ?? null, options ?? {}));
+            } catch (error) {
+                return fail("query-cards-failed", sanitizeLvUserError(error));
+            }
         },
-        getTodaySummaryText: (opts?: { customPrefix?: string }) => {
-            return wrap("summary-failed", async () => {
-                const dueSummary = await host.getDueSummary();
-                const totalDue = dueSummary.unreviewedCount;
-                const prefix = opts?.customPrefix ?? "闪卡复习";
-                const text = totalDue === 0
-                    ? `【${prefix}】今日已无待复习闪卡（全部完成 🎉）`
-                    : `【${prefix}】今日待复习 ${totalDue} 张闪卡`;
-	                return {
-	                    text,
-	                    dueCount: totalDue,
-	                };
-	            });
-	        },
-	        openCardQuestionDialog: (blockID?: string) => host.openCardQuestionDialog?.(blockID),
-	        openBlockActionCenter: (blockID: string, anchor?: HTMLElement) => host.openBlockActionCenter?.(blockID, anchor),
-	        openDeckPicker: (blockIDs: string[]) => host.openDeckPicker?.(blockIDs),
-	        makeClozeCard: (blockID: string, range?: Range | null, text?: string, batchIDs?: string[]) => host.makeClozeCard?.(blockID, range, text, batchIDs),
-	        openOcclusionFlow: (blockID: string) => host.openOcclusionFlow?.(blockID),
-	        makeSuperblockCard: (blockID: string, batchIDs?: string[]) => host.makeSuperblockCard?.(blockID, batchIDs),
-	        removeCardsFromDeck: (blockIDs: string[]) => host.removeCardsFromDeck?.(blockIDs),
-	    };
-	}
+        getSessionResult: async (sessionID: string) => {
+            const cleanID = typeof sessionID === "string" ? sessionID.trim() : "";
+            if (!cleanID) return fail("invalid-argument", "sessionID required");
+            try {
+                const mod: any = await loadChunk("bridge-read");
+                const result = mod.getBridgeSessionResult(cleanID);
+                if (!result) return fail("session-not-found", "Session result not found");
+                return { ok: true as const, protocol: CARDS_BRIDGE_PROTOCOL, data: result };
+            } catch (error) {
+                return fail("session-result-failed", sanitizeLvUserError(error));
+            }
+        },
+        subscribe: (event: CardsBridgeEventName, listener: (detail: Record<string, any>) => void) => {
+            if ((event !== "cards-changed" && event !== "session-ended") || typeof listener !== "function" || typeof eventWin?.addEventListener !== "function") return () => {};
+            const eventName = "lv-cards:" + event;
+            const handler = (ev: Event) => {
+                try { listener((ev as CustomEvent).detail ?? {}); } catch {}
+            };
+            eventWin.addEventListener(eventName, handler);
+            return () => {
+                try { eventWin.removeEventListener?.(eventName, handler); } catch {}
+            };
+        },
+        openCardQuestionDialog: (blockID?: string) => host.openCardQuestionDialog?.(blockID),
+        openBlockActionCenter: (blockID: string, anchor?: HTMLElement) => host.openBlockActionCenter?.(blockID, anchor),
+        openDeckPicker: (blockIDs: string[]) => host.openDeckPicker?.(blockIDs),
+        makeClozeCard: (blockID: string, range?: Range | null, text?: string, batchIDs?: string[]) => host.makeClozeCard?.(blockID, range, text, batchIDs),
+        openOcclusionFlow: (blockID: string) => host.openOcclusionFlow?.(blockID),
+        makeSuperblockCard: (blockID: string, batchIDs?: string[]) => host.makeSuperblockCard?.(blockID, batchIDs),
+        removeCardsFromDeck: (blockIDs: string[]) => host.removeCardsFromDeck?.(blockIDs),
+    };
+}
 
 export function mountCardsBridge(
     host: CardsBridgeHost,
     win: Record<string, unknown> = typeof window !== "undefined" ? (window as any) : undefined
 ): () => void {
     if (!win) return () => undefined;
-    const bridge = buildCardsBridge(host);
+    const bridge = buildCardsBridge(host, win);
 
     for (const alias of CARDS_BRIDGE_ALIASES) {
         if (!win[alias]) {
             win[alias] = bridge;
         }
+    }
+    if (host.plugin) {
+        void loadChunk("bridge-read").then((m: any) => m.setupBridgeRead?.(host.plugin)).catch(() => undefined);
     }
 
     return () => {

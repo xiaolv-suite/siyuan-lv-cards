@@ -1,4 +1,10 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+const loadChunkMock = vi.hoisted(() => vi.fn());
+vi.mock("@/libs/chunk-loader", async (importOriginal) => ({
+    ...(await importOriginal() as any),
+    loadChunk: loadChunkMock,
+}));
+import * as bridgeReadService from "../src/core/bridge-read-service";
 import { getDeckEcosystemBadge } from "../src/core/deck-management";
 import {
     findMatchingCheckinItemId,
@@ -13,6 +19,8 @@ describe("小驴全生态深度联动 (Ecosystem Federation Deep Linkage)", () =
 
     beforeEach(() => {
         originalWindow = globalThis.window;
+        loadChunkMock.mockReset();
+        loadChunkMock.mockImplementation(async () => bridgeReadService);
     });
 
     afterEach(() => {

@@ -378,6 +378,7 @@
     let v2StepBackBlocks = $state<string[]>([]);
     let v2StepRevealed = $state(0);
     let activeV2SessionID = "";
+    const bridgeReadMod = (): any => (typeof window !== "undefined" ? (window as any).__lvChunks?.["siyuan-lv-cards:bridge-read"] : null);
     const effectiveCardHtml = $derived(v2CustomAnswerHtml || cardHtml);
     const reviewFaceKind = $derived(resolveReviewFaceKind(
         cardHtml, currentCardAttrs, currentRiffTitle, currentRiffAnswer, v2ActiveOcclusionIDs,
@@ -528,6 +529,7 @@
         if (!sessionDone) return;
         const v2State = ctx.getV2State?.() ?? null;
         if (v2State === "Active" && hasV2TransportAvailable()) {
+            if (activeV2SessionID) bridgeReadMod()?.endBridgeSession?.(activeV2SessionID, "plugin");
             void finishV2SessionSafe(v2State, activeV2SessionID);
             activeV2SessionID = "";
             void summarizeV2OverviewDualTrack(v2State)
@@ -1701,6 +1703,7 @@
                 syncWaitingMsg = "";
                 if (data && (data as any).v2SessionID) {
                     activeV2SessionID = String((data as any).v2SessionID);
+                    bridgeReadMod()?.recordBridgeSessionStart?.(activeV2SessionID);
                 }
                 conflictBlockedByKernel = (data as any)?.conflictBlocked === true;
                 if (activeSmartRule) {
@@ -2849,6 +2852,7 @@
             // SK3（pendingAdvance）：内核回执已到即视为本卡已作答。
             // 先更新会话（reviewedIDs/计数/快照）再做本地明细——后者失败也绝不能把同一张卡留在可再评状态。
             reviewedIDs = [...reviewedIDs, card.cardID];
+            if (activeV2SessionID) bridgeReadMod()?.recordBridgeSessionRating?.(activeV2SessionID, rating);
             if (rating === 1) {
                 const nextForgotten = new Set(forgottenCardIDs);
                 nextForgotten.add(card.cardID);

@@ -23,6 +23,8 @@ import { evaluateRefusal } from "./ai-refusal";
 import { findAiCardGateIssues } from "./ai-card-gate";
 import { PERSONA_PRESETS } from "./personas";
 import { checkDuplicateCards } from "./card-operations";
+import { queryBridgeCards } from "./bridge-read-service";
+import { createBridgeCard, receiveBridgeExtract } from "./bridge-write-service";
 import { extractMarkerCardItems } from "./marker-cards";
 import { previewRestore } from "./backup";
 import {
@@ -92,6 +94,9 @@ export const hubServices = {
     findAiCardGateIssues,
     PERSONA_PRESETS,
     checkDuplicateCards,
+    queryBridgeCards,
+    createBridgeCard,
+    receiveBridgeExtract,
     extractMarkerCardItems,
     exportAllBackupBundle,
     exportRevlogJson,
