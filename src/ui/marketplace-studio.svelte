@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isImeComposing } from "@/libs/core/lv-ime";
+  import { resolvePortalRoot } from "@/libs/core/lv-window-bus";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import LvIcon from "./kit/LvIcon.svelte";
@@ -259,14 +260,16 @@
     }
 
     function downloadBlobFile(content: string, filename: string) {
+        const portalRoot = resolvePortalRoot(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
+        const ownerDoc = portalRoot.ownerDocument ?? document;
         const blob = new Blob([content], { type: "application/json;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
+        const a = ownerDoc.createElement("a");
         a.href = url;
         a.download = filename;
-        document.body.appendChild(a);
+        portalRoot.appendChild(a);
         a.click();
-        document.body.removeChild(a);
+        a.remove();
         setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 1000);
     }
 

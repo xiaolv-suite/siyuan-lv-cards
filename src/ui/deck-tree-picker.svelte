@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { isImeComposing } from "@/libs/core/lv-ime";
+  import { resolvePortalRoot } from "@/libs/core/lv-window-bus";
     let pickerUID = 0;
 </script>
 
@@ -364,19 +365,21 @@
      * 是弹窗里的 textarea。所以这里读**所在弹窗容器**的实测 z-index，与 siyuan 计数器取 max 后再 +1。
      */
     function resolveHostZIndex(base: Element | null): number {
-        const siyuanZ = Number((window as unknown as { siyuan?: { zIndex?: number } })?.siyuan?.zIndex ?? 0);
+        const ownerDoc = base?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+        const ownerWin = ownerDoc?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
+        const siyuanZ = Number((ownerWin as unknown as { siyuan?: { zIndex?: number } })?.siyuan?.zIndex ?? 0);
         let maxZ = Number.isFinite(siyuanZ) && siyuanZ > 0 ? siyuanZ : 0;
         let cur: Element | null = base;
-        while (cur && cur !== document.body) {
+        while (cur && cur !== ownerDoc?.body) {
             const raw = getComputedStyle(cur).zIndex;
             const parsed = Number.parseInt(raw, 10);
             if (Number.isFinite(parsed) && parsed > maxZ) maxZ = parsed;
             cur = cur.parentElement;
         }
         // 兜底：所在弹窗可能不在 anchor 祖先链上（例如 shell 直接把浮层挂到 body），
-        // 此时按页面上所有已打开的弹窗/菜单实测层级再兜一次。
-        if (typeof document !== "undefined") {
-            const contenders = document.querySelectorAll<HTMLElement>(".b3-dialog, .b3-dialog__container, .b3-menu");
+        // 此时按当前文档上所有已打开的弹窗/菜单实测层级再兜一次。
+        if (ownerDoc) {
+            const contenders = ownerDoc.querySelectorAll<HTMLElement>(".b3-dialog, .b3-dialog__container, .b3-menu");
             contenders.forEach(node => {
                 const parsed = Number.parseInt(getComputedStyle(node).zIndex, 10);
                 if (Number.isFinite(parsed) && parsed > maxZ) maxZ = parsed;
@@ -385,24 +388,27 @@
         return Math.max(maxZ + 10, 60);
     }
 
-    function ensurePortal(): HTMLElement | null {
-        if (typeof document === "undefined" || !document.body) return null;
-        if (!portalEl || !portalEl.isConnected) {
-            portalEl = document.createElement("div");
+    function ensurePortal(anchor?: HTMLElement | null): HTMLElement | null {
+        if (typeof document === "undefined") return null;
+        const targetHost = resolvePortalRoot(anchor);
+        const ownerDoc = targetHost.ownerDocument ?? document;
+        if (!portalEl || !portalEl.isConnected || portalEl.parentElement !== targetHost) {
+            portalEl?.remove();
+            portalEl = ownerDoc.createElement("div");
             portalEl.className = "lv-dtp-portal";
-            document.body.append(portalEl);
+            targetHost.append(portalEl);
         }
         return portalEl;
     }
 
     /**
-     * 打开后把弹层与遮罩搬到 body 级 portal。
+     * 打开后把弹层与遮罩搬到 ownerDocument.body 级 portal。
      * 原因（真机实测）：快速弹窗/超级块/挖空弹窗的祖先 `.b3-dialog__container` 带 transform，
      * 使 `position:fixed` 退化为相对该容器定位，实测偏移 dx+411~431 / dy+45~303。
      */
     $effect(() => {
         if (!open || !panelEl) return;
-        const host = ensurePortal();
+        const host = ensurePortal(anchorEl ?? triggerEl ?? panelEl);
         if (!host) return;
         // 必须在搬迁前量层级：搬迁后祖先链只剩 body，量不到所在弹窗
         const hostZ = resolveHostZIndex(anchorEl ?? triggerEl);

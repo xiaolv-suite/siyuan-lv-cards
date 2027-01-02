@@ -1,5 +1,6 @@
 <script lang="ts">
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
+    import { resolvePortalRoot, safeCopyText } from "@/libs/core/lv-window-bus";
     import { onMount } from "svelte";
     import LvSection from "./kit/LvSection.svelte";
     import LvChip from "./kit/LvChip.svelte";
@@ -66,12 +67,14 @@
 
     function downloadMarkdownFallback(md: string) {
         try {
+            const portalRoot = resolvePortalRoot(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
+            const ownerDoc = portalRoot.ownerDocument ?? document;
             const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
             const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
+            const a = ownerDoc.createElement("a");
             a.href = url;
             a.download = "misconception-report.md";
-            document.body.appendChild(a);
+            portalRoot.appendChild(a);
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
@@ -87,14 +90,10 @@
             onExportReport(md);
             return;
         }
-        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-            navigator.clipboard.writeText(md).then(
-                () => showMessage(t.copied ?? tx("c1252_cards_0242", "报告已复制到剪贴板"), 2000, "info"),
-                () => downloadMarkdownFallback(md),
-            );
-        } else {
-            downloadMarkdownFallback(md);
-        }
+        void safeCopyText(md, typeof document !== "undefined" ? document : null).then((ok) => {
+            if (ok) showMessage(t.copied ?? tx("c1252_cards_0242", "报告已复制到剪贴板"), 2000, "info");
+            else downloadMarkdownFallback(md);
+        });
     }
 
     // -----------------------------------------------------------------------

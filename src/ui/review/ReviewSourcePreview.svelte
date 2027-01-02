@@ -9,6 +9,7 @@
      * - onIsolationChange 把 open 状态交给宿主，宿主可用它 gate review 的 click / touch / keydown（双保险）。
      */
     import { onDestroy } from "svelte";
+    import { resolvePortalRoot } from "@/libs/core/lv-window-bus";
     import { createSiYuanProtyle, sqlQuery } from "@/api/siyuan";
     import { trapFocus } from "@/libs/focus-trap";
     import LvIcon from "@/ui/kit/LvIcon.svelte";
@@ -162,10 +163,12 @@
      * position:fixed 才真正相对视口；关闭时节点交还 Svelte 卸载。
      */
     function detachLayer(node: HTMLElement) {
-        if (typeof document === "undefined" || !document.body) return {};
-        const marker = document.createComment("lv-source-preview-portal");
+        if (typeof document === "undefined") return {};
+        const portalRoot = resolvePortalRoot(node);
+        const ownerDoc = portalRoot.ownerDocument ?? document;
+        const marker = ownerDoc.createComment("lv-source-preview-portal");
         node.parentNode?.insertBefore(marker, node);
-        document.body.appendChild(node);
+        portalRoot.appendChild(node);
         return {
             destroy() {
                 marker.remove();

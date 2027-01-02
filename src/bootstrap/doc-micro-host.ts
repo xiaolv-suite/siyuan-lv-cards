@@ -8,6 +8,7 @@
  */
 import { getAllEditors } from "@/api/siyuan";
 import { previewDocDueCountDualTrack } from "@/api/doc-micro-adapter";
+import { resolvePortalRoot } from "@/libs/core/lv-window-bus";
 import { getOtherActiveReviewSession, subscribeReviewSessionChange } from "@/api/review-session-coordinator";
 import { DOC_MICRO_COUNT_CAP, resolveDocMicroEntryState } from "@/core/doc-micro-review";
 import { syncReviewCheckinProgress } from "@/core/checkin-sync";
@@ -108,7 +109,8 @@ function resolveActiveDoc(): ActiveDocContext | null {
     const el = (protyle?.element || active?.element || null) as HTMLElement | null;
     const rootID = String(protyle?.block?.rootID || active?.block?.rootID || "").trim();
     if (!el || !rootID || typeof el.getBoundingClientRect !== "function") return null;
-    if (document.body && !document.body.contains(el)) return null;
+    const ownerDoc = el.ownerDocument ?? document;
+    if (ownerDoc.body && !ownerDoc.body.contains(el)) return null;
     const titleInput = el.querySelector?.(".protyle-title__input") as HTMLInputElement | HTMLTextAreaElement | null;
     const title = String(
         protyle?.title?.textContent ||
@@ -142,16 +144,20 @@ export function createDocMicroController(
     let refreshSeq = 0;
 
     const ensurePortal = (): HTMLDivElement => {
-        if (portalRoot && portalRoot.isConnected) return portalRoot;
-        portalRoot = document.createElement("div");
+        const targetHost = resolvePortalRoot(currentDoc?.protyleEl);
+        const ownerDoc = targetHost.ownerDocument ?? document;
+        const ownerWin = ownerDoc.defaultView ?? window;
+        if (portalRoot && portalRoot.isConnected && portalRoot.parentElement === targetHost) return portalRoot;
+        portalRoot?.remove();
+        portalRoot = ownerDoc.createElement("div");
         portalRoot.className = "lv-doc-micro-root";
-        const hostZ = Number((window as any)?.siyuan?.zIndex);
+        const hostZ = Number((ownerWin as any)?.siyuan?.zIndex ?? (window as any)?.siyuan?.zIndex);
         const z = (Number.isFinite(hostZ) && hostZ > 0 ? hostZ : 1300) + 20;
         portalRoot.style.position = "fixed";
         portalRoot.style.inset = "0";
         portalRoot.style.pointerEvents = "none";
         portalRoot.style.zIndex = String(z);
-        document.body.appendChild(portalRoot);
+        targetHost.appendChild(portalRoot);
         return portalRoot;
     };
 
