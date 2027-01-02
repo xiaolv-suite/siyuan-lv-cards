@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { render, fireEvent, cleanup, waitFor } from "@testing-library/svelte";
+import fs from "node:fs";
+import path from "node:path";
 import CardEditor from "../src/ui/card-editor.svelte";
 
 // BX-2 W2：卡片编辑 + 写前差异预览（取消/拒绝保留原卡；无改动不可保存）
@@ -112,5 +114,45 @@ describe("card-editor（BX-2 W2）", () => {
         // Escape 键触发 oncancel
         await fireEvent.keyDown(box, { key: "Escape" });
         expect(oncancel).toHaveBeenCalledOnce();
+    });
+
+    it("T-P1-05：390×844 移动端操作栏吸底、安全区与 visualViewport 软键盘避让", async () => {
+        const originalVV = Object.getOwnPropertyDescriptor(window, "visualViewport");
+        const originalInner = Object.getOwnPropertyDescriptor(window, "innerHeight");
+        const vv = new EventTarget() as EventTarget & { height: number; offsetTop: number };
+        vv.height = 400;
+        vv.offsetTop = 0;
+        Object.defineProperty(window, "innerHeight", { configurable: true, value: 768 });
+        Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
+        try {
+            const { container } = render(CardEditor, {
+                t, original: "A", onsave: vi.fn(async () => true), oncancel: vi.fn(),
+            });
+            const actions = container.querySelector('[data-lv="card-editor-actions"]') as HTMLElement;
+            expect(actions).toBeTruthy();
+            expect(actions.querySelector("button")?.textContent).toBeTruthy();
+            await waitFor(() => expect(actions.textContent).toContain("保存"));
+            expect(actions.textContent).toContain("取消");
+            await waitFor(() => expect(actions.getAttribute("style")).toContain("368px"));
+            expect(actions.classList.contains("lv-editor-actions--raised")).toBe(true);
+
+            vv.height = 520;
+            vv.dispatchEvent(new Event("resize"));
+            await waitFor(() => expect(actions.getAttribute("style")).toContain("248px"));
+            expect(actions.getAttribute("style")).toContain("env(safe-area-inset-bottom, 0px)");
+        } finally {
+            if (originalVV) Object.defineProperty(window, "visualViewport", originalVV);
+            else delete (window as any).visualViewport;
+            if (originalInner) Object.defineProperty(window, "innerHeight", originalInner);
+        }
+
+        // 小屏样式：吸底、安全区、滚动余量与输入不遮挡
+        const source = fs.readFileSync(path.resolve(__dirname, "../src/ui/card-editor.svelte"), "utf8");
+        expect(source).toContain("position: sticky");
+        expect(source).toContain("bottom: 0;");
+        expect(source).toContain("env(safe-area-inset-bottom, 0px)");
+        expect(source).toContain("scroll-margin-bottom: 104px");
+        expect(source).toContain("window.visualViewport");
+        expect(source).toContain("@media (max-width: 640px)");
     });
 });

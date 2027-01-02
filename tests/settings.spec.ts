@@ -211,4 +211,30 @@ describe("parseManagerView（BI-17 视图状态恢复）", () => {
     it("损坏 JSON 回 null（宽容不抛）", () => {
         expect(parseManagerView("{corrupt")).toBeNull();
     });
+
+    it("T-P1-05：解析并清理筛选卡型、标签、分组与已选行，支持 suspended 状态", () => {
+        const parsed = parseManagerView(JSON.stringify({
+            cardType: "attr-qa",
+            tag: "  重点  ",
+            groupMode: "card",
+            status: "suspended",
+            selected: ["card-a", "card-a", 7, "", "card-b"],
+        }));
+        expect(parsed).toMatchObject({
+            status: "suspended",
+            cardType: "attr-qa",
+            tag: "重点",
+            groupMode: "card",
+            selected: ["card-a", "card-b"],
+        });
+        // 非白名单值不写入可选字段，旧测试的 exact-equal 契约保持一致
+        expect(parseManagerView(JSON.stringify({ cardType: "bogus", tag: "   ", groupMode: "source", selected: [1, null] }))).toEqual({
+            filter: "", sort: "default", leechOnly: false, status: "all", page: 1, scrollTop: 0, focusId: "",
+        });
+        // 上限保护：已选最多 500 项，文本有界
+        const many = Array.from({ length: 600 }, (_, i) => `card-${i}`);
+        const capped = parseManagerView(JSON.stringify({ selected: many, tag: "x".repeat(400) }));
+        expect(capped?.selected).toHaveLength(500);
+        expect(capped?.tag?.length).toBe(200);
+    });
 });

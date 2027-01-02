@@ -39,6 +39,7 @@ const i18n = {
         deleteCard: "移除这张卡", deleteConfirm: "确认移除", deleteDone: "已移除", deckScopeClear: "查看全部卡组",
         deckScopeLabel: "当前卡组",
     },
+    managerUi: { countTotal: "总卡数", countFiltered: "筛选命中", countSelected: "已选" },
     dashboard: { refresh: "刷新", loading: "读取中", onboardingStart: "开始上手" },
 };
 
@@ -241,5 +242,72 @@ describe("manager view state", () => {
         await screen.findByRole("button", { name: /可恢复现场测试卡/ });
         const starBtn = screen.getByRole("button", { name: /星标卡/ });
         expect(starBtn.classList.contains("lv-chipbtn-active")).toBe(true);
+    });
+
+    it("shows total, filtered and selected counts and keeps them live", async () => {
+        render(Manager, { ctx: managerContext() });
+        await screen.findByRole("button", { name: /可恢复现场测试卡/ });
+
+        const counts = document.querySelector('[data-lv="manager-counts"]') as HTMLElement;
+        expect(counts).toBeTruthy();
+        expect(counts.querySelector('[data-count="total"]')?.textContent).toContain("21");
+        expect(counts.querySelector('[data-count="filtered"]')?.textContent).toContain("1");
+        expect(counts.querySelector('[data-count="selected"]')?.textContent).toContain("0");
+
+        await fireEvent.click(screen.getByRole("checkbox", { name: "选择卡片 card-a" }));
+        await waitFor(() => expect(counts.querySelector('[data-count="selected"]')?.textContent).toContain("1"));
+
+        await fireEvent.input(screen.getByRole("textbox", { name: "搜索当前卡片库" }), { target: { value: "不存在的关键字" } });
+        await waitFor(() => expect(counts.querySelector('[data-count="filtered"]')?.textContent).toContain("0"));
+        expect(await screen.findByText("当前页没有匹配项")).toBeTruthy();
+    });
+
+    it("restores selected rows, card type and tag filters after switching tabs, and serializes them back", async () => {
+        const taggedCard = {
+            id: "card-a",
+            content: "可恢复现场测试卡",
+            "custom-lv-question": "可恢复现场测试卡问题？",
+            "custom-lv-answer": "答案",
+            tag: "重点",
+            rootID: "doc-a",
+            hPath: "测试",
+        };
+        getRiffCards.mockResolvedValue({ blocks: [taggedCard], total: 21, pageCount: 5 });
+        const save = vi.fn();
+        const initial = JSON.stringify({
+            filter: "",
+            sort: "default",
+            leechOnly: false,
+            status: "all",
+            page: 4,
+            scrollTop: 420,
+            focusId: "lv-manager-card-card-a",
+            cardType: "attr-qa",
+            tag: "重点",
+            selected: ["card-a", "missing-card"],
+        });
+        const rendered = render(Manager, { ctx: managerContext({ view: { initial, save } }) });
+
+        const row = await screen.findByRole("button", { name: /可恢复现场测试卡问题/ });
+        await waitFor(() => expect(document.activeElement).toBe(row));
+        const page = document.getElementById("lv-manager-page") as HTMLElement;
+        expect(page.scrollTop).toBe(420);
+
+        // 筛选控件与已选集合都恢复到切页前的现场
+        expect((screen.getByRole("combobox", { name: "卡型" }) as HTMLSelectElement).value).toBe("attr-qa");
+        const checkbox = screen.getByRole("checkbox", { name: "选择卡片 card-a" }) as HTMLInputElement;
+        await waitFor(() => expect(checkbox.checked).toBe(true));
+        const counts = document.querySelector('[data-lv="manager-counts"]') as HTMLElement;
+        expect(counts.querySelector('[data-count="selected"]')?.textContent).toContain("1");
+
+        rendered.unmount();
+        const saved = JSON.parse(save.mock.lastCall![0]);
+        expect(saved).toMatchObject({
+            cardType: "attr-qa",
+            tag: "重点",
+            selected: ["card-a"],
+            scrollTop: 420,
+            focusId: "lv-manager-card-card-a",
+        });
     });
 });

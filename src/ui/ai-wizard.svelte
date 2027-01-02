@@ -16,7 +16,7 @@
     import { scoreBatch, type Scorecard } from "@/core/ai-quality-scorecard";
     import { proposeCardSplits, validateQaDraft } from "@/core/flashcard-quality";
     import { renderUnifiedCardFace } from "@/core/card-face";
-    import { inspectAiCandidates, selectImportableAiCandidates, type AiCardGateIssue } from "@/core/ai-card-gate";
+    import { findAiCardGateIssues, inspectAiCandidates, selectImportableAiCandidates, type AiCardGateIssue } from "@/core/ai-card-gate";
     import { planReview, type ReviewPlan } from "@/core/ai-review-strategy";
     import { appendVersion, type CardProvenance, type ProvenanceVersion } from "@/core/ai-provenance";
     import { commitRoutedCards, describeCommitOutcome, type NativeCommitIO } from "@/core/ai/workflow/native-commit";
@@ -334,9 +334,14 @@ TCP 建立连接需要进行三次握手：
             .filter(({ c }) => !q || c.q.toLowerCase().includes(q) || c.a.toLowerCase().includes(q));
     });
 
-    function toggleAllKeep() {
-        const allKept = candidates.every(c => c.keep);
-        candidates = candidates.map(c => ({ ...c, keep: !allKept }));
+    /** T-P1-05（E-03/04/05）：候选不再一律全选——默认只勾选通过质量检查的高信心候选，并给清晰的三档开关。 */
+    function setAllKeep(keep: boolean) {
+        if (creating || regenBusy !== null) return;
+        candidates = candidates.map(c => ({ ...c, keep }));
+    }
+    function selectHighConfidence() {
+        if (creating || regenBusy !== null) return;
+        candidates = candidates.map((c, i) => ({ ...c, keep: highConfidence[i] === true }));
     }
 
     /** T03 片二：审阅状态——已选(keep)≠已审(review)；入库只取 已选+已接受 */
@@ -396,6 +401,50 @@ TCP 建立连接需要进行三次握手：
     /** BU-13 质量评分卡：随候选（含编辑）响应式重算；综合分仅审阅提示 */
     let scorecards: Scorecard[] = $derived(scoreBatch(candidates.map(c => ({ q: c.q, a: c.a, source }))));
     let candidateSplits = $derived(candidates.map(c => proposeCardSplits({ question: c.q, answer: c.a, template: faceTemplate })));
+    /** 高信心候选：结构校验/高置信门禁/lint 全过，且质量综合分 ≥ 70（与审阅提示同一口径）。 */
+    let allGateIssues: AiCardGateIssue[][] = $derived(findAiCardGateIssues(candidates.map(c => ({ q: c.q, a: c.a }))));
+    let highConfidence: boolean[] = $derived(candidates.map((_, i) =>
+        (draftIssues[i]?.length ?? 0) === 0
+        && (allGateIssues[i]?.length ?? 0) === 0
+        && (lintWarnings[i]?.length ?? 0) === 0
+        && (scorecards[i]?.composite ?? 0) >= 70
+    ));
+
+    /** 生成时按同一口径计算默认保留态：问题卡默认不勾选，避免一键批量入库垃圾卡。 */
+    function highConfidenceFor(list: { q: string; a: string }[], sourceText: string): boolean[] {
+        const drafts = list.map(c => validateQaDraft(c.q, c.a));
+        const gates = findAiCardGateIssues(list);
+        const lints = lintAICards(list);
+        const scores = scoreBatch(list.map(c => ({ q: c.q, a: c.a, source: sourceText })));
+        return list.map((_, i) =>
+            (drafts[i]?.length ?? 0) === 0
+            && (gates[i]?.length ?? 0) === 0
+            && (lints[i]?.length ?? 0) === 0
+            && (scores[i]?.composite ?? 0) >= 70
+        );
+    }
+
+    /** T-P1-05（E-03）：左侧原文对照——按候选题干/答案命中的片段优先展示。 */
+    function buildSourceExcerpt(src: string, c: { q: string; a: string } | undefined): string {
+        if (!src || !c) return "";
+        const terms = Array.from(new Set((`${c.q} ${c.a}`.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [])));
+        if (terms.length === 0) return "";
+        const segments = src.split(/\n+|(?<=[。！？!?；;])/).map(s => s.trim()).filter(Boolean);
+        let best = "";
+        let bestScore = 0;
+        for (const seg of segments) {
+            const low = seg.toLowerCase();
+            let score = 0;
+            for (const term of terms) {
+                if (low.includes(term)) score += Math.min(term.length, 8);
+            }
+            if (score > bestScore) {
+                best = seg;
+                bestScore = score;
+            }
+        }
+        return bestScore >= 2 ? best.slice(0, 600) : "";
+    }
 
     function splitCandidate(i: number) {
         if (creating || regenBusy !== null || !candidates[i]) return;
@@ -475,6 +524,7 @@ TCP 建立连接需要进行三次握手：
         candidates = candidates.filter((_, index) => index !== i);
         prov = remainingVersions;
         previewIdx = previewIdx === i ? null : previewIdx !== null && previewIdx > i ? previewIdx - 1 : previewIdx;
+        compareIdx = compareIdx === i ? null : compareIdx !== null && compareIdx > i ? compareIdx - 1 : compareIdx;
         previewAnswerMap = Object.fromEntries(Object.entries(previewAnswerMap)
             .filter(([index]) => Number(index) !== i)
             .map(([index, shown]) => [Number(index) > i ? Number(index) - 1 : Number(index), shown]));
@@ -587,9 +637,16 @@ TCP 建立连接需要进行三次握手：
     // T02：来源分条查看原文（单开）
     let viewSrc = $state<string | null>(null);
     // T03：候选审核——来源依据折叠 + 逐卡卡面预览（单开）
-    let sourceOpen = $state(false);
+    // T-P1-05：生成预览态默认展开左侧原文对照栏（宽屏并排，窄屏上下堆叠）。
+    let sourceOpen = $state(true);
     let previewIdx = $state<number | null>(null);
+    let compareIdx = $state<number | null>(null);
     let previewAnswerMap = $state<Record<number, boolean>>({});
+    const compareExcerpt = $derived(
+        compareIdx !== null && candidates[compareIdx]
+            ? buildSourceExcerpt(source, candidates[compareIdx])
+            : "",
+    );
 
     /** BU-8：发送前敏感扫描（预览打开时随材料响应式重算；命中只显示打码样本，处置权在用户） */
     let sensOverride = $state(false);
@@ -801,10 +858,17 @@ TCP 建立连接需要进行三次握手：
         // Unknown write outcomes are shown as a warning only; they are never replayed here.
         resume = getUnfinishedJob?.() ?? null;
         if (recoveryJob) {
-            candidates = recoveryJob.candidates.map(candidate => ({ ...candidate, keep: true, review: "pending" as const }));
+            // T-P1-05：恢复的候选也按高信心口径默认勾选，不强制全选。
+            const recoveryKeep = highConfidenceFor(recoveryJob.candidates, source);
+            candidates = recoveryJob.candidates.map((candidate, i) => ({
+                ...candidate,
+                keep: typeof (candidate as { keep?: boolean }).keep === "boolean" ? Boolean((candidate as { keep?: boolean }).keep) : recoveryKeep[i] === true,
+                review: "pending" as const,
+            }));
             currentJobId = recoveryJob.id;
             restoredCandidates = true;
             offlineDraftBatch = false;
+            compareIdx = candidates.length > 0 ? 0 : null;
             step = 2;
         }
         // T02：预填材料（leech 改写联动）记入来源清单
@@ -964,13 +1028,17 @@ TCP 建立连接需要进行三次握手：
             typedRejected = routed ? (rejected ?? []) : [];
             typedWarnings = routed ? [...(routedWarnings ?? []), ...chunkWarnings] : chunkWarnings;
             // 自动模式下若模型没吐出结构化草稿，退回问答流程（typedCards 为空即普通候选）
+            // T-P1-05：默认只勾选通过质量检查的高信心候选，问题卡默认不选。
+            const autoKeep = highConfidenceFor(cards, source);
             candidates = cards.map((c, i) => ({
                 ...c,
-                keep: true,
+                keep: autoKeep[i] === true,
                 origIndex: i,
                 review: "pending",
                 ...(typedCards[i] ? { typedKey: typedCards[i].key, typedType: typedCards[i].type } : {}),
             }));
+            compareIdx = null;
+            compareIdx = candidates.length > 0 ? 0 : null;
             offlineDraftBatch = offlineDraft === true;
             // BU-15：生成候选记 ai 版本（gen 缺失=旧宿主，不留痕不阻塞）
             if (gen) {
@@ -1816,16 +1884,40 @@ TCP 建立连接需要进行三次握手：
                     type="button"
                     class="b3-button b3-button--small b3-button--outline lv-btn-tool"
                     disabled={creating || regenBusy !== null}
-                    onclick={toggleAllKeep}
-                    title="切换全部卡片的勾选状态"
+                    onclick={() => setAllKeep(true)}
+                    title="全选全部候选卡"
+                    data-lv="ai-select-all"
                 >
                     <LvIcon name="check" size={12} />
-                    <span>{candidates.every(c => c.keep) ? "全不选" : "全选"}</span>
+                    <span>{t.aiWizard.selectAll ?? "全选"}</span>
+                </button>
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                    disabled={creating || regenBusy !== null}
+                    onclick={() => setAllKeep(false)}
+                    title="取消全选"
+                    data-lv="ai-clear-all"
+                >
+                    <span>{t.aiWizard.clearAll ?? "取消全选"}</span>
+                </button>
+                <button
+                    type="button"
+                    class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+                    disabled={creating || regenBusy !== null}
+                    onclick={selectHighConfidence}
+                    title="仅勾选通过质量检查的高信心卡"
+                    data-lv="ai-select-high-confidence"
+                >
+                    <span>{t.aiWizard.selectHighConfidence ?? "仅选高信心"}</span>
                 </button>
                 <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" disabled={creating || regenBusy !== null} onclick={acceptAll}><LvIcon name="check" size={12} /> <span>{t.aiWizard.acceptAll}</span></button>
                 <!-- T03：来源依据折叠（审核时可对照，不离开本屏） -->
-                <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => (sourceOpen = !sourceOpen)}><span>{t.aiWizard.sourceFold}</span> <LvIcon name={sourceOpen ? "chevron-up" : "chevron-down"} size={13} /></button>
+                <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" onclick={() => (sourceOpen = !sourceOpen)} aria-pressed={sourceOpen}><span>{t.aiWizard.sourceFold}</span> <LvIcon name={sourceOpen ? "chevron-up" : "chevron-down"} size={13} /></button>
             </div>
+            {#if candidates.length > 0}
+                <div class="ft__smaller ft__on-surface" role="status" data-lv="ai-auto-keep-hint" style="margin-bottom: var(--lv-sp-2)">{t.aiWizard.autoKeepHint ?? "默认仅勾选高信心候选，请对照左侧原文逐张确认。"}</div>
+            {/if}
             {#if candidates.length > 3}
                 <div class="lv-candidate-search-row">
                     <input
@@ -1848,15 +1940,25 @@ TCP 建立连接需要进行三次握手：
                     {/if}
                 </div>
             {/if}
-            {#if sourceOpen}
-                <div class="lv-card2" style="margin-bottom: var(--lv-sp-2)">
-                    <div class="lv-eyebrow">{t.aiWizard.sourceFold}</div>
-                    <div class="ft__smaller" style="max-height: 160px; overflow: auto; white-space: pre-wrap; margin-top: 6px">{source}</div>
-                </div>
-            {/if}
+            <div class="lv-aiwiz-compare" class:lv-aiwiz-compare--single={!sourceOpen} data-lv="ai-preview-compare">
+                {#if sourceOpen}
+                    <aside class="lv-card2 lv-aiwiz-source-pane" aria-label={t.aiWizard.sourcePaneTitle ?? "原文对照"} data-lv="ai-source-pane">
+                        <div class="fn__flex between" style="align-items: center; gap: var(--lv-sp-2); margin-bottom: 6px">
+                            <div class="lv-eyebrow">{t.aiWizard.sourcePaneTitle ?? "原文对照"}</div>
+                            {#if compareIdx !== null && candidates[compareIdx]}
+                                <span class="ft__smaller ft__on-surface">#{compareIdx + 1}</span>
+                            {/if}
+                        </div>
+                        {#if compareExcerpt}
+                            <div class="ft__smaller lv-aiwiz-source-excerpt" data-lv="ai-source-excerpt">{compareExcerpt}</div>
+                        {/if}
+                        <div class="ft__smaller lv-aiwiz-source-full" data-lv="ai-source-full">{source}</div>
+                    </aside>
+                {/if}
+                <div class="lv-aiwiz-review-main">
             <div class="lv-aiwiz-list">
                 {#each visibleCandidates as { c, candIndex } (c.origIndex)}
-                    <div class="lv-card2 lv-aiwiz-card">
+                    <div class="lv-card2 lv-aiwiz-card" onfocusin={() => { compareIdx = candIndex; }}>
                         <label class="fn__flex" style="gap: var(--lv-sp-2); align-items: center">
                             <input type="checkbox" bind:checked={c.keep} disabled={creating || regenBusy !== null} />
                             <b class="ft__smaller">#{candIndex + 1}</b>
@@ -1886,7 +1988,7 @@ TCP 建立连接需要进行三次握手：
                                 <LvChip tone="warn">{t.aiWizard.assertionUnsupportedCount.replace("${n}", String(scorecards[candIndex].assertionReport.unsupportedCount))}</LvChip>
                             {/if}
                             {#if gateIssues[candIndex].length > 0}<LvChip tone="error">{t.aiWizard.qualityBlockStatus}</LvChip>{:else if c.review === "accepted"}<LvChip tone="primary">{t.aiWizard.reviewAccepted}</LvChip>{:else if c.review === "verified"}<LvChip tone="primary">{t.aiWizard.reviewVerified}</LvChip>{:else if c.review === "needsCheck"}<LvChip tone="warn">{t.aiWizard.reviewNeedsCheck}</LvChip>{:else if c.edited}<LvChip tone="warn">{t.aiWizard.editedReaccept}</LvChip>{/if}
-                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.cardPreview} onclick={() => (previewIdx = previewIdx === candIndex ? null : candIndex)}><LvIcon name="eye" size={12} /> <span>{t.aiWizard.cardPreview}</span></button>
+                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.cardPreview} onclick={() => { previewIdx = previewIdx === candIndex ? null : candIndex; compareIdx = candIndex; sourceOpen = true; }}><LvIcon name="eye" size={12} /> <span>{t.aiWizard.cardPreview}</span></button>
                             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" class:lv-aiwiz-regen-spinning={regenBusy === candIndex} title={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} aria-label={restoredCandidates ? t.aiWizard.recoveredRegenHint : t.aiWizard.regenerate} disabled={creating || regenBusy !== null || restoredCandidates || typedMode} onclick={() => regenerateCard(candIndex)}><span class:lv-aiwiz-regen-spin={regenBusy === candIndex}><LvIcon name="refresh" size={13} /></span></button>
                             <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.removeCandidate} aria-label={t.aiWizard.removeCandidate} disabled={creating || regenBusy !== null} onclick={() => removeCandidate(candIndex)}><LvIcon name="close" size={13} /></button>
                         </label>
@@ -1929,7 +2031,8 @@ TCP 建立连接需要进行三次握手：
                                 </button>
                             {/if}
                             <div class="fn__flex-1"></div>
-                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.cardPreview} onclick={() => (previewIdx = previewIdx === candIndex ? null : candIndex)}><LvIcon name="eye" size={12} /> <span>{t.aiWizard.cardPreview}</span></button>
+                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.compareSource ?? "对照原文"} onclick={() => { compareIdx = candIndex; sourceOpen = true; }}><LvIcon name="book" size={12} /> <span>{t.aiWizard.compareSource ?? "对照原文"}</span></button>
+                            <button class="b3-button b3-button--small b3-button--outline lv-btn-tool" title={t.aiWizard.cardPreview} onclick={() => { previewIdx = previewIdx === candIndex ? null : candIndex; compareIdx = candIndex; sourceOpen = true; }}><LvIcon name="eye" size={12} /> <span>{t.aiWizard.cardPreview}</span></button>
                         </div>
                         {#if previewIdx === candIndex}
                             {@const rendered = renderUnifiedCardFace({ question: c.q, answer: c.a, template: faceTemplate, answerLabel: t.cardDetail?.answer ?? t.quickCardPreviewBack ?? "参考答案" })}
@@ -2014,6 +2117,8 @@ TCP 建立连接需要进行三次握手：
                         {/if}
                     </div>
                 {/each}
+            </div>
+                </div>
             </div>
             {#if errorMsg}
                 <div class="fn__flex" style="align-items: center; gap: var(--lv-sp-2); flex-wrap: wrap; margin-bottom: var(--lv-sp-2)">
@@ -2174,6 +2279,16 @@ TCP 建立连接需要进行三次握手：
         strong { display: block; font-size: var(--lv-type-control-size); color: var(--lv-color-text); }
         p { margin: 2px 0 0; font-size: var(--lv-type-meta-size); color: var(--lv-color-text-muted); line-height: 1.5; }
     }
+    .lv-aiwiz-compare {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: var(--lv-sp-3);
+        align-items: start;
+    }
+    .lv-aiwiz-compare--single { grid-template-columns: minmax(0, 1fr); }
+    .lv-aiwiz-source-pane { position: sticky; top: 0; max-height: 52vh; overflow: auto; }
+    .lv-aiwiz-source-excerpt { padding: 6px 8px; border-left: 3px solid var(--b3-theme-primary); background: var(--lv-surface-hover); white-space: pre-wrap; margin-bottom: 6px; }
+    .lv-aiwiz-source-full { white-space: pre-wrap; line-height: 1.6; }
     .lv-aiwiz-list {
         display: flex;
         flex-direction: column;

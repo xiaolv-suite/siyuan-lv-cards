@@ -203,6 +203,8 @@
     let restorePositionOnLoad = false;
     let restoreScrollTop = 0;
     let restoreFocusId = "";
+    /** T-P1-05：切页返回时待恢复的已选行键（首次加载后与当前页行求交） */
+    let pendingRestoreSelected: string[] | null = null;
     let liveScrollTop = 0;
     let focusedControlId = "";
     let viewSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1494,8 +1496,6 @@
         const seq = ++loadSeq;
         loading = true;
         errorMsg = "";
-        // 新请求对应新结果，旧页面的选择不能作用于新分页或筛选结果。
-        selected = [];
         try {
             const v2State = ctx.getV2State?.() ?? null;
             const isV2 = v2State === "Active" && hasV2TransportAvailable();
@@ -1532,7 +1532,7 @@
                 const start = (page - 1) * PAGE_SIZE;
                 libraryQueryActive = true;
                 blocks = matched.slice(start, start + PAGE_SIZE);
-                selected = [];
+                applyLoadedSelection();
                 total = nextTotal;
                 pageCount = nextPageCount;
             } else if (needsFullLibrarySearch && (isV2 || typeof sqlFn === "function" || tagFilter || statusFilter === "suspended")) {
@@ -1552,7 +1552,7 @@
                 const start = (page - 1) * PAGE_SIZE;
                 libraryQueryActive = true;
                 blocks = matched.slice(start, start + PAGE_SIZE);
-                selected = [];
+                applyLoadedSelection();
                 total = nextTotal;
                 pageCount = nextPageCount;
             } else {
@@ -1591,7 +1591,7 @@
                     await enrichBlocksWithSqlTags(blocks);
                     if (seq !== loadSeq) return;
                 }
-                selected = [];
+                applyLoadedSelection();
                 total = cards.total;
                 pageCount = nextPageCount;
             }
@@ -1642,8 +1642,21 @@
         if (pageEl) pageEl.scrollTop = 0;
     }
 
+    /** T-P1-05：加载完成后再决定选择集合——首次返回恢复已选行，其余刷新沿用清空语义。 */
+    function applyLoadedSelection() {
+        if (pendingRestoreSelected) {
+            const wanted = new Set(pendingRestoreSelected);
+            pendingRestoreSelected = null;
+            const rowKeys = [...new Set(filteredBlocks.map(b => rowKeyOf(b)))];
+            selected = rowKeys.filter(k => wanted.has(k));
+        } else {
+            // 新请求对应新结果，旧页面的选择不能作用于新分页或筛选结果。
+            selected = [];
+        }
+    }
+
     function serializeView(): string {
-        return JSON.stringify({
+        const payload: Record<string, unknown> = {
             filter: filterText,
             sort: sortMode,
             leechOnly,
@@ -1652,7 +1665,13 @@
             page,
             scrollTop: liveScrollTop,
             focusId: focusedControlId,
-        });
+        };
+        // T-P1-05：切页保现场——非默认筛选项与已选行随视图状态一起持久化。
+        if (cardTypeFilter !== "all") payload.cardType = cardTypeFilter;
+        if (tagFilter) payload.tag = tagFilter;
+        if (groupMode !== "source") payload.groupMode = groupMode;
+        if (selected.length > 0) payload.selected = selected.slice(0, 500);
+        return JSON.stringify(payload);
     }
 
     function scheduleViewSave() {
@@ -2667,6 +2686,10 @@
             restoreFocusId = v.focusId;
             liveScrollTop = v.scrollTop;
             focusedControlId = v.focusId;
+            if (v.cardType) cardTypeFilter = v.cardType as typeof cardTypeFilter;
+            if (v.tag) tagFilter = v.tag;
+            if (v.groupMode === "card") groupMode = "card";
+            if (v.selected && v.selected.length > 0) pendingRestoreSelected = [...v.selected];
             restorePositionOnLoad = true;
         }
         viewReady = true;
@@ -2722,7 +2745,7 @@
 
     // BI-17：视图变化即持久化（经 scheduleViewSave 防抖排队，避免高频输入与滚动瞬时写盘）
     $effect(() => {
-        void [filterText, sortMode, leechOnly, statusFilter, page];
+        void [filterText, sortMode, leechOnly, starredOnly, statusFilter, page, cardTypeFilter, tagFilter, groupMode, selected];
         if (viewReady) scheduleViewSave();
     });
 
@@ -2951,7 +2974,11 @@
         {/if}
         </div>
         <div class="lv-toolbar-right">
-            <span class="lv-toolbar-caption">{t.manager.total}: {total}</span>
+            <div class="lv-mgr-counts" data-lv="manager-counts" role="status" aria-live="polite" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
+                <span class="lv-toolbar-caption" data-count="total">{t.managerUi?.countTotal ?? t.manager.total}: <strong>{total}</strong></span>
+                <span class="lv-toolbar-caption" data-count="filtered">{t.managerUi?.countFiltered ?? "筛选命中"}: <strong>{filteredBlocks.length}</strong></span>
+                <span class="lv-toolbar-caption" data-count="selected">{t.managerUi?.countSelected ?? "已选"}: <strong>{selected.length}</strong></span>
+            </div>
             {#if filteredBlocks.length > 0}
                 <button
                     type="button"
