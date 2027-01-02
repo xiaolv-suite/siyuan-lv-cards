@@ -5,6 +5,7 @@
  *   Anki 完形 {{cN::答案::提示}} 剥壳（提示丢弃记损失）、LaTeX 定界符归一为 $/$$、
  *   实体解码、其余标签剥离、空白收敛。所有不可逆处记入 losses。
  */
+import { assertImportTextWithinLimits, sanitizeImportedMarkdown } from "./import-sanitize";
 
 export interface CleanResult {
     text: string;
@@ -135,6 +136,7 @@ export function cleanAnkiField(html: string, options?: { targetOrdinal?: number 
     const losses: string[] = [];
     const mediaRefs: string[] = [];
     let s = String(html ?? "");
+    assertImportTextWithinLimits(s, "Anki 字段");
 
     // 1) 完形填空
     const clozeR = stripCloze(s, losses, options?.targetOrdinal);
@@ -185,6 +187,9 @@ export function cleanAnkiField(html: string, options?: { targetOrdinal?: number 
 
     // 9) 空白收敛
     s = s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+
+    // 10) T-P0-12：外部字段里的 JS 查询嵌入 / callout / 原始内联 HTML 一律惰性化
+    s = sanitizeImportedMarkdown(s);
 
     return { text: s, mediaRefs, losses, cloze: clozeR.cloze, clozeOrdinals: clozeR.ordinals };
 }

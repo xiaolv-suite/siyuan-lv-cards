@@ -5,6 +5,8 @@
  * 3. 本地优先：零云端账号依赖，支持直接文件分享、导入与离线归档。
  */
 
+import { exceedsJsonNestingDepth, exceedsMarkdownNestingDepth, IMPORT_SECURITY_LIMITS, sanitizeImportedMarkdown } from "./import-sanitize";
+
 export type LvCardKind = "qa" | "cloze" | "code" | "list";
 
 export interface LvPackageCard {
@@ -190,6 +192,9 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
     if (raw.length > LV_CARDS_IMPORT_LIMITS.maxPackageChars) {
         return { ok: false, error: `分享包体积超过上限（最多 ${LV_CARDS_IMPORT_LIMITS.maxPackageChars} 字符）` };
     }
+    if (exceedsJsonNestingDepth(raw)) {
+        return { ok: false, error: `分享包 JSON 嵌套超过上限（最多 ${IMPORT_SECURITY_LIMITS.maxNestingDepth} 层）` };
+    }
     let parsed: any;
     try {
         parsed = JSON.parse(raw);
@@ -239,6 +244,15 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
                 error: `第 ${index + 1} 张卡片正文超过单卡上限（最多 ${LV_CARDS_IMPORT_LIMITS.maxCardMarkdownChars} 字符）`,
             };
         }
+        if (exceedsMarkdownNestingDepth(md)) {
+            return {
+                ok: false,
+                error: `第 ${index + 1} 张卡片正文嵌套超过上限（最多 ${IMPORT_SECURITY_LIMITS.maxNestingDepth} 层）`,
+            };
+        }
+        const safeMd = sanitizeImportedMarkdown(md);
+        const safeOptionalText = (value: unknown): string | undefined =>
+            typeof value === "string" ? sanitizeImportedMarkdown(value) : undefined;
         totalMarkdownChars += md.length;
         if (totalMarkdownChars > LV_CARDS_IMPORT_LIMITS.maxTotalMarkdownChars) {
             return {
@@ -264,11 +278,11 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
             : undefined;
         cards.push({
             id,
-            markdown: md,
+            markdown: safeMd,
             kind: ["qa", "cloze", "code", "list"].includes(item.kind) ? item.kind : "qa",
-            question: typeof item.question === "string" ? item.question : undefined,
-            answer: typeof item.answer === "string" ? item.answer : undefined,
-            memo: typeof item.memo === "string" ? item.memo : undefined,
+            question: safeOptionalText(item.question),
+            answer: safeOptionalText(item.answer),
+            memo: safeOptionalText(item.memo),
             tags: Array.isArray(item.tags) ? item.tags.filter(t => typeof t === "string") : undefined,
             fsrsParams: item.fsrsParams && typeof item.fsrsParams === "object" ? {
                 difficulty: typeof item.fsrsParams.difficulty === "number" ? item.fsrsParams.difficulty : undefined,
@@ -288,7 +302,7 @@ export function parseLvCardsPackage(raw: string): { ok: true; package: LvCardsPa
             deck: {
                 id: typeof parsed.deck.id === "string" ? parsed.deck.id : "deck-imported",
                 name: safeDeckName,
-                description: typeof parsed.deck.description === "string" ? parsed.deck.description : undefined,
+                description: typeof parsed.deck.description === "string" ? sanitizeImportedMarkdown(parsed.deck.description) : undefined,
             },
             cards,
             metadata: {
@@ -365,13 +379,13 @@ function escapeExamBlockLeading(line: string): string {
  * 原生单块闪卡（不含结构化拆分需求）原样透传，100% 向后兼容。
  */
 export function normalizeImportedLvCard(card: LvPackageCard): { card: LvPackageCard; attrs?: Record<string, string> } {
-    const rawMd = String(card.markdown ?? "").replace(/\r\n?/g, "\n").trim();
+    const rawMd = sanitizeImportedMarkdown(String(card.markdown ?? "").replace(/\r\n?/g, "\n").trim());
     const hasStructuredPair = Boolean(card.question?.trim() && card.answer?.trim());
     const examSectionMatch = rawMd.match(/^##\s*题目\s*\n+([\s\S]*?)\n+---\s*\n+##\s*答案\s*\n+([\s\S]*)$/);
     const looksMultiBlockExam = Boolean(examSectionMatch) || (hasStructuredPair && (rawMd.includes("\n\n") || /^##\s*题目/.test(rawMd)));
 
     if (!looksMultiBlockExam && !hasStructuredPair) {
-        const directAns = card.extraAttrs?.["custom-lv-answer"]?.trim();
+        const directAns = sanitizeImportedMarkdown(card.extraAttrs?.["custom-lv-answer"]?.trim() ?? "");
         if (directAns) {
             const preserved: Record<string, string> = {
                 ...card.extraAttrs,
@@ -382,8 +396,8 @@ export function normalizeImportedLvCard(card: LvPackageCard): { card: LvPackageC
             return {
                 card: {
                     ...card,
-                    question: card.question?.trim() || rawMd,
-                    answer: card.answer?.trim() || directAns,
+                    question: sanitizeImportedMarkdown(card.question?.trim() || rawMd),
+                    answer: sanitizeImportedMarkdown(card.answer?.trim() || directAns),
                     extraAttrs: preserved,
                 },
                 attrs: preserved,
@@ -397,7 +411,7 @@ export function normalizeImportedLvCard(card: LvPackageCard): { card: LvPackageC
     }
 
     const qSource = (card.question?.trim() || examSectionMatch?.[1]?.trim() || rawMd).trim();
-    let aSource = (card.answer?.trim() || examSectionMatch?.[2]?.trim() || "").trim();
+    let aSource = sanitizeImportedMarkdown((card.answer?.trim() || examSectionMatch?.[2]?.trim() || "").trim());
     if (!qSource || !aSource) {
         return { card, attrs: card.extraAttrs };
     }
@@ -408,7 +422,7 @@ export function normalizeImportedLvCard(card: LvPackageCard): { card: LvPackageC
     if (singleBlockQ.includes("==") && !/(?<!=)==(?!=)[\s\S]+?(?<!=)==(?!=)/.test(singleBlockQ)) {
         singleBlockQ = singleBlockQ.replace(/==/g, "＝");
     }
-    const cleanA = aSource.replace(/\s*[\r\n]+\s*/g, " ").trim();
+    const cleanA = sanitizeImportedMarkdown(aSource.replace(/\s*[\r\n]+\s*/g, " ").trim());
     const attrs: Record<string, string> = {
         ...(card.extraAttrs ?? {}),
         "custom-lv-card-type": "qa",

@@ -10,6 +10,7 @@
  */
 
 import { parseSrLine, parseSrMultiline, hasSrCloze, type SrParsedCard, type SrParseOptions } from "./obsidian-sr";
+import { assertImportTextWithinLimits, sanitizeImportedMarkdown } from "./import-sanitize";
 
 export interface ObsidianImportCard {
     kind: "qa" | "cloze";
@@ -41,6 +42,7 @@ function extractDeckHint(text: string, deckTag: string): string {
 
 /** 块级解析：空行分段 → 多行 ?/?? 块优先，其次逐行 ::/:::，最后 ==挖空== 整块（front/back 已剥 deck tag） */
 export function parseSrFileBlocks(md: string, opts: SrParseOptions = {}): SrParsedCard[] {
+    assertImportTextWithinLimits(md, "Obsidian 笔记");
     const deckTag = opts.deckTag ?? "#flashcards";
     const out: SrParsedCard[] = [];
     const blocks = (md ?? "").split(/\r?\n\s*\r?\n/);
@@ -85,7 +87,7 @@ function stripDeckTag(text: string, deckTag: string): string {
 
 function toMarkdown(card: SrParsedCard, deckTag: string): string {
     if (card.kind === "cloze") {
-        return escapeHeadingLines(stripDeckTag(card.front, deckTag));
+        return escapeHeadingLines(sanitizeImportedMarkdown(stripDeckTag(card.front, deckTag)));
     }
     const front = stripDeckTag(card.front, deckTag);
     let back = stripDeckTag(card.back, deckTag);
@@ -93,7 +95,7 @@ function toMarkdown(card: SrParsedCard, deckTag: string): string {
         back = back.slice(2, -2).trim();
     }
     const sep = front.includes("\n") ? "\n" : " ";
-    return escapeHeadingLines(`${front}${sep}==${back}==`);
+    return escapeHeadingLines(sanitizeImportedMarkdown(`${front}${sep}==${back}==`));
 }
 
 /** 导入计划：解析 → 剥 tag → 指纹 → 文件内去重 → 可落库 markdown */
