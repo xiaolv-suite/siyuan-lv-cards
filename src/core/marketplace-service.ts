@@ -20,6 +20,7 @@ import { lvLog } from "@/libs/log";
 import { withDocLock, sanitizeLvUserError } from "@/libs/lv-notice-kit";
 import { applyPackageCardMetadata } from "./lvcards-import";
 import { appendIalLine } from "@/libs/core/lv-ial";
+import { sanitizeImportedMarkdown } from "./import-sanitize";
 
 export interface CustomMarketplaceSource {
   id: string;
@@ -239,14 +240,19 @@ export async function installMarketplaceItemToDeck(
     // 4. 创建专属于该卡包的存储文档
     // 2026-11-21 走查修复：入库幂等——路径已存在时 createDocWithMd 返回 null 导致任何重试恒失败
     // （重装/重启后按钮复位再点即死锁，且遗留孤儿文档）。改为先查既有文档并复用。
-    const safeDocTitle = targetDeckName.replace(/[\\/:*?"<>|]/g, "_");
+    const safeDeckTitle = sanitizeImportedMarkdown(targetDeckName).replace(/\s*[\r\n]+\s*/g, " ").trim();
+    const safeDocTitle = safeDeckTitle.replace(/[\\/:*?"<>|]/g, "_");
     const docPath = `/小驴闪卡/公共集市/${safeDocTitle}`;
     let docId = await findDocIDByHPath(targetNb.id, docPath);
     if (!docId) {
+      const safeAuthor = sanitizeImportedMarkdown(item.author?.name || "官方公版").replace(/\s*[\r\n]+\s*/g, " ").trim();
+      const safeLicense = sanitizeImportedMarkdown(String(item.license ?? "")).replace(/\s*[\r\n]+\s*/g, " ").trim();
+      const safeVersion = sanitizeImportedMarkdown(String(item.version ?? "")).replace(/\s*[\r\n]+\s*/g, " ").trim();
+      const safeDesc = sanitizeImportedMarkdown(String(item.description ?? "")).replace(/\s*[\r\n]+\s*/g, " ").trim();
       docId = await _createDocWithMd(
         targetNb.id,
         docPath,
-        `# ${targetDeckName}\n\n> 来源：小驴公共集市 · ${item.author?.name || "官方公版"}\n> 许可协议：${item.license} | 版本：${item.version}\n> 简介：${item.description}\n`,
+        `# ${safeDeckTitle}\n\n> 来源：小驴公共集市 · ${safeAuthor}\n> 许可协议：${safeLicense} | 版本：${safeVersion}\n> 简介：${safeDesc}\n`,
       );
     }
 
@@ -259,7 +265,7 @@ export async function installMarketplaceItemToDeck(
       const blockIds: string[] = [];
       for (const card of pkg.cards) {
         // 组装格式良好的卡片内容（包含问答结构和卡片标记）
-        const cardMd = appendIalLine(String(card.markdown ?? ""), { "custom-riff-decks": targetDeckId });
+        const cardMd = appendIalLine(sanitizeImportedMarkdown(String(card.markdown ?? "")), { "custom-riff-decks": targetDeckId });
         const blockRes = await _appendBlock("markdown", cardMd, docId);
         if (Array.isArray(blockRes) && blockRes.length > 0) {
           const blkId = typeof blockRes[0] === "string" ? blockRes[0] : (blockRes[0] as any)?.id;

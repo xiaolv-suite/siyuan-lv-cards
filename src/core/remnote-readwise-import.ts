@@ -18,6 +18,8 @@
 /** 外部导入体积上限：8 MiB（UTF-8 字节）。 */
 export const EXTERNAL_IMPORT_MAX_BYTES = 8 * 1024 * 1024;
 
+import { assertImportTextWithinLimits, sanitizeImportedMarkdown } from "./import-sanitize";
+
 export interface ExternalImportCard {
     front: string;
     back: string;
@@ -60,7 +62,9 @@ function normalizeInput(text: unknown): string {
             `导入失败：文件 ${formatBytes(bytes)} 超过 ${formatBytes(EXTERNAL_IMPORT_MAX_BYTES)} 上限，请拆分后再导入`,
         );
     }
-    return text.replace(/\r\n?/g, "\n");
+    const normalized = text.replace(/\r\n?/g, "\n");
+    assertImportTextWithinLimits(normalized, "外部导出文件", { maxChars: EXTERNAL_IMPORT_MAX_BYTES });
+    return normalized;
 }
 
 function emptyResult(format: "remnote" | "readwise"): ExternalImportResult {
@@ -437,8 +441,8 @@ export function composeExternalImportMarkdown(cards: ExternalImportCard[]): stri
     }
     const blocks: string[] = [];
     for (const card of cards) {
-        const front = defuseClozeDelimiters(String(card?.front ?? "")).replace(/\s+/g, " ").trim();
-        const back = defuseClozeDelimiters(String(card?.back ?? "")).replace(/\s+/g, " ").trim();
+        const front = sanitizeImportedMarkdown(defuseClozeDelimiters(String(card?.front ?? "")).replace(/\s+/g, " ").trim());
+        const back = sanitizeImportedMarkdown(defuseClozeDelimiters(String(card?.back ?? "")).replace(/\s+/g, " ").trim());
         if (!front || !back) continue;
         blocks.push(`${front}\n\n==${back}==`);
     }

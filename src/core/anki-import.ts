@@ -6,6 +6,7 @@
  */
 import type { PreviewCard } from "./anki-preview";
 import { concealUnmarkedText, hasMarkedAnswer, serializeQaCard } from "./flashcard-quality";
+import { sanitizeImportedMarkdown } from "./import-sanitize";
 
 /** 转义行首 Markdown 块级前缀（# / - / * / + / > / 1. / 围栏），确保落块稳定为普通段落 p 而非标题/列表/引述 */
 function escapeLeadingBlockSyntax(line: string): string {
@@ -28,11 +29,11 @@ function unescapeLeadingBlockSyntax(line: string): string {
 export function composeCardLine(card: PreviewCard): string {
     const q = card.question.replace(/\s*\n+\s*/g, " / ").trim();
     const a = card.answer.replace(/\s*\n+\s*/g, " / ").trim();
-    if (!card.cloze) return escapeLeadingBlockSyntax(serializeQaCard(q, a));
+    if (!card.cloze) return escapeLeadingBlockSyntax(sanitizeImportedMarkdown(serializeQaCard(q, a)));
     const effectiveA = a && !(a === q && hasMarkedAnswer(q)) ? a : "";
     const markedAnswer = effectiveA ? concealUnmarkedText(effectiveA) : "";
     if (!hasMarkedAnswer(q) && !markedAnswer) throw new Error("invalid flashcard: missing cloze answer");
-    return escapeLeadingBlockSyntax([q, markedAnswer].filter(Boolean).join(" "));
+    return escapeLeadingBlockSyntax(sanitizeImportedMarkdown([q, markedAnswer].filter(Boolean).join(" ")));
 }
 
 /** 批次 → 单个导入文档 markdown：每行一卡（顺序即 cards 顺序，配对以此为准） */
