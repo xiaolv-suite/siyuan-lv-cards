@@ -27,6 +27,7 @@ export interface TopbarMenuConfig {
         enabled: boolean;
         profile?: string;
     };
+    sandboxActive?: boolean;
     i18n: Record<string, any>;
     actions: {
         openDashboard: () => void;
@@ -37,6 +38,8 @@ export interface TopbarMenuConfig {
         openAIWizard: () => void;
         openSettingsDialog: () => void;
         togglePresentationPrivacy?: () => void;
+        enterSandbox?: () => void | Promise<void>;
+        clearSandbox?: () => void | Promise<void>;
     };
 }
 
@@ -92,6 +95,24 @@ export function computeTopbarMenuItems(config: TopbarMenuConfig): TopbarMenuItem
         label: config.i18n.menuSettings,
         click: config.actions.openSettingsDialog,
     });
+
+    if (config.sandboxActive) {
+        items.push({ id: "sep-sandbox", type: "separator" });
+        items.push({
+            id: "sandbox-clear",
+            icon: "iconLvCards",
+            label: config.i18n.sandboxMenuClear ?? "清空体验沙盒",
+            click: () => { void config.actions.clearSandbox?.(); },
+        });
+    } else if (config.actions.enterSandbox) {
+        items.push({ id: "sep-sandbox", type: "separator" });
+        items.push({
+            id: "sandbox-enter",
+            icon: "iconLvCards",
+            label: config.i18n.sandboxMenuEnter ?? "进入 30 秒体验沙盒",
+            click: () => { void config.actions.enterSandbox?.(); },
+        });
+    }
 
     return items;
 }

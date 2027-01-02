@@ -63,6 +63,10 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         openManagerDeck?: (deckID: string, deckName: string) => void;
         openManager: () => void;
         openOnboarding: () => void;
+        /** T-P1-09：30 秒可逆体验沙盒（默认关闭；仅按沙盒标记清理） */
+        isSandboxActive?: () => boolean;
+        enterSandbox?: () => Promise<void> | void;
+        clearSandbox?: () => Promise<void> | void;
         getAIBatches: () => { id: string; date: string; deckID: string; blockIDs: string[]; tokens?: number }[];
         getLeechCards: () => { blockID: string; lapses: number }[];
         rewriteWithAI: (blockID: string) => void;
@@ -121,6 +125,28 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
     const moduleOn = (id: string) => !ctx.modules || ctx.modules[id] !== false;
 
     let loading = $state(true);
+    let sandboxBusy = $state(false);
+    const sandboxActive = $derived(ctx.isSandboxActive?.() ?? false);
+    async function handleEnterSandbox() {
+        if (sandboxBusy || !ctx.enterSandbox) return;
+        sandboxBusy = true;
+        try {
+            await ctx.enterSandbox();
+            await refresh();
+        } finally {
+            sandboxBusy = false;
+        }
+    }
+    async function handleClearSandbox() {
+        if (sandboxBusy || !ctx.clearSandbox) return;
+        sandboxBusy = true;
+        try {
+            await ctx.clearSandbox();
+            await refresh();
+        } finally {
+            sandboxBusy = false;
+        }
+    }
     let smartDeckRules = $state<SmartDeckRule[]>([]);
     let smartDeckV2State = $state<FlashcardV2State | null>(null);
     let showSmartDeckDialog = $state(false);
@@ -857,6 +883,11 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
                 <button class="b3-button {ctx.openHubTab ? 'b3-button--outline' : 'lv-btn-primary'}" disabled={!ctx.openQuickCard} aria-describedby={!ctx.openQuickCard ? "lv-first-use-title" : undefined} onclick={() => ctx.openQuickCard?.()}>{t.dashboard.emptyStateCreate ?? t.cmdQuickCard ?? "新建闪卡"}</button>
                 {/if}
                 <button class="b3-button b3-button--outline lv-first-use-tour-btn" onclick={ctx.openOnboarding}>{t.dashboard.emptyGuideTour ?? t.dashboard.emptyStateTry ?? t.dashboard.onboardingStart}</button>
+                {#if ctx.enterSandbox}
+                <button class="b3-button b3-button--outline" data-testid="sandbox-enter-dashboard" disabled={sandboxBusy} onclick={handleEnterSandbox}>
+                    {sandboxBusy ? tx(t, "sandboxEntering", "正在创建沙盒…") : tx(t, "sandboxEnter", "进入 30 秒体验沙盒")}
+                </button>
+                {/if}
             </div>
             <div class="lv-first-use-steps">
                 <div><span>1</span><p>{t.dashboard.emptyStepSource}</p></div>
@@ -872,6 +903,14 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
             <LvError message={errorMsg} onretry={refresh} retryLabel={t.dashboard.refresh} />
         {/if}
         {#if !errorMsg || hasLoadedSnapshot}
+        {#if sandboxActive && ctx.clearSandbox}
+            <div class="lv-card2" role="status" data-testid="sandbox-active-dashboard" style="display:flex;align-items:center;justify-content:space-between;gap:var(--lv-sp-2);flex-wrap:wrap;margin-bottom:var(--lv-sp-3);padding:calc(var(--lv-space-unit) * 3) var(--lv-sp-4);">
+                <span><strong>{tx(t, "sandboxActiveTitle", "30 秒体验沙盒进行中")}</strong> · {tx(t, "sandboxActiveHint", "仅含示例数据，可一键清空且不留残留")}</span>
+                <button type="button" class="b3-button b3-button--outline" data-testid="sandbox-clear-dashboard" disabled={sandboxBusy} onclick={handleClearSandbox}>
+                    {sandboxBusy ? tx(t, "sandboxClearing", "正在清空…") : tx(t, "sandboxClear", "一键清空沙盒")}
+                </button>
+            </div>
+        {/if}
         {#if errorMsg && hasLoadedSnapshot}
             <div class="lv-notice lv-notice--warn" role="status">
                 {t.dashboard.staleData.replace("${time}", new Date(lastSuccessfulAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}

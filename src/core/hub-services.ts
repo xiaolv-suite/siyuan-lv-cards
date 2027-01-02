@@ -6,7 +6,8 @@ import { createMaintenanceRepairController } from "./maintenance-repair-controll
 import { helpMarkdown } from "../help";
 import { renderExamReportMarkdown, queryNotebookBlockIDs } from "./report-writer";
 import { buildDiagnosticsText } from "./diagnostics";
-import { createFullSampleWorkspace, createOnboardingSampleCards } from "./workspace-samples";
+import { createFullSampleWorkspace, createOnboardingSampleCards, createSandboxWorkspace, clearSandboxWorkspace } from "./workspace-samples";
+import { runEnterSandbox, runClearSandbox } from "./sandbox-flow";
 import { DYNAMIC_BOARD_DOC_PATH, buildDynamicBoardMarkdown } from "./dynamic-notebook";
 import { parseRevlogCsv } from "./revlog-csv";
 import { computeStorageStats, probeAnkiConnection } from "./storage-diagnostics";
@@ -72,6 +73,10 @@ export const hubServices = {
     buildDiagnosticsText,
     createFullSampleWorkspace,
     createOnboardingSampleCards,
+    createSandboxWorkspace,
+    clearSandboxWorkspace,
+    runEnterSandbox,
+    runClearSandbox,
     DYNAMIC_BOARD_DOC_PATH,
     buildDynamicBoardMarkdown,
     parseRevlogCsv,

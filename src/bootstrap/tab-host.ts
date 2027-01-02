@@ -128,6 +128,8 @@ export interface TabRegistrarHost extends TabOpenerHost {
     openSettingsDialog(onSaved?: () => void, initialSection?: "imports"): Promise<void>;
     openPalette(): Promise<void>;
     openOnboarding(): Promise<void>;
+    enterExperienceSandbox?(): Promise<boolean>;
+    clearExperienceSandbox?(): Promise<boolean>;
     toggleStarCard(id: string): Promise<boolean>;
     getStarredCardIDs?(): string[];
     getRevlogBlockIndex(): { reviewedSet: Set<string>; lapsesMap: Record<string, number> };

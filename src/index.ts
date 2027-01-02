@@ -61,6 +61,7 @@ import type { ExtractEnvelope } from "@/core/incremental-learning"; import type 
 import { clearCardsBridgeCallerProof, initCardsBridgeCallerProof } from "@/core/bridge-caller-proof";
 import { PLUGIN_VERSION } from "@/core/lvcards-package";
 import { disposeWave4CanaryShim, initWave4CanaryShim } from "@/libs/wave4-canary-shim";
+import { SANDBOX_TOPBAR_ID, isSandboxActive } from "@/core/sandbox-mode";
 
 function safePerfMark(name: string): void { if (typeof performance !== "undefined" && typeof performance.mark === "function") { try { performance.mark(name); } catch {} } }
 function safePerfMeasure(name: string, startMark: string, endMark: string): void { if (typeof performance !== "undefined" && typeof performance.measure === "function") { try { performance.measure(name, startMark, endMark); } catch {} } }
@@ -231,7 +232,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     });
     public readonly blockQidCache = new Map<string, string>();
     public readonly wrongQuestionBlockMap = new Map<string, string>();
-    public topbarController: TopbarController | null = null; public badgeTimer: ReturnType<typeof setInterval> | null = null;
+    public topbarController: TopbarController | null = null; public sandboxTopbarElement: HTMLElement | null = null; public badgeTimer: ReturnType<typeof setInterval> | null = null;
     public badgeTimerUnsub: (() => void) | null = null; public presentationPrivacyController = presentationPrivacy;
     public onboardingTimer: ReturnType<typeof setTimeout> | null = null;
     public paletteState: { close?: () => void; element?: HTMLElement } | null | undefined = null;
@@ -463,6 +464,7 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
         setupPluginMenusAndCommands(this);
 
         await this.applyTier1Stores(await this.readTier1Stores());
+        this.syncSandboxTopbar();
         const readOnlyTier1 = this.storageCoordinator.getReadOnlySlots();
         if (readOnlyTier1.length > 0) {
             this.showNotice(
@@ -1347,6 +1349,40 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
     public async openHelpDoc() { const mod = await ensureDialogExtrasModule(); return mod.openPluginHelpDoc(this); }
     public async createSampleWorkspace() { const mod = await ensureDialogExtrasModule(); return mod.createSampleWorkspace(this); }
+
+    /** T-P1-09：顶栏常驻「一键清空体验沙盒」入口，仅沙盒激活时出现。 */
+    public syncSandboxTopbar(): void {
+        try {
+            const active = isSandboxActive();
+            if (active && !this.sandboxTopbarElement) {
+                this.addIcons(TopbarController.ICON_SVG);
+                this.sandboxTopbarElement = this.addTopBar({
+                    id: SANDBOX_TOPBAR_ID,
+                    icon: "iconLvCards",
+                    title: String(this.i18n.sandboxTopbarClear ?? "清空体验沙盒"),
+                    position: "right",
+                    callback: () => { void this.clearExperienceSandbox(); },
+                });
+            } else if (!active && this.sandboxTopbarElement) {
+                try { this.removeTopBar(SANDBOX_TOPBAR_ID); } catch { /* ignore */ }
+                this.sandboxTopbarElement = null;
+            }
+        } catch (e) {
+            lvLog("warn", "[sandbox] sync topbar failed: " + sanitizeLvUserError(e));
+        }
+    }
+
+    /** T-P1-09：一键进入/清空 30 秒体验沙盒（流程在 hub 懒加载块，避免放大主包）。 */
+    public async enterExperienceSandbox(): Promise<boolean> {
+        const svc: any = await loadHubServices();
+        return svc.runEnterSandbox(this, loadHubServices);
+    }
+
+    public async clearExperienceSandbox(): Promise<boolean> {
+        const svc: any = await loadHubServices();
+        return svc.runClearSandbox(this, loadHubServices);
+    }
+
     // WO-13：命令面板入口（不与 tab 生命周期耦合；数据读取在 export-actions 内完成）
     public openAnkiExport() { return this.runDialogsExportAction("anki-export", "openAnkiExport"); }
     public openPrintSheet() { return this.runDialogsExportAction("print-sheet", "openPrintSheet"); }
