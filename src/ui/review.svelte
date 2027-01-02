@@ -85,7 +85,7 @@
     import { enqueueDelayedRequeue, nextRequeueDelay, createDelayedRequeueScheduler, markAsRequeueCard, isRequeueWaiting, calculateRequeueWaitSeconds, type DelayedRequeue } from "@/core/delayed-requeue";
     import * as dueSharedApi from "@/api/due-shared";
     import { invalidateDueCache, dueCache } from "@/api/due-shared";
-    import { getOtherActiveReviewSession, registerReviewSession } from "@/api/review-session-coordinator";
+    import { getActiveReviewSession, getOtherActiveReviewSession, registerReviewSession } from "@/api/review-session-coordinator";
     import { advanceCardHint, resolveHintLevelIndicator, type HintLevel, type HintLogEntry } from "@/core/hint-ladder";
     import { renderMathIn, mathTokensPresent } from "@/libs/math-render";
     import LvLive from "./kit/LvLive.svelte";
@@ -546,6 +546,18 @@
     let submitting = $state(false); // 评分/跳过提交锁（AJ8：重复点击只产生一次写入）
     /** SK3：当前在途的评分 Promise。在途期间连点复用同一 Promise；返回确认等待它落定。 */
     let rateInFlight: Promise<void> | null = null;
+    /** T-NC-02：同一卡同一评分落定后 300ms 幂等锁，防双击/连点重复提交（下一张卡不阻塞）。 */
+    let rateLockKey = "";
+    let rateLockShownAt = -1;
+    let rateLockUntil = 0;
+    let rateLockTimer: any = null;
+    function clearRateLock(): void {
+        rateLockKey = "";
+        rateLockShownAt = -1;
+        rateLockUntil = 0;
+        if (rateLockTimer) clearTimeout(rateLockTimer);
+        rateLockTimer = null;
+    }
     let queueV2State: FlashcardV2State | null = null;
     let isDisposed = false;
     // AQ-13：题面呈现时刻（monotonic 按壁钟差），评分时按设置封顶后记入 revlog.dur
@@ -1641,10 +1653,12 @@
                 smartDeckRule = null;
                 return false;
             }
-            // R57 互斥：文档微复习活跃时不并发 startSession，也不自动关闭/刷新/恢复微会话。
+            // R57/T-NC-02 互斥：文档微复习或思源原生复习活跃时不并发 startSession，也不自动关闭/刷新/恢复对方会话。
             const otherSession = getOtherActiveReviewSession("main");
-            if (otherSession?.owner === "doc-micro") {
-                errorMsg = tx("docMicro.mainReviewBlocked", "文档微复习进行中，请先完成或关闭文档微复习浮窗后重试");
+            if (otherSession?.owner === "doc-micro" || otherSession?.owner === "native") {
+                errorMsg = otherSession?.owner === "native"
+                    ? tx("docMicro.nativeReviewBlocked", "思源原生复习进行中，请先完成或关闭原生复习页后重试")
+                    : tx("docMicro.mainReviewBlocked", "文档微复习进行中，请先完成或关闭文档微复习浮窗后重试");
                 showMessage(errorMsg, 3600, "info");
                 return false;
             }
@@ -2589,6 +2603,7 @@
         if (undoBusy || submitting || rescheduleBusy || dismissBusy) {
             return;
         }
+        clearRateLock();
         undoBusy = true;
         try {
             await undoHistoryInner();
@@ -2711,7 +2726,7 @@
         showMessage(t.review.undoDone, 1500, "info");
     }
 
-    /** SK3：评分入口锁——在途期间的重复点击/回车复用同一 Promise，不产生第二次内核写入。 */
+    /** SK3/T-NC-02：评分入口锁——在途重复点击复用同一 Promise，落定后 300ms 幂等锁防双击/连点。 */
     function rate(rating: Rating, force = false): Promise<void> {
         if (unknownReceiptLocked) {
             showMessage(tx("c1254_cards_0129", "评分回执未知：本卡已锁定，请先刷新队列核对状态后再评"), 2600, "info");
@@ -2720,8 +2735,26 @@
         if (rateInFlight) {
             return rateInFlight;
         }
+        const lockKey = `${current?.cardID ?? ""}:${rating}`;
+        const lockShownAt = cardShownAt;
+        if (current && Date.now() < rateLockUntil && rateLockKey === lockKey && rateLockShownAt === lockShownAt) {
+            return Promise.resolve();
+        }
+        const rateCardID = current?.cardID ?? "";
         const run = rateInner(rating, force).finally(() => {
             if (rateInFlight === run) rateInFlight = null;
+            const committed = Boolean(rateCardID) && (reviewedIDs.includes(rateCardID) || current?.cardID !== rateCardID || sessionDone);
+            if (!committed) return;
+            rateLockKey = lockKey;
+            rateLockShownAt = lockShownAt;
+            rateLockUntil = Date.now() + 300;
+            if (rateLockTimer) clearTimeout(rateLockTimer);
+            rateLockTimer = asyncScopes.timers.setTimeout(() => {
+                rateLockUntil = 0;
+                rateLockKey = "";
+                rateLockShownAt = -1;
+                rateLockTimer = null;
+            }, 300);
         });
         rateInFlight = run;
         return run;
@@ -4197,12 +4230,18 @@
 
     // R57/R56 共享协调器：主复习会话活跃期间微复习入口拦截；微复习活跃期间主复习 loadQueue 拦截。
     $effect(() => {
+        // T-NC-02：经 /api/flashcard/* 发起的本插件会话若也触发原生 session-started，
+        // 同一 sessionID 的本插件会话由 main/doc-micro 管理，不保留 native 互斥副本。
+        if (activeV2SessionID && getActiveReviewSession("native")?.sessionID === activeV2SessionID) {
+            registerReviewSession("native", null);
+        }
         if (isDisposed || sessionDone || !current) {
             registerReviewSession("main", null);
             return;
         }
         registerReviewSession("main", {
             scopeKey,
+            sessionID: activeV2SessionID || undefined,
             reviewedIDs: combineExcludedCardIDs(reviewedIDs, qualityExcludedCardIDs),
             skippedIDs: sessionSkipped,
             remainingCards: queue,
@@ -4225,6 +4264,7 @@
         clearDocRatingUndo();
         targetCelebrationTimer = null;
         stopTimeout(); // AJ7：销毁时清理倒计时，防止泄漏
+        clearRateLock();
         stopRequeueTimers();
         if (typeof window !== "undefined" && window.visualViewport) {
             window.visualViewport.removeEventListener("resize", onViewportChange);

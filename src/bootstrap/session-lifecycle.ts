@@ -23,7 +23,7 @@ import { setBlockAttrs } from "@/api/siyuan";
 import { buildLeechAttrs } from "@/core/block-attributes";
 import { invalidateDueCache } from "@/api/due-shared";
 import { detectFlashcardV2Result } from "@/api/v2-detect";
-import { dispatchCardReviewedEvent } from "@/api/external-bridge";
+
 import { syncReviewCheckinProgress } from "@/core/checkin-sync";
 import { logCheckinEventOutcome } from "@/libs/ecosystem-bridge-kit";
 import { getCardsBridgeCallerProof } from "@/core/bridge-caller-proof";
@@ -493,7 +493,8 @@ export class SessionLifecycleService {
             if (streakAfter !== streakBefore) {
                 (this.plugin.eventBus as any).emit(LV_EVENTS.streakChanged, streakChangedEvent(streakAfter));
             }
-            dispatchCardReviewedEvent({
+            const bridgeRead = typeof window !== "undefined" ? (window as any).__lvChunks?.["siyuan-lv-cards:bridge-read"] : null;
+            bridgeRead?.dispatchCardReviewedEvent?.({
                 cardID: entry.cardID,
                 deckID: entry.deckID,
                 blockID: safeBlockID,

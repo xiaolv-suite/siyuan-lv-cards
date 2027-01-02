@@ -196,43 +196,6 @@ export interface CardReviewedEventDetail {
     eventID?: string;
 }
 
-export function dispatchCardReviewedEvent(detail: {
-    cardID: string;
-    deckID: string;
-    blockID: string;
-    rating: number;
-    source: "plugin" | "native";
-    ts?: number;
-    qid?: string;
-    opId?: string;
-    operationID?: string;
-    eventID?: string;
-}): void {
-    if (typeof window === "undefined" || !window.dispatchEvent) return;
-    try {
-        const ts = detail.ts ?? Date.now();
-        const { qid, opId, operationID, eventID, ...rest } = detail;
-        const stableOperationID = (operationID ?? opId ?? "").trim();
-        const stableEventID = (eventID ?? "").trim();
-        const stableOpId = stableOperationID || stableEventID;
-        window.dispatchEvent(new CustomEvent("lv-cards:reviewed", {
-            detail: {
-                ...rest,
-                plugin: "lv-cards",
-                v: 1,
-                ts,
-                occurredAt: new Date(ts).toISOString(),
-                // A-E-01：优先稳定 operationID/eventID 作幂等键，缺失时才回退 cardID:ts
-                idempotencyKey: stableOpId || `${detail.cardID}:${ts}`,
-                ...(qid ? { qid } : {}),
-                ...(stableOpId ? { opId: stableOpId } : {}),
-                ...(stableOperationID ? { operationID: stableOperationID } : {}),
-                ...(stableEventID ? { eventID: stableEventID } : {}),
-            },
-        }));
-    } catch {}
-}
-
 const fail = (code: string, message: string, details?: unknown): ActionFailure => ({
     ok: false,
     protocol: CARDS_BRIDGE_PROTOCOL,
