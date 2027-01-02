@@ -7,6 +7,7 @@
     import { charDiff } from "@/core/field-diff";
     import { checkMinimumInformationPrinciple } from "@/core/incremental-learning";
     import { tx } from "@/libs/i18n-tx";
+    import { onDestroy, onMount } from "svelte";
 
     let { t, original, onsave, oncancel }: {
         t: any;
@@ -22,6 +23,43 @@
     let saving = $state(false);
     let errMsg = $state("");
     let textareaEl = $state<HTMLTextAreaElement | null>(null);
+
+    /** T-P1-05（R-闪卡-05）：390×844 小屏操作栏吸底，并用 visualViewport 抬起软键盘，保证保存/取消始终可达。 */
+    let keyboardInset = $state(0);
+    function measureViewport() {
+        if (typeof window === "undefined" || !window.visualViewport) {
+            keyboardInset = 0;
+            return;
+        }
+        const vv = window.visualViewport;
+        const hidden = Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0));
+        keyboardInset = hidden > 100 ? Math.round(hidden) : 0;
+    }
+    function onViewportChange() {
+        measureViewport();
+        if (keyboardInset > 0) {
+            const active = document.activeElement as HTMLElement | null;
+            if (active && active === textareaEl) {
+                active.scrollIntoView?.({ block: "nearest" });
+            }
+        }
+    }
+    onMount(() => {
+        measureViewport();
+        window.visualViewport?.addEventListener("resize", onViewportChange);
+        window.visualViewport?.addEventListener("scroll", onViewportChange, { passive: true });
+        window.addEventListener("resize", onViewportChange);
+        return () => {
+            window.visualViewport?.removeEventListener("resize", onViewportChange);
+            window.visualViewport?.removeEventListener("scroll", onViewportChange);
+            window.removeEventListener("resize", onViewportChange);
+        };
+    });
+    onDestroy(() => {
+        window.visualViewport?.removeEventListener("resize", onViewportChange);
+        window.visualViewport?.removeEventListener("scroll", onViewportChange);
+        window.removeEventListener("resize", onViewportChange);
+    });
 
     function wrapSelectionWithCloze() {
         if (!textareaEl) return;
@@ -133,7 +171,12 @@
         </div>
     {/if}
     {#if errMsg}<div class="lv-editor-err ft__smaller" role="alert" aria-live="assertive">{errMsg}</div>{/if}
-    <div class="lv-editor-actions">
+    <div
+        class="lv-editor-actions"
+        class:lv-editor-actions--raised={keyboardInset > 0}
+        data-lv="card-editor-actions"
+        style={keyboardInset > 0 ? `bottom: calc(${keyboardInset}px + env(safe-area-inset-bottom, 0px));` : undefined}
+    >
         <button
             class="b3-button lv-btn-primary b3-button--small"
             disabled={!changed || saving}
@@ -276,7 +319,35 @@
         line-height: var(--lv-lh-reading, 1.65);
     }
     @media (max-width: 640px) {
-        .lv-editor-actions { flex-wrap: wrap; gap: var(--lv-sp-2); }
+        .lv-editor {
+            padding-bottom: 0;
+            padding-left: calc(var(--lv-sp-3) + env(safe-area-inset-left, 0px));
+            padding-right: calc(var(--lv-sp-3) + env(safe-area-inset-right, 0px));
+        }
+        .lv-editor-input,
+        .lv-editor-diff {
+            scroll-margin-bottom: 104px;
+        }
+        .lv-editor-actions {
+            position: sticky;
+            bottom: 0;
+            z-index: 4;
+            flex-wrap: wrap;
+            gap: var(--lv-sp-2);
+            margin: 0 calc(var(--lv-sp-3) * -1);
+            padding: var(--lv-sp-2) var(--lv-sp-3) calc(var(--lv-sp-2) + env(safe-area-inset-bottom, 0px));
+            background: color-mix(in srgb, var(--lv-color-surface) 96%, transparent);
+            border-top: 1px solid var(--lv-border);
+            box-shadow: 0 -4px 12px color-mix(in srgb, var(--lv-color-text) 8%, transparent);
+            backdrop-filter: blur(6px);
+        }
+        .lv-editor-actions .b3-button {
+            min-height: 40px;
+            min-width: 72px;
+        }
+        .lv-editor-actions--raised {
+            box-shadow: 0 -6px 18px color-mix(in srgb, var(--lv-color-text) 14%, transparent);
+        }
         .lv-editor-hint { flex: 1 1 100%; text-align: left; }
     }
 </style>

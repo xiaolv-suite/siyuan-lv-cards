@@ -36,6 +36,16 @@ const mockI18n = {
     onboardingBack: "返回上一步",
     onboardingCreate: "生成示例卡片",
     onboardingNoNotebook: "未找到可用笔记本",
+    onboardingFirstCardTitle: "60 秒做成你的第一张卡",
+    onboardingFirstCardHint: "选好笔记本，一键生成示例卡，马上进入第一张卡的复习闭环。",
+    onboardingFirstCardProgress: "① 做卡 → ② 复习 → ③ 完成",
+    onboardingFirstCardCta: "一键生成并开始第一张卡",
+    onboardingReviewTitle: "复习你的第一张卡",
+    onboardingReviewHint: "先回忆，再翻面核对答案。",
+    onboardingReviewReveal: "显示答案",
+    onboardingReviewGood: "记住了，完成首卡",
+    onboardingDoneGoalsHint: "每日目标、AI 与高级选项都可以在设置中随时调整。",
+    onboardingPersonaOptional: "顺手选个使用画像（可选，稍后可在设置修改）",
     onboardingDoneTitle: "太棒了！已准备好示例卡片",
     onboardingDoneDesc: "你随时可以在思源中划选文本继续制卡",
     onboardingHelp: "查看帮助指南",
@@ -67,44 +77,39 @@ describe("onboarding component flow", () => {
 
     afterEach(cleanup);
 
-    it("renders step 1 with persona options and advances to step 2 on selection", async () => {
+    it("puts the 60s first-card loop first: create -> reveal -> rate, then optional persona/goals", async () => {
         const props = baseProps();
         render(Onboarding, props);
 
         expect(screen.getByText("步骤 1 / 3")).toBeTruthy();
-        expect(screen.getByText("你想怎么用它？")).toBeTruthy();
-        expect(screen.getByText("考试冲刺")).toBeTruthy();
-        expect(screen.getByText("常青笔记")).toBeTruthy();
-        expect(screen.getByText("语言学习")).toBeTruthy();
+        expect(screen.getByText("60 秒做成你的第一张卡")).toBeTruthy();
+        expect(screen.getByText("① 做卡 → ② 复习 → ③ 完成")).toBeTruthy();
+        // 首屏不再先讲画像/每日目标，直接给做卡入口
+        expect(screen.queryByText("你想怎么用它？")).toBeNull();
+        expect(screen.queryByText(mockI18n.onboardingDoneGoalsHint)).toBeNull();
 
-        // 点击考试冲刺画像
+        const createBtn = screen.getByRole("button", { name: /一键生成并开始第一张卡/ });
+        await waitFor(() => expect((createBtn as HTMLButtonElement).disabled).toBe(false));
+        await fireEvent.click(createBtn);
+        expect(props.createSampleCards).toHaveBeenCalledWith("nb-1");
+
+        // 步骤 2：当场复习第一张卡，答案默认收起
+        await waitFor(() => expect(screen.getByText("步骤 2 / 3")).toBeTruthy());
+        expect(screen.getByText("复习你的第一张卡")).toBeTruthy();
+        expect(document.querySelector('[data-lv="onboarding-first-card"]')).toBeTruthy();
+        expect(document.querySelector('[data-lv="onboarding-first-answer"]')).toBeNull();
+        await fireEvent.click(screen.getByRole("button", { name: /显示答案/ }));
+        expect(document.querySelector('[data-lv="onboarding-first-answer"]')).toBeTruthy();
+
+        // 评分完成首卡闭环 → 步骤 3 才谈画像/每日目标/高级设置
+        await fireEvent.click(screen.getByRole("button", { name: /记住了，完成首卡/ }));
+        await waitFor(() => expect(screen.getByText("步骤 3 / 3")).toBeTruthy());
+        expect(screen.getByText("太棒了！已准备好示例卡片")).toBeTruthy();
+        expect(screen.getByText(mockI18n.onboardingDoneGoalsHint)).toBeTruthy();
+
         await fireEvent.click(screen.getByText("考试冲刺"));
         expect(props.applyPersona).toHaveBeenCalledWith("exam");
 
-        // 推进到步骤 2
-        await waitFor(() => expect(screen.getByText("步骤 2 / 3")).toBeTruthy());
-        expect(screen.getByRole("button", { name: "生成示例卡片" })).toBeTruthy();
-    });
-
-    it("creates sample cards at step 2 and completes wizard at step 3", async () => {
-        const props = baseProps();
-        render(Onboarding, props);
-
-        // 选择画像推进到步骤 2
-        await fireEvent.click(screen.getByText("常青笔记"));
-        await waitFor(() => expect(screen.getByText("步骤 2 / 3")).toBeTruthy());
-
-        // 点击生成示例卡片
-        const createBtn = screen.getByRole("button", { name: "生成示例卡片" });
-        await fireEvent.click(createBtn);
-
-        expect(props.createSampleCards).toHaveBeenCalledWith("nb-1");
-
-        // 推进到步骤 3 完成界面
-        await waitFor(() => expect(screen.getByText("步骤 3 / 3")).toBeTruthy());
-        expect(screen.getByText("太棒了！已准备好示例卡片")).toBeTruthy();
-
-        // 点击开始复习体验
         await fireEvent.click(screen.getByRole("button", { name: /开始复习体验/ }));
         expect(props.openReview).toHaveBeenCalledOnce();
         expect(props.onClose).toHaveBeenCalledOnce();

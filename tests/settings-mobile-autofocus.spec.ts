@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import zh from "../public/i18n/zh-CN.json";
 import { defaultSettings } from "../src/core/settings";
 
@@ -137,5 +137,74 @@ describe("settings 移动端打开不自动聚焦搜索框", () => {
             await waitFor(() => expect(document.activeElement).toBe(input));
             view.unmount();
         }
+    });
+});
+
+describe("T-P1-05（BX-4）settings live previews for appearance and review settings", () => {
+    it("renders answer and appearance previews from current settings values", () => {
+        stubMatchMedia(() => false);
+        const ctx = makeCtx();
+        ctx.settings = {
+            ...defaultSettings(),
+            ratingStyle: "three",
+            ratingKeyScheme: "number",
+            timeoutMode: "forget",
+            timeoutSeconds: 45,
+            typingEnabled: true,
+            choiceEnabled: true,
+            ratingDensity: "compact",
+            hideMetaUntilAnswer: true,
+            cardMaxWidth: 640,
+            cardFontScale: 1.2,
+        };
+        const view = render(Settings, { ctx: ctx as any });
+
+        const answer = view.container.querySelector('[data-lv="settings-answer-preview"]') as HTMLElement;
+        expect(answer).toBeTruthy();
+        expect(answer.dataset.ratingStyle).toBe("three");
+        expect(answer.dataset.ratingScheme).toBe("number");
+        expect(answer.dataset.timeoutMode).toBe("forget");
+        const keys = Array.from(answer.querySelectorAll(".lv-settings-preview-key")).map(el => el.textContent?.trim());
+        expect(keys).toEqual(["1", "2", "3"]);
+        expect(answer.querySelector('[data-lv="settings-preview-timeout"]')?.textContent).toContain("45s");
+        expect(answer.querySelector('[data-lv="settings-preview-timeout"]')?.textContent).toContain("到点揭示并提醒自评");
+        expect(answer.querySelector('[data-lv="settings-preview-typing"]')).toBeTruthy();
+        expect(answer.querySelector('[data-lv="settings-preview-choice"]')).toBeTruthy();
+
+        const appearance = view.container.querySelector('[data-lv="settings-appearance-preview"]') as HTMLElement;
+        expect(appearance).toBeTruthy();
+        expect(appearance.dataset.density).toBe("compact");
+        expect(appearance.dataset.hideMeta).toBe("true");
+        expect(appearance.querySelector('[data-lv="settings-preview-meta"]')).toBeNull();
+        expect(appearance.style.maxWidth).toBe("220px");
+        expect(appearance.style.fontSize).toBe("1.2em");
+    });
+
+    it("updates previews immediately when rating style, key scheme and density change", async () => {
+        stubMatchMedia(() => false);
+        const view = render(Settings, { ctx: makeCtx() as any });
+        const answer = view.container.querySelector('[data-lv="settings-answer-preview"]') as HTMLElement;
+        const appearance = view.container.querySelector('[data-lv="settings-appearance-preview"]') as HTMLElement;
+
+        // 默认四档 + 双键位
+        expect(Array.from(answer.querySelectorAll(".lv-settings-preview-key")).map(el => el.textContent?.trim()))
+            .toEqual(["1/J", "2/K", "3/L", "4/;"]);
+        expect(appearance.dataset.density).toBe("cozy");
+        expect(appearance.querySelector('[data-lv="settings-preview-meta"]')).toBeTruthy();
+
+        // 切换到三档 + 数字键 → 作答预览立刻从 4 枚按钮变为 3 枚并显示数字键
+        const radioByText = (label: string) =>
+            Array.from(view.container.querySelectorAll<HTMLElement>('[role="radio"]')).find(el => el.textContent?.trim() === label) as HTMLElement;
+        await fireEvent.click(radioByText(zh.settings.ratingThree));
+        await fireEvent.click(radioByText(zh.settings.ratingKeySchemeNumber));
+        await waitFor(() => expect(answer.dataset.ratingStyle).toBe("three"));
+        expect(answer.dataset.ratingScheme).toBe("number");
+        expect(Array.from(answer.querySelectorAll(".lv-settings-preview-key")).map(el => el.textContent?.trim()))
+            .toEqual(["1", "2", "3"]);
+
+        // 外观密度切到紧凑 → 预览卡参数即时变化
+        await fireEvent.click(radioByText(zh.settings.densityCompact));
+        await waitFor(() => expect(appearance.dataset.density).toBe("compact"));
+        expect(appearance.style.padding).not.toBe("");
     });
 });

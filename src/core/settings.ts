@@ -190,7 +190,17 @@ export interface ManagerViewState {
     page: number;
     scrollTop: number;
     focusId: string;
+    /** T-P1-05：返回管理器时恢复卡型筛选（非默认才写入） */
+    cardType?: string;
+    /** T-P1-05：返回管理器时恢复标签筛选 */
+    tag?: string;
+    /** T-P1-05：返回管理器时恢复按卡源折叠 / 平铺单卡 */
+    groupMode?: "source" | "card";
+    /** T-P1-05：返回管理器时恢复已选卡片行键 */
+    selected?: string[];
 }
+
+const MANAGER_CARD_TYPES = ["outline-cloze", "superblock", "attr-qa", "sequence", "doc-review", "occlusion", "choice", "typed-answer"];
 
 export function parseManagerView(raw: string | undefined): ManagerViewState | null {
     if (!raw) return null;
@@ -203,12 +213,28 @@ export function parseManagerView(raw: string | undefined): ManagerViewState | nu
         const sort = typeof v.sort === "string" && ["default", "path", "content", "lapses"].includes(v.sort) ? v.sort : "default";
         const leechOnly = v.leechOnly === true;
         const starredOnly = v.starredOnly === true;
-        const status = typeof v.status === "string" && ["all", "new", "review", "due"].includes(v.status) ? v.status : "all";
+        const status = typeof v.status === "string" && ["all", "new", "review", "due", "suspended"].includes(v.status) ? v.status : "all";
         const page = typeof v.page === "number" && Number.isInteger(v.page) && v.page > 0 ? Math.min(v.page, 100_000) : 1;
         const scrollTop = typeof v.scrollTop === "number" && Number.isFinite(v.scrollTop) && v.scrollTop >= 0 ? Math.min(v.scrollTop, 5_000_000) : 0;
         const focusId = typeof v.focusId === "string" ? v.focusId.slice(0, 256) : "";
         const res: ManagerViewState = { filter, sort, leechOnly, status, page, scrollTop, focusId };
         if (starredOnly) res.starredOnly = true;
+        if (typeof v.cardType === "string" && MANAGER_CARD_TYPES.includes(v.cardType)) res.cardType = v.cardType;
+        if (typeof v.tag === "string" && v.tag.trim()) res.tag = v.tag.trim().slice(0, 200);
+        if (v.groupMode === "card") res.groupMode = "card";
+        if (Array.isArray(v.selected)) {
+            const seen = new Set<string>();
+            const selected: string[] = [];
+            for (const item of v.selected) {
+                if (typeof item !== "string") continue;
+                const key = item.slice(0, 256);
+                if (!key || seen.has(key)) continue;
+                seen.add(key);
+                selected.push(key);
+                if (selected.length >= 500) break;
+            }
+            if (selected.length) res.selected = selected;
+        }
         return res;
     } catch {
         return null;

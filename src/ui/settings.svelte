@@ -295,6 +295,18 @@
         styleEl.textContent = scoped;
     });
 
+    /** T-P1-05（BX-4）：关键外观/复习设置的即时轻量预览——评分键位随 ratingStyle/ratingKeyScheme 实时变化。 */
+    function previewRatingKeys(style: unknown, scheme: unknown): string[] {
+        const three = String(style ?? "four") === "three";
+        const nums = three ? ["1", "2", "3"] : ["1", "2", "3", "4"];
+        const jkl = three ? ["J", "K", "L"] : ["J", "K", "L", ";"];
+        if (scheme === "number") return nums;
+        if (scheme === "jkl") return jkl;
+        return nums.map((n, i) => `${n}/${jkl[i]}`);
+    }
+    const answerPreviewKeys = $derived(previewRatingKeys(draft.ratingStyle, draft.ratingKeyScheme));
+    const appearancePreviewWidth = $derived(Math.min(340, Math.max(220, Math.round((Number(draft.cardMaxWidth) || 880) / 3))));
+
     /**
      * WO-06：AI 制卡提示词模板下拉只列「可生成制卡」集合（WO-03 cardsGenerateTemplates 唯一事实源）。
      * 注册表其余模板属分析/路由/教练任务，暂无执行器与解析器，选中必然返回 0 张卡；
@@ -1836,6 +1848,42 @@
                 <span>{t.settings.resetSectionCta}</span>
             </button>
         {/snippet}
+        <!-- T-P1-05（BX-4）：作答偏好即时预览——评分按钮/快捷键/超时/打字与选择模式随 draft 实时更新 -->
+        <div class="lv-card2 lv-settings-answer-preview" data-lv="settings-answer-preview" data-rating-style={draft.ratingStyle} data-rating-scheme={draft.ratingKeyScheme || "both"} data-timeout-mode={draft.timeoutMode}>
+            <div class="lv-eyebrow">{t.settings.answerPreviewTitle ?? "作答预览"}</div>
+            <div class="ft__smaller ft__on-surface" style="margin: calc(var(--lv-space-unit) * 1) 0 var(--lv-sp-2)">{t.settings.answerPreviewSub ?? "改动立即反映在这里，仅作轻量示意。"}</div>
+            <div class="lv-settings-answer-sample">
+                <div class="ft__smaller" style="font-weight: var(--lv-fw-semibold)">{t.settings.previewQ}</div>
+                <div class="ft__smaller ft__on-surface" style="margin-top: var(--lv-space-unit)">{t.settings.previewA}</div>
+            </div>
+            <div class="lv-settings-preview-rating" data-lv="settings-answer-ratings" style="margin-top: var(--lv-sp-2); display: flex; gap: var(--lv-sp-1); flex-wrap: wrap;">
+                {#if draft.ratingStyle === "three"}
+                    <span class="lv-chip2 lv-chip2--warn">{t.review?.unknown ?? "不认识"} <span class="lv-settings-preview-key" data-lv="settings-preview-key">{answerPreviewKeys[0]}</span></span>
+                    <span class="lv-chip2 lv-chip2--default">{t.review?.vague ?? "模糊"} <span class="lv-settings-preview-key">{answerPreviewKeys[1]}</span></span>
+                    <span class="lv-chip2 lv-chip2--primary">{t.review?.know ?? "认识"} <span class="lv-settings-preview-key">{answerPreviewKeys[2]}</span></span>
+                {:else}
+                    <span class="lv-chip2 lv-chip2--warn">{t.review?.againBtn ?? "遗忘"} <span class="lv-settings-preview-key">{answerPreviewKeys[0]}</span></span>
+                    <span class="lv-chip2 lv-chip2--default">{t.review?.hard ?? "困难"} <span class="lv-settings-preview-key">{answerPreviewKeys[1]}</span></span>
+                    <span class="lv-chip2 lv-chip2--primary">{t.review?.good ?? "良好"} <span class="lv-settings-preview-key">{answerPreviewKeys[2]}</span></span>
+                    <span class="lv-chip2 lv-chip2--primary">{t.review?.easy ?? "简单"} <span class="lv-settings-preview-key">{answerPreviewKeys[3]}</span></span>
+                {/if}
+            </div>
+            <div class="fn__flex ft__smaller ft__on-surface" style="gap: var(--lv-sp-2); flex-wrap: wrap; margin-top: var(--lv-sp-2)">
+                <span class="lv-chip2 lv-chip2--default" data-lv="settings-preview-timeout">
+                    {#if draft.timeoutMode === "off" || !draft.timeoutMode}
+                        {t.settings.previewTimeoutOff ?? "不超时"}
+                    {:else}
+                        ⏱ {draft.timeoutSeconds}s · {draft.timeoutMode === "forget" ? (t.settings.timeoutForget ?? "超时按遗忘") : (t.settings.previewTimeoutReveal ?? "超时自动翻面")}
+                    {/if}
+                </span>
+                {#if draft.typingEnabled}
+                    <span class="lv-chip2 lv-chip2--primary" data-lv="settings-preview-typing">{t.settings.previewTypingOn ?? "打字作答已开启"}{draft.typingStrict ? ` · ${t.settings.typingStrict}` : ""}</span>
+                {/if}
+                {#if draft.choiceEnabled}
+                    <span class="lv-chip2 lv-chip2--primary" data-lv="settings-preview-choice">{t.settings.previewChoiceOn ?? "选择题作答已开启"}</span>
+                {/if}
+            </div>
+        </div>
         <LvRow label={t.settings.ratingStyle}>
             <LvSegmented
                 options={[
@@ -2438,12 +2486,15 @@
                 <div class="lv-eyebrow">{t.settings.previewTitle}</div>
                 <div class="ft__smaller ft__on-surface" style="margin-top: calc(var(--lv-space-unit) * 2)">{t.settings.previewSub}</div>
             </div>
-            <div class="lv-card2 lv-settings-card-preview" bind:this={settingsPreviewEl} style={`max-width: 340px; font-size: ${draft.cardFontScale || 1}em; flex: 1; padding: calc(var(--lv-space-unit) * 6) calc(var(--lv-space-unit) * 8);`}>
+            <div class="lv-card2 lv-settings-card-preview" class:lv-settings-preview--compact={draft.ratingDensity === "compact"} bind:this={settingsPreviewEl} data-lv="settings-appearance-preview" data-density={draft.ratingDensity || "cozy"} data-hide-meta={draft.hideMetaUntilAnswer ? "true" : "false"} style={`max-width: ${appearancePreviewWidth}px; font-size: ${draft.cardFontScale || 1}em; flex: 1; padding: ${draft.ratingDensity === "compact" ? "calc(var(--lv-space-unit) * 4) calc(var(--lv-space-unit) * 6)" : "calc(var(--lv-space-unit) * 6) calc(var(--lv-space-unit) * 8)"};`}>
+                {#if !draft.hideMetaUntilAnswer}
+                    <div class="ft__smaller ft__on-surface lv-settings-preview-meta" data-lv="settings-preview-meta" style="margin-bottom: calc(var(--lv-space-unit) * 2)">{t.settings.previewMeta ?? "新卡 · 示例卡组"}</div>
+                {/if}
                 <div class="lv-card-content">
                     <strong>{t.settings.previewQ}</strong>
                     <div class="ft__smaller ft__on-surface" style="margin-top: calc(var(--lv-space-unit) * 2)">{t.settings.previewA}</div>
                 </div>
-                <div class="lv-settings-preview-rating" style="margin-top: var(--lv-sp-3); display: flex; gap: var(--lv-sp-1); flex-wrap: wrap;">
+                <div class="lv-settings-preview-rating" data-lv="settings-appearance-ratings" style={`margin-top: ${draft.ratingDensity === "compact" ? "var(--lv-sp-2)" : "var(--lv-sp-3)"}; display: flex; gap: ${draft.ratingDensity === "compact" ? "2px" : "var(--lv-sp-1)"}; flex-wrap: wrap;`}>
                     {#if draft.ratingStyle === "three"}
                         <span class="lv-chip2 lv-chip2--warn">{t.review?.unknown ?? "不认识"}</span>
                         <span class="lv-chip2 lv-chip2--default">{t.review?.vague ?? "模糊"}</span>
@@ -3099,5 +3150,32 @@
                 }
             }
         }
+    }
+    .lv-settings-answer-preview {
+        margin: 0 0 var(--lv-sp-3);
+        padding: var(--lv-sp-3);
+    }
+    .lv-settings-answer-sample {
+        padding: var(--lv-sp-2) var(--lv-sp-3);
+        border-radius: var(--lv-r-s);
+        background: var(--lv-color-canvas-subtle);
+        border: 1px solid var(--lv-border);
+    }
+    .lv-settings-preview-key {
+        display: inline-block;
+        margin-left: 2px;
+        padding: 0 4px;
+        border-radius: 3px;
+        border: 1px solid currentColor;
+        font-size: 0.85em;
+        font-variant-numeric: tabular-nums;
+        opacity: 0.85;
+    }
+    .lv-settings-preview--compact .lv-settings-preview-rating {
+        gap: 2px;
+    }
+    .lv-settings-preview--compact .lv-chip2 {
+        padding-top: 0;
+        padding-bottom: 0;
     }
 </style>
