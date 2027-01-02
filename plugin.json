@@ -28,6 +28,7 @@
       "chunks/editor-qa.js",
       "chunks/dialog-extras.js",
       "chunks/anki-zstd.js",
+      "chunks/diary-footprint.js",
       "lv-kit-ai-hub.js",
       "lv-kit-ba-store.js",
       "lv-kit-compass.js",

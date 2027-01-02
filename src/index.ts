@@ -15,6 +15,7 @@ import {
 } from "@/bootstrap/storage-keys";
 import { TAB_DASHBOARD, TAB_REVIEW, registerDashboardTab, registerReviewTab } from "@/bootstrap/tab-registrars"; import type { TabHostPlugin } from "@/bootstrap/tab-host";
 import { loadHubMount, loadReviewMount, loadHubServices, mountChunkFallback, loadDialogsModule, loadEditorQaModule, loadDialogExtrasModule } from "@/bootstrap/chunk-loaders";
+import { loadChunk } from "@/libs/chunk-loader";
 import { openPluginTab } from "@/bootstrap/tab-openers"; import { createEditorMenuListeners } from "@/bootstrap/editor-menu-listeners";
 // WO-13：双向导出 / 模板设计器 / 外部导入（只读导出 + V2 实体写入，绝不改用户 Markdown）
 // 低频动作已随 dialogs chunk 懒加载（主包瘦身）；入口经 chunk-loaders 取同一实现。
@@ -412,6 +413,9 @@ export default class LvCardsPlugin extends Plugin implements TabHostPlugin {
     }
 
     public async onload(): Promise<void> {
+        if (typeof document !== "undefined" && document.head && typeof document.head.appendChild === "function") {
+            void loadChunk("diary-footprint").catch(() => undefined);
+        }
         safePerfMark("siyuan-lv-cards-onload-start");
         initCardsBridgeCallerProof(this);
         this.isUnloading = false;
