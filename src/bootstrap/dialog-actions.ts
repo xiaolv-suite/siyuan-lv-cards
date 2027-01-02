@@ -8,6 +8,7 @@ import {
     confirmDialogBool,
     bindMobileVisualViewport,
 } from "@/libs/dialog";
+import { resolvePortalRoot, safeCopyText } from "@/libs/core/lv-window-bus";
 import { lvLog, lvLogDump } from "@/libs/log";
 import { tx } from "@/libs/i18n-tx";
 import {
@@ -873,14 +874,16 @@ export function destroyCardReceipt(): void {
     disposeActiveCardReceipt();
 }
 
-function mountCardReceiptBar(controller: CardReceiptController, target: CardReceiptTarget): CardReceiptViewHandle {
-    if (typeof document === "undefined" || !document.body) {
+function mountCardReceiptBar(controller: CardReceiptController, target: CardReceiptTarget, anchorEl?: HTMLElement | null): CardReceiptViewHandle {
+    if (typeof document === "undefined") {
         return { update: () => {}, destroy: () => {} };
     }
+    const portalRoot = resolvePortalRoot(anchorEl ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+    const ownerDoc = portalRoot.ownerDocument ?? document;
     ensureCardReceiptStyle();
-    document.getElementById(CARD_RECEIPT_NODE_ID)?.remove();
+    ownerDoc.getElementById(CARD_RECEIPT_NODE_ID)?.remove();
 
-    const root = document.createElement("div");
+    const root = ownerDoc.createElement("div");
     root.id = CARD_RECEIPT_NODE_ID;
     root.setAttribute("role", "status");
     root.setAttribute("aria-live", "polite");
@@ -927,7 +930,7 @@ function mountCardReceiptBar(controller: CardReceiptController, target: CardRece
     const receiptZ = resolveReceiptZ();
     root.style.zIndex = String(receiptZ);
     reserveSiyuanZ(receiptZ);
-    document.body.appendChild(root);
+    portalRoot.appendChild(root);
     const receiptSurfaceId = `lv_card_receipt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     let releaseReceiptSurface: (() => void) | null = lvSurfaceStack.push({
         id: receiptSurfaceId,
@@ -2217,10 +2220,9 @@ export async function buildExamReportMarkdown(plugin: any, plan: ExamPlan): Prom
 
 export async function generateExamReport(plugin: any, plan: ExamPlan): Promise<void> {
     const md = await buildExamReportMarkdown(plugin, plan);
-    try {
-        await navigator.clipboard.writeText(md);
+    if (await safeCopyText(md, typeof document !== "undefined" ? document : null)) {
         plugin.showNotice(plugin.i18n.examReportCopied, 2500, "info");
-    } catch {
+    } else {
         plugin.showNotice(plugin.i18n.diagFail, 3000, "error");
     }
 }
@@ -2255,8 +2257,11 @@ export async function writeReportDoc(plugin: any, md: string): Promise<void> {
 export async function copyDiagnostics(plugin: any): Promise<void> {
     try {
         const text = JSON.stringify(await getDiagnostics(plugin), null, 2);
-        await navigator.clipboard.writeText(text);
-        plugin.showNotice(plugin.i18n.diagCopied, 2000, "info");
+        if (await safeCopyText(text, typeof document !== "undefined" ? document : null)) {
+            plugin.showNotice(plugin.i18n.diagCopied, 2000, "info");
+        } else {
+            plugin.showNotice(plugin.i18n.diagFail, 3000, "error");
+        }
     } catch {
         plugin.showNotice(plugin.i18n.diagFail, 3000, "error");
     }

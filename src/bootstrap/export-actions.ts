@@ -1,4 +1,5 @@
 import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
+import { resolvePortalRoot } from "@/libs/core/lv-window-bus";
 /**
  * WO-13 装配层：Anki `.apkg` 导出 / Markdown 打印复习卷 / CardSchema-Template 设计器 /
  * RemNote·Readwise 导入。
@@ -86,15 +87,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 }
 
 /** 二进制下载：`downloadFile` 只吃字符串，`.apkg` 必须走 Blob（否则 UTF-8 编码会毁掉 SQLite/ZIP 字节） */
-function downloadBytes(filename: string, bytes: Uint8Array, mimeType: string): void {
+function downloadBytes(filename: string, bytes: Uint8Array, mimeType: string, anchorEl?: HTMLElement | null): void {
+    const portalRoot = resolvePortalRoot(anchorEl);
+    const ownerDoc = portalRoot.ownerDocument ?? document;
     const blob = new Blob([bytes as unknown as BlobPart], { type: mimeType });
     const url = URL.createObjectURL(blob);
     try {
-        const anchor = document.createElement("a");
+        const anchor = ownerDoc.createElement("a");
         anchor.href = url;
         anchor.download = filename;
         anchor.rel = "noopener";
-        document.body.appendChild(anchor);
+        portalRoot.appendChild(anchor);
         anchor.click();
         anchor.remove();
     } finally {

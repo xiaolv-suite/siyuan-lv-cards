@@ -1,4 +1,5 @@
 import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
+import { resolvePortalRoot } from "@/libs/core/lv-window-bus";
 /**
  * 统一卡组树浮层启动器（WO-07 收口）。
  *
@@ -91,12 +92,14 @@ export async function pickDeckWithTree(options: PickDeckWithTreeOptions = {}): P
     const anchorRect = compactAnchorRect(anchorEl);
 
     return await new Promise<DeckPickResult | null>((resolve, reject) => {
-        const host = document.createElement("div");
+        const portalRoot = resolvePortalRoot(anchorEl);
+        const ownerDoc = portalRoot.ownerDocument ?? document;
+        const host = ownerDoc.createElement("div");
         host.className = "lv-dtp-mount-host";
         host.setAttribute("data-lv-deck-tree-popover", "1");
-        // 宿主本身不占位：弹层由组件 portal 到 body，这里只作为 svelte 挂载容器
+        // 宿主本身不占位：弹层由组件 portal 到 resolvePortalRoot，这里只作为 svelte 挂载容器
         host.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:visible;";
-        document.body.append(host);
+        portalRoot.append(host);
 
         let handle: { destroy: () => void } | null = null;
         let settled = false;

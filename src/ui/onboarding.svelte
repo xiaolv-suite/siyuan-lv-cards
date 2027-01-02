@@ -171,6 +171,7 @@
         <div class="fn__flex-1"></div>
         <button
             class="b3-button b3-button--small b3-button--outline lv-btn-tool"
+            style="min-height: 44px; min-width: 44px;"
             aria-keyshortcuts="Escape"
             title={`${t.onboardingSkip} (Esc)`}
             onclick={onClose}

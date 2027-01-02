@@ -1,5 +1,6 @@
 <script lang="ts">
     import { showMessage, lvBlockAssistant } from "@/libs/notice";
+    import { safeCopyText } from "@/libs/core/lv-window-bus";
     import { tx } from "@/libs/i18n-tx";
     import { lvConfirm } from "./kit/lvConfirm";
     import { getBlockDOM, getBlockAttrs, setBlockAttrs, sqlQuery } from "@/api/siyuan";
@@ -411,13 +412,13 @@
             type="button"
             class="b3-button b3-button--small b3-button--outline lv-btn-tool"
             title={t.manager.copyRef ?? "复制块引用 ((id '内容'))"}
-            onclick={async () => {
+            onclick={async (e: Event) => {
                 const cleanText = (block.content || "闪卡").replace(/<[^>]+>/g, "").slice(0, 30);
                 const text = `(( ${block.id} "${cleanText}" ))`;
-                try {
-                    await navigator.clipboard.writeText(text);
+                const ownerDoc = e.currentTarget instanceof HTMLElement ? e.currentTarget.ownerDocument : undefined;
+                if (await safeCopyText(text, ownerDoc)) {
                     showMessage(t.manager.copyRefSuccess ?? "已复制块引用到剪贴板", 2000, "info");
-                } catch {
+                } else {
                     showMessage("复制失败", 2000, "error");
                 }
             }}

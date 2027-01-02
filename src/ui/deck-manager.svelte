@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isImeComposing } from "@/libs/core/lv-ime";
+  import { resolvePortalRoot } from "@/libs/core/lv-window-bus";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onMount } from "svelte";
     import { showMessage, lvSurfaceStack } from "@/libs/notice";
@@ -351,9 +352,10 @@
     let exportBusy = $state(false);
 
     function resolveMenuHostZIndex(el: HTMLElement | null): number {
+        const ownerBody = el?.ownerDocument?.body ?? document.body;
         let maxZ = 70;
         let cur: HTMLElement | null = el;
-        while (cur && cur !== document.body) {
+        while (cur && cur !== ownerBody) {
             try {
                 const parsed = Number.parseInt(getComputedStyle(cur).zIndex, 10);
                 if (Number.isFinite(parsed) && parsed > maxZ) maxZ = parsed;
@@ -364,20 +366,23 @@
     }
 
     function portalMoreMenu(node: HTMLElement, deckId: string) {
-        if (typeof document === "undefined" || !document.body) return {};
+        if (typeof document === "undefined") return {};
         const trigger = moreMenuTriggerEl;
+        const portalRoot = resolvePortalRoot(trigger ?? node);
+        const ownerDoc = portalRoot.ownerDocument ?? document;
+        const ownerWin = ownerDoc.defaultView ?? window;
         const hostZ = resolveMenuHostZIndex(trigger);
-        const portal = document.createElement("div");
+        const portal = ownerDoc.createElement("div");
         portal.className = "lv-dtp-portal";
         portal.setAttribute("data-dm-more-portal", deckId);
-        document.body.appendChild(portal);
+        portalRoot.appendChild(portal);
         portal.appendChild(node);
 
         const position = () => {
             if (!trigger || !trigger.isConnected) return;
             const margin = 8;
-            const vw = window.innerWidth || 1024;
-            const vh = window.innerHeight || 768;
+            const vw = ownerWin.innerWidth || 1024;
+            const vh = ownerWin.innerHeight || 768;
             const rect = trigger.getBoundingClientRect();
             const menuW = Math.min(node.offsetWidth || 224, Math.max(160, vw - margin * 2));
             const estH = node.offsetHeight || 280;

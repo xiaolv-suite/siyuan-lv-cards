@@ -1,10 +1,13 @@
 import { isImeComposing } from "../../libs/core/lv-ime";
+import { resolvePortalRoot } from "@/libs/core/lv-window-bus";
 import { lvSurfaceStack } from "@/libs/lv-notice-kit";
 import { resolvePromptZ, reserveSiyuanZ } from "@/libs/layer-z";
 
 /** Input dialog for values that must be collected before continuing an action. */
-export function lvPrompt(title: string, message: string, defaultValue = ""): Promise<string | null> {
+export function lvPrompt(title: string, message: string, defaultValue = "", anchorEl?: HTMLElement | null): Promise<string | null> {
     if (typeof document === "undefined") return Promise.resolve(null);
+    const portalRoot = resolvePortalRoot(anchorEl ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+    const ownerWin = portalRoot.ownerDocument?.defaultView ?? window;
 
     return new Promise((resolve) => {
         let settled = false;
@@ -87,8 +90,8 @@ export function lvPrompt(title: string, message: string, defaultValue = ""): Pro
             maskPointerDown = false;
             if (ok) close(null);
         });
-        document.body.appendChild(mask);
-        window.setTimeout(() => {
+        portalRoot.appendChild(mask);
+        ownerWin.setTimeout(() => {
             input?.focus();
             input?.select();
         }, 30);

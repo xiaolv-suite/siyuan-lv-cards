@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
+    import { safeCopyText } from "@/libs/core/lv-window-bus";
     import { tx } from "@/libs/i18n-tx";
     import type { App } from "siyuan";
     import { getRiffDecks, getRiffCards, type RiffDeck } from "@/api/riff";
@@ -483,10 +484,9 @@ import { presentationPrivacy, subscribePresentationPrivacy, presentationFilterTa
         const taskText = isComplete
             ? `- [x] ${prefix}：今日已无待复习闪卡`
             : `- [ ] ${prefix}：今日待复习 ${dueCount} 张闪卡`;
-        try {
-            await navigator.clipboard.writeText(taskText);
+        if (await safeCopyText(taskText, typeof document !== "undefined" ? document : null)) {
             showMessage(t.dashboard.dailyTaskCopied, 2500, "info");
-        } catch {
+        } else {
             showMessage(taskText, 4000, "info");
         }
     }

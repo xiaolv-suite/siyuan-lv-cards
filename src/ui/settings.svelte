@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isImeComposing } from "@/libs/core/lv-ime";
+  import { safeCopyText } from "@/libs/core/lv-window-bus";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount } from "svelte";
     import { showMessage, lvEcosystem, lvBlockAssistant, lvSnapshotVault } from "@/libs/notice";
@@ -2405,11 +2406,11 @@
                         <!-- Anki M3：损失明细一键复制（诊断对账用） -->
                         <button
                             class="b3-button b3-button--small lv-btn-tool"
-                            onclick={() => {
-                                navigator.clipboard.writeText(ankiLosses.join("\n")).then(
-                                    () => showMessage(t.settings.ankiLossCopied, 1500, "info"),
-                                    () => { /* 剪贴板不可用静默 */ },
-                                );
+                            onclick={(e: Event) => {
+                                const ownerDoc = e.currentTarget instanceof HTMLElement ? e.currentTarget.ownerDocument : undefined;
+                                void safeCopyText(ankiLosses.join("\n"), ownerDoc).then((ok) => {
+                                    if (ok) showMessage(t.settings.ankiLossCopied, 1500, "info");
+                                });
                             }}
                         >
                             <LvIcon name="check" size={12} />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isImeComposing } from "@/libs/core/lv-ime";
+  import { safeCopyText } from "@/libs/core/lv-window-bus";
     import { sanitizeLvUserError } from "@/libs/lv-notice-kit";
     import { onDestroy, onMount } from "svelte";
     import { fade } from "svelte/transition";
@@ -1397,12 +1398,12 @@ TCP 建立连接需要进行三次握手：
                 <button
                     class="b3-button b3-button--small"
                     title={t.aiWizard.resumeCopyFailed}
-                    onclick={() => {
+                    onclick={(e: Event) => {
                         const lines = resume.failed.map(f => `#${f.index + 1} [${f.error}] ${f.q}`);
-                        navigator.clipboard.writeText(lines.join("\n")).then(
-                            () => showMessage(t.aiWizard.resumeCopied, 1500, "info"),
-                            () => { /* 剪贴板不可用静默 */ },
-                        );
+                        const ownerDoc = e.currentTarget instanceof HTMLElement ? e.currentTarget.ownerDocument : undefined;
+                        void safeCopyText(lines.join("\n"), ownerDoc).then((ok) => {
+                            if (ok) showMessage(t.aiWizard.resumeCopied, 1500, "info");
+                        });
                     }}
                 >{t.aiWizard.resumeCopyFailed}({resume.failed.length})</button>
             {/if}

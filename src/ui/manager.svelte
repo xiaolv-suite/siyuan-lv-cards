@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isImeComposing } from "@/libs/core/lv-ime";
+  import { resolvePortalRoot, safeCopyText } from "@/libs/core/lv-window-bus";
     import { onMount, tick, untrack } from "svelte";
     import { openTab } from "siyuan";
     import * as siyuanApi from "@/api/siyuan";
@@ -1254,7 +1255,10 @@
         event.dataTransfer.effectAllowed = "copyMove";
         // 批量拖拽 ghost 显示数量，避免用户误以为只拖了 1 张（msg#10809 P1-6）
         try {
-            const ghost = document.createElement("div");
+            const portalRoot = resolvePortalRoot(event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
+            const ownerDoc = portalRoot.ownerDocument ?? document;
+            const ownerWin = ownerDoc.defaultView ?? window;
+            const ghost = ownerDoc.createElement("div");
             ghost.className = "lv-drag-ghost";
             ghost.textContent = dragGhostLabel(blockIDs, stripHtml(b.content));
             Object.assign(ghost.style, {
@@ -1276,9 +1280,9 @@
                 zIndex: "0",
                 pointerEvents: "none",
             });
-            document.body.appendChild(ghost);
+            portalRoot.appendChild(ghost);
             event.dataTransfer.setDragImage(ghost, 12, 12);
-            setTimeout(() => ghost.remove(), 0);
+            ownerWin.setTimeout(() => ghost.remove(), 0);
         } catch {
             /* 自定义 ghost 失败时回退浏览器默认拖拽图 */
         }
@@ -3464,10 +3468,10 @@
                             e.stopPropagation();
                             const cleanText = (stripHtml(b.content) || "闪卡").slice(0, 30);
                             const text = `(( ${b.id} "${cleanText}" ))`;
-                            try {
-                                await navigator.clipboard.writeText(text);
+                            const ownerDoc = e.currentTarget instanceof HTMLElement ? e.currentTarget.ownerDocument : undefined;
+                            if (await safeCopyText(text, ownerDoc)) {
                                 showMessage(t.manager.copyRefSuccess ?? "已复制块引用到剪贴板", 2000, "info");
-                            } catch {
+                            } else {
                                 showMessage("复制失败", 2000, "error");
                             }
                         }}
@@ -4577,7 +4581,7 @@
     .lv-mgr-tree-drawer-backdrop {
         position: fixed;
         inset: 0;
-        z-index: 900;
+        z-index: var(--lv-z-drawer, 300);
         background: color-mix(in srgb, #000 42%, transparent);
     }
     .lv-mgr-tree-drawer {
@@ -4585,7 +4589,7 @@
         left: 0;
         right: 0;
         bottom: 0;
-        z-index: 901;
+        z-index: var(--lv-z-drawer-content, 301);
         display: flex;
         flex-direction: column;
         max-height: 72vh;
