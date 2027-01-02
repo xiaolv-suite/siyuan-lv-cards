@@ -186,9 +186,10 @@ describe("T-P2-01 / T-NC-02 原生复习 4 事件互斥与统一会话结果", (
         const zh = JSON.parse(fs.readFileSync(path.join(root, "public/i18n/zh-CN.json"), "utf8"));
         const en = JSON.parse(fs.readFileSync(path.join(root, "public/i18n/en.json"), "utf8"));
         expect(review).toContain("rateLockUntil = Date.now() + 300");
-        expect(review).toContain("actionBusy={actionBusy || rateLockBusy}");
+        expect(review).toContain("rateLockKey === lockKey && rateLockShownAt === lockShownAt");
         expect(review).toContain("docMicro.nativeReviewBlocked");
-        expect(review).toContain('otherSession.owner === "native"');
+        expect(review).toContain('otherSession?.owner === "native"');
+        expect(review).toContain('otherSession?.owner === "doc-micro"');
         expect(bar).toContain('.lv-btn-rate[aria-busy="true"]::after');
         expect(bar).toContain("lv-rate-busy-spin");
         expect(zh.docMicro.nativeReviewBlocked).toBeTruthy();

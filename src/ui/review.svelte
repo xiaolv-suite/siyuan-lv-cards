@@ -546,10 +546,18 @@
     let submitting = $state(false); // 评分/跳过提交锁（AJ8：重复点击只产生一次写入）
     /** SK3：当前在途的评分 Promise。在途期间连点复用同一 Promise；返回确认等待它落定。 */
     let rateInFlight: Promise<void> | null = null;
-    /** T-NC-02：评分落定后 300ms 幂等锁，防双击/连点把下一次评分重复提交。 */
-    let rateLockBusy = $state(false);
+    /** T-NC-02：同一卡同一评分落定后 300ms 幂等锁，防双击/连点重复提交（下一张卡不阻塞）。 */
+    let rateLockKey = "";
+    let rateLockShownAt = -1;
     let rateLockUntil = 0;
     let rateLockTimer: any = null;
+    function clearRateLock(): void {
+        rateLockKey = "";
+        rateLockShownAt = -1;
+        rateLockUntil = 0;
+        if (rateLockTimer) clearTimeout(rateLockTimer);
+        rateLockTimer = null;
+    }
     let queueV2State: FlashcardV2State | null = null;
     let isDisposed = false;
     // AQ-13：题面呈现时刻（monotonic 按壁钟差），评分时按设置封顶后记入 revlog.dur
@@ -1647,8 +1655,8 @@
             }
             // R57/T-NC-02 互斥：文档微复习或思源原生复习活跃时不并发 startSession，也不自动关闭/刷新/恢复对方会话。
             const otherSession = getOtherActiveReviewSession("main");
-            if (otherSession) {
-                errorMsg = otherSession.owner === "native"
+            if (otherSession?.owner === "doc-micro" || otherSession?.owner === "native") {
+                errorMsg = otherSession?.owner === "native"
                     ? tx("docMicro.nativeReviewBlocked", "思源原生复习进行中，请先完成或关闭原生复习页后重试")
                     : tx("docMicro.mainReviewBlocked", "文档微复习进行中，请先完成或关闭文档微复习浮窗后重试");
                 showMessage(errorMsg, 3600, "info");
@@ -2595,6 +2603,7 @@
         if (undoBusy || submitting || rescheduleBusy || dismissBusy) {
             return;
         }
+        clearRateLock();
         undoBusy = true;
         try {
             await undoHistoryInner();
@@ -2726,17 +2735,24 @@
         if (rateInFlight) {
             return rateInFlight;
         }
-        if (Date.now() < rateLockUntil) {
+        const lockKey = `${current?.cardID ?? ""}:${rating}`;
+        const lockShownAt = cardShownAt;
+        if (current && Date.now() < rateLockUntil && rateLockKey === lockKey && rateLockShownAt === lockShownAt) {
             return Promise.resolve();
         }
-        rateLockBusy = true;
+        const rateCardID = current?.cardID ?? "";
         const run = rateInner(rating, force).finally(() => {
             if (rateInFlight === run) rateInFlight = null;
+            const committed = Boolean(rateCardID) && (reviewedIDs.includes(rateCardID) || current?.cardID !== rateCardID || sessionDone);
+            if (!committed) return;
+            rateLockKey = lockKey;
+            rateLockShownAt = lockShownAt;
             rateLockUntil = Date.now() + 300;
             if (rateLockTimer) clearTimeout(rateLockTimer);
             rateLockTimer = asyncScopes.timers.setTimeout(() => {
-                rateLockBusy = false;
                 rateLockUntil = 0;
+                rateLockKey = "";
+                rateLockShownAt = -1;
                 rateLockTimer = null;
             }, 300);
         });
@@ -4248,9 +4264,7 @@
         clearDocRatingUndo();
         targetCelebrationTimer = null;
         stopTimeout(); // AJ7：销毁时清理倒计时，防止泄漏
-        if (rateLockTimer) clearTimeout(rateLockTimer);
-        rateLockTimer = null;
-        rateLockBusy = false;
+        clearRateLock();
         stopRequeueTimers();
         if (typeof window !== "undefined" && window.visualViewport) {
             window.visualViewport.removeEventListener("resize", onViewportChange);
@@ -4835,7 +4849,7 @@
                         ratingStyle={eff().ratingStyle}
                         ratingKeyScheme={eff().ratingKeyScheme}
                         {suggestedRating}
-                        actionBusy={actionBusy || rateLockBusy}
+                        actionBusy={actionBusy}
                         receiptUnknown={unknownReceiptLocked}
                         compact={eff().ratingDensity === "compact"}
                         canUndo={Boolean(lastAnswered || history.length > 0)}
