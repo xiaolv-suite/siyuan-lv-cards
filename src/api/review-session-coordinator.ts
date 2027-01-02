@@ -1,19 +1,28 @@
 /**
  * R57/R56 共享正常复习会话协调器：
- * 同一时刻只允许一个活跃 normal 复习会话（主复习页 owner="main" 或文档内微复习 owner="doc-micro"）。
- * 微复习入口/主复习加载通过本模块做互斥拦截，禁止两个 startSession 并发导致同卡双评。
+ * 同一时刻只允许一个活跃 normal 复习会话（主复习页 owner="main"、文档内微复习 owner="doc-micro"
+ * 或思源原生复习页 owner="native"）。
+ * 状态挂在 canonical Symbol 上，主包 / review chunk / doc-micro chunk / bridge-read chunk
+ * 各自打包本模块时仍共享同一份活跃会话表，禁止并发 startSession 导致同卡双评。
  */
-export type CoordinatedReviewSessionOwner = "main" | "doc-micro";
+export type CoordinatedReviewSessionOwner = "main" | "doc-micro" | "native";
 
 export interface CoordinatedReviewSessionSnapshot {
     scopeKey?: string;
+    /** 原生/插件会话的真实 sessionID（T-NC-02：区分 API 会话与原生会话、跨 chunk 互斥） */
+    sessionID?: string;
     reviewedIDs: string[];
     skippedIDs: string[];
     remainingCards?: any[];
 }
 
-const activeSessions = new Map<CoordinatedReviewSessionOwner, CoordinatedReviewSessionSnapshot>();
-const listeners = new Set<() => void>();
+const STATE_KEY = Symbol.for("xiaolv.runtime.review-session-coordinator.v1");
+const shared = ((globalThis as any)[STATE_KEY] ??= {
+    activeSessions: new Map(),
+    listeners: new Set(),
+});
+const activeSessions = shared.activeSessions as Map<CoordinatedReviewSessionOwner, CoordinatedReviewSessionSnapshot>;
+const listeners = shared.listeners as Set<() => void>;
 
 function notifyChange(): void {
     for (const listener of [...listeners]) {

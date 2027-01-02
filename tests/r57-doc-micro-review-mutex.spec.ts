@@ -145,6 +145,17 @@ describe("R57 Review session mutual exclusion (real review.svelte mount)", () =>
         expect(getActiveReviewSession("main")).toBeNull();
     });
 
+    it("native active: main review shows native blocked message, never calls startSession, leaves native session intact", async () => {
+        registerReviewSession("native", { scopeKey: "native-1", sessionID: "native-1", reviewedIDs: [], skippedIDs: [] });
+        render(Review, { ctx: makeCtx(), initialScope: "all" });
+        await waitFor(() => expect(screen.getByText(zh.docMicro.nativeReviewBlocked)).toBeTruthy(), { timeout: 5000 });
+        const calls = mocks.fetchSyncPost.mock.calls.map((c) => c[0]);
+        expect(calls).not.toContain("/api/flashcard/startSession");
+        expect(mocks.showMessage).toHaveBeenCalledWith(zh.docMicro.nativeReviewBlocked, 3600, "info");
+        expect(getActiveReviewSession("native")).toMatchObject({ sessionID: "native-1" });
+        expect(getActiveReviewSession("main")).toBeNull();
+    });
+
     it("normal main review registers owner=main while active and releases on unmount", async () => {
         const { unmount } = render(Review, { ctx: makeCtx(), initialScope: "all" });
         await waitFor(() => expect(screen.getByTestId("review-card-content")).toBeTruthy(), { timeout: 8000 });

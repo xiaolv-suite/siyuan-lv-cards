@@ -7,7 +7,7 @@ import {
     parseLvCardsPackage,
     planLvCardImportBatches,
 } from "../src/core/lvcards-package";
-import { dispatchCardReviewedEvent } from "../src/api/external-bridge";
+import { dispatchCardReviewedEvent } from "../src/core/bridge-read-service";
 
 const read = (rel: string) => readFileSync(resolve(import.meta.dirname, "..", rel), "utf8");
 
@@ -167,6 +167,10 @@ describe("v2026.12.22 闪卡 WP1/WP2 契约锁", () => {
         } as any;
         const svc = new SessionLifecycleService(plugin);
         vi.spyOn(svc, "syncTodayReviewToCheckin").mockResolvedValue(undefined);
+        (window as any).__lvChunks = {
+            ...((window as any).__lvChunks ?? {}),
+            "siyuan-lv-cards:bridge-read": await import("../src/core/bridge-read-service"),
+        };
         const dispatchSpy = vi.spyOn(window, "dispatchEvent");
         try {
             svc.appendRevlog({

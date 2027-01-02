@@ -4846,6 +4846,8 @@
     "mainBlockedTitle": "In-document micro review in progress",
     "mainBlockedDesc": "Finish or close the in-document micro review before starting the main review.",
     "mainReviewBlocked": "In-document micro review is in progress; finish or close it before retrying the main review",
+    "nativeReviewBlocked": "Native SiYuan review is in progress; finish or close the native review page before retrying",
+    "nativeActiveTitle": "Native SiYuan review in progress",
     "disabledCommand": "In-document micro review is off; enable it in Settings first",
     "noActiveDoc": "Open a document first",
     "encryptedBlocked": "This document is in an encrypted or locked notebook; in-document micro review is unavailable",

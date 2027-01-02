@@ -4846,6 +4846,8 @@
     "mainBlockedTitle": "文档微复习进行中",
     "mainBlockedDesc": "请先完成或关闭文档微复习浮窗，再开始主复习。",
     "mainReviewBlocked": "文档微复习进行中，请先完成或关闭文档微复习浮窗后重试",
+    "nativeReviewBlocked": "思源原生复习进行中，请先完成或关闭原生复习页后重试",
+    "nativeActiveTitle": "思源原生复习进行中",
     "disabledCommand": "文档内微复习未开启，请先在设置中开启「文档内微复习」",
     "noActiveDoc": "请先打开一个文档",
     "encryptedBlocked": "当前文档位于加密笔记本或未解锁，暂不支持文档微复习",

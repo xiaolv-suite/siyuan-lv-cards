@@ -279,6 +279,9 @@
 </div>
 
 <style lang="scss">
+    @keyframes lv-rate-busy-spin {
+        to { transform: rotate(360deg); }
+    }
     .lv-actions-dock-band {
         width: 100%;
         display: flex;
@@ -360,6 +363,27 @@
             }
         }
 
+        .lv-btn-rate[aria-busy="true"]::after {
+            content: "";
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+            border-top-color: currentColor;
+            animation: lv-rate-busy-spin 0.6s linear infinite;
+            pointer-events: none;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .lv-btn-rate[aria-busy="true"]::after {
+                animation: none;
+                opacity: 0.7;
+            }
+        }
+
         .lv-btn-wide {
             flex: 1;
             min-height: 42px;
@@ -430,6 +454,7 @@
         }
 
         .lv-btn-rate {
+            position: relative;
             flex: 1 1 0;
             min-width: 0;
             max-width: none;

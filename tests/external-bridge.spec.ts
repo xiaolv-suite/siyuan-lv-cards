@@ -11,11 +11,10 @@ import {
     buildCardsBridge,
     CARDS_BRIDGE_NAME,
     CARDS_BRIDGE_PROTOCOL,
-    dispatchCardReviewedEvent,
     mountCardsBridge,
     type CardsBridgeHost,
 } from "../src/api/external-bridge";
-import { dispatchCardsChangedEvent, dispatchSessionEndedEvent } from "../src/core/bridge-read-service";
+import { dispatchCardReviewedEvent, dispatchCardsChangedEvent, dispatchSessionEndedEvent } from "../src/core/bridge-read-service";
 
 describe("小驴闪卡对外窗口桥与事件总线（Epoch 6）", () => {
     beforeEach(() => {

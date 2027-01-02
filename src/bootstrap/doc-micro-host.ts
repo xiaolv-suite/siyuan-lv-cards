@@ -80,6 +80,12 @@ function notify(plugin: any, message: string, timeout = 2600, type: "info" | "er
     } catch { /* ignore */ }
 }
 
+function otherReviewTitle(i18n: any, other: { owner?: string } | null | undefined): string {
+    return other?.owner === "native"
+        ? tx(i18n, "docMicro.nativeActiveTitle", "思源原生复习进行中")
+        : tx(i18n, "docMicro.mainActiveTitle", "主复习进行中");
+}
+
 function isReadOnlyProtyle(protyle: any, el: HTMLElement): boolean {
     if (!protyle || !el) return true;
     if (protyle.disabled === true || protyle.options?.action?.includes?.("readonly")) return true;
@@ -325,8 +331,9 @@ export function createDocMicroController(
             notify(plugin, tx(i18n, "docMicro.readonlyBlocked", "当前文档只读，暂不支持文档微复习"), 3000, "info");
             return;
         }
-        if (getOtherActiveReviewSession("doc-micro")) {
-            notify(plugin, tx(i18n, "docMicro.mainActiveTitle", "主复习进行中"), 3000, "info");
+        const otherActive = getOtherActiveReviewSession("doc-micro");
+        if (otherActive) {
+            notify(plugin, otherReviewTitle(i18n, otherActive), 3000, "info");
             return;
         }
         const openPromise = (async () => {
@@ -407,8 +414,9 @@ export function createDocMicroController(
 
     const onBadgeClick = async (): Promise<void> => {
         const i18n = i18nOf(plugin);
-        if (getOtherActiveReviewSession("doc-micro")) {
-            notify(plugin, tx(i18n, "docMicro.mainActiveTitle", "主复习进行中"), 3000, "info");
+        const otherActive = getOtherActiveReviewSession("doc-micro");
+        if (otherActive) {
+            notify(plugin, otherReviewTitle(i18n, otherActive), 3000, "info");
             return;
         }
         await openPanel();
