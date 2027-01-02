@@ -123,16 +123,24 @@ if (checks.dialogs(win.__lvChunks)) {
         assert.equal(view.component, dialogs.components.LvPalette);
         assert.equal(view.title, "Palette smoke");
         assert.equal(view.panel, true);
-        assert.equal(view.props.commands.length, 16);
+        assert.equal(view.props.commands.length, 31);
         assert.equal(view.props.commands.some(command => command.id === "imports"), true);
         assert.equal(view.props.commands.some(command => command.id === "dynamic-board"), true);
-        assert.equal(view.props.commands.at(-1).id, "maintenance");
+        for (const id of [
+            "cram-session", "block-action-center", "open-exam", "cram-new", "challenge",
+            "marker-cards", "anki-export", "print-sheet", "template-editor", "external-import",
+            "presentation-privacy", "sample-workspace", "open-help", "diagnostics", "repair-legacy-exam-cards",
+        ]) {
+            assert.equal(view.props.commands.some(command => command.id === id), true, `missing palette command ${id}`);
+        }
+        assert.equal(view.props.commands.at(-1).id, "repair-legacy-exam-cards");
         assert.equal(view.props.labels.empty, "Empty smoke");
         assert.equal(view.props.onrun, run);
         assert.equal(view.props.onClose, close);
         const simple = dialogs.createPaletteView({ modules: {}, uiMode: "simple", i18n: {} }, run, close);
-        assert.equal(simple.props.commands.length, 12);
+        assert.equal(simple.props.commands.length, 27);
         assert.equal(simple.props.commands.some(command => ["inbox", "exam", "cram", "maintenance"].includes(command.id)), false);
+        assert.equal(simple.props.commands.some(command => command.id === "cram-session"), true);
         ok("dialogs 命令面板按需装配：组件身份、完整命令、模式门禁与回调通过");
     } catch (e) {
         fail(`dialogs 命令面板装配失败：${e?.message ?? e}`);

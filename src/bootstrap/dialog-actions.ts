@@ -72,6 +72,7 @@ import {
     REVLOG_DATA,
 } from "@/bootstrap/storage-keys";
 import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-constants";
+import { PALETTE_LEGACY_COMMAND_IDS } from "@/core/palette-navigation";
 import type { PaletteCommand } from "@/core/palette";
 import type { ExamPlan } from "@/core/exam";
 
@@ -148,8 +149,19 @@ export async function openPluginPalette(plugin: any): Promise<void> {
     try {
         const createView = await loadPaletteView();
         if (plugin.paletteState !== state) return;
+        const available: Record<string, boolean> = {
+            [PALETTE_LEGACY_COMMAND_IDS.blockActionCenter]: typeof plugin.openActiveBlockActionCenter === "function",
+            "dynamic-board": typeof plugin.openOrCreateDynamicBoardDoc === "function",
+            [PALETTE_LEGACY_COMMAND_IDS.ankiExport]: typeof plugin.openAnkiExport === "function",
+            [PALETTE_LEGACY_COMMAND_IDS.printSheet]: typeof plugin.openPrintSheet === "function",
+            [PALETTE_LEGACY_COMMAND_IDS.templateEditor]: typeof plugin.openTemplateEditor === "function",
+            [PALETTE_LEGACY_COMMAND_IDS.externalImport]: typeof plugin.openExternalImport === "function",
+            [PALETTE_LEGACY_COMMAND_IDS.presentationPrivacy]: typeof plugin.togglePresentationPrivacy === "function",
+            [PALETTE_LEGACY_COMMAND_IDS.repairLegacyExamCards]: typeof plugin.legacyExamRepairOp === "function",
+        };
         const runners: Record<string, () => void> = {
             review: () => plugin.openTabOf(TAB_REVIEW),
+            "cram-session": () => plugin.openTabOf(TAB_REVIEW, { cram: true }),
             cram: () => plugin.openTabOf(TAB_REVIEW, { cram: true }),
             wizard: () => plugin.openAIWizard(),
             quick: () => plugin.openQuickCard(),
@@ -165,9 +177,24 @@ export async function openPluginPalette(plugin: any): Promise<void> {
             exam: () => plugin.openTabOf(TAB_DASHBOARD, { tab: "exam" }),
             maintenance: () => plugin.openTabOf(TAB_DASHBOARD, { tab: "maintenance" }),
             "dynamic-board": () => plugin.openOrCreateDynamicBoardDoc(),
+            // T-P0-06：原顶层 17 命令迁移到 ⌥K 命令面板的执行器
+            [PALETTE_LEGACY_COMMAND_IDS.blockActionCenter]: () => plugin.openActiveBlockActionCenter?.(),
+            [PALETTE_LEGACY_COMMAND_IDS.openExam]: () => plugin.openTabOf(TAB_DASHBOARD, { tab: "exam" }),
+            [PALETTE_LEGACY_COMMAND_IDS.cramNew]: () => plugin.openTabOf(TAB_REVIEW, { scope: "new" }),
+            [PALETTE_LEGACY_COMMAND_IDS.challenge]: () => { void plugin.openChallenge?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.markerCards]: () => { void plugin.openMarkerCards?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.ankiExport]: () => { void plugin.openAnkiExport?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.printSheet]: () => { void plugin.openPrintSheet?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.templateEditor]: () => { void plugin.openTemplateEditor?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.externalImport]: () => { void plugin.openExternalImport?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.presentationPrivacy]: () => plugin.togglePresentationPrivacy?.(),
+            [PALETTE_LEGACY_COMMAND_IDS.sampleWorkspace]: () => { void plugin.createSampleWorkspace?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.openHelp]: () => { void plugin.openHelpDoc?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.diagnostics]: () => { void plugin.copyDiagnostics?.(); },
+            [PALETTE_LEGACY_COMMAND_IDS.repairLegacyExamCards]: () => { void plugin.legacyExamRepairOp?.("interactive"); },
         };
         const handle = svelteDialog({
-            ...createView({ modules: plugin.settings.modules, uiMode: plugin.settings.uiMode, i18n: plugin.i18n },
+            ...createView({ modules: plugin.settings.modules, uiMode: plugin.settings.uiMode, i18n: plugin.i18n, available },
                 (cmd: PaletteCommand) => {
                     if (plugin.paletteState !== state) return;
                     state.close?.();

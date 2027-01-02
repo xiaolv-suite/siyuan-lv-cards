@@ -11,9 +11,11 @@ import {
     expandSmartDeckDeckIDs,
     normalizeSmartDeck,
     normalizeSmartDecks,
+    parseSmartDeckNativeQueryText,
     shuffleSmartDeckIDs,
     smartDeckHasFilter,
     validateSmartDeckForSave,
+    validateSmartDeckNativeQuery,
 } from "../src/core/smart-deck";
 import { defaultSettings, normalizeSettings } from "../src/core/settings";
 
@@ -184,5 +186,81 @@ describe("R56 smart-deck core DSL", () => {
         const ids = ["a", "b", "c", "d", "e", "f"];
         expect(shuffleSmartDeckIDs(ids, "seed-1")).toEqual(shuffleSmartDeckIDs(ids, "seed-1"));
         expect([...shuffleSmartDeckIDs(ids, "seed-1")].sort()).toEqual([...ids].sort());
+    });
+
+    it("T-P0-06 native query: validates SiYuan 3.9 Flashcard QueryAST contract", () => {
+        const valid = validateSmartDeckNativeQuery({
+            version: 1,
+            root: {
+                operator: "and",
+                children: [
+                    { operator: "predicate", field: "lapses", comparator: "greaterOrEqual", value: 2 },
+                    { operator: "not", children: [{ operator: "predicate", field: "content", comparator: "contains", value: "药理" }] },
+                    { operator: "predicate", field: "priority", comparator: "exists" },
+                ],
+            },
+        });
+        expect(valid.ok).toBe(true);
+        if (valid.ok) {
+            expect(valid.query.version).toBe(1);
+            expect(JSON.stringify(valid.query.root)).toContain('"field":"lapses"');
+        }
+
+        expect(validateSmartDeckNativeQuery(null).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 2, root: { operator: "matchAll" } }).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 1, root: { operator: "xor", children: [] } }).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 1, root: { operator: "predicate", field: "bogus", comparator: "equal", value: 1 } }).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 1, root: { operator: "predicate", field: "content", comparator: "greater", value: 1 } }).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 1, root: { operator: "predicate", field: "lapses", comparator: "in", value: [] } }).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 1, root: { operator: "predicate", field: "lapses", comparator: "exists", value: 1 } }).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 1, root: { operator: "matchAll", children: [{ operator: "matchAll" }] } }).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 1, root: { operator: "and", children: [{ operator: "matchAll" }] } }).ok).toBe(false);
+        expect(validateSmartDeckNativeQuery({ version: 1, root: { operator: "not", children: [] } }).ok).toBe(false);
+        expect(parseSmartDeckNativeQueryText("not json").ok).toBe(false);
+        expect(parseSmartDeckNativeQueryText('{"version":1,"root":{"operator":"matchAll"}}').ok).toBe(true);
+    });
+
+    it("T-P0-06 native query: round-trips in rules, counts as filter and merges into compiled base/user queries", () => {
+        const nativeQuery = { version: 1 as const, root: { operator: "predicate", field: "content", comparator: "contains", value: "药理" } };
+        const rule = normalizeSmartDeck({
+            id: "sd-native",
+            name: "原生 query 牌组",
+            scope: { decks: "all" },
+            conditions: [{ type: "lapses", op: "gte", value: 2 }],
+            query: nativeQuery,
+            order: "dueAsc",
+            limit: 30,
+            createdAt: 1,
+            updatedAt: 2,
+        })!;
+        expect(rule.query).toEqual(nativeQuery);
+        expect(smartDeckHasFilter({ scope: { decks: "all" }, conditions: [], query: nativeQuery })).toBe(true);
+        expect(validateSmartDeckForSave({ name: "仅原生 query", scope: { decks: "all" }, conditions: [], query: nativeQuery })).toEqual([]);
+
+        // 非法 query 在归一化时被丢弃而不是污染规则
+        const normalizedInvalid = normalizeSmartDeck({
+            id: "sd-bad-query",
+            name: "bad",
+            scope: { decks: "all" },
+            conditions: [{ type: "lapses", op: "gte", value: 1 }],
+            query: { version: 9, root: { operator: "matchAll" } },
+        })!;
+        expect(normalizedInvalid.query).toBeUndefined();
+
+        const compiled = compileSmartDeckQuery(rule, NOW);
+        expect(compiled.version).toBe(1);
+        expect(compiled.root.operator).toBe("and");
+        const json = JSON.stringify(compiled.root);
+        expect(json).toContain('"field":"content","comparator":"contains","value":"药理"');
+        expect(json).toContain('"field":"lapses","comparator":"greaterOrEqual","value":2');
+        expect(json).toContain('"field":"suspended","comparator":"equal","value":false');
+        const userOnly = compileSmartDeckUserQuery(rule);
+        const userJson = JSON.stringify(userOnly.root);
+        expect(userJson).toContain('"field":"content","comparator":"contains","value":"药理"');
+        expect(userJson).not.toContain('"field":"suspended"');
+
+        // 仅原生 query（无普通条件）也能编译进用户查询
+        const onlyNative = compileSmartDeckUserQuery({ conditions: [], query: nativeQuery });
+        expect(JSON.stringify(onlyNative.root)).toContain('"field":"content"');
     });
 });

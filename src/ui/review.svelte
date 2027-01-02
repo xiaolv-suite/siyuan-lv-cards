@@ -4470,6 +4470,7 @@
                 onReviewAgain={(cramActive || isCramMode) ? () => { resetCramSessionState({ keepSubset: cramSubsetCards !== null }); void loadQueue(); } : loadQueue}
                 onCramForgotten={startCramForgotten}
                 onCramStarred={startCramStarred}
+                onStartCram={startCramAll}
             />
         </div>
     {:else}

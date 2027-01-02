@@ -224,27 +224,6 @@
         {#if hasOverrides}<span aria-hidden="true">●</span>{/if}
     </button>
 
-    <button
-        type="button"
-        class="b3-button b3-button--small lv-btn-ghost lv-tool-btn lv-cram-btn"
-        class:lv-cram-btn-active={isCramMode}
-        title={isCramMode ? "⚡ 突击快刷模式中（排期保护）" : "⚡ 考前突击快刷"}
-        aria-label="考前突击快刷"
-        disabled={actionBusy}
-        onclick={onOpenCramModal}
-        data-testid="review-tb-cram-btn"
-    >
-        <LvIcon name="zap" size={13} />
-        <span class="lv-tool-btn-label">
-            {#if isCramMode}
-                {tx("c1252_cards_0211", "突击中")}
-            {:else}
-                <span class="lv-cram-label-full">{tx("c1252_cards_0178", "考前突击快刷")}</span>
-                <span class="lv-cram-label-short">{tx("c1252_cards_0212", "快刷")}</span>
-            {/if}
-        </span>
-    </button>
-
     <div class="fn__flex-1"></div>
 
     <!-- 阶段 B · I2：顶栏右侧严格只常驻 5 个高频按钮（撤销、跳过、编辑、星标、更多） -->

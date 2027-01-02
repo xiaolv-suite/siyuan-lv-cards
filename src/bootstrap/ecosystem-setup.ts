@@ -100,7 +100,7 @@ import { addInboxItem, normalizeInbox } from "@/core/inbox";
 import { storesChangedEvent, LV_EVENTS } from "@/libs/events";
 import { SUSPEND_TODAY_DATA, INBOX_DATA } from "@/bootstrap/storage-keys";
 import { TAB_DASHBOARD, TAB_REVIEW } from "@/bootstrap/tab-registrars";
-import { registerPluginCommands } from "@/bootstrap/commands";
+import { collectLegacyBoundCommandKeys, registerPluginCommands } from "@/bootstrap/commands";
 import { findActiveProtyleBlockElement, findFloatingPillAnchor } from "@/core/block-dom-utils";
 import { isCardEditorBlock } from "@/core/editor-qa-service";
 import { isBlockFlashcardExcluded } from "@/core/block-attributes";
@@ -1072,6 +1072,15 @@ export function setupPluginMenusAndCommands(plugin: any): void {
 
     registerPluginCommands({
         addCommand: (opts: any) => plugin.addCommand(opts), i18n: plugin.i18n,
+        // 动态兼容：只给旧用户自配过快捷键的低频命令补注册，新用户顶层仅 8 条。
+        listLegacyHotkeyBindings: (keys: readonly string[]) => {
+            try {
+                const keymap = (window as any)?.siyuan?.config?.keymap?.plugin?.[plugin.name];
+                return collectLegacyBoundCommandKeys(keymap, keys);
+            } catch {
+                return [];
+            }
+        },
         openDashboard: (tab?: string) => plugin.openTabOf(TAB_DASHBOARD, tab ? { tab } : undefined),
         openReview: (opts?: any) => plugin.openTabOf(TAB_REVIEW, opts),
         openManager: () => plugin.openTabOf(TAB_DASHBOARD, { tab: "manage" }),

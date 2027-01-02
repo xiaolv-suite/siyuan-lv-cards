@@ -35,6 +35,7 @@
         onReviewAgain,
         onCramForgotten,
         onCramStarred,
+        onStartCram,
     }: {
         t: any;
         sessionNew?: number;
@@ -61,6 +62,8 @@
         onReviewAgain: () => void;
         onCramForgotten: () => void;
         onCramStarred: () => void;
+        /** 今日上限/到期队列清空后一键切入 Cram 突击快刷（排期保护）。 */
+        onStartCram?: () => void;
     } = $props();
     const tx = $derived.by(() => (key: string, fallback: string, params?: Record<string, string | number>): string => {
         let cur: any = t;
@@ -253,8 +256,18 @@
                     <LvIcon name="home" size={16} /> <span>{tx("c1252_cards_0201", "退出快刷")}</span>
                 </button>
             {:else}
+                {#if onStartCram}
+                    <button
+                        class="b3-button lv-btn-primary"
+                        title={t.review?.startCram ?? "开启突击快刷"}
+                        onclick={onStartCram}
+                        data-testid="done-start-cram-btn"
+                    >
+                        <LvIcon name="flame" size={14} /> <span>{t.review?.startCram ?? "开启突击快刷"}</span>
+                    </button>
+                {/if}
                 <button
-                    class="b3-button lv-btn-primary"
+                    class="b3-button {onStartCram ? 'b3-button--outline' : 'lv-btn-primary'}"
                     title={`${t.review?.returnHome ?? "返回闪卡主页"} (Enter)`}
                     aria-keyshortcuts="Enter"
                     onclick={onReturnHome}

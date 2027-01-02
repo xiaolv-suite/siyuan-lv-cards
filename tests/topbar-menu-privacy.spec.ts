@@ -67,6 +67,7 @@ describe("Topbar Menu & Commands - Presentation Privacy Integration", () => {
             openHelpDoc: vi.fn(),
             createSampleWorkspace: vi.fn(),
             togglePresentationPrivacy: toggleMock,
+            listLegacyHotkeyBindings: () => ["presentationPrivacy"],
         };
 
         registerPluginCommands(host);

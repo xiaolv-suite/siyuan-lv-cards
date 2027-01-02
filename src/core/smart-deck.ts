@@ -19,6 +19,47 @@ export const SMART_DECK_MAX_LIMIT = 500;
 export const SMART_DECK_DEFAULT_LIMIT = 50;
 export const SMART_DECK_MAX_OVERDUE_DAYS = 3650;
 export const SMART_DECK_MAX_LAPSES = 100;
+/** 思源 3.9 原生 Flashcard QueryAST 契约（与内核 flashcard.QueryVersion/字段/比较器对齐）。 */
+export const SMART_DECK_QUERY_VERSION = 1 as const;
+export const SMART_DECK_MAX_QUERY_DEPTH = 32;
+export const SMART_DECK_MAX_QUERY_NODES = 2048;
+export const SMART_DECK_QUERY_COMPARATORS = [
+    "equal", "notEqual", "in", "notIn",
+    "less", "lessOrEqual", "greater", "greaterOrEqual",
+    "contains", "startsWith", "exists", "descendantOf",
+] as const;
+const SMART_DECK_QUERY_FIELD_COMPARATORS: Record<string, readonly string[]> = {
+    cardID: ["equal", "notEqual", "in", "notIn"],
+    sourceID: ["equal", "notEqual", "in", "notIn"],
+    templateID: ["equal", "notEqual", "in", "notIn"],
+    schemaID: ["equal", "notEqual", "in", "notIn"],
+    sourceType: ["equal", "notEqual", "in", "notIn"],
+    generationStatus: ["equal", "notEqual", "in", "notIn"],
+    reviewState: ["equal", "notEqual", "in", "notIn"],
+    due: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    lastReview: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    createdAt: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    updatedAt: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    reps: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    lapses: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    leech: ["equal", "notEqual"],
+    stability: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    difficulty: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    retrievability: ["equal", "notEqual", "less", "lessOrEqual", "greater", "greaterOrEqual"],
+    suspended: ["equal", "notEqual"],
+    editLater: ["equal", "notEqual"],
+    buried: ["equal", "notEqual"],
+    flag: ["equal", "notEqual", "in", "notIn"],
+    tagID: ["equal", "notEqual", "in", "notIn", "descendantOf"],
+    priority: ["equal", "notEqual", "in", "notIn", "exists"],
+    presetID: ["equal", "notEqual", "in", "notIn", "exists"],
+    blockID: ["equal", "notEqual", "in", "notIn"],
+    primaryBlockID: ["equal", "notEqual", "in", "notIn"],
+    notebookID: ["equal", "notEqual", "in", "notIn"],
+    rootID: ["equal", "notEqual", "in", "notIn"],
+    path: ["equal", "notEqual", "contains", "startsWith"],
+    content: ["contains"],
+};
 
 export const SMART_DECK_REVIEW_STATES = ["new", "learning", "review", "relearning"] as const;
 export type SmartDeckReviewState = (typeof SMART_DECK_REVIEW_STATES)[number];
@@ -52,6 +93,11 @@ export interface SmartDeckRule {
     scope: SmartDeckScope;
     match: "all";
     conditions: SmartDeckCondition[];
+    /**
+     * 可选的原生思源 `query` 检索表达式（Flashcard QueryAST v1）。
+     * 与条件构建器结果、范围、基础准入一起求交集；只读查询内核，不新建平行排期库。
+     */
+    query?: SmartDeckQueryAST;
     order: SmartDeckOrder;
     limit: number;
     createdAt: number;
@@ -62,6 +108,10 @@ export interface SmartDeckQueryAST {
     version: 1;
     root: Record<string, unknown>;
 }
+
+export type SmartDeckNativeQueryResult =
+    | { ok: true; query: SmartDeckQueryAST }
+    | { ok: false; error: string };
 
 export interface SmartDeckPreview {
     ruleId: string;
@@ -159,6 +209,95 @@ function normalizeCondition(raw: unknown): SmartDeckCondition | null {
     }
 }
 
+function normalizeQueryNode(raw: unknown, depth: number, state: { nodes: number }): { ok: true; node: Record<string, unknown> } | { ok: false; error: string } {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "query node must be an object" };
+    if (depth > SMART_DECK_MAX_QUERY_DEPTH) return { ok: false, error: "query exceeds maximum depth" };
+    state.nodes += 1;
+    if (state.nodes > SMART_DECK_MAX_QUERY_NODES) return { ok: false, error: "query exceeds maximum node count" };
+    const node = raw as Record<string, unknown>;
+    const operator = String(node.operator ?? "");
+    const hasField = node.field !== undefined && node.field !== null && String(node.field).trim() !== "";
+    const hasComparator = node.comparator !== undefined && node.comparator !== null && String(node.comparator).trim() !== "";
+    const hasValue = node.value !== undefined;
+    const children = Array.isArray(node.children) ? node.children : [];
+    if (node.children !== undefined && !Array.isArray(node.children)) return { ok: false, error: "query children must be an array" };
+    if (operator === "matchAll") {
+        if (children.length > 0 || hasField || hasComparator || hasValue) return { ok: false, error: "matchAll must not contain operands" };
+        return { ok: true, node: { operator } };
+    }
+    if (operator === "and" || operator === "or") {
+        if (children.length < 2) return { ok: false, error: `${operator} requires at least two children` };
+        if (hasField || hasComparator || hasValue) return { ok: false, error: `${operator} must not contain a predicate` };
+        const out: Record<string, unknown>[] = [];
+        for (const child of children) {
+            const result = normalizeQueryNode(child, depth + 1, state);
+            if (!result.ok) return result;
+            out.push(result.node);
+        }
+        return { ok: true, node: { operator, children: out } };
+    }
+    if (operator === "not") {
+        if (children.length !== 1) return { ok: false, error: "not requires exactly one child" };
+        if (hasField || hasComparator || hasValue) return { ok: false, error: "not must not contain a predicate" };
+        const child = normalizeQueryNode(children[0], depth + 1, state);
+        if (!child.ok) return child;
+        return { ok: true, node: { operator, children: [child.node] } };
+    }
+    if (operator === "predicate") {
+        if (children.length !== 0) return { ok: false, error: "predicate must not contain children" };
+        const field = String(node.field ?? "").trim();
+        const comparator = String(node.comparator ?? "").trim();
+        const allowed = SMART_DECK_QUERY_FIELD_COMPARATORS[field];
+        if (!allowed) return { ok: false, error: `unsupported query field [${field}]` };
+        if (!allowed.includes(comparator)) return { ok: false, error: `unsupported comparator [${comparator}] for field [${field}]` };
+        if (comparator === "exists") {
+            if (hasValue) return { ok: false, error: "exists comparator must not contain a value" };
+            return { ok: true, node: { operator, field, comparator } };
+        }
+        if (!hasValue || node.value === null) return { ok: false, error: `predicate [${field}] requires a value` };
+        let cloned: unknown;
+        try {
+            const serialized = JSON.stringify(node.value);
+            if (serialized === undefined) return { ok: false, error: "predicate value must be JSON serializable" };
+            cloned = JSON.parse(serialized);
+        } catch {
+            return { ok: false, error: "predicate value must be valid JSON" };
+        }
+        if ((comparator === "in" || comparator === "notIn") && (!Array.isArray(cloned) || cloned.length === 0)) {
+            return { ok: false, error: `${comparator} requires a nonempty array` };
+        }
+        return { ok: true, node: { operator, field, comparator, value: cloned } };
+    }
+    return { ok: false, error: `unsupported query operator [${operator}]` };
+}
+
+/**
+ * 校验并规范化思源 3.9 原生 Flashcard QueryAST v1（query 检索表达式）。
+ * 字段/比较器白名单与内核 kernel/flashcard/query.go 保持一致；不合法时返回错误信息。
+ */
+export function validateSmartDeckNativeQuery(raw: unknown): SmartDeckNativeQueryResult {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "query must be an object" };
+    const query = raw as Record<string, unknown>;
+    if (Number(query.version) !== SMART_DECK_QUERY_VERSION) return { ok: false, error: "unsupported query version" };
+    if (!query.root || typeof query.root !== "object") return { ok: false, error: "query.root is required" };
+    const result = normalizeQueryNode(query.root, 1, { nodes: 0 });
+    if ("error" in result) return { ok: false, error: result.error };
+    return { ok: true, query: { version: 1, root: result.node } };
+}
+
+/** 解析文本框中的原生 query JSON（空文本由调用方单独处理）。 */
+export function parseSmartDeckNativeQueryText(rawText: string): SmartDeckNativeQueryResult {
+    const text = String(rawText ?? "").trim();
+    if (!text) return { ok: false, error: "query is empty" };
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        return { ok: false, error: "invalid JSON" };
+    }
+    return validateSmartDeckNativeQuery(parsed);
+}
+
 export function normalizeSmartDeck(raw: unknown): SmartDeckRule | null {
     if (!raw || typeof raw !== "object") return null;
     const r = raw as Record<string, unknown>;
@@ -184,6 +323,7 @@ export function normalizeSmartDeck(raw: unknown): SmartDeckRule | null {
         : "dueAsc";
     const createdAt = Math.max(0, asInt(r.createdAt, 0));
     const updatedAt = Math.max(0, asInt(r.updatedAt, createdAt));
+    const nativeQuery = r.query === undefined || r.query === null ? null : validateSmartDeckNativeQuery(r.query);
     return {
         id,
         version: SMART_DECK_SCHEMA_VERSION,
@@ -191,6 +331,7 @@ export function normalizeSmartDeck(raw: unknown): SmartDeckRule | null {
         scope,
         match: "all",
         conditions,
+        ...(nativeQuery?.ok ? { query: nativeQuery.query } : {}),
         order,
         limit: clamp(asInt(r.limit, SMART_DECK_DEFAULT_LIMIT), SMART_DECK_MIN_LIMIT, SMART_DECK_MAX_LIMIT),
         createdAt,
@@ -254,13 +395,13 @@ export function createSmartDeckTemplate(kind: SmartDeckTemplateKind, now = Date.
     };
 }
 
-/** 规则是否真正带有筛选条件（指定卡组范围或至少一条条件）。 */
-export function smartDeckHasFilter(rule: Pick<SmartDeckRule, "scope" | "conditions">): boolean {
-    return (Array.isArray(rule.scope.decks) && rule.scope.decks.length > 0) || rule.conditions.length > 0;
+/** 规则是否真正带有筛选条件（指定卡组范围、至少一条条件或原生 query 表达式）。 */
+export function smartDeckHasFilter(rule: Pick<SmartDeckRule, "scope" | "conditions"> & { query?: SmartDeckQueryAST | null }): boolean {
+    return (Array.isArray(rule.scope.decks) && rule.scope.decks.length > 0) || rule.conditions.length > 0 || Boolean(rule.query);
 }
 
 /** 保存前校验；返回错误 key（UI 负责翻译）：nameRequired / ruleRequired。 */
-export function validateSmartDeckForSave(rule: Pick<SmartDeckRule, "name" | "scope" | "conditions">): Array<"nameRequired" | "ruleRequired"> {
+export function validateSmartDeckForSave(rule: Pick<SmartDeckRule, "name" | "scope" | "conditions"> & { query?: SmartDeckQueryAST | null }): Array<"nameRequired" | "ruleRequired"> {
     const errors: Array<"nameRequired" | "ruleRequired"> = [];
     if (!String(rule.name ?? "").trim()) errors.push("nameRequired");
     if (!smartDeckHasFilter(rule)) errors.push("ruleRequired");
@@ -330,9 +471,15 @@ function baseEligibilityPredicates(now: number): Array<Record<string, unknown>> 
     ];
 }
 
-/** 编译规则（用户条件 + 可选基础准入）为内核 QueryAST v1；范围/卡组由调用方处理。 */
+function nativeQueryRoot(rule: { query?: SmartDeckQueryAST | null }): Record<string, unknown> | null {
+    if (!rule.query) return null;
+    const validated = validateSmartDeckNativeQuery(rule.query);
+    return validated.ok ? validated.query.root : null;
+}
+
+/** 编译规则（原生 query + 用户条件 + 可选基础准入）为内核 QueryAST v1；范围/卡组由调用方处理。 */
 export function compileSmartDeckQuery(
-    rule: Pick<SmartDeckRule, "conditions">,
+    rule: Pick<SmartDeckRule, "conditions"> & { query?: SmartDeckQueryAST | null },
     now: number,
     options: { baseEligibility?: boolean } = {},
 ): SmartDeckQueryAST {
@@ -340,6 +487,8 @@ export function compileSmartDeckQuery(
     if (options.baseEligibility !== false) {
         children.push(...baseEligibilityPredicates(now));
     }
+    const native = nativeQueryRoot(rule);
+    if (native) children.push(native);
     for (const cond of rule.conditions) {
         const compiled = compileCondition(cond, now);
         if (compiled) children.push(compiled);
@@ -347,9 +496,11 @@ export function compileSmartDeckQuery(
     return { version: 1, root: andAll(children) };
 }
 
-/** 仅用户条件的查询（用于统计「规则命中 M 张」，含未到期/已暂停等）。 */
-export function compileSmartDeckUserQuery(rule: Pick<SmartDeckRule, "conditions">): SmartDeckQueryAST {
+/** 仅用户条件/原生 query 的查询（用于统计「规则命中 M 张」，含未到期/已暂停等）。 */
+export function compileSmartDeckUserQuery(rule: Pick<SmartDeckRule, "conditions"> & { query?: SmartDeckQueryAST | null }): SmartDeckQueryAST {
     const children: Array<Record<string, unknown>> = [];
+    const native = nativeQueryRoot(rule);
+    if (native) children.push(native);
     for (const cond of rule.conditions) {
         const compiled = compileCondition(cond, 0);
         if (compiled) children.push(compiled);

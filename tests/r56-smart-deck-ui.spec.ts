@@ -109,6 +109,52 @@ describe("R56 SmartDeckDialog", () => {
         expect(onStart.mock.calls[0][0].id).toBe(saved[0].id);
     });
 
+    it("T-P0-06 native query editor: invalid expression blocks preview/save, valid expression previews count and persists rule.query", async () => {
+        const onSave = vi.fn().mockResolvedValue(undefined);
+        const onStart = vi.fn();
+        render(SmartDeckDialog, {
+            t: zh,
+            v2State: "Active",
+            reviewEngine: "plugin",
+            decks: [],
+            rules: [],
+            onSave,
+            onStart,
+            onClose: vi.fn(),
+        });
+        await fireEvent.click(screen.getByRole("button", { name: new RegExp(zh.c1254_cards_0006) }));
+        const nameInput = screen.getByPlaceholderText(zh.c1254_cards_0016) as HTMLInputElement;
+        await fireEvent.input(nameInput, { target: { value: "原生 Query 牌组" } });
+
+        const textarea = screen.getByTestId("smart-deck-native-query-input") as HTMLTextAreaElement;
+        await fireEvent.input(textarea, {
+            target: { value: JSON.stringify({ version: 1, root: { operator: "predicate", field: "bogus", comparator: "equal", value: 1 } }) },
+        });
+        await waitFor(() => expect(screen.getByTestId("smart-deck-native-query-error")).toBeTruthy());
+        expect(screen.getByTestId("smart-deck-preview").textContent).toContain("Query 表达式无效");
+        await fireEvent.click(screen.getByRole("button", { name: zh.c1254_cards_0070 }));
+        await waitFor(() => expect(screen.getAllByText(/Query 表达式无效/).length).toBeGreaterThanOrEqual(2));
+        expect(onSave).not.toHaveBeenCalled();
+
+        const validQuery = { version: 1 as const, root: { operator: "predicate" as const, field: "content", comparator: "contains", value: "药理" } };
+        await fireEvent.input(textarea, { target: { value: JSON.stringify(validQuery) } });
+        await waitFor(() => expect(screen.getByTestId("smart-deck-native-query-ok")).toBeTruthy());
+        await waitFor(() => expect(screen.getByTestId("smart-deck-preview").textContent).toContain("当前可复习 1 张"), { timeout: 2500 });
+        const queryCall = mocks.fetchSyncPost.mock.calls
+            .filter(([url]) => url === "/api/flashcard/queryCards")
+            .map(([, payload]) => payload)
+            .find((payload) => payload?.options?.limit === 1000);
+        expect(queryCall).toBeTruthy();
+        expect(JSON.stringify(queryCall.query.root)).toContain('"field":"content","comparator":"contains","value":"药理"');
+
+        await fireEvent.click(screen.getByRole("button", { name: zh.c1254_cards_0071 }));
+        await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+        const saved = onSave.mock.calls[0][0] as SmartDeckRule[];
+        expect(saved).toHaveLength(1);
+        expect(saved[0].query).toEqual(validQuery);
+    });
+
     it("validation: empty new rule is blocked with name/rule hints; unavailable engine shows notice", async () => {
         render(SmartDeckDialog, {
             t: zh,

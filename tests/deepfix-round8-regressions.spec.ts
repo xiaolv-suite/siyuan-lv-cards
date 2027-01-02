@@ -196,6 +196,7 @@ describe("八轮全生态深度修复回归套件 (P0 / P1 / P2)", () => {
                 createSampleWorkspace: vi.fn(async () => {}),
                 openBlockActionCenter,
                 isBlockAssistantEnabled: () => false,
+                listLegacyHotkeyBindings: () => ["blockActionCenter"],
             });
 
             registered.blockActionCenter();
