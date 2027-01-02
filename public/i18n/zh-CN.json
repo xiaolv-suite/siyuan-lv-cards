@@ -4858,5 +4858,18 @@
     "interactiveUnsupported": "该卡片为交互题型，请到完整复习中作答。"
   },
   "cmdDocMicroReview": "文档内微复习：打开当前文档微复习浮窗",
-  "onboardingDocMicroHint": "小提示：文档内微复习默认关闭，可在「设置 → 文档内微复习浮窗」按需开启；开启后活动文档右上角会出现到期徽章。"
+  "onboardingDocMicroHint": "小提示：文档内微复习默认关闭，可在「设置 → 文档内微复习浮窗」按需开启；开启后活动文档右上角会出现到期徽章。",
+  "sandboxEnter": "进入 30 秒体验沙盒",
+  "sandboxEntering": "正在创建沙盒…",
+  "sandboxEntered": "已进入 30 秒体验沙盒（示例卡组已就绪）",
+  "sandboxExists": "30 秒体验沙盒已就绪",
+  "sandboxActiveTitle": "30 秒体验沙盒进行中",
+  "sandboxActiveHint": "仅含示例数据，可一键清空且不留残留",
+  "sandboxClear": "一键清空沙盒",
+  "sandboxClearing": "正在清空…",
+  "sandboxCleared": "体验沙盒已彻底清空，真实数据未受影响",
+  "sandboxClearFailed": "清空体验沙盒失败，请重试",
+  "sandboxTopbarClear": "30 秒体验沙盒进行中 · 点击一键彻底清空",
+  "sandboxMenuEnter": "进入 30 秒体验沙盒",
+  "sandboxMenuClear": "一键清空体验沙盒（零残留）"
 }

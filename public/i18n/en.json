@@ -4858,5 +4858,18 @@
     "interactiveUnsupported": "This is an interactive card; answer it in full review."
   },
   "cmdDocMicroReview": "In-document micro review: open the micro review overlay for the current document",
-  "onboardingDocMicroHint": "Tip: in-document micro review is off by default. Enable it in Settings → In-document micro review overlay when needed; a due badge will then appear at the top-right of the active document."
+  "onboardingDocMicroHint": "Tip: in-document micro review is off by default. Enable it in Settings → In-document micro review overlay when needed; a due badge will then appear at the top-right of the active document.",
+  "sandboxEnter": "Enter 30-second sandbox",
+  "sandboxEntering": "Creating sandbox…",
+  "sandboxEntered": "30-second sandbox is ready",
+  "sandboxExists": "30-second sandbox is already ready",
+  "sandboxActiveTitle": "30-second sandbox active",
+  "sandboxActiveHint": "Sample data only — clear it in one click with zero residue",
+  "sandboxClear": "Clear sandbox",
+  "sandboxClearing": "Clearing…",
+  "sandboxCleared": "Sandbox cleared completely; real data untouched",
+  "sandboxClearFailed": "Failed to clear sandbox, please retry",
+  "sandboxTopbarClear": "30-second sandbox active · click to clear completely",
+  "sandboxMenuEnter": "Enter 30-second sandbox",
+  "sandboxMenuClear": "Clear 30-second sandbox (zero residue)"
 }

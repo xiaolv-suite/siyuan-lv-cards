@@ -22,6 +22,10 @@ export function setupLifecycleDisposers(plugin: any): void {
     plugin.disposerRegistry.register(() => {
         plugin.topbarController?.destroy();
         plugin.topbarController = null;
+        if (plugin.sandboxTopbarElement) {
+            try { plugin.removeTopBar("topbar-lv-cards-sandbox-clear"); } catch { /* ignore */ }
+            plugin.sandboxTopbarElement = null;
+        }
     });
     plugin.disposerRegistry.register(() => {
         if (plugin.docSyncTimer) { clearTimeout(plugin.docSyncTimer); plugin.docSyncTimer = null; }

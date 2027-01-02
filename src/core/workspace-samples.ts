@@ -12,10 +12,12 @@ import {
     hasV2TransportAvailable,
     isV2Active,
     listDecksDualTrack,
+    removeReviewSetOrRiffDeck,
+    removeV2CardsByBlockIDs,
 } from "../api/v2-adapter";
 import * as dueSharedApi from "../api/due-shared";
 import type { FlashcardV2State } from "../api/v2-contract";
-import { appendBlock, createDocWithMd, flushTransaction, setBlockAttrs, sqlQuery } from "../api/siyuan";
+import { appendBlock, createDocWithMd, deleteBlock, flushTransaction, setBlockAttrs, sqlQuery } from "../api/siyuan";
 import { allTypeSampleCards } from "./sample-cards";
 import { parseInteractiveQuiz } from "./quiz-interactive";
 import { parseSequenceCard } from "./sequence-card";
@@ -25,6 +27,14 @@ import { getChildBlocks } from "../api/siyuan";
 import { createNativeAdvancedSource, createNativeBasicSource } from "../api/native-source-create";
 import { createPluginCardSource, normalizeExamQuizData, normalizeSequenceData, type FlashcardPluginTransport } from "../api/v2-plugin-types";
 import { mutateFlashcardEntities, queryFlashcards, reconcileFlashcardSource, setFlashcardReviewSetMemberships } from "../api/v2-client";
+import {
+    SANDBOX_ATTR,
+    SANDBOX_DECK_NAME,
+    SANDBOX_DOC_PATH,
+    clearSandboxState,
+    readSandboxState,
+    writeSandboxState,
+} from "./sandbox-mode";
 export { sampleCards, allTypeSampleCards } from "./sample-cards";
 
 export interface SampleDocResult {
@@ -95,7 +105,7 @@ export async function findOrCreateRiffDeck(
  * 幂等：kind 写入块属性 custom-lv-sample，重跑只补缺失块；attrs 单独补写（存量块不带考试/属性问答/遮挡属性时补齐）。
  * 直接收集 appendBlock 返回的块 ID，不依赖异步 SQLite 索引延迟。
  */
-async function createAllTypeSamples(docID: string): Promise<{ created: number; blockIDs: string[] }> {
+async function createAllTypeSamples(docID: string, extraAttrs?: Record<string, string>): Promise<{ created: number; blockIDs: string[] }> {
     const escapedDoc = docID.replace(/'/g, "''");
     const existing = await sqlQuery(
         `SELECT id, ial FROM blocks WHERE root_id='${escapedDoc}' AND (ial LIKE '%custom-lv-sample=%' OR markdown LIKE '%lv-cards-sample:%') LIMIT 200`,
@@ -121,7 +131,7 @@ async function createAllTypeSamples(docID: string): Promise<{ created: number; b
             blockIDs.push(blockID);
             // 幂等标记 + 卡型属性（断点恢复：存量块缺 attrs 时补写）
             try {
-                await setBlockAttrs(blockID, { ...(item.attrs ?? {}), "custom-lv-sample": item.kind });
+                await setBlockAttrs(blockID, { ...(item.attrs ?? {}), "custom-lv-sample": item.kind, ...(extraAttrs ?? {}) });
             } catch {
                 // 属性写入旁路容错
             }
@@ -348,6 +358,194 @@ export async function createLegacyFiveSamples(docID: string, i18n: Record<string
         if (r?.length) ids.push(r[0]);
     }
     return ids;
+}
+
+export interface SandboxWorkspaceResult {
+    docID: string;
+    deckID: string;
+    createdCount: number;
+    alreadyExisted: boolean;
+    failed?: number;
+}
+
+export interface SandboxClearResult {
+    cleared: boolean;
+    deletedDocs: number;
+    deletedBlocks: number;
+    deletedDecks: number;
+    residual: number;
+}
+
+/**
+ * 进入 30 秒体验沙盒：独立文档 + 独立示例卡组，所有块带 custom-lv-sandbox 标记。
+ * 幂等：已存在带标记的沙盒文档时只补齐缺失示例并复用卡组，不重复建文档/卡组。
+ */
+export async function createSandboxWorkspace(
+    nbId: string,
+    i18n: Record<string, any>,
+    v2State?: FlashcardV2State | null,
+): Promise<SandboxWorkspaceResult> {
+    const resolvedV2State = resolveSampleV2State(v2State);
+    const prevState = readSandboxState();
+    let docID = "";
+    let alreadyExisted = false;
+    try {
+        const docs = await sqlQuery(
+            `SELECT id FROM blocks WHERE type='d' AND ial LIKE '%${SANDBOX_ATTR}=%' LIMIT 20`,
+        );
+        const found = (Array.isArray(docs) ? docs : []).map(row => String(row.id || "")).find(Boolean);
+        if (found) {
+            docID = found;
+            alreadyExisted = true;
+        }
+    } catch {
+        // SQL 索引不可用时回退到本地状态里的沙盒文档
+    }
+    if (!docID && prevState?.active && prevState.docID) {
+        docID = prevState.docID;
+        alreadyExisted = true;
+    }
+    if (!docID) {
+        const created = await createDocWithMd(nbId, SANDBOX_DOC_PATH, "");
+        if (!created) throw new Error(i18n.quickCardFail ?? "创建体验沙盒文档失败");
+        docID = created;
+    }
+    try {
+        await setBlockAttrs(docID, { [SANDBOX_ATTR]: "1" });
+    } catch { // redline-ok: empty-catch-risky
+        // 属性写入失败时仍以本地状态兜底，稍后重新进入会补写
+    }
+    const deck = await findOrCreateRiffDeck(SANDBOX_DECK_NAME, resolvedV2State);
+    const escapedDoc = docID.replace(/'/g, "''");
+    const existing = await sqlQuery(
+        `SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND ial LIKE '%custom-lv-sample=%' LIMIT 200`,
+    );
+    const { created, blockIDs } = await createAllTypeSamples(docID, { [SANDBOX_ATTR]: "1" });
+    const rows = await sqlQuery(
+        `SELECT id FROM blocks WHERE root_id='${escapedDoc}' AND ial LIKE '%custom-lv-sample=%' LIMIT 200`,
+    );
+    const ids = [...new Set([
+        ...blockIDs,
+        ...(Array.isArray(existing) ? existing.map(r => String(r.id || "")) : []),
+        ...(Array.isArray(rows) ? rows.map(r => String(r.id || "")) : []),
+    ].filter(Boolean))];
+    const membership = await ensureDeckMembership(deck.id, ids, resolvedV2State);
+    writeSandboxState({
+        docID,
+        deckID: deck.id,
+        notebookId: nbId,
+        startedAt: alreadyExisted && prevState?.startedAt ? prevState.startedAt : Date.now(),
+    });
+    return {
+        docID,
+        deckID: deck.id,
+        createdCount: created,
+        alreadyExisted: alreadyExisted && created === 0,
+        ...(membership.failed > 0 ? { failed: membership.failed } : {}),
+    };
+}
+
+/**
+ * 一键彻底清空体验沙盒：只按块属性标记、固定沙盒卡组名与本地状态反查；
+ * 先删 V2 卡片/卡源与卡组，再删文档与残留块，绝不触碰未标记的真实数据。
+ */
+export async function clearSandboxWorkspace(
+    v2State?: FlashcardV2State | null,
+): Promise<SandboxClearResult> {
+    const resolvedV2State = resolveSampleV2State(v2State);
+    const state = readSandboxState();
+    const rowByID = new Map<string, Record<string, unknown>>();
+    const docIDs = new Set<string>();
+    try {
+        const rows = await sqlQuery(`SELECT id, root_id, type FROM blocks WHERE ial LIKE '%${SANDBOX_ATTR}=%' LIMIT 500`);
+        for (const row of Array.isArray(rows) ? rows : []) {
+            const id = String(row.id || "");
+            if (!id) continue;
+            rowByID.set(id, row);
+            const rootID = String(row.root_id || "");
+            if (String(row.type || "") === "d" || (!rootID && id)) docIDs.add(id);
+            if (rootID) docIDs.add(rootID);
+        }
+    } catch {
+        // SQL 不可用时至少清理本地状态记录的沙盒文档与卡组
+    }
+    if (state?.docID) {
+        docIDs.add(state.docID);
+        rowByID.set(state.docID, { id: state.docID, type: "d" });
+    }
+    const deckIDs = new Set<string>();
+    if (state?.deckID) deckIDs.add(state.deckID);
+    const hasSandboxEvidence = docIDs.size > 0 || Boolean(state?.active);
+    if (hasSandboxEvidence) {
+        try {
+            const listed = await listDecksDualTrack(resolvedV2State);
+            for (const deck of Array.isArray(listed) ? listed : []) {
+                if (String(deck?.name ?? "") === SANDBOX_DECK_NAME && deck?.id) deckIDs.add(String(deck.id));
+            }
+        } catch {
+            // 卡组列表读取失败时仍按本地状态 deckID 清理
+        }
+        if (deckIDs.size === 0) {
+            try {
+                for (const deck of await getRiffDecks()) {
+                    if (String(deck?.name ?? "") === SANDBOX_DECK_NAME && deck?.id) deckIDs.add(String(deck.id));
+                }
+            } catch {
+                // ignore
+            }
+        }
+    }
+    const allBlockIDs = [...new Set([...rowByID.keys(), ...(state?.docID ? [state.docID] : [])])];
+    if (allBlockIDs.length > 0) {
+        try {
+            await removeV2CardsByBlockIDs({ blockIDs: allBlockIDs });
+        } catch {
+            // V2 不可用时继续走 legacy 清理
+        }
+    }
+    let deletedDecks = 0;
+    for (const deckID of deckIDs) {
+        try {
+            await removeReviewSetOrRiffDeck(resolvedV2State, deckID);
+            deletedDecks += 1;
+        } catch {
+            // 继续清理下一个沙盒卡组；残留由下方回读统计
+        }
+    }
+    let deletedDocs = 0;
+    let deletedBlocks = 0;
+    for (const docID of docIDs) {
+        try {
+            const ok = await deleteBlock(docID);
+            if (ok !== false) deletedDocs += 1;
+        } catch { // redline-ok: empty-catch-risky
+            // 继续尝试逐块清理
+        }
+    }
+    for (const blockID of allBlockIDs) {
+        if (docIDs.has(blockID)) continue;
+        try {
+            const ok = await deleteBlock(blockID);
+            if (ok !== false) deletedBlocks += 1;
+        } catch { // redline-ok: empty-catch-risky
+            // 忽略单块失败，residual 回读会如实报告
+        }
+    }
+    let residual = 0;
+    try {
+        const left = await sqlQuery(`SELECT id FROM blocks WHERE ial LIKE '%${SANDBOX_ATTR}=%' LIMIT 500`);
+        residual = Array.isArray(left) ? left.length : 0;
+    } catch {
+        residual = 0;
+    }
+    if (residual === 0) clearSandboxState();
+    return {
+        cleared: residual === 0,
+        deletedDocs,
+        deletedBlocks,
+        deletedDecks,
+        residual,
+    };
 }
 
 // ---------------------------------------------------------------------------

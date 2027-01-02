@@ -239,6 +239,28 @@
     let settingsHealth = $state(getSettingsHealth?.() ?? { aiConfigured: false });
     // svelte-ignore state_referenced_locally -- synced on toggle click.
     let privacyEnabled = $state(presentationPrivacy?.isEnabled?.() ?? false);
+    let sandboxActive = $state(dashboardBase.isSandboxActive?.() ?? false);
+    let sandboxBusy = $state(false);
+    async function enterSandboxFromHub() {
+        if (sandboxBusy || !dashboardBase.enterSandbox) return;
+        sandboxBusy = true;
+        try {
+            await dashboardBase.enterSandbox();
+            sandboxActive = dashboardBase.isSandboxActive?.() ?? false;
+        } finally {
+            sandboxBusy = false;
+        }
+    }
+    async function clearSandboxFromHub() {
+        if (sandboxBusy || !dashboardBase.clearSandbox) return;
+        sandboxBusy = true;
+        try {
+            await dashboardBase.clearSandbox();
+            sandboxActive = dashboardBase.isSandboxActive?.() ?? false;
+        } finally {
+            sandboxBusy = false;
+        }
+    }
     function togglePrivacyFromHub() {
         presentationPrivacy?.toggle();
         privacyEnabled = presentationPrivacy?.isEnabled?.() ?? !privacyEnabled;
@@ -767,6 +789,14 @@
             </div>
             {/if}
             <div class="lv-hub-body">
+        {#if sandboxActive}
+            <div class="lv-card2" role="status" data-testid="sandbox-active-banner" style="display:flex;align-items:center;justify-content:space-between;gap:var(--lv-sp-2);flex-wrap:wrap;margin-bottom:var(--lv-sp-3);padding:calc(var(--lv-space-unit) * 3) var(--lv-sp-4);">
+                <span><strong>{tx(i18n, "sandboxActiveTitle", "30 秒体验沙盒进行中")}</strong> · {tx(i18n, "sandboxActiveHint", "仅含示例数据，可一键清空且不留残留")}</span>
+                <button type="button" class="b3-button b3-button--outline" data-testid="sandbox-clear-hub" disabled={sandboxBusy} onclick={clearSandboxFromHub}>
+                    {sandboxBusy ? tx(i18n, "sandboxClearing", "正在清空…") : tx(i18n, "sandboxClear", "一键清空沙盒")}
+                </button>
+            </div>
+        {/if}
         <!-- 错误边界（450）：{#key} 使边界随页签重建，单子页崩溃不拖垮中心，切换自愈 -->
         {#key active}
             {#if active !== "authoring"}
@@ -790,7 +820,7 @@
                 {/snippet}
                 {#if active === "overview"}
                     <!-- T08：注入页签切换（待处理分区直达收件箱） -->
-                    <Dashboard ctx={{ ...dctx, openHubTab: (id: string) => switchTab(id) }} />
+                    <Dashboard ctx={{ ...dctx, openHubTab: (id: string) => switchTab(id), isSandboxActive: () => sandboxActive, enterSandbox: enterSandboxFromHub, clearSandbox: clearSandboxFromHub }} />
                 {:else if active === "manage"}
                     {#key managerDeckScope?.id ?? ""}
                     <Manager ctx={{ ...managerCtx, initialBlockID: managerInitialBlockID, onInitialBlockConsumed: () => (managerInitialBlockID = ""), onCardContentSaved: handleManagerCardSaved, deckScope: managerDeckScope, clearDeckScope: () => (managerDeckScope = null), openDecksTab: () => switchTab("decks"), openReviewScope: dctx.openReviewScope }} />

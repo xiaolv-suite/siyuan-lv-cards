@@ -47,6 +47,7 @@ import { createProgressiveChannel, getHostDelegates } from "@/bootstrap/host-del
 import { loadAiChat, loadDialogExtrasModule } from "@/bootstrap/chunk-loaders";
 import { assertLvAiChannelAllowed } from "@/libs/lv-ai-gate";
 import type { BatchRepairProposal } from "@/core/maintenance-repair";
+import { isSandboxActive } from "@/core/sandbox-mode";
 
 function cloneStore<T>(value: T): T {
     return JSON.parse(JSON.stringify(value));
@@ -290,6 +291,9 @@ export function buildHubMountProps(
                 }),
             } : {}),
             openOnboarding: () => plugin.openOnboarding(),
+            isSandboxActive: () => isSandboxActive(),
+            enterSandbox: () => plugin.enterExperienceSandbox ? plugin.enterExperienceSandbox() : Promise.resolve(false),
+            clearSandbox: () => plugin.clearExperienceSandbox ? plugin.clearExperienceSandbox() : Promise.resolve(false),
             getAIBatches: () => plugin.aiBatches.batches,
             getLeechCards: () => {
                 const items = leechCards(plugin.revlog, plugin.settings.leechThreshold);

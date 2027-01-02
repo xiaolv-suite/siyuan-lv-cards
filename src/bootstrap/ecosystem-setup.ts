@@ -1120,6 +1120,7 @@ export function setupPluginMenusAndCommands(plugin: any): void {
 }
 
 import { type TopbarMenuConfig } from "@/bootstrap/topbar-menu";
+import { isSandboxActive } from "@/core/sandbox-mode";
 
 export function buildPluginTopbarMenuProps(plugin: any): TopbarMenuConfig {
     return {
@@ -1130,6 +1131,7 @@ export function buildPluginTopbarMenuProps(plugin: any): TopbarMenuConfig {
             profile: plugin.presentationPrivacyController.getState().profile,
         },
         i18n: plugin.i18n,
+        sandboxActive: isSandboxActive(),
         actions: {
             openDashboard: () => plugin.openTabOf(TAB_DASHBOARD),
             openReview: () => plugin.openTabOf(TAB_REVIEW),
@@ -1139,6 +1141,8 @@ export function buildPluginTopbarMenuProps(plugin: any): TopbarMenuConfig {
             openAIWizard: () => plugin.openAIWizard(),
             openSettingsDialog: () => plugin.openSettingsDialog(),
             togglePresentationPrivacy: () => plugin.togglePresentationPrivacy(),
+            enterSandbox: () => plugin.enterExperienceSandbox?.(),
+            clearSandbox: () => plugin.clearExperienceSandbox?.(),
         },
     };
 }
