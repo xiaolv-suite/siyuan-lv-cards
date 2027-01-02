@@ -2260,7 +2260,7 @@ export async function getDiagnostics(plugin: any): Promise<Record<string, unknow
     });
     const ankiOnline = await probeAnkiConnection(plugin.settings.ankiClientUrl, plugin.settings.ankiClientKey, plugin.i18n);
     return {
-        version: plugin.version || "2027.1.0",
+        version: plugin.version || "2027.1.1",
         kernel: await kernelVersion().catch(() => "unknown"),
         ankiOnline,
         storage: stats,

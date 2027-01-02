@@ -28,22 +28,22 @@
 
 ---
 
-## 🚀 本次更新要点（v2027.1.0 · 2027.1.0 统一大版本：SQL 清零 + 四原语接入 + kernel timeout 清理）
+## 🚀 本次更新要点（v2027.1.1 · 2027.1.1 收尾版：内核契约 + 兼容读门禁 + kit #109 投影 + 预算/CSS 收口）
 
-> 本版为 2027.1.0 统一发版之闪卡仓：O6 SQL 无 LIMIT 12 处清零并纳入根仓 O6 默认 strict；四原语首批接入（`src/core/secrets.ts` 宿主只读收口 `isHostReadOnly`，AI 治理/备份/修复 history 接 `trimBoundedLogEntries`）；同步根仓 kit #99/#100 四原语加固 + B8 bridge fail-closed 与 kit #102 host-readonly 收口投影；清理 `kernel.js` 2 处 `setTimeout`（goja 沙箱无宿主定时器）；同步 `!important` 基线 6,697/138。不改用户 Markdown、卡片 schema/复习排期、预算阈值与 tracked `package.zip.sha256`（保持 v2026.12.75 Release 值）。
+> 本版为 2027.1.1 收尾版之闪卡仓：补齐 T-W4-07 共享内核端点契约（PR #173：39 端点/4 nonKernel，3.9 全量零 diff + 4.0 七类字段级 diff）；落地四原语第二批兼容读门禁（PR #174：settings/revlog 真实历史快照 N-1/N-2 + lv-boundary-schema 串行迁移，未知/未来版本 fail-closed 并隔离）；同步根仓 #109 T-W3-13 PR2 kit 投影（PR #176：host-readonly + bounded-log 三日志环，lock generated=54 不变）；CSS 等价瘦身 9B 并将 bundle-budget ratchet 收紧至 v2027.1.0 实测 289,049 B（PR #175）；合并 Dependabot npm-minor-patch（PR #121）。不改用户 Markdown、卡片 schema/复习排期、pins/tag 与 tracked `package.zip.sha256`（保持 v2027.1.0 Release 值等 Linux Release 回写）。
 
-- **O6 SQL 无 LIMIT 清零（PR #165）**：12 处查询改为分片 ≤64 / 显式 `LIMIT`（`due-shared`、`siyuan` API、`dialog-actions`/`host-delegates`、维护修复控制器、报告写入、复习面包屑/队列质量、维护页与标签管理），新增 `tests/o6-cards-sql-limit.spec.ts`；根仓 O6 门禁默认 strict，8 仓实跑 0 命中。
-- **四原语首批接入（PR #169）**：`src/core/secrets.ts` 宿主只读判断换 `isHostReadOnly`（保留 `settingsWindow`/`openInWindow` 与 `readOnlyFallback` 结构）；`cost-ledger.ts`（cap 2000，按数值 `at` 保留当月完整性）、`kill-switch.ts`（events cap 50）、`mcp-write-backups`（`status=active` 不被 TTL 误删）、`legacy-exam-repair.ts`（history cap 10）、`provenance.ts`/`content-versions.ts`（仅 `maxEntries` 保护回滚版本）接 `trimBoundedLogEntries`。
-- **kit #99/#100/#102 同步（PR #167 / #168）**：同步 `lv-boundary-schema`/`lv-bounded-log`/`lv-host-readonly`/`lv-window-bus`、B8 `ecosystem-bridge-kit` unknown fail-closed 与 `lv-ai-router`/`lv-secret-host` host-readonly 收口投影；`.lv-kit.lock.json` 刷新（generated=54 不变）。
-- **kernel.js setTimeout 清理（PR #170）**：`src/kernel/lv-cards-capability.ts` 移除 2 处 `setTimeout`（goja 无宿主定时器），新增 `kernel-goja-env-guard` 守卫 `kernel.js` 无 `setTimeout`/DOM/require。
-- **红线基线（PR #166）**：`scripts/important-baseline.json` 同步 `!important` 6,697/138。
-- **生态同发版（2027.1.0）**：SQL 无 LIMIT 清零 + O6 默认 strict、B8 unknown fail-closed、四原语加固与 8 仓首批接入、雷切 JS→TS 70/70、T-W4-07 PR4 共享契约 fixture 与 speed 首仓接入、`!important` 6,697/138、lv-cards kernel timeout 清理。
-- **本地构建（2027-01-01，Windows TZ=UTC，v2027.1.0 发版准备）**：`dist/index.js` 899,375 B（gzip 289,049 B，ratchet 314,206 B / hard 340,000 B）、`dist/index.css` 145,547 B、`dist/kernel.js` 84,675 B、`dist/plugin.json` 3,013 B（version 2027.1.0）、`package.zip` 2,682,509 B / SHA-256 `9e631ef62c686ec30d558681b153ddc3d67e2875b605ef50dac02e06e3c469f9`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2026.12.75 Release 值等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 契约全过）。
-- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品体积与散列以 `v2027.1.0` tag CI Release 实际资产为准（本轮不改预算 JSON、基线或 sidecar，不预写未发布散列）。
+- **T-W4-07 PR4 共享内核端点契约（PR #173）**：新增 `scripts/kernel-contract-probe.cjs`、`tests/fixtures/siyuan-api-contract.json` 与 `tests/kernel-endpoint-contract.spec.ts`，锁定 39 端点/4 nonKernel 与 subsetSha256 封条，3.9 全量零 diff、4.0 七类字段级 diff、upstreamOnly 不误报。
+- **四原语第二批兼容读门禁（PR #174）**：新增 `src/core/compat-read-gate.ts` 接入 `lv-boundary-schema` 的 `parseLvBoundaryJson`，覆盖 settings（历史 v1 真快照 v2026.12.0/v2026.12.75 → 当前 v2 串行迁移）与 revlog（v1 legacy / v2 sharded meta 真快照）历史兼容；未知/未来/非法版本 fail-closed 并透传隔离副本；`src/bootstrap/storage-loader.ts` 接入加载门禁。
+- **kit #109 投影同步（PR #176）**：同步根仓 #109 T-W3-13 PR2：`src/libs/lv-notice-kit.ts` 2 处宿主只读判断改用 `isHostReadOnly`；`lv-secret-host.ts` diagnostics ring（at）、`lv-kernel-mcp.ts` auditLog（ts）、`ecosystem-bridge-kit.ts` bridge diagnostics ring（at）改用 `trimBoundedLogEntries` 并原地 splice 保持共享数组引用；`tests/ecosystem-reliability/_helpers.cjs` 补 bounded-log 白名单；`.lv-kit.lock.json` 刷新，generated=54 不变。
+- **CSS 瘦身与预算收紧（PR #175）**：`src/index.scss` 等价去掉 3 处默认百分比（-9 B），`bundle-budget.json` ratchet 基线按 v2027.1.0 实测收紧 289,049 B（hard 340,000 / warn 310,000 不变）；当前 gzip 292,250 B ≤ 棘轮 294,829 B（余 2,579 B）。
+- **依赖维护（PR #121）**：Dependabot npm-minor-patch 依赖组升级。
+- **本地构建（2027-01-02，Windows TZ=UTC，v2027.1.1 发版准备）**：`dist/index.js` 908,337 B（gzip 292,250 B，ratchet 294,829 B / hard 340,000 B）、`dist/index.css` 145,538 B、`dist/kernel.js` 84,706 B、`dist/plugin.json` 3,013 B（version 2027.1.1）、`package.zip` 2,685,661 B / SHA-256 `53f954879820519b46bbb04474f146a02c39d367ad199ca36b901aff40c6fe26`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2027.1.0 Release 值等 Linux Release 回写）；`pnpm build` PASS（smoke-dist 契约全过）。
+- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品体积与散列以 `v2027.1.1` tag CI Release 实际资产为准。
 
 <details>
 <summary>📜 历史版本更新日志摘要（点击展开 / 收起）</summary>
 
+- **v2027.1.0**：2027.1.0 统一大版本——O6 SQL 无 LIMIT 12 处清零、四原语首批接入、kit #99/#100/#102 投影同步、kernel.js 2 处 setTimeout 清理与 `!important` 6,697/138（PR #165–#170）。
 - **v2026.12.75**：B6/B4/B1 缺陷修复——标签目录分页、密钥托管写入迁移 `lv-secret-host`、卸载前持久化冲刷与 kit #94 同步（PR #162）。
 - **v2026.12.74**：WP2 共享 kit 收尾——lv-ui 浅色 muted 对比度 `#26262ea3 → #26262eb0`、notice-kit 7 处小字号统一 12px 与 Stage B sync-kit（PR #159）。
 - **v2026.12.72**：T-W2-16/lv-http/lv-ial、T-W2-12 sync-safe、T-W2-17 kernel-readonly 薄壳、T-W2-13 keyed `{#each}` 清零、T-W3-11 12px 与 12.72 sync-kit（PR #149–#156）。

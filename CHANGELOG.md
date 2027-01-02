@@ -1,5 +1,20 @@
 # Changelog
 
+## v2027.1.1 - 2027-01-02
+
+### 2027.1.1 · 收尾版（闪卡）：T-W4-07 内核端点契约、四原语第二批兼容读门禁、kit #109 投影与预算/CSS 收口
+
+> 承接 `v2027.1.0`。本版为 2027.1.1 收尾版之闪卡仓：补齐 T-W4-07 共享内核端点契约（PR #173）；落地四原语第二批兼容读门禁（PR #174：settings/revlog 真实历史快照 + lv-boundary-schema 串行迁移，未知/未来版本 fail-closed 隔离）；同步根仓 kit #109 T-W3-13 PR2 投影（PR #176：host-readonly + bounded-log 三日志环，generated=54 不变）；CSS 等价瘦身 9B 并将 bundle-budget ratchet 收紧至 v2027.1.0 实测 289,049 B（PR #175）；合并 Dependabot npm-minor-patch（PR #121）。不改用户 Markdown、卡片 schema/复习排期、pins/tag；tracked `package.zip.sha256` 保持 v2027.1.0 Release 实际资产值，待 v2027.1.1 Linux Release 后回写。
+
+- **T-W4-07 PR4 内核端点契约（PR #173）**：`scripts/kernel-contract-probe.cjs` + `tests/fixtures/siyuan-api-contract.json` + `tests/kernel-endpoint-contract.spec.ts`；39 端点 / 4 nonKernel / subsetSha256 封条，3.9 全量零 diff、4.0 七类字段级 diff、upstreamOnly 不误报。
+- **四原语第二批兼容读门禁（PR #174）**：新增 `src/core/compat-read-gate.ts` 接入 kit `lv-boundary-schema`（`parseLvBoundaryJson`、`compatVersions` 串行 `migrate`），覆盖 settings（历史 v1 真快照 v2026.12.0/v2026.12.75 → 当前 v2）与 revlog（v1 legacy / v2 sharded meta 真快照）；未知/未来/非法版本 fail-closed 并透传隔离副本；`src/bootstrap/storage-loader.ts` 接入；`tests/fixtures/compat/` 新增 README（标 git 来源）与 4 份真实快照 + `tests/compat-read-gate.spec.ts`。
+- **kit #109 投影（PR #176）**：`src/libs/lv-notice-kit.ts` 2 处宿主只读改用 `isHostReadOnly`；`src/libs/lv-secret-host.ts` diagnostics ring（at）、`src/libs/lv-kernel-mcp.ts` auditLog（ts）、`src/libs/ecosystem-bridge-kit.ts` bridge diagnostics ring（at）改 `trimBoundedLogEntries` 并原地 splice 保持共享数组引用；`tests/ecosystem-reliability/_helpers.cjs` 补 bounded-log；`.lv-kit.lock.json` 刷新（generated=54 不变）。
+- **CSS 瘦身与预算收紧（PR #175）**：`src/index.scss` 等价去除默认百分比（-9 B）；`bundle-budget.json` ratchetBaselineBytes 按 v2027.1.0 实测收紧至 289,049 B（hard 340,000 / warn 310,000 不变）；当前 gzip 292,250 B ≤ 棘轮 294,829 B。
+- **依赖维护（PR #121）**：npm-minor-patch 依赖组升级。
+- **本地构建（2027-01-02，Windows TZ=UTC，v2027.1.1 发版准备）**：`dist/index.js` 908,337 B（gzip 292,250 B；ratchet 294,829 B / hard 340,000 B）、`dist/index.css` 145,538 B、`dist/kernel.js` 84,706 B、`dist/plugin.json` 3,013 B（version 2027.1.1）、`package.zip` 2,685,661 B / SHA-256 `53f954879820519b46bbb04474f146a02c39d367ad199ca36b901aff40c6fe26`（本地 Windows 快照；tracked `package.zip.sha256` 保持 v2027.1.0 Release 值）；`pnpm build` PASS。
+- **版本与文档**：`package.json`、`plugin.json`、`src/core/lvcards-package.ts`、`src/bootstrap/dialog-actions.ts`、`tests/wave2-cards-1260.spec.ts`、中英文 README、`CHANGELOG.md`、`docs/CURRENT-STATUS.md`、`docs/releases/release-notes-2027.1.1.md`、`docs/v2027.1.1-change-log.md` 同步 `2027.1.1`；README 仅最新 `v2027.1.1` 直显，`v2027.1.0` 移入折叠区。
+- **验证口径**：`pnpm check`、`check-i18n`、`check-governance`、`check:docs-facts`、全量 `pnpm test`、`pnpm test:ecosystem:reliability`、`pnpm build`、`pnpm check:bundle`、`CARDS_UI_REGRESSION_STRICT=1 pnpm run test:ui` 与 `node scripts/check-redlines.mjs` 由 PR CI 复核；制品与散列以 `v2027.1.1` tag CI Release 实际资产为准。
+
 ## v2027.1.0 - 2027-01-01
 
 ### 2027.1.0 · 统一大版本（闪卡）：O6 SQL 无 LIMIT 清零、四原语首批接入与 kernel timeout 清理
