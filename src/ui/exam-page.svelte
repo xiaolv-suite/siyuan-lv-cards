@@ -13,6 +13,8 @@
     import { createExamPlansChangedNotice, resolveNativePolicyScope, type NativePolicyScope, type PolicyScopeChoice } from "@/core/exam-plan-sync";
     import { createPolicyWriteGuard, studyPolicySignature, studyPolicySyncDecision } from "@/core/fsrs-helper";
     import { validateExamPlanInput } from "@/core/exam-plan-validation";
+    import { evaluateExamSprintPrompt, type ExamSprintPlan } from "@/core/exam-sprint";
+    import { applyExamSprintMoves, previewExamSprint, type ExamSprintPreviewResult } from "./exam-sprint-runner";
     import type { RevlogData } from "@/core/revlog";
     import { trapFocus, restoreFocusAfterClose } from "@/libs/focus-trap";
     import LvChip from "./kit/LvChip.svelte";
@@ -402,6 +404,128 @@
         }
     }
 
+    // ---- T-P2-11 考前冲刺压缩排期：绑定考试日且剩余 ≤30 天自动提示；用户确认后才改到期日 ----
+    type SprintNote = { text: string; tone: "ok" | "warn" | "muted" };
+    let sprintBusyId = $state("");
+    let sprintNotes = $state<Record<string, SprintNote>>({});
+    let sprintDismissed = $state<Record<string, boolean>>({});
+
+    function sprintT(key: string, fallback: string): string {
+        const value = (t.exam as Record<string, unknown> | undefined)?.[key];
+        return typeof value === "string" && value ? value : fallback;
+    }
+
+    function sprintFill(template: string, params: Record<string, string | number>): string {
+        let out = template;
+        for (const [key, value] of Object.entries(params)) {
+            out = out.split(`\${${key}}`).join(String(value));
+        }
+        return out;
+    }
+
+    function setSprintNote(planID: string, text: string, tone: SprintNote["tone"]) {
+        sprintNotes = { ...sprintNotes, [planID]: { text, tone } };
+    }
+
+    function sprintPromptFor(plan: ExamPlan) {
+        return evaluateExamSprintPrompt(plan, Date.now());
+    }
+
+    function buildSprintConfirmText(preview: ExamSprintPreviewResult, sp: ExamSprintPlan): string {
+        const lines: string[] = [];
+        lines.push(sprintFill(
+            sprintT(
+                "sprintConfirmBody",
+                "将把 ${overflow} 张到期日在考试日之后的卡片压回考前：首轮分布在 ${days} 个学习日，第 2 轮安排在后续学习日（模型计划共 ${rounds} 轮）。只改这些卡片的内核到期时间，不改卡片原文。",
+            ),
+            { overflow: sp.moves.length, days: sp.dayLoad.length, rounds: sp.roundsPlanned },
+        ));
+        if (sp.dayLoad.length > 0) {
+            const dates = sp.dayLoad.map((d) => formatSprintDay(d.dueMs)).join(isChinese ? "、" : ", ");
+            lines.push(sprintFill(sprintT("sprintConfirmDates", "首轮日期：${dates}"), { dates }));
+        }
+        if (sp.skippedSuspended > 0) {
+            lines.push(sprintFill(
+                sprintT("sprintConfirmSuspended", "另有 ${n} 张暂停/埋藏卡保持原样，不会改期。"),
+                { n: sp.skippedSuspended },
+            ));
+        }
+        if (preview.truncated) {
+            lines.push(sprintT("sprintTruncated", "范围卡片超过单次读取上限，本次只处理已读取的卡片。"));
+        }
+        return lines.join("\n");
+    }
+
+    function formatSprintDay(ms: number): string {
+        const d = new Date(ms);
+        const pad = (n: number) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    async function startExamSprint(plan: ExamPlan) {
+        if (sprintBusyId) return;
+        sprintBusyId = plan.id;
+        setSprintNote(plan.id, sprintT("sprintScanning", "正在读取范围内卡片并计算压缩排期…"), "muted");
+        try {
+            const preview = await previewExamSprint({
+                plan,
+                v2State: resolveV2(),
+                dailyCap: getDailyCap(),
+            });
+            const sp = preview.plan;
+            if (sp.reason === "no-overflow") {
+                setSprintNote(plan.id, sprintT("sprintNoOverflow", "范围内没有到期日落在考试日之后的卡片，无需压缩。"), "ok");
+                return;
+            }
+            if (sp.reason === "not-enough-days") {
+                setSprintNote(plan.id, sprintT("sprintNotEnoughDays", "距考试不足 2 个学习日，无法保证「首轮 + 后续学习日第 2 轮」，未做任何修改。"), "warn");
+                return;
+            }
+            if (sp.reason !== "ok" || sp.moves.length === 0) {
+                setSprintNote(plan.id, sprintT("sprintIneligible", "当前计划不在可压缩范围（已停用、已归档或考试日期无效），未做任何修改。"), "warn");
+                return;
+            }
+            const confirmed = await lvConfirm({
+                title: sprintT("sprintConfirmTitle", "开启考前冲刺压缩排期"),
+                content: buildSprintConfirmText(preview, sp),
+            });
+            if (!confirmed) {
+                setSprintNote(plan.id, sprintT("sprintCancelled", "已取消，未修改任何到期日。"), "muted");
+                return;
+            }
+            const result = await applyExamSprintMoves({ v2State: resolveV2(), moves: sp.moves });
+            const days = sp.dayLoad.length;
+            let text: string;
+            let tone: SprintNote["tone"];
+            if (result.failed === 0 || result.applied > 0) {
+                const base = result.failed === 0
+                    ? sprintFill(
+                        sprintT("sprintApplied", "已把 ${n} 张超考期卡片压回考前：首轮分布在 ${days} 个学习日，第 2 轮排在后续学习日（模型共 2 轮）。"),
+                        { n: result.applied, days },
+                    )
+                    : sprintFill(
+                        sprintT("sprintPartial", "已改期 ${applied} 张，失败 ${failed} 张（失败卡片保持原到期日）。首轮分布在 ${days} 个学习日，第 2 轮排在后续学习日（模型共 2 轮）。"),
+                        { applied: result.applied, failed: result.failed, days },
+                    );
+                text = preview.truncated
+                    ? `${base} ${sprintT("sprintTruncated", "范围卡片超过单次读取上限，本次只处理已读取的卡片。")}`
+                    : base;
+                tone = result.failed === 0 ? "ok" : "warn";
+            } else {
+                text = `${sprintT("sprintFailed", "压缩排期失败：")}${sprintFill(sprintT("sprintAllFailed", "${n} 张卡片均未能改期，请稍后重试。"), { n: result.failed })}`;
+                tone = "warn";
+            }
+            setSprintNote(plan.id, text, tone);
+        } catch (error: unknown) {
+            const reason = friendlyError(error, i18n);
+            const text = `${sprintT("sprintFailed", "压缩排期失败：")}${reason}`;
+            setSprintNote(plan.id, text, "warn");
+            onError(text);
+        } finally {
+            sprintBusyId = "";
+        }
+    }
+
     let formError = $state("");
     let fieldErrors = $state<Record<string, string>>({});
     let saveFailed = $state(false);
@@ -543,6 +667,8 @@
             {@const cram = plan.enabled && isCramActive(plan)}
             {@const target = plan.enabled ? targetFor(plan) : null}
             {@const quota = quotaFor(plan)}
+            {@const sprintPrompt = sprintPromptFor(plan)}
+            {@const sprintNote = sprintNotes[plan.id]}
             {@const policyNote = policyNotes[plan.id]}
             {@const policyScopeResolved = resolvePolicyScope(plan)}
             <div class="lv-card2 lv-plan" class:lv-plan-cram={cram}>
@@ -616,6 +742,52 @@
                         {:else if quota.reason === "done"}
                             <span class="lv-plan-quota-ok"> · {t.exam.quotaDone}</span>
                         {/if}
+                    </div>
+                {/if}
+                <!-- T-P2-11：绑定考试日且剩余 ≤30 天自动提示压缩排期（提醒-确认-写入，未确认不写内核） -->
+                {#if sprintPrompt.eligible && !sprintDismissed[plan.id]}
+                    <div class="lv-plan-sprint" data-testid="exam-sprint-prompt">
+                        <div class="lv-plan-sprint-copy ft__smaller">
+                            <LvIcon name="timer" size={14} />
+                            <span>
+                                <b>{sprintPrompt.daysLeft === 0
+                                    ? sprintT("sprintToday", "今天是考试日")
+                                    : sprintFill(sprintT("sprintPromptTitle", "距考试还剩 ${days} 天：开启考前冲刺压缩排期？"), { days: sprintPrompt.daysLeft ?? 0 })}</b>
+                                <span class="ft__on-surface"> · {sprintT("sprintPromptDesc", "把超考期的卡片压回考前，至少复习 2 轮")}</span>
+                            </span>
+                        </div>
+                        <div class="lv-plan-sprint-actions">
+                            <button
+                                class="b3-button b3-button--small lv-btn-primary"
+                                type="button"
+                                disabled={sprintBusyId === plan.id}
+                                data-testid="exam-sprint-start"
+                                onclick={() => void startExamSprint(plan)}
+                            >
+                                <LvIcon name="zap" size={12} />
+                                <span>{sprintBusyId === plan.id ? "…" : sprintT("sprintAction", "开启压缩排期")}</span>
+                            </button>
+                            <button
+                                class="b3-button b3-button--small b3-button--outline"
+                                type="button"
+                                disabled={sprintBusyId === plan.id}
+                                data-testid="exam-sprint-dismiss"
+                                onclick={() => { sprintDismissed = { ...sprintDismissed, [plan.id]: true }; }}
+                            >
+                                <span>{sprintT("sprintDismiss", "暂不")}</span>
+                            </button>
+                        </div>
+                    </div>
+                {/if}
+                {#if sprintNote}
+                    <div
+                        class="lv-plan-sprintnote ft__smaller"
+                        class:is-ok={sprintNote.tone === "ok"}
+                        class:is-warn={sprintNote.tone === "warn"}
+                        role="status"
+                        data-testid="exam-sprint-note"
+                    >
+                        {sprintNote.text}
                     </div>
                 {/if}
                 <!-- WO-10 补：原生学习策略作用域选择器——卡包/全部计划也能把目标日写进文档或笔记本 -->
@@ -923,6 +1095,50 @@
     }
     .lv-plan-quota-warn { color: var(--lv-color-warning); }
     .lv-plan-quota-ok { color: var(--lv-color-success); }
+    /* T-P2-11 考前冲刺压缩排期提示条（桌面 + 390 自适应，主操作 ≥44px 热区） */
+    .lv-plan-sprint {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--lv-sp-1) var(--lv-sp-2);
+        margin: var(--lv-sp-2) 0 0;
+        padding: calc(var(--lv-space-unit) * 4) calc(var(--lv-space-unit) * 5);
+        border-radius: var(--lv-r-m, 10px);
+        border: 1px solid color-mix(in srgb, var(--lv-color-brand) 26%, var(--lv-border));
+        background: color-mix(in srgb, var(--lv-color-brand) 7%, var(--lv-color-surface));
+        min-width: 0;
+    }
+    .lv-plan-sprint-copy {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--lv-sp-1);
+        flex: 1 1 260px;
+        min-width: 0;
+        text-wrap: pretty;
+        line-height: var(--lv-lh-reading, 1.65);
+    }
+    .lv-plan-sprint-copy > span { min-width: 0; overflow-wrap: anywhere; }
+    .lv-plan-sprint-copy svg { flex: none; margin-top: 0.2em; color: var(--lv-color-brand); }
+    .lv-plan-sprint-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--lv-sp-1);
+        align-items: center;
+        min-width: 0;
+    }
+    .lv-plan-sprintnote {
+        margin: var(--lv-sp-1) 0 0;
+        color: var(--lv-color-text-muted);
+        text-wrap: pretty;
+        overflow-wrap: anywhere;
+        line-height: var(--lv-lh-reading, 1.65);
+    }
+    .lv-plan-sprintnote.is-ok { color: var(--lv-color-success); }
+    .lv-plan-sprintnote.is-warn { color: var(--lv-color-warning); }
+    @media (max-width: 430px) {
+        .lv-plan-sprint { flex-direction: column; align-items: stretch; }
+        .lv-plan-sprint-actions .b3-button { flex: 1 1 auto; min-height: 44px; }
+    }
     .lv-plan-policy {
         margin: var(--lv-sp-2) 0 0;
         color: var(--lv-color-text-muted);

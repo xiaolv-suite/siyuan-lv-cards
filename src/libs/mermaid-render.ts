@@ -31,6 +31,28 @@ export function extractMermaidSource(el: HTMLElement): string {
 
 let mermaidPromise: Promise<boolean> | null = null;
 
+/**
+ * 解析 mermaid SVG 的自然宽度（px）：优先 viewBox 宽度，其次显式 width 属性。
+ * 用于把宽图按自然宽度装进独立横滑画布（窄屏不压缩到看不清，也不撑宽整页）。
+ */
+export function parseMermaidNaturalWidth(svgMarkup: string): number {
+    const markup = String(svgMarkup ?? "");
+    if (!markup) return 0;
+    const vb = /\bviewBox\s*=\s*["']([^"']+)["']/i.exec(markup);
+    if (vb) {
+        const parts = vb[1].trim().split(/[\s,]+/).map(Number);
+        if (parts.length === 4 && Number.isFinite(parts[2]) && parts[2] > 0) {
+            return Math.min(6000, Math.max(1, Math.round(parts[2])));
+        }
+    }
+    const w = /\bwidth\s*=\s*["'](\d+(?:\.\d+)?)(?:px)?["']/i.exec(markup);
+    if (w) {
+        const n = Number(w[1]);
+        if (Number.isFinite(n) && n > 0) return Math.min(6000, Math.max(1, Math.round(n)));
+    }
+    return 0;
+}
+
 function loadMermaidScript(src: string): Promise<boolean> {
     if (typeof document === "undefined" || !document.head) return Promise.resolve(false);
     return new Promise((resolve) => {
@@ -143,6 +165,17 @@ export async function renderMermaidIn(
             const host = document.createElement("div");
             host.className = "lv-mermaid-rendered";
             host.innerHTML = svg;
+            // T-P2-11：给渲染出的 SVG 套自然宽度画布，宽图在 .lv-mermaid-rendered 内独立横滑
+            const svgEl = host.querySelector("svg");
+            const naturalWidth = parseMermaidNaturalWidth(svg);
+            if (svgEl && naturalWidth > 0) {
+                const canvas = document.createElement("div");
+                canvas.className = "lv-mermaid-canvas";
+                canvas.style.width = `${naturalWidth}px`;
+                canvas.style.maxWidth = "none";
+                canvas.appendChild(svgEl);
+                host.replaceChildren(canvas);
+            }
             el.appendChild(host);
             el.classList.remove("lv-mermaid-failed");
             el.classList.add("lv-mermaid-ready");

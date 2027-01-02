@@ -591,6 +591,8 @@
     .lv-card-content {
         overflow-x: auto;
         max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
 
         &.lv-masked {
             :global(mark),
@@ -710,10 +712,16 @@
             height: auto !important;
         }
 
+        // T-P2-11：宽公式（块级/行间）各自成为独立横滑容器，390px 卡面不被撑宽
         :global(.language-math),
         :global(.katex-display) {
+            display: block;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
             overflow-x: auto;
             overflow-y: hidden;
+            -webkit-overflow-scrolling: touch;
             scrollbar-width: thin;
             padding: var(--lv-sp-2) var(--lv-sp-3);
             border-radius: var(--lv-r-m);
@@ -721,9 +729,30 @@
             margin: var(--lv-sp-2) 0;
         }
 
-        :global(pre) {
+        :global(.render-node[data-type="math"]),
+        :global([data-type="NodeMathBlock"]) {
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+        }
+
+        :global(.katex-display) > :global(.katex) {
+            display: inline-block;
+            min-width: max-content;
+            text-align: left;
+        }
+
+        :global(pre),
+        :global([data-type="NodeCodeBlock"]) {
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
             overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
             scrollbar-width: thin;
+        }
+
+        :global(pre) {
             padding: var(--lv-sp-3) var(--lv-sp-4);
             border-radius: var(--lv-r-m);
             background: var(--lv-color-canvas);
@@ -756,10 +785,41 @@
             }
         }
 
+        // T-P2-11：表格独立横滑——外层包装（.table / NodeTable / .lv-table-wrap）承担滚动，裸表自滚动兜底
+        :global(.table),
+        :global([data-type="NodeTable"]),
+        :global(.lv-table-wrap) {
+            display: block;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+            overflow-x: auto;
+            overflow-y: hidden;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+            margin: var(--lv-sp-3) 0;
+        }
+
+        :global(.table) :global(table),
+        :global([data-type="NodeTable"]) :global(table),
+        :global(.lv-table-wrap) :global(table) {
+            display: table;
+            width: max-content;
+            min-width: 100%;
+            max-width: none;
+            overflow: visible;
+        }
+
         :global(table) {
             display: block;
             overflow-x: auto;
+            overflow-y: hidden;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+            box-sizing: border-box;
             max-width: 100%;
+            width: max-content;
+            min-width: 100%;
             border-collapse: collapse;
             margin: var(--lv-sp-3) 0;
             :global(th),
@@ -774,6 +834,21 @@
                 background: var(--lv-color-canvas);
                 font-weight: var(--lv-fw-semibold);
             }
+        }
+
+        :global(.lv-mermaid-rendered) {
+            display: block;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+            overflow-x: auto;
+            overflow-y: hidden;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: thin;
+        }
+
+        :global(.lv-mermaid-rendered) :global(svg) {
+            display: block;
         }
 
         :global(img),
