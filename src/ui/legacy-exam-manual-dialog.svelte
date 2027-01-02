@@ -653,7 +653,7 @@
     .lvm-badge { padding: 1px 7px; border: 1px solid var(--lv-border, rgba(127, 127, 127, .28)); border-radius: 999px; font-size: var(--lv-type-meta-size, 11px); white-space: nowrap; }
     .lvm-badge--kept { border-color: var(--lv-color-accent, var(--b3-theme-primary, #4756bc)); }
     .lvm-qid, .lvm-blockid { font-size: var(--lv-type-meta-size, 11px); color: var(--lv-color-text-muted, #6b7280); overflow-wrap: anywhere; }
-    .lvm-blockid { font-family: var(--lv-font-mono, ui-monospace, monospace); }
+    .lvm-blockid { font-family: var(--b3-font-family-code, ui-monospace, monospace); }
     .lvm-stem { margin: 5px 0 2px; font-weight: 600; overflow-wrap: anywhere; }
     .lvm-reason { margin: 0; font-size: var(--lv-type-meta-size, 12px); color: var(--lv-color-text-muted, #6b7280); overflow-wrap: anywhere; }
     .lvm-item-actions { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }

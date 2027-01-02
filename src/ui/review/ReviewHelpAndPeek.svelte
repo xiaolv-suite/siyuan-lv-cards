@@ -210,7 +210,7 @@
         }
         .lv-kbd2 {
             font-variant-numeric: tabular-nums;
-            font-family: var(--lv-font-mono, monospace);
+            font-family: var(--b3-font-family-code, monospace);
         }
         .lv-help-row {
             display: flex;

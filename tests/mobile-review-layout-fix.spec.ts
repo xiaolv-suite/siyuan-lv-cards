@@ -213,7 +213,7 @@ describe("手机端复习布局与可读性锁", () => {
         expect(extractRule(topbarMedia, "&::after {")).toMatch(/width:\s*44px;[\s\S]*?height:\s*44px;/);
     });
 
-    it("复习工具栏窄屏 36px 图标 + 8px 间距（44px 节距非重叠热区）、编辑收进更多菜单、范围胶囊省略号截断", () => {
+    it("复习工具栏窄屏 44px 真实按钮、编辑收进更多菜单、范围胶囊省略号截断", () => {
         const toolbar = read("src/ui/review/ReviewToolbar.svelte");
         expect(toolbar).not.toContain("max-width: 640px");
         for (const [name, header] of [
@@ -239,16 +239,18 @@ describe("手机端复习布局与可读性锁", () => {
             expect(scopeText).toMatch(/text-overflow:\s*ellipsis;/);
             const btn = extractRule(tools, ".lv-tool-btn {");
             expect(btn).toMatch(/overflow:\s*visible !important;/);
-            expect(btn).toMatch(/min-width:\s*36px !important;/);
-            expect(btn).toMatch(/min-height:\s*36px !important;/);
-            expect(btn).toMatch(/height:\s*36px !important;/);
+            expect(btn).toMatch(/min-width:\s*44px !important;/);
+            expect(btn).toMatch(/min-height:\s*44px !important;/);
+            expect(btn).toMatch(/height:\s*44px !important;/);
             const after = extractRule(btn, "&::after {");
             expect(after).toMatch(/width:\s*44px;/);
             expect(after).toMatch(/height:\s*44px;/);
-            // 相邻图标按钮节距 = 36px 视觉 + 8px gap = 44px ≥ 热区宽度，热区边界零重叠
+            // 跳过等真实按钮本身 ≥44×44，视觉尺寸不再是 36px
             const gap = Number(scroll.match(/gap:\s*(\d+)px;/)?.[1] ?? 0);
             const btnW = Number(btn.match(/min-width:\s*(\d+)px !important;/)?.[1] ?? 0);
+            expect(btnW, `${name} real tool button width must be >= 44px`).toBeGreaterThanOrEqual(44);
             expect(btnW + gap, `${name} icon pitch must be >= 44px`).toBeGreaterThanOrEqual(44);
+            expect(tools).toMatch(/\.lv-tool-btn:not\(\.lv-cram-btn\)\s*\{\s*width:\s*44px;/);
             expect(tools).toMatch(/\.lv-tool-btn:not\(\.lv-cram-btn\) \.lv-tool-btn-label\s*\{\s*display:\s*none;\s*\}/);
             expect(tools).toMatch(/\.lv-edit-btn\s*\{\s*display:\s*none !important;\s*\}/);
             expect(tools).toMatch(/\.lv-toolbar-menu-item\s*\{\s*min-height:\s*44px;\s*\}/);
@@ -258,21 +260,21 @@ describe("手机端复习布局与可读性锁", () => {
         const narrowMedia = extractScopedBlock(toolbar, "@media (max-width: 340px)");
         const narrowContainer = extractScopedBlock(toolbar, "@container (max-width: 340px)");
         for (const block of [narrowMedia, narrowContainer]) {
-            expect(block).toMatch(/\.lv-cram-btn\s*\{[\s\S]*?width:\s*36px;[\s\S]*?\.lv-tool-btn-label\s*\{\s*display:\s*none;\s*\}/);
+            expect(block).toMatch(/\.lv-cram-btn\s*\{[\s\S]*?width:\s*44px;[\s\S]*?\.lv-tool-btn-label\s*\{\s*display:\s*none;\s*\}/);
         }
         // 更多菜单内的编辑卡片入口常驻可达
         expect(toolbar).toContain('data-testid="review-menu-edit-card-btn"');
         expect(toolbar).toContain('tbEditCard ?? "编辑卡片"');
     });
 
-    it("评分间隔与滑动提示字号提升到 12px；现有移动端 token 不低于 12px", () => {
+    it("评分间隔与滑动提示字号提升到 12px 基准；现有移动端 token 不低于 12px 基准", () => {
         const rating = read("src/ui/review/ReviewRatingBar.svelte");
         expect((rating.match(/small\s*\{\s*font-size:\s*12px;/g) || []).length).toBe(2);
         expect(rating).toMatch(/\.lv-gesture-strip-hint\s*\{[^}]*font-size:\s*var\(--lv-type-meta-size\);/);
         const scss = read("src/index.scss");
-        expect(scss).toMatch(/--lv-type-caption-size:\s*12px;/);
-        expect(scss).toMatch(/--lv-type-meta-size:\s*12px;/);
-        expect(scss).toMatch(/--lv-type-micro-size:\s*12px;/);
+        expect(scss).toMatch(/--lv-type-caption-size:\s*calc\(var\(--lvf\)\s*\*\s*\.75\);/);
+        expect(scss).toMatch(/--lv-type-meta-size:\s*calc\(var\(--lvf\)\s*\*\s*\.75\);/);
+        expect(scss).toMatch(/--lv-type-micro-size:\s*calc\(var\(--lvf\)\s*\*\s*\.75\);/);
     });
 
     it("突击卡面 KaTeX 不强行放大（不覆盖 .katex 字号）", () => {

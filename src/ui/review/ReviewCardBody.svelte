@@ -867,7 +867,7 @@
             display: inline-block;
             padding: 1px 5px;
             font-size: var(--lv-type-meta-size);
-            font-family: var(--lv-font-mono, monospace);
+            font-family: var(--b3-font-family-code, monospace);
             color: var(--lv-color-text);
             background: color-mix(in srgb, var(--lv-color-text) 8%, var(--lv-color-surface));
             border: 1px solid var(--lv-border);
