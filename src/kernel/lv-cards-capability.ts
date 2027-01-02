@@ -85,6 +85,7 @@ export const LV_CARDS_CAPABILITY_NAME = "lv_cards";
 export const LV_CARDS_BACKUP_FILE = "mcp-write-backups.json";
 export const LV_CARDS_SETTINGS_FILE = "settings.json";
 export const LV_CARDS_REVLOG_FILE = "revlog.json";
+export const LV_CARDS_SESSION_RESULTS_FILE = "session-results.json";
 export const LV_CARDS_CONFIRM_TTL_MS = 5 * 60 * 1000;
 
 export const LV_CARDS_READ_ACTIONS = [
@@ -93,6 +94,8 @@ export const LV_CARDS_READ_ACTIONS = [
     "list_decks",
     "search_cards",
     "daily_task_markdown",
+    "query_cards",
+    "session_result",
 ] as const;
 
 export const LV_CARDS_WRITE_ACTIONS = [
@@ -128,6 +131,8 @@ export const LV_CARDS_ACTION_EFFECTS: Record<string, { localRead?: boolean; loca
     list_decks: { localRead: true },
     search_cards: { localRead: true },
     daily_task_markdown: { localRead: true },
+    query_cards: { localRead: true },
+    session_result: { localRead: true },
     create_card: { localRead: true, localWrite: true },
     rollback_create_card: { localRead: true, localWrite: true },
 };
@@ -1176,9 +1181,12 @@ const LV_CARDS_PROPERTIES: Record<string, McpSchema> = {
     query: { type: "string", maxLength: 200, description: "[search_cards] Optional text filter matched against card text / source title / ids." },
     deckId: { type: "string", maxLength: 128, description: "Deck (reviewSet) id. Used by search_cards/create_card." },
     deckName: { type: "string", maxLength: 128, description: "Existing deck name. Alternative to deckId for search_cards/create_card." },
-    tag: { type: "string", maxLength: 128, description: "[search_cards] Optional tag id filter." },
-    page: { type: "integer", minimum: 1, maximum: 100000, description: "[search_cards] 1-based page number (default 1)." },
-    pageSize: { type: "integer", minimum: 1, maximum: 50, description: "[search_cards] Page size (default 20, max 50)." },
+    tag: { type: "string", maxLength: 128, description: "[search_cards/query_cards] Optional tag id filter." },
+    docId: { type: "string", maxLength: 128, description: "[query_cards] Optional source document rootID filter." },
+    status: { type: "string", enum: ["new", "learning", "review", "relearning", "suspended"], description: "[query_cards] Optional review state filter." },
+    sessionId: { type: "string", maxLength: 128, description: "[session_result] Session id whose review result should be returned." },
+    page: { type: "integer", minimum: 1, maximum: 100000, description: "[search_cards/query_cards] 1-based page number (default 1)." },
+    pageSize: { type: "integer", minimum: 1, maximum: 100, description: "[search_cards/query_cards] Page size (default 20, max 100)." },
     customPrefix: { type: "string", maxLength: 80, description: "[daily_task_markdown] Optional checkbox prefix (default 记忆复习)." },
     sourceBlockId: {
         type: "string",
@@ -1330,7 +1338,7 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
     async function readSearchCardsData(args: Record<string, any>): Promise<Record<string, any>> {
         const now = Date.now();
         const page = Math.max(1, toPositiveInt(args.page, 1));
-        const pageSize = Math.max(1, Math.min(50, toPositiveInt(args.pageSize, 20)));
+        const pageSize = Math.max(1, Math.min(100, toPositiveInt(args.pageSize, 20)));
         const rawRows = await loadCandidateCards(api, args, now);
         const rows: Array<Record<string, any>> = [];
         for (const raw of rawRows) {
@@ -1377,6 +1385,102 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
             page,
             pageSize,
             hasMore: start + cards.length < matched.length,
+        };
+    }
+
+    async function readQueryCardsData(args: Record<string, any>): Promise<Record<string, any>> {
+        const now = Date.now();
+        const page = Math.max(1, toPositiveInt(args.page, 1));
+        const pageSize = Math.max(1, Math.min(100, toPositiveInt(args.pageSize, 20)));
+        const docID = cleanString(args.docId, 128);
+        const tagID = cleanString(args.tag, 128);
+        const status = cleanString(args.status, 32).toLowerCase();
+        const predicates: Array<Record<string, unknown>> = [];
+        if (docID) predicates.push({ operator: "predicate", field: "rootID", comparator: "equal", value: docID });
+        if (tagID) predicates.push({ operator: "predicate", field: "tagID", comparator: "equal", value: tagID });
+        if (status === "suspended") {
+            predicates.push({ operator: "predicate", field: "suspended", comparator: "equal", value: true });
+        } else if (status) {
+            if (!["new", "learning", "review", "relearning"].includes(status)) {
+                throw new LvKernelError("invalid_arguments", `Unknown query_cards status: ${status}`);
+            }
+            predicates.push({ operator: "predicate", field: "reviewState", comparator: "equal", value: status });
+        }
+        const query = predicates.length === 0
+            ? { version: 1, root: { operator: "matchAll" } }
+            : predicates.length === 1
+                ? { version: 1, root: predicates[0] }
+                : { version: 1, root: { operator: "and", children: predicates } };
+        const res = await queryCardsPage(api, query, {
+            now,
+            includeInactive: false,
+            includeSuspended: true,
+            includeBuried: true,
+            includePaused: true,
+            includeConflicts: true,
+            groupBySource: false,
+            limit: pageSize,
+            offset: (page - 1) * pageSize,
+        });
+        const rows: Array<Record<string, any>> = [];
+        for (const raw of res.cards) {
+            const row = normalizeCardRow(raw);
+            if (row) rows.push(row);
+        }
+        const missingFront = rows.filter((row) => !row.front && row.blockID).slice(0, 20);
+        if (missingFront.length > 0) await enrichBlockText(api, missingFront, 20);
+        const normalizeState = (row: Record<string, any>): string => {
+            if (row.suspended === true) return "suspended";
+            const state = cleanString(row.state, 32).toLowerCase();
+            if (["new", "learning", "review", "relearning"].includes(state)) return state;
+            if (state === "1") return "learning";
+            if (state === "2") return "review";
+            return "new";
+        };
+        const excerptFront = (row: Record<string, any>): string => cleanString(
+            String(row.front || row.blockText || row.sourceTitle || "")
+                .replace(/<[^>]*>/g, " ")
+                .replace(/==([^=]+)==/g, "$1")
+                .replace(/[#>*_`~]/g, " ")
+                .replace(/\s+/g, " "),
+            120,
+        );
+        const items = rows.map((row) => {
+            const dueNum = Number(row.due);
+            return {
+                id: row.cardID,
+                front: excerptFront(row),
+                state: normalizeState(row),
+                due: Number.isFinite(dueNum) ? dueNum : null,
+            };
+        });
+        const total = typeof res.total === "number" && Number.isFinite(res.total) && res.total >= 0
+            ? res.total
+            : (page - 1) * pageSize + items.length;
+        return {
+            items,
+            total,
+            page,
+            pageSize,
+            hasMore: page * pageSize < total,
+        };
+    }
+
+    async function readSessionResultData(args: Record<string, any>): Promise<Record<string, any>> {
+        const sessionID = cleanString(args.sessionId, 128);
+        if (!sessionID) throw new LvKernelError("invalid_arguments", "sessionId is required");
+        const raw = await readStorageJson(api, LV_CARDS_SESSION_RESULTS_FILE);
+        const sessions = Array.isArray(raw?.sessions) ? raw.sessions : [];
+        const found = sessions.find((item: any) => cleanString(item?.sessionID, 128) === sessionID);
+        if (!found) throw new LvKernelError("session_not_found", `Session result not found: ${sessionID}`);
+        return {
+            sessionID,
+            reviewed: toFiniteNonNegative(found.reviewed) ?? 0,
+            again: toFiniteNonNegative(found.again) ?? 0,
+            hard: toFiniteNonNegative(found.hard) ?? 0,
+            good: toFiniteNonNegative(found.good) ?? 0,
+            easy: toFiniteNonNegative(found.easy) ?? 0,
+            durationMs: toFiniteNonNegative(found.durationMs) ?? 0,
         };
     }
 
@@ -1687,7 +1791,7 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
         name: LV_CARDS_CAPABILITY_NAME,
         title: "小驴闪卡",
         description:
-            "小驴闪卡领域能力（1 个 action 路由工具）。[read] stats / due_summary / list_decks / search_cards / daily_task_markdown 只读；" +
+            "小驴闪卡领域能力（1 个 action 路由工具）。[read] stats / due_summary / list_decks / search_cards / daily_task_markdown / query_cards / session_result 只读；" +
             "[write] create_card / rollback_create_card 默认关闭，需用户在闪卡设置中显式开启 MCP 写入（mcpWritesEnabled=true）。" +
             "create_card 必须先用 dryRun:true 获取 confirmToken 预览（不写入），再以 dryRun:false + confirmToken 确认写入；写前备份到插件 storage，写后回读，并广播前端刷新，可用返回的 rollbackToken 调用 rollback_create_card 回滚。" +
             "写入前统一过闪卡入组答案门禁（validateCardEntry），支持 content 模板（auto/qa/cloze/choice/superblock/formula/sequence/attr-qa/dual）与结构化题型 single/multiple/judge/fill（选项 2–10，答案归一化），并检查已有卡/重复/近似重复；" +
@@ -1727,6 +1831,16 @@ export function createLvCardsCapabilityDefinition(api: LvCardsKernelApi): McpCap
                 description: "[read] 生成今日复习待办 Markdown 复选框行（只读）。",
                 effects: { localRead: true },
                 run: (args) => readDailyTaskMarkdownData(args),
+            },
+            query_cards: {
+                description: "[read] 按文档/标签/状态查询卡片最小摘要（id/正面摘要/状态/到期，分页只读，对齐前端桥 queryCards）。",
+                effects: { localRead: true },
+                run: (args) => readQueryCardsData(args),
+            },
+            session_result: {
+                description: "[read] 按 sessionId 读取最近会话结果（复习张数与四档计数，对齐前端桥 getSessionResult）。",
+                effects: { localRead: true },
+                run: (args) => readSessionResultData(args),
             },
             create_card: {
                 description: "[write] 创建闪卡（默认 dryRun 只预览并返回 confirmToken；确认需 dryRun:false + confirmToken）。写前备份、写后回读、支持回滚；需开启 mcpWritesEnabled。",

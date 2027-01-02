@@ -116,7 +116,7 @@ type ActionResult<T> =
 
 ## 3. 内核能力 `lv_cards` 对齐
 
-> 实现状态：前端桥 `queryCards` / `getSessionResult` / `subscribe` 已在本批落地；内核 `query_cards` / `session_result` 在同任务后续 PR 对齐。
+> 实现状态：前端桥 `queryCards` / `getSessionResult` / `subscribe` 与内核 `query_cards` / `session_result` 均已落地；内核 `session_result` 读取前端在会话结束/评分时写入的 `session-results.json` 最近 64 场缓存。
 
 内核插件 `lv_cards` 使用同一张能力表与信封语义，只读 actions 为：`stats`、`due_summary`、`list_decks`、`search_cards`、`daily_task_markdown`、`query_cards`、`session_result`；写入 actions 仍为 `create_card`、`rollback_create_card`（默认关闭，需显式开启 `mcpWritesEnabled`）。
 

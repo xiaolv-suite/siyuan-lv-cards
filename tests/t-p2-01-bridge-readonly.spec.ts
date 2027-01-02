@@ -226,14 +226,16 @@ describe("T-P2-01 / T-NC-01 公开只读桥支撑", () => {
         expect(typeof mod?.setupBridgeRead).toBe("function");
     });
 
-    it("setupBridgeRead 订阅 reviewed/stores-changed/cards-created 并派发 cards-changed，注销后停止", () => {
+    it("setupBridgeRead 订阅 reviewed/stores-changed/cards-created 并派发 cards-changed，注销后停止；会话结果落 session-results.json 缓存", () => {
         const handlers = new Map<string, Function[]>();
         let dispose: Function | null = null;
+        const save = vi.fn(async () => undefined);
         const fakePlugin = {
             eventBus: {
                 on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
                 off: (name: string, fn: Function) => handlers.set(name, (handlers.get(name) ?? []).filter((f) => f !== fn)),
             },
+            storageCoordinator: { save },
             disposerRegistry: { register: (fn: Function) => { dispose = fn; } },
         };
         const dispatchSpy = vi.spyOn(window, "dispatchEvent");
@@ -246,6 +248,18 @@ describe("T-P2-01 / T-NC-01 公开只读桥支撑", () => {
             for (const fn of handlers.get("lv-cards:reviewed") ?? []) fn({});
             const changed = dispatchSpy.mock.calls.find((call) => (call[0] as CustomEvent).type === "lv-cards:cards-changed")?.[0] as CustomEvent;
             expect(changed?.detail).toMatchObject({ plugin: "lv-cards", v: 1, reason: "stores-changed", source: "plugin" });
+            recordBridgeSessionStart("sess-persist", 20_000);
+            recordBridgeSessionRating("sess-persist", 2, 21_000);
+            endBridgeSession("sess-persist", "plugin", 23_000);
+            expect(save).toHaveBeenCalled();
+            const [key, payload] = save.mock.calls.at(-1) as any[];
+            expect(key).toBe("session-results.json");
+            expect(payload.version).toBe(1);
+            expect(payload.sessions.find((s: any) => s.sessionID === "sess-persist")).toMatchObject({
+                reviewed: 1,
+                hard: 1,
+                durationMs: 3_000,
+            });
             off();
             expect(handlers.get("lv-cards:reviewed")).toHaveLength(0);
             expect(typeof dispose).toBe("function");

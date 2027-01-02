@@ -48,6 +48,23 @@ export async function getBridgeTodaySummary(host: any, opts?: { customPrefix?: s
 }
 
 const sessionLedger = new SessionResultLedger();
+const SESSION_RESULTS_FILE = "session-results.json";
+let cardsPlugin: any = null;
+
+function persistSessionResults(): void {
+    try {
+        const target = cardsPlugin?.storageCoordinator?.save
+            ? cardsPlugin.storageCoordinator
+            : cardsPlugin?.persist;
+        if (!target || typeof target.save !== "function") return;
+        void target.save(SESSION_RESULTS_FILE, {
+            version: 1,
+            updatedAt: Date.now(),
+            sessions: sessionLedger.recent(),
+        }).catch(() => undefined);
+    } catch { // redline-ok: empty-catch-risky（会话结果缓存写失败不影响复习/只读桥）
+    }
+}
 
 export function recordBridgeSessionStart(sessionID: string, ts = Date.now()): void {
     sessionLedger.recordStart(sessionID, ts);
@@ -55,6 +72,7 @@ export function recordBridgeSessionStart(sessionID: string, ts = Date.now()): vo
 
 export function recordBridgeSessionRating(sessionID: string, rating: number, ts = Date.now()): void {
     sessionLedger.recordRating(sessionID, rating, ts);
+    persistSessionResults();
 }
 
 export function getBridgeSessionResult(sessionID: string): BridgeSessionResult | null {
@@ -64,6 +82,7 @@ export function getBridgeSessionResult(sessionID: string): BridgeSessionResult |
 export function endBridgeSession(sessionID: string, source: "plugin" | "native" = "plugin", ts = Date.now()): BridgeSessionResult | null {
     const result = sessionLedger.recordEnd(sessionID, ts);
     if (!result) return null;
+    persistSessionResults();
     dispatchSessionEndedEvent({ ...result, source });
     return result;
 }
@@ -98,11 +117,13 @@ export function dispatchSessionEndedEvent(result: BridgeSessionResult & { source
 
 /** 由主包在桥挂载后调用：把闪卡存储/评分事件转成窗口 cards-changed，卸载时注销。 */
 export function setupBridgeRead(plugin: any): () => void {
+    cardsPlugin = plugin;
     const events = ["lv-cards:reviewed", "lv-cards:stores-changed", "lv-cards:cards-created"];
     const handler = () => dispatchCardsChangedEvent({ reason: "stores-changed", source: "plugin" });
     for (const event of events) plugin.eventBus?.on?.(event, handler);
     const dispose = () => {
         for (const event of events) plugin.eventBus?.off?.(event, handler);
+        if (cardsPlugin === plugin) cardsPlugin = null;
     };
     try { plugin.disposerRegistry?.register?.(dispose); } catch {}
     return dispose;

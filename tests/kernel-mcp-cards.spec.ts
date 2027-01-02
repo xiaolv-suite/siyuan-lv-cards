@@ -127,10 +127,30 @@ function createMockKernel(options: MockOptions = {}) {
                     case "/api/flashcard/queryCards": {
                         const predicate = payload.query?.root;
                         let values = [...cards.values()];
-                        if (predicate?.operator === "predicate" && predicate.field === "blockID" && predicate.comparator === "equal") {
-                            values = values.filter((item) => item.sourceBlockID === predicate.value || item.card?.id === predicate.value);
-                        } else if (predicate?.operator === "predicate" && predicate.field === "tagID") {
-                            values = values.filter((item) => Array.isArray(item.effectiveTagIDs) && item.effectiveTagIDs.includes(predicate.value));
+                        const matchPredicate = (item: any, pred: any): boolean => {
+                            if (!pred || pred.operator !== "predicate") return true;
+                            const value = pred.value;
+                            if (pred.field === "blockID" && pred.comparator === "equal") {
+                                return item.sourceBlockID === value || item.card?.id === value;
+                            }
+                            if (pred.field === "tagID") {
+                                return Array.isArray(item.effectiveTagIDs) && item.effectiveTagIDs.includes(value);
+                            }
+                            if (pred.field === "rootID" && pred.comparator === "equal") {
+                                return item.sourceRootID === value;
+                            }
+                            if (pred.field === "reviewState" && pred.comparator === "equal") {
+                                return String(item.reviewState?.state ?? "") === String(value);
+                            }
+                            if (pred.field === "suspended" && pred.comparator === "equal") {
+                                return Boolean(item.reviewState?.suspended) === Boolean(value);
+                            }
+                            return true;
+                        };
+                        if (predicate?.operator === "and" && Array.isArray(predicate.children)) {
+                            values = values.filter((item) => predicate.children.every((child: any) => matchPredicate(item, child)));
+                        } else if (predicate?.operator === "predicate") {
+                            values = values.filter((item) => matchPredicate(item, predicate));
                         }
                         const offset = Number(payload.options?.offset ?? 0);
                         const limit = Number(payload.options?.limit ?? 20);
@@ -338,6 +358,8 @@ describe("kernel MCP capability lv_cards", () => {
             "list_decks",
             "search_cards",
             "daily_task_markdown",
+            "query_cards",
+            "session_result",
             "create_card",
             "rollback_create_card",
         ]);
@@ -461,6 +483,79 @@ describe("kernel MCP capability lv_cards", () => {
         expect(paged.data.page).toBe(2);
         expect(paged.data.cards).toHaveLength(1);
         expect(paged.data.hasMore).toBe(false);
+        expect(mock.mutationCalls()).toEqual([]);
+    });
+
+    it("query_cards filters by docId/tag/status with minimal fields and session_result reads cached results", async () => {
+        const mock = createMockKernel({
+            cards: [
+                {
+                    card: { id: "card-1", sourceID: "src-1", variantData: { front: "**弗洛伊德**" } },
+                    sourceRootID: "doc-1",
+                    effectiveTagIDs: ["tag-psy"],
+                    reviewState: { state: "review", due: 100, reps: 2, lapses: 0, suspended: false },
+                },
+                {
+                    card: { id: "card-2", sourceID: "src-2", variantData: { front: "牛顿" } },
+                    sourceRootID: "doc-1",
+                    effectiveTagIDs: ["tag-psy"],
+                    reviewState: { state: "new", due: 200, reps: 0, lapses: 0, suspended: false },
+                },
+                {
+                    card: { id: "card-3", sourceID: "src-3", variantData: { front: "量子" } },
+                    sourceRootID: "doc-2",
+                    effectiveTagIDs: ["tag-physics"],
+                    reviewState: { state: "learning", due: 300, reps: 1, lapses: 0, suspended: false },
+                },
+                {
+                    card: { id: "card-4", sourceID: "src-4", variantData: { front: "暂停卡" } },
+                    sourceRootID: "doc-1",
+                    effectiveTagIDs: ["tag-psy"],
+                    reviewState: { state: "review", due: 400, reps: 2, lapses: 0, suspended: true },
+                },
+            ],
+        });
+        await mock.api.storage?.put("session-results.json", JSON.stringify({
+            version: 1,
+            sessions: [{ sessionID: "sess-1", reviewed: 4, again: 1, hard: 1, good: 1, easy: 1, durationMs: 12000 }],
+        }));
+        const handler = createLvCardsHandler(mock.api);
+
+        const byDoc = await handler({ action: "query_cards", docId: "doc-1" });
+        expect(byDoc.ok).toBe(true);
+        expect(byDoc.data.total).toBe(3);
+        expect(byDoc.data.items.map((c: any) => c.id)).toEqual(["card-1", "card-2", "card-4"]);
+        for (const item of byDoc.data.items) {
+            expect(Object.keys(item).sort()).toEqual(["due", "front", "id", "state"]);
+        }
+        expect(byDoc.data.items[0]).toEqual({ id: "card-1", front: "弗洛伊德", state: "review", due: 100 });
+        expect(byDoc.data.items[2].state).toBe("suspended");
+
+        const byTagAndStatus = await handler({ action: "query_cards", docId: "doc-1", tag: "tag-psy", status: "new" });
+        expect(byTagAndStatus.data.items.map((c: any) => c.id)).toEqual(["card-2"]);
+        const suspended = await handler({ action: "query_cards", status: "suspended" });
+        expect(suspended.data.items.map((c: any) => c.id)).toEqual(["card-4"]);
+        const paged = await handler({ action: "query_cards", page: 2, pageSize: 1 });
+        expect(paged.data).toMatchObject({ page: 2, pageSize: 1, total: 4, hasMore: true });
+        expect(paged.data.items).toHaveLength(1);
+        const badStatus = await handler({ action: "query_cards", status: "due" });
+        expect(badStatus).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+
+        const session = await handler({ action: "session_result", sessionId: "sess-1" });
+        expect(session.ok).toBe(true);
+        expect(session.data).toEqual({
+            sessionID: "sess-1",
+            reviewed: 4,
+            again: 1,
+            hard: 1,
+            good: 1,
+            easy: 1,
+            durationMs: 12000,
+        });
+        const missingId = await handler({ action: "session_result" });
+        expect(missingId).toMatchObject({ ok: false, error: { code: "invalid_arguments" } });
+        const notFound = await handler({ action: "session_result", sessionId: "sess-missing" });
+        expect(notFound).toMatchObject({ ok: false, error: { code: "session_not_found" } });
         expect(mock.mutationCalls()).toEqual([]);
     });
 

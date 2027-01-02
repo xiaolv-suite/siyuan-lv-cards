@@ -21,6 +21,7 @@
 | AI 用量账本（ai-cost-ledger.json） | `data/storage/petal/siyuan-lv-cards/` | BU-24/25（v0.196.0）：每次 AI 出卡记一条用量——时间/任务/端点形态/模型名/token 估算/费用估算（**token 为估算值并显式标记，费用按注册表参考价估算，均非账单事实**；价格未知记 null）。上限 2000 条自动裁旧；**不含密钥与任何材料/卡片原文**；可在设置 → 数据导出或清空；仅本地存储 |
 | 备份快照（用户导出的 lv-cards-backup-*.json） | 你选择的本地位置（不经插件持久化、不上传） | 备份与恢复中心（v0.201.0）：打包全部插件私有数据（含复习日志、卡面版本快照等**用户内容**）+ 逐文件校验和 manifest；恢复前预览逐文件差异（覆盖/新增/保持）并二次确认，校验不符或未知数据槽拒绝导入。快照文件含你的学习内容，请自行妥善保管 |
 | Obsidian 导入台账（ob-import-ledger.json） | `data/storage/petal/siyuan-lv-cards/` | Obsidian SR 导入（v0.203.0）：幂等重导台账，只存内容指纹（哈希）→卡组/块 ID + 时间（上限 5 万条，**不存笔记内容**）；同内容文件再次导入自动跳过；仅本地存储 |
+| 最近会话结果缓存（session-results.json） | `data/storage/petal/siyuan-lv-cards/` | T-P2-01：只读桥 getSessionResult / 内核 session_result 的最近 64 场会话结果（会话 ID、复习张数、四档计数、时长），**不含卡片正文**；仅本地缓存、不参与调度与导出；随插件私有数据同步 |
 
 ### 复习日志（revlog.json）的构成与上限语义
 
